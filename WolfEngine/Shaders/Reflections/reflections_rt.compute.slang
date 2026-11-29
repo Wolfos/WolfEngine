@@ -8,6 +8,7 @@ import "../Common/packed_vertex.slang";
 import "../Common/raytracing_common.slang";
 import "../Common/rt_alpha_test.slang";
 import "../Common/rt_hit_surface.slang";
+import "../Common/rt_shadow_cascades.slang";
 import "reflections_common.slang";
 
 #define WOLF_MAX_INSTANCE_COUNT 1048576
@@ -27,6 +28,9 @@ cbuffer BindlessHandles : register(b0)
     // The opaque scene's depth, which screen reuse checks a hit against. The same as depthHandle when tracing from
     // the G-buffer; the G-buffer's when tracing from transparent surfaces, whose own depth holds only them.
     uint sceneDepthHandle;
+    uint shadowMapHandle0;
+    uint shadowMapHandle1;
+    uint shadowMapHandle2;
 };
 
 cbuffer CameraParams : register(b1)
@@ -54,9 +58,11 @@ cbuffer ReflectionSettings : register(b2)
     float reprojectionStrength;
     uint outputSizeX;
     uint outputSizeY;
-    float2 reflectionSettingsPadding;
+    uint shadowedDirectionalLightIndex;
+    float reflectionSettingsPadding;
     uint colorPyramidHandles[REFLECTION_MAX_COLOR_PYRAMID_LEVELS];
     DirectionalLightData directionalLights[MAX_DIRECTIONAL_LIGHTS];
+    RayHitShadowCascades sunShadowCascades;
 };
 
 RaytracingAccelerationStructure sceneTlas : register(t3);
@@ -256,7 +262,7 @@ float TraceDirectionalVisibility(float3 worldPosition, float3 worldNormal, float
     return WolfTraceAnyAlphaTested(sceneTlas, shadowRay, 0xFF, ReflectionAlphaTest()).hit ? 0.0f : 1.0f;
 }
 
-/// Lights a reflected hit: image-based lighting plus each directional light with a traced shadow, plus emission.
+/// Lights a reflected hit with the environment, shadowed directional lights, and emission.
 float3 ShadeHitSurface(
     SurfaceLightingInput surface,
     float3 hitPosition,
@@ -286,8 +292,20 @@ float3 ShadeHitSurface(
         {
             continue;
         }
-        float visibility =
-            TraceDirectionalVisibility(hitPosition, worldGeometricNormal, lightDirection);
+        float visibility = SHADOW_MAP_NOT_COVERED;
+        if (lightIndex == shadowedDirectionalLightIndex)
+        {
+            visibility = ShadowMapSunVisibility(
+                sunShadowCascades,
+                uint3(shadowMapHandle0, shadowMapHandle1, shadowMapHandle2),
+                hitPosition - camera.cameraOrigin,
+                worldGeometricNormal,
+                lightDirection);
+        }
+        if (visibility == SHADOW_MAP_NOT_COVERED)
+        {
+            visibility = TraceDirectionalVisibility(hitPosition, worldGeometricNormal, lightDirection);
+        }
         float3 lightColor = light.colorIntensity.rgb * light.colorIntensity.a;
         radiance += AccumulateLight(
             surface,

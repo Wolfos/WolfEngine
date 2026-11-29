@@ -28,7 +28,7 @@ internal sealed class RenderGraphPassSet
 		var stalenessInputs = new GpuDrawStalenessInputSource(gpuDrawResources, renderer);
 		var drawRecords = new IndirectDrawRecords(drawRecordEncoder, batches, stalenessInputs);
 
-		// Built first: lighting, fog and the final gather read its shadow data when their nodes execute.
+		// Built first: lighting, fog, reflections and the final gather read its shadow data when their nodes execute.
 		ShadowMapPass = new(shaderSource, drawRecords, gpuDrawResources);
 		AmbientOcclusionPass = new(shaderSource, bindlessResourceRegistry, renderer, gpuDrawResources, RayTracingScene);
 		AmbientOcclusionBlurPass = new(shaderSource, bindlessResourceRegistry);
@@ -41,7 +41,7 @@ internal sealed class RenderGraphPassSet
 		DeferredLightingPass = new(shaderSource, bindlessResourceRegistry, gpuDrawResources, ShadowMapPass);
 		VolumetricFogPass = new(shaderSource, bindlessResourceRegistry, gpuDrawResources, ShadowMapPass);
 		CloudPass = new(renderer, shaderSource, bindlessResourceRegistry);
-		ReflectionsPass = new(shaderSource, bindlessResourceRegistry, renderer, gpuDrawResources, RayTracingScene);
+		ReflectionsPass = new(shaderSource, bindlessResourceRegistry, renderer, gpuDrawResources, RayTracingScene, ShadowMapPass);
 		ReflectionsUpsamplePass = new(shaderSource, bindlessResourceRegistry);
 		DdgiFinalGatherPass = new(
 			shaderSource,

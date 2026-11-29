@@ -22,6 +22,7 @@ public sealed class ReflectionsPass
 	private readonly IRenderer _renderer;
 	private readonly GpuDrawResources _gpuDrawResources;
 	private readonly RayTracingScene _rayTracingScene;
+	private readonly ShadowMapPass _shadowMapPass;
 	private readonly Action<RenderGraphContext> _execute;
 	private readonly Action<RenderGraphContext> _executeTransparent;
 
@@ -30,7 +31,8 @@ public sealed class ReflectionsPass
 		BindlessResourceRegistry bindlessRegistry,
 		IRenderer renderer,
 		GpuDrawResources gpuDrawResources,
-		RayTracingScene rayTracingScene)
+		RayTracingScene rayTracingScene,
+		ShadowMapPass shadowMapPass)
 	{
 		ArgumentNullException.ThrowIfNull(shaderSource);
 
@@ -40,6 +42,7 @@ public sealed class ReflectionsPass
 		_renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
 		_gpuDrawResources = gpuDrawResources ?? throw new ArgumentNullException(nameof(gpuDrawResources));
 		_rayTracingScene = rayTracingScene ?? throw new ArgumentNullException(nameof(rayTracingScene));
+		_shadowMapPass = shadowMapPass ?? throw new ArgumentNullException(nameof(shadowMapPass));
 		_execute = Execute;
 		_executeTransparent = ExecuteTransparent;
 	}
@@ -69,12 +72,16 @@ public sealed class ReflectionsPass
 			reflectionsBuilder.ReadTexture(colorPyramidLevel, ResourceState.ShaderResource);
 		}
 		reflectionsBuilder.ReadSkyLighting(resources, sharedResources);
+		if (resources.Config.Reflections.Mode == ReflectionMode.RayTraced)
+		{
+			ReadShadowCascades(reflectionsBuilder, resources);
+		}
 		reflectionsBuilder.SetExecute(_execute);
 	}
 
 	/// <summary>
 	/// Adds the trace from transparent surfaces whose materials ask for traced reflections: the same kernel, tracing
-	/// from the reflection prepass's targets at full resolution, so only pixels with such a surface do any work. Ray
+	/// from the reflection prepass's targets, so only pixels with such a surface do any work. Ray
 	/// traced mode only. See docs/transparent-reflections.md.
 	/// </summary>
 	internal void AddTransparentNodes(
@@ -97,7 +104,19 @@ public sealed class ReflectionsPass
 		}
 
 		builder.ReadSkyLighting(resources, sharedResources);
+		ReadShadowCascades(builder, resources);
 		builder.SetExecute(_executeTransparent);
+	}
+
+	private static void ReadShadowCascades(RenderGraphBuilder builder, in RenderViewResources resources)
+	{
+		if (resources.Config.ShadowMaps.Enabled)
+		{
+			builder
+				.ReadTexture(resources.ShadowMapDepth0, ResourceState.ShaderResource)
+				.ReadTexture(resources.ShadowMapDepth1, ResourceState.ShaderResource)
+				.ReadTexture(resources.ShadowMapDepth2, ResourceState.ShaderResource);
+		}
 	}
 
 	private void Execute(RenderGraphContext context)
@@ -254,6 +273,10 @@ public sealed class ReflectionsPass
 		var kernel = config.Mode == ReflectionMode.RayTraced
 			? _rayTraced
 			: _screenSpace;
+		var resources = context.ViewState.FrameResources;
+		var shadow = config.Mode == ReflectionMode.RayTraced
+			? _shadowMapPass.GetFrameData(resources.Config.ShadowMaps)
+			: default;
 		var commandList = context.CommandList;
 		commandList.BindPipeline(config.Pipeline);
 
@@ -270,6 +293,15 @@ public sealed class ReflectionsPass
 			bindlessWriter.SetUInt("brdfLutHandle", config.BrdfLut.Value);
 			bindlessWriter.SetUInt("errorTextureHandle", config.ErrorTexture.Value);
 			bindlessWriter.SetUInt("sceneDepthHandle", config.SceneDepth.Value);
+			if (shadow.Enabled)
+			{
+				bindlessWriter.SetUInt("shadowMapHandle0",
+					_bindlessRegistry.RegisterDepthTexture(context.GetTexture(resources.ShadowMapDepth0)).Value);
+				bindlessWriter.SetUInt("shadowMapHandle1",
+					_bindlessRegistry.RegisterDepthTexture(context.GetTexture(resources.ShadowMapDepth1)).Value);
+				bindlessWriter.SetUInt("shadowMapHandle2",
+					_bindlessRegistry.RegisterDepthTexture(context.GetTexture(resources.ShadowMapDepth2)).Value);
+			}
 		}
 		bindlessWriter.SetUInt("outputHandle", config.Output.Value);
 		bindlessWriter.SetUInt("samplerHandle", config.LinearSampler.Value);
@@ -311,6 +343,9 @@ public sealed class ReflectionsPass
 		if (config.Mode == ReflectionMode.RayTraced)
 		{
 			settingsWriter.SetFloat("screenReuseFalloff", config.ScreenReuseFalloff);
+			settingsWriter.SetUInt("shadowedDirectionalLightIndex",
+				shadow.Enabled ? (uint)shadow.ShadowedDirectionalLightIndex : uint.MaxValue);
+			shadow.WriteRayHitCascadeSettings(settingsWriter, sceneData.UnjitteredViewProjection);
 			settingsWriter.SetUInt("outputSizeX", (uint)Math.Max(config.DispatchSize.X, 1));
 			settingsWriter.SetUInt("outputSizeY", (uint)Math.Max(config.DispatchSize.Y, 1));
 			var directionalLightCount = 0;
