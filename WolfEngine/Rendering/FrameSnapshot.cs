@@ -58,6 +58,9 @@ public sealed class RenderViewSnapshot
 	/// </summary>
 	internal VfxWorldFrame? VfxFrame { get; set; }
 
+	/// <summary>The view's worlds' water, or null when they have none. See docs/water.md.</summary>
+	public WaterFrame? Water { get; private set; }
+
 	/// <summary>The render features of this view's world and what their <c>Extract</c> captured.</summary>
 	internal IReadOnlyList<Features.RenderFeatureFrame> RenderFeatureFrames => _renderFeatureFrames;
 
@@ -154,6 +157,7 @@ public sealed class RenderViewSnapshot
 		SkinningPackets.Clear();
 		OutlinePackets.Clear();
 		VfxFrame = null;
+		Water = null;
 		ClearRenderFeatureFrames();
 		_boneMatrixArenaUsed = 0;
 		SunDirection = DefaultSunDirection;
@@ -313,6 +317,11 @@ public sealed class RenderViewSnapshot
 	public void SetColorGradingLookupTable(ColorLookupTable? lookupTable)
 	{
 		ColorGradingLookupTable = lookupTable;
+	}
+
+	public void SetWater(WaterFrame? water)
+	{
+		Water = water;
 	}
 
 	public void SetSkyHdri(Texture? hdri)

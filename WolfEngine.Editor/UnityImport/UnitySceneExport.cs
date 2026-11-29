@@ -23,6 +23,7 @@ public sealed class UnitySceneExport
 	public string ScenePath { get; set; } = string.Empty;
 	public List<UnityTerrainExport> Terrains { get; set; } = [];
 	public List<UnityPrefabInstanceExport> PrefabInstances { get; set; } = [];
+	public List<UnityWaterSurfaceExport> WaterSurfaces { get; set; } = [];
 	public List<UnityLightExport> Lights { get; set; } = [];
 	public List<UnityCameraExport> Cameras { get; set; } = [];
 	public List<UnityPrefabExport> Prefabs { get; set; } = [];
@@ -215,6 +216,27 @@ public sealed class UnityPrefabInstanceExport
 	public float[] Scale { get; set; } = [1.0f, 1.0f, 1.0f];
 	public int Overrides { get; set; }
 	public List<string> OverrideKinds { get; set; } = [];
+}
+
+/// <summary>
+/// A surface drawn with a water shader, as world-space mesh data: water tools such as R.A.M. generate these meshes from
+/// splines and outlines kept in components a package without the tool does not have. Arrays are flattened, three floats
+/// per position, two per UV and four per colour.
+/// </summary>
+public sealed class UnityWaterSurfaceExport
+{
+	public string Name { get; set; } = string.Empty;
+	public string? Material { get; set; }
+	public string? Shader { get; set; }
+	public bool RendererEnabled { get; set; }
+	public float[] Positions { get; set; } = [];
+	public float[] Uv0 { get; set; } = [];
+	public float[] Uv3 { get; set; } = [];
+	public float[] Colors { get; set; } = [];
+	public int[] Indices { get; set; } = [];
+
+	/// <summary>The material's water properties by Unity property name: colours as four floats, textures as paths.</summary>
+	public Dictionary<string, JsonElement> WaterMaterial { get; set; } = new(StringComparer.Ordinal);
 }
 
 public sealed class UnityLightExport

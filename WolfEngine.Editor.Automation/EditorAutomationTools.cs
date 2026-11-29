@@ -405,6 +405,15 @@ public sealed class EditorAutomationTools
 			renderConfigPath,
 			cancellationToken);
 
+	[McpServerTool(Name = "import_unity_water"), Description("Add the water of a Unity export to an existing scene, replacing any water bodies it has, save it, and open it. Rivers are rebuilt from the water tool's surface strips and lakes from their outlines, with Water materials converted from the export. Returns the rivers and lakes imported and what was approximated.")]
+	public Task<UnityWaterImportResult> ImportUnityWater(
+		[Description("Folder the Unity exporter wrote, holding scene.json.")] string exportFolder,
+		[Description("The Unity project the export came from; its textures are read from there.")] string unityProjectPath,
+		[Description("Project folder under Assets for the water materials and textures, for example Assets/Imported/ForestDemo.")] string targetFolder,
+		[Description("Project path of the scene to add the water to, for example Assets/Scenes/ForestDemo/ForestDemo.scene.json.")] string scenePath,
+		CancellationToken cancellationToken = default) =>
+		_controller.ImportUnityWaterAsync(exportFolder, unityProjectPath, targetFolder, scenePath, cancellationToken);
+
 	[McpServerTool(Name = "paint_foliage"), Description("Apply one undoable placed-foliage stamp. Returns added, removed and total instances, plus the foliage asset GUID when assigned.")]
 	public Task<FoliagePaintResult> PaintFoliage(
 		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,

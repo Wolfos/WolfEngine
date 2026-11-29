@@ -375,6 +375,14 @@ public sealed class EditorProcessController : IAsyncDisposable
 			renderConfigPath,
 			cancellationToken);
 
+	public Task<UnityWaterImportResult> ImportUnityWaterAsync(
+		string exportFolder,
+		string unityProjectPath,
+		string targetFolder,
+		string scenePath,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().ImportUnityWaterAsync(exportFolder, unityProjectPath, targetFolder, scenePath, cancellationToken);
+
 	public Task<FoliagePaintResult> PaintFoliageAsync(
 		string? terrainEntityId,
 		float localX,

@@ -41,7 +41,13 @@ public enum MaterialAssetType
 	/// <summary>
 	/// Alpha-tested, two-sided leaves and grass that let light through from behind. See <see cref="FoliageMaterialSettings"/>.
 	/// </summary>
-	Foliage
+	Foliage,
+
+	/// <summary>
+	/// The surface of a river or lake, drawn by a <see cref="WolfEngine.WaterBody"/>. Transparent and two-sided, so it is
+	/// seen from under water too. See <see cref="WaterMaterialSettings"/>.
+	/// </summary>
+	Water
 }
 
 public sealed class AssetDatabase
@@ -353,10 +359,18 @@ public sealed class MaterialAsset : MaterialSurfaceProperties
 	/// <summary>The foliage shading settings. Read only when <see cref="MaterialType"/> is Foliage.</summary>
 	public FoliageMaterialSettings Foliage { get; set; } = new();
 
-	/// <summary>Whether the material renders both faces. Foliage always does, since it lights back faces.</summary>
+	/// <summary>The water shading settings. Read only when <see cref="MaterialType"/> is Water.</summary>
+	public WaterMaterialSettings Water { get; set; } = new();
+
+	/// <summary>
+	/// Whether the material renders both faces. Foliage always does, since it lights back faces, and so does water, which
+	/// is seen from below when the camera is under it.
+	/// </summary>
 	public bool RendersDoubleSided()
 	{
-		return DoubleSided || MaterialType == MaterialAssetType.Foliage;
+		return DoubleSided ||
+		       MaterialType == MaterialAssetType.Foliage ||
+		       MaterialType == MaterialAssetType.Water;
 	}
 
 	/// <summary>The runtime foliage shading model, or null when the material is not Foliage.</summary>
@@ -368,6 +382,17 @@ public sealed class MaterialAsset : MaterialSurfaceProperties
 		}
 
 		return Foliage.ToShading();
+	}
+
+	/// <summary>The runtime water shading model, or null when the material is not Water.</summary>
+	public WaterShading? GetWaterShading()
+	{
+		if (MaterialType != MaterialAssetType.Water)
+		{
+			return null;
+		}
+
+		return Water.ToShading();
 	}
 
 	/// <summary>How the material moves in the scene's wind. Any material type can use it.</summary>
@@ -395,6 +420,29 @@ public sealed class FoliageMaterialSettings
 			Math.Clamp(TintVariation, 0.0f, 1.0f),
 			HealthyTint,
 			DryTint);
+	}
+}
+
+/// <summary>A Water material's settings; see <see cref="WaterShading"/> for what each does.</summary>
+public sealed class WaterMaterialSettings
+{
+	/// <summary>Clear river water: red goes first, so deep water turns blue-green.</summary>
+	public Vector3 AbsorptionPerMeter { get; set; } = new(0.45f, 0.09f, 0.06f);
+	public float FoamAmount { get; set; } = 1.0f;
+	public float NormalTilingMeters { get; set; } = 4.0f;
+	public float RefractionStrength { get; set; } = 0.03f;
+	public float ShoreFadeMeters { get; set; } = 0.3f;
+	public float FlowNormalStrength { get; set; } = 0.5f;
+
+	public WaterShading ToShading()
+	{
+		return new WaterShading(
+			Vector3.Max(AbsorptionPerMeter, Vector3.Zero),
+			Math.Max(0.0f, FoamAmount),
+			Math.Max(0.01f, NormalTilingMeters),
+			Math.Clamp(RefractionStrength, 0.0f, 0.25f),
+			Math.Max(0.001f, ShoreFadeMeters),
+			Math.Clamp(FlowNormalStrength, 0.0f, 1.0f));
 	}
 }
 

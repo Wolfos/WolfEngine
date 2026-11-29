@@ -21,6 +21,7 @@ public static class GpuDrawClassification
 	{
 		var isSkinned = drawKind == GpuDrawKind.Mesh &&
 		                bucketId != GpuDrawBucketId.AlphaBlend &&
+		                bucketId != GpuDrawBucketId.Water &&
 		                mesh?.IsSkinned == true;
 
 		return new GpuDrawExecutionKey(drawKind, bucketId, sidedness, isSkinned, ReversesWinding(world));
@@ -33,7 +34,9 @@ public static class GpuDrawClassification
 		switch (drawKind)
 		{
 			case GpuDrawKind.Mesh:
-				bucketId = GBufferDrawBuckets.ResolveBucketId(material.AlphaMode);
+				bucketId = material.Water is not null
+					? GpuDrawBucketId.Water
+					: GBufferDrawBuckets.ResolveBucketId(material.AlphaMode);
 				return true;
 			case GpuDrawKind.DebugPrimitive:
 				bucketId = material.AlphaMode == AlphaMode.AlphaBlend

@@ -39,6 +39,8 @@ public sealed record UnitySceneImportRequest(
 /// Per Unity detail prototype converted to detail foliage, how its painted density was fitted to the layers.
 /// </param>
 /// <param name="SkippedDetailPrototypes">Detail prototypes not converted, with why.</param>
+/// <param name="RiversImported">Water surfaces rebuilt as rivers.</param>
+/// <param name="LakesImported">Water surfaces rebuilt as lakes.</param>
 public sealed record UnitySceneImportReport(
 	Guid SceneId,
 	string ScenePath,
@@ -55,6 +57,26 @@ public sealed record UnitySceneImportReport(
 	float DiscardedLayerWeight,
 	IReadOnlyList<UnityDetailPrototypeReport> DetailFits,
 	IReadOnlyList<string> SkippedDetailPrototypes,
+	int RiversImported,
+	int LakesImported,
+	IReadOnlyList<string> Warnings);
+
+/// <param name="ExportFolder">The folder the Unity exporter wrote, holding <c>scene.json</c>.</param>
+/// <param name="TargetFolder">Project folder, under Assets, that the water materials and textures are written to.</param>
+/// <param name="SceneId">The scene to add the water to. Water bodies already in it are replaced.</param>
+/// <param name="UnityProjectPath">The Unity project the export came from, which its textures are read from.</param>
+public sealed record UnityWaterImportRequest(
+	string ExportFolder,
+	string TargetFolder,
+	Guid SceneId,
+	string UnityProjectPath);
+
+/// <param name="ReplacedBodies">Water bodies the scene had before, which the import removed.</param>
+public sealed record UnityWaterImportReport(
+	Guid SceneId,
+	int RiversImported,
+	int LakesImported,
+	int ReplacedBodies,
 	IReadOnlyList<string> Warnings);
 
 /// <summary>How a Unity detail prototype became detail foliage.</summary>
@@ -164,6 +186,7 @@ public sealed class UnitySceneImporter
 			PlacePrefabInstances(context, scene);
 		}
 
+		AddWaterBodies(context, scene);
 		AddLights(context, scene);
 		AddMainCamera(context, scene);
 		AddWorldSettings(context, scene);
@@ -186,6 +209,8 @@ public sealed class UnitySceneImporter
 			context.DiscardedLayerWeight,
 			context.DetailFits,
 			context.SkippedDetailPrototypes,
+			context.RiversImported,
+			context.LakesImported,
 			context.Warnings);
 	}
 
@@ -699,6 +724,105 @@ public sealed class UnitySceneImporter
 		return created;
 	}
 
+	/// <summary>
+	/// Adds an export's water to a scene imported before water was, or replaces the water it has, and saves the scene.
+	/// Nothing else in the scene changes.
+	/// </summary>
+	public UnityWaterImportReport ImportWater(UnityWaterImportRequest request)
+	{
+		ArgumentNullException.ThrowIfNull(request);
+
+		if (_projectService.HasOpenProject == false)
+		{
+			throw new InvalidOperationException("Open a project before importing water.");
+		}
+
+		var export = UnitySceneExport.Load(request.ExportFolder);
+		var targetFolder = ProjectPathUtility.NormalizeAssetsFolderPath(request.TargetFolder);
+		var context = new ImportContext(
+			new UnitySceneImportRequest(request.ExportFolder, targetFolder, string.Empty, request.UnityProjectPath),
+			export,
+			targetFolder);
+		var scene = _sceneFactory.Load(request.SceneId);
+
+		var existing = new List<Entity>();
+		foreach (var entry in scene.World.View<WaterBody>())
+		{
+			existing.Add(entry.Entity);
+		}
+
+		for (var i = 0; i < existing.Count; i++)
+		{
+			scene.World.DestroyEntity(existing[i]);
+		}
+
+		AddWaterBodies(context, scene);
+		_sceneFactory.Save(scene);
+
+		return new UnityWaterImportReport(
+			scene.AssetId,
+			context.RiversImported,
+			context.LakesImported,
+			existing.Count,
+			context.Warnings);
+	}
+
+	/// <summary>
+	/// Rebuilds the scene's water surfaces as water bodies, rivers from their strips and lakes from their outlines, each
+	/// with a Water material converted from its Unity material.
+	/// </summary>
+	private void AddWaterBodies(ImportContext context, EditorScene scene)
+	{
+		var materials = new Dictionary<string, Guid>(StringComparer.Ordinal);
+		foreach (var surface in context.Export.WaterSurfaces)
+		{
+			if (UnityWaterConversion.IsWaterShader(surface.Shader) == false)
+			{
+				continue;
+			}
+
+			var plan = UnityWaterConversion.Describe(surface, out var reason);
+			if (plan is null)
+			{
+				context.Warnings.Add($"Water surface '{surface.Name}' was skipped: {reason}.");
+				continue;
+			}
+
+			var materialKey = surface.Material ?? surface.Name;
+			if (materials.TryGetValue(materialKey, out var materialId) == false)
+			{
+				var materialPlan = UnityWaterConversion.DescribeMaterial(
+					Path.GetFileNameWithoutExtension(materialKey),
+					surface.Shader,
+					surface.WaterMaterial);
+				materialId = _prefabImporter.ImportWaterMaterial(
+					context.Export,
+					context.Request.UnityProjectPath,
+					context.TargetFolder,
+					materialPlan,
+					context.Warnings);
+				materials.Add(materialKey, materialId);
+			}
+
+			var entity = scene.World.CreateEntity(plan.Name, plan.Origin, Quaternion.Identity, Vector3.One);
+			scene.World.AddComponent(entity, new WaterBody
+			{
+				Kind = plan.Kind,
+				Material = new AssetRef<Material> { NodeId = materialId },
+				Points = plan.Points
+			});
+
+			if (plan.Kind == WaterBodyKind.River)
+			{
+				context.RiversImported++;
+			}
+			else
+			{
+				context.LakesImported++;
+			}
+		}
+	}
+
 	private static void AddLights(ImportContext context, EditorScene scene)
 	{
 		foreach (var light in context.Export.Lights)
@@ -827,6 +951,8 @@ public sealed class UnitySceneImporter
 		public List<string> Warnings { get; } = [];
 		public int LayerCount { get; set; }
 		public int TreesImported { get; set; }
+		public int RiversImported { get; set; }
+		public int LakesImported { get; set; }
 		public float DiscardedLayerWeight { get; set; }
 	}
 }

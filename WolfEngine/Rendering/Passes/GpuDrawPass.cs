@@ -358,7 +358,7 @@ public sealed partial class GpuDrawPass
 			var emissiveFactorIntensity = Vector4.Zero;
 			var uvOffsetScale = new Vector4(0.0f, 0.0f, 1.0f, 1.0f);
 			var materialFlags = 0u;
-			var foliageMaterial = default(GpuFoliageMaterial);
+			var shadingBlock = default(GpuShadingModelBlock);
 			var windMode = 0u;
 			var windScales = 0u;
 			var bucketId = GpuDrawBucketId.Opaque;
@@ -520,7 +520,7 @@ public sealed partial class GpuDrawPass
 				emissiveFactorIntensity = new Vector4(material.EmissiveFactor, material.EmissiveIntensity);
 				uvOffsetScale = material.UvOffsetScale;
 				materialFlags = GpuMaterialFlags.FromMaterial(material);
-				foliageMaterial = GpuFoliageMaterial.FromMaterial(material);
+				shadingBlock = GpuShadingModelBlock.FromMaterial(material);
 				windMode = GpuMaterialWind.PackMode(material);
 				windScales = GpuMaterialWind.PackScales(material);
 			}
@@ -575,7 +575,7 @@ public sealed partial class GpuDrawPass
 					emissiveHandle,
 					samplerHandle,
 					materialFlags,
-					foliageMaterial,
+					shadingBlock,
 					windMode,
 					windScales));
 

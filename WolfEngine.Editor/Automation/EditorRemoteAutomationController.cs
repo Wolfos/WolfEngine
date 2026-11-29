@@ -944,6 +944,36 @@ public sealed partial class EditorRemoteAutomationController
 				_renderFrameCoordinator.CompletedSequence);
 		}, cancellationToken);
 
+	/// <summary>
+	/// Adds a Unity export's water to a saved scene through <see cref="UnitySceneImporter.ImportWater"/>, then opens it.
+	/// </summary>
+	public Task<UnityWaterImportResult> ImportUnityWaterAsync(
+		string exportFolder,
+		string unityProjectPath,
+		string targetFolder,
+		string scenePath,
+		CancellationToken cancellationToken) =>
+		EnqueueAsync(async () =>
+		{
+			if (_playSession.State != EditorPlayState.Edit)
+			{
+				throw new InvalidOperationException("Stop Play mode before importing water.");
+			}
+
+			var scene = ResolveSceneAsset(scenePath);
+			var report = _unitySceneImporter.ImportWater(new UnityWaterImportRequest(
+				exportFolder,
+				targetFolder,
+				scene.Id,
+				unityProjectPath));
+			await _commandService.LoadSceneForAutomationAsync(report.SceneId, cancellationToken).ConfigureAwait(false);
+
+			return new UnityWaterImportResult(
+				report,
+				_editorFrameCoordinator.CompletedSequence,
+				_renderFrameCoordinator.CompletedSequence);
+		}, cancellationToken);
+
 	public Task<SceneLoadResult> LoadSceneAsync(string scenePath, CancellationToken cancellationToken) =>
 		EnqueueAsync(async () =>
 		{

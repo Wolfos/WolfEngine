@@ -55,6 +55,7 @@ internal sealed class RenderGraphPassSet
 		TemporalHistoryStorePass = new(shaderSource, bindlessResourceRegistry);
 		Fsr3Pass = new(shaderSource, bindlessResourceRegistry);
 		TransparentForwardPass = new(shaderSource, bindlessResourceRegistry, drawRecords, gpuDrawResources);
+		WaterPass = new(shaderSource, bindlessResourceRegistry);
 		BloomPass = new(shaderSource, bindlessResourceRegistry);
 		ColorPyramidPass = new(shaderSource, bindlessResourceRegistry);
 		TonemappingPass = new(shaderSource, bindlessResourceRegistry);
@@ -101,6 +102,7 @@ internal sealed class RenderGraphPassSet
 	public TemporalHistoryStorePass TemporalHistoryStorePass { get; }
 	public Fsr3Pass Fsr3Pass { get; }
 	public TransparentForwardPass TransparentForwardPass { get; }
+	public WaterPass WaterPass { get; }
 	public BloomPass BloomPass { get; }
 	public ColorPyramidPass ColorPyramidPass { get; }
 	public TonemappingPass TonemappingPass { get; }

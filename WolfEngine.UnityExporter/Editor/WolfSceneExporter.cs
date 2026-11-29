@@ -107,6 +107,14 @@ namespace WolfEngine.UnityExporter
 
 			json.EndArray();
 
+			json.BeginArray("waterSurfaces");
+			foreach (var water in collector.WaterSurfaces)
+			{
+				WriteWaterSurface(json, water);
+			}
+
+			json.EndArray();
+
 			json.BeginArray("lights");
 			foreach (var light in collector.Lights)
 			{
@@ -151,7 +159,8 @@ namespace WolfEngine.UnityExporter
 
 			return $"{collector.Terrains.Count} terrains, {treeCount} trees, {collector.PrefabInstances.Count} prefab instances, " +
 			       $"{prefabs.MeshCount} meshes, {prefabs.MaterialCount} materials, {prefabs.Warnings.Count} warnings, " +
-			       $"{collector.MeshObjects.Count} mesh objects, {collector.Lights.Count} lights, {collector.Cameras.Count} cameras, " +
+			       $"{collector.MeshObjects.Count} mesh objects, {collector.WaterSurfaces.Count} water surfaces, " +
+			       $"{collector.Lights.Count} lights, {collector.Cameras.Count} cameras, " +
 			       $"{collector.InactiveObjectCount} inactive objects skipped, written to {outputFolder}";
 		}
 
@@ -372,6 +381,94 @@ namespace WolfEngine.UnityExporter
 			json.EndObject();
 		}
 
+		/// <summary>
+		/// A water surface's mesh in world space, with the UVs and colours water tools such as R.A.M. store their flow and
+		/// foam in. A water tool generates these meshes from splines and outlines it keeps in its own components, which
+		/// a package without the tool's scripts does not have, so the surface is all there is to rebuild the body from.
+		/// </summary>
+		private static void WriteWaterSurface(ExportJsonWriter json, MeshRenderer renderer)
+		{
+			var mesh = renderer.GetComponent<MeshFilter>().sharedMesh;
+			var material = renderer.sharedMaterial;
+			var transform = renderer.transform;
+			var vertices = mesh.vertices;
+			var uv0 = new List<Vector2>();
+			var uv3 = new List<Vector2>();
+			var colors = mesh.colors;
+			mesh.GetUVs(0, uv0);
+			mesh.GetUVs(3, uv3);
+
+			var positions = new float[vertices.Length * 3];
+			for (var i = 0; i < vertices.Length; i++)
+			{
+				var world = transform.TransformPoint(vertices[i]);
+				positions[(i * 3) + 0] = world.x;
+				positions[(i * 3) + 1] = world.y;
+				positions[(i * 3) + 2] = world.z;
+			}
+
+			json.BeginObject();
+			json.Write("name", renderer.name);
+			json.Write("material", material != null ? AssetDatabase.GetAssetPath(material) : null);
+			json.Write("shader", material != null && material.shader != null ? material.shader.name : null);
+			json.Write("rendererEnabled", renderer.enabled);
+			WriteTransform(json, transform);
+			json.WriteFloatArray("positions", positions);
+			json.WriteFloatArray("uv0", Flatten(uv0));
+			json.WriteFloatArray("uv3", Flatten(uv3));
+			json.WriteFloatArray("colors", colors.SelectMany(color => new[] { color.r, color.g, color.b, color.a }).ToArray());
+			json.WriteInts("indices", mesh.triangles);
+			if (material != null)
+			{
+				WriteWaterMaterial(json, material);
+			}
+
+			json.EndObject();
+		}
+
+		/// <summary>The water material properties the importer reads, those the material has. Colours are linear.</summary>
+		private static void WriteWaterMaterial(ExportJsonWriter json, Material material)
+		{
+			json.BeginObject("waterMaterial");
+			foreach (var name in new[] { "_ShalowColor", "_DeepColor", "_FoamColor" })
+			{
+				if (material.HasProperty(name))
+				{
+					json.Write(name, material.GetColor(name).linear);
+				}
+			}
+
+			foreach (var name in new[] { "_WaterSmoothness", "_WaterNormalScale", "_FoamDepth", "_WaterDepth" })
+			{
+				if (material.HasProperty(name))
+				{
+					json.Write(name, material.GetFloat(name));
+				}
+			}
+
+			foreach (var name in new[] { "_WaterNormal", "_SlowWaterNormal", "_Foam", "_DetailAlbedo" })
+			{
+				if (material.HasProperty(name) && material.GetTexture(name) is Texture texture)
+				{
+					WriteAssetReference(json, name, texture);
+				}
+			}
+
+			json.EndObject();
+		}
+
+		private static float[] Flatten(List<Vector2> values)
+		{
+			var result = new float[values.Count * 2];
+			for (var i = 0; i < values.Count; i++)
+			{
+				result[(i * 2) + 0] = values[i].x;
+				result[(i * 2) + 1] = values[i].y;
+			}
+
+			return result;
+		}
+
 		private static void WriteLight(ExportJsonWriter json, Light light)
 		{
 			json.BeginObject();
@@ -442,6 +539,7 @@ namespace WolfEngine.UnityExporter
 			public readonly List<Terrain> Terrains = new List<Terrain>();
 			public readonly List<PrefabPlacement> PrefabInstances = new List<PrefabPlacement>();
 			public readonly List<MeshRenderer> MeshObjects = new List<MeshRenderer>();
+			public readonly List<MeshRenderer> WaterSurfaces = new List<MeshRenderer>();
 			public readonly List<Light> Lights = new List<Light>();
 			public readonly List<Camera> Cameras = new List<Camera>();
 			public int InactiveObjectCount;
@@ -486,11 +584,45 @@ namespace WolfEngine.UnityExporter
 
 				if (PrefabUtility.IsPartOfPrefabInstance(gameObject) == false &&
 				    gameObject.TryGetComponent<MeshRenderer>(out var renderer) &&
-				    renderer.enabled &&
-				    gameObject.TryGetComponent<MeshFilter>(out _))
+				    gameObject.TryGetComponent<MeshFilter>(out var filter))
 				{
-					MeshObjects.Add(renderer);
+					if (IsWaterSurface(renderer))
+					{
+						// A water tool may split a surface into parts under the object holding all of it, with only
+						// the parts enabled. The whole surface is exported once, from the outermost object.
+						if (HasWaterAncestor(gameObject.transform) == false && filter.sharedMesh != null && filter.sharedMesh.isReadable)
+						{
+							WaterSurfaces.Add(renderer);
+						}
+					}
+					else if (renderer.enabled)
+					{
+						MeshObjects.Add(renderer);
+					}
 				}
+			}
+
+			/// <summary>A renderer drawn with a water shader, by the shader's name.</summary>
+			private static bool IsWaterSurface(MeshRenderer renderer)
+			{
+				var material = renderer.sharedMaterial;
+
+				return material != null &&
+				       material.shader != null &&
+				       material.shader.name.IndexOf("/Water/", StringComparison.OrdinalIgnoreCase) >= 0;
+			}
+
+			private static bool HasWaterAncestor(Transform transform)
+			{
+				for (var parent = transform.parent; parent != null; parent = parent.parent)
+				{
+					if (parent.TryGetComponent<MeshRenderer>(out var renderer) && IsWaterSurface(renderer))
+					{
+						return true;
+					}
+				}
+
+				return false;
 			}
 
 			private static PrefabPlacement CreatePlacement(GameObject root)

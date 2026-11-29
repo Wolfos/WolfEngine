@@ -13,7 +13,13 @@ public enum GpuDrawBucketId
 {
 	Opaque = 0,
 	AlphaBlend = 1,
-	AlphaTest = 2
+	AlphaTest = 2,
+
+	/// <summary>
+	/// Water surfaces, drawn in the transparent pass with the water shader. A material reaches it through
+	/// <see cref="Material.Water"/>, not its alpha mode; see docs/water.md.
+	/// </summary>
+	Water = 3
 }
 
 public readonly struct GBufferDrawBucketDefinition
@@ -200,7 +206,14 @@ public static class GBufferDrawBuckets
 			"AlphaTest",
 			"WOLF_ALPHA_CLIP",
 			DrawPassParticipation.GBuffer | DrawPassParticipation.ShadowCaster,
-			AlphaMode.AlphaTest));
+			AlphaMode.AlphaTest),
+		new GBufferDrawBucketDefinition(
+			GpuDrawBucketId.Water,
+			executionIndex: 3,
+			"ForwardTransparent.ExecuteWater",
+			"Water",
+			"WOLF_WATER",
+			DrawPassParticipation.ForwardTransparent));
 
 	public static GBufferDrawBucketRegistry Registry => _registry;
 	public static ReadOnlySpan<GBufferDrawBucketDefinition> Definitions => _registry.Definitions;

@@ -43,14 +43,14 @@ float HashFoliagePosition(float3 worldPosition)
 /// the instance's world position. White when the material is not foliage or has no tint variation.
 float3 EvaluateFoliageTint(GpuMaterialData material, float3 instanceWorldPosition)
 {
-    float variation = saturate(material.foliageParams.z);
+    float variation = saturate(material.shadingParams.z);
     if (IsMaterialFoliage(material) == false || variation <= 0.0f)
     {
         return float3(1.0f, 1.0f, 1.0f);
     }
 
-    float3 healthy = UnpackFoliageTint(material.foliageHealthyTint).rgb;
-    float3 dry = UnpackFoliageTint(material.foliageDryTint).rgb;
+    float3 healthy = UnpackFoliageTint(material.shadingWord0).rgb;
+    float3 dry = UnpackFoliageTint(material.shadingWord1).rgb;
     float3 tint = lerp(healthy, dry, HashFoliagePosition(instanceWorldPosition));
     return lerp(float3(1.0f, 1.0f, 1.0f), tint, variation);
 }
@@ -66,7 +66,7 @@ float3 ApplyFoliageNormalMode(GpuMaterialData material, float3 normal, float3 of
     }
 
     uint mode = GetFoliageNormalMode(material);
-    float blend = saturate(material.foliageParams.y);
+    float blend = saturate(material.shadingParams.y);
     float3 target = normal;
     if (mode == GPU_MATERIAL_FOLIAGE_NORMAL_SPHERICAL)
     {
@@ -94,7 +94,7 @@ float EncodeGBufferShadingModel(GpuMaterialData material)
         return 1.0f;
     }
 
-    return GBUFFER_FOLIAGE_NORMAL_ALPHA_BASE + saturate(material.foliageParams.x);
+    return GBUFFER_FOLIAGE_NORMAL_ALPHA_BASE + saturate(material.shadingParams.x);
 }
 
 /// Decodes the normal target's alpha; returns whether the pixel is foliage and, if so, its translucency.

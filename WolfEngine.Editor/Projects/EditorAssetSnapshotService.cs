@@ -161,6 +161,7 @@ public sealed class EditorAssetSnapshotService : IEditorAssetSnapshotService
 		runtimeMaterial.AlphaCutoff = materialAsset.AlphaCutoff;
 		runtimeMaterial.DoubleSided = materialAsset.RendersDoubleSided();
 		runtimeMaterial.Foliage = materialAsset.GetFoliageShading();
+		runtimeMaterial.Water = materialAsset.GetWaterShading();
 		runtimeMaterial.Wind = materialAsset.Wind;
 		_renderGraph.RefreshMaterialResources(runtimeMaterial);
 	}

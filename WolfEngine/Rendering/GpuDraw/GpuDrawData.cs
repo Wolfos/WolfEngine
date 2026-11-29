@@ -135,6 +135,9 @@ public static class GpuMaterialFlags
 	public const int FoliageNormalModeShift = 2;
 	public const uint FoliageNormalModeMask = 0x3u;
 
+	/// <summary>The material uses the water shading model; <see cref="GpuWaterMaterial"/> holds its parameters.</summary>
+	public const uint Water = 1u << 4;
+
 	public static uint FromMaterial(Material material)
 	{
 		var flags = 0u;
@@ -149,31 +152,57 @@ public static class GpuMaterialFlags
 			flags |= ((uint)foliage.NormalMode & FoliageNormalModeMask) << FoliageNormalModeShift;
 		}
 
+		if (material.Water is not null)
+		{
+			flags |= Water;
+		}
+
 		return flags;
 	}
 }
 
 /// <summary>
-/// A foliage material's parameters as the material table stores them. All zero for any other material.
+/// The parameters of a material's shading model, in the material table's shading words. Each model reads them its own
+/// way: <see cref="GpuFoliageMaterial"/> and <see cref="GpuWaterMaterial"/>. All zero for the standard surface model.
 /// </summary>
-public readonly struct GpuFoliageMaterial
+public readonly struct GpuShadingModelBlock
 {
-	public GpuFoliageMaterial(Vector4 parameters, uint healthyTint, uint dryTint)
+	public GpuShadingModelBlock(uint word0, uint word1, Vector4 parameters)
 	{
+		Word0 = word0;
+		Word1 = word1;
 		Parameters = parameters;
-		HealthyTint = healthyTint;
-		DryTint = dryTint;
 	}
 
-	/// <summary>Translucency, normal blend, tint variation, and zero.</summary>
+	public uint Word0 { get; }
+
+	public uint Word1 { get; }
+
 	public Vector4 Parameters { get; }
 
-	/// <summary>The healthy tint as RGBA8 unorm, red in the low byte.</summary>
-	public uint HealthyTint { get; }
+	public static GpuShadingModelBlock FromMaterial(Material material)
+	{
+		if (material.Foliage is not null)
+		{
+			return GpuFoliageMaterial.FromMaterial(material);
+		}
 
-	public uint DryTint { get; }
+		if (material.Water is not null)
+		{
+			return GpuWaterMaterial.FromMaterial(material);
+		}
 
-	public static GpuFoliageMaterial FromMaterial(Material material)
+		return default;
+	}
+}
+
+/// <summary>
+/// A foliage material's shading block: the healthy and dry tints as RGBA8 unorm, red in the low byte, and translucency,
+/// normal blend, tint variation and zero. Mirrors foliage_shading.slang.
+/// </summary>
+public static class GpuFoliageMaterial
+{
+	public static GpuShadingModelBlock FromMaterial(Material material)
 	{
 		if (material.Foliage is not { } foliage)
 		{
@@ -186,10 +215,10 @@ public readonly struct GpuFoliageMaterial
 			foliage.TintVariation,
 			0.0f);
 
-		return new GpuFoliageMaterial(
-			parameters,
+		return new GpuShadingModelBlock(
 			PackUnorm4x8(foliage.HealthyTint),
-			PackUnorm4x8(foliage.DryTint));
+			PackUnorm4x8(foliage.DryTint),
+			parameters);
 	}
 
 	public static uint PackUnorm4x8(ColorRGBA color)
@@ -205,6 +234,42 @@ public readonly struct GpuFoliageMaterial
 		var clamped = float.IsFinite(value) ? Math.Clamp(value, 0.0f, 1.0f) : 0.0f;
 
 		return (uint)MathF.Round(clamped * 255.0f);
+	}
+}
+
+/// <summary>
+/// A water material's shading block: absorption red and green as two halves, absorption blue and foam amount as two
+/// halves, and normal tiling, refraction strength, shore fade distance and flow normal strength. Mirrors
+/// water_surface.slang.
+/// </summary>
+public static class GpuWaterMaterial
+{
+	public static GpuShadingModelBlock FromMaterial(Material material)
+	{
+		if (material.Water is not { } water)
+		{
+			return default;
+		}
+
+		var absorption = Vector3.Max(water.AbsorptionPerMeter, Vector3.Zero);
+		var parameters = new Vector4(
+			Math.Max(0.01f, water.NormalTilingMeters),
+			Math.Max(0.0f, water.RefractionStrength),
+			Math.Max(0.001f, water.ShoreFadeMeters),
+			Math.Max(0.0f, water.FlowNormalStrength));
+
+		return new GpuShadingModelBlock(
+			PackHalf2(absorption.X, absorption.Y),
+			PackHalf2(absorption.Z, Math.Max(0.0f, water.FoamAmount)),
+			parameters);
+	}
+
+	private static uint PackHalf2(float low, float high)
+	{
+		var lowBits = BitConverter.HalfToUInt16Bits((Half)low);
+		var highBits = BitConverter.HalfToUInt16Bits((Half)high);
+
+		return lowBits | ((uint)highBits << 16);
 	}
 }
 
@@ -243,7 +308,7 @@ public readonly struct GpuMaterialData
 		uint emissiveHandle,
 		uint samplerHandle,
 		uint materialFlags = 0u,
-		GpuFoliageMaterial foliage = default,
+		GpuShadingModelBlock shading = default,
 		uint windMode = 0u,
 		uint windScales = 0u)
 	{
@@ -257,9 +322,9 @@ public readonly struct GpuMaterialData
 		EmissiveHandle = emissiveHandle;
 		SamplerHandle = samplerHandle;
 		MaterialFlags = materialFlags;
-		FoliageHealthyTint = foliage.HealthyTint;
-		FoliageDryTint = foliage.DryTint;
-		FoliageParameters = foliage.Parameters;
+		ShadingWord0 = shading.Word0;
+		ShadingWord1 = shading.Word1;
+		ShadingParameters = shading.Parameters;
 		WindMode = windMode;
 		WindScales = windScales;
 	}
@@ -277,10 +342,10 @@ public readonly struct GpuMaterialData
 	/// <summary>Bits from <see cref="GpuMaterialFlags"/>.</summary>
 	public readonly uint MaterialFlags;
 
-	/// <summary>See <see cref="GpuFoliageMaterial"/>; zero for a material that is not foliage.</summary>
-	public readonly uint FoliageHealthyTint;
-	public readonly uint FoliageDryTint;
-	public readonly Vector4 FoliageParameters;
+	/// <summary>See <see cref="GpuShadingModelBlock"/>; zero for the standard surface model.</summary>
+	public readonly uint ShadingWord0;
+	public readonly uint ShadingWord1;
+	public readonly Vector4 ShadingParameters;
 
 	/// <summary>A <see cref="WindMode"/> value; see <see cref="GpuMaterialWind"/>.</summary>
 	public readonly uint WindMode;
@@ -606,7 +671,7 @@ public readonly struct GpuDrawMaterialUpdateData
 		uint emissiveHandle,
 		uint samplerHandle,
 		uint materialFlags,
-		GpuFoliageMaterial foliage = default,
+		GpuShadingModelBlock shading = default,
 		uint windMode = 0u,
 		uint windScales = 0u)
 	{
@@ -624,9 +689,9 @@ public readonly struct GpuDrawMaterialUpdateData
 		EmissiveHandle = emissiveHandle;
 		SamplerHandle = samplerHandle;
 		MaterialFlags = materialFlags;
-		FoliageHealthyTint = foliage.HealthyTint;
-		FoliageDryTint = foliage.DryTint;
-		FoliageParameters = foliage.Parameters;
+		ShadingWord0 = shading.Word0;
+		ShadingWord1 = shading.Word1;
+		ShadingParameters = shading.Parameters;
 		WindMode = windMode;
 		WindScales = windScales;
 	}
@@ -647,9 +712,9 @@ public readonly struct GpuDrawMaterialUpdateData
 
 	/// <summary>Bits from <see cref="GpuMaterialFlags"/>.</summary>
 	public readonly uint MaterialFlags;
-	public readonly uint FoliageHealthyTint;
-	public readonly uint FoliageDryTint;
-	public readonly Vector4 FoliageParameters;
+	public readonly uint ShadingWord0;
+	public readonly uint ShadingWord1;
+	public readonly Vector4 ShadingParameters;
 
 	/// <summary>A <see cref="WindMode"/> value; see <see cref="GpuMaterialWind"/>.</summary>
 	public readonly uint WindMode;

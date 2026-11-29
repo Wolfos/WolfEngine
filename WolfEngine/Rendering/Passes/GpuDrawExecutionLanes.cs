@@ -263,7 +263,25 @@ public static class GpuDrawExecutionLanes
 	            DrawPassParticipation.GBuffer | DrawPassParticipation.ShadowCaster, isSkinned: true),
 			new GpuDrawExecutionLaneDefinition(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.DoubleSided,
 	            12, "GBuffer.ExecuteSkinnedMeshAlphaTestDoubleSided", "SkinnedMeshAlphaTestDoubleSided", "WOLF_ALPHA_CLIP",
-	            DrawPassParticipation.GBuffer | DrawPassParticipation.ShadowCaster, isSkinned: true)
+	            DrawPassParticipation.GBuffer | DrawPassParticipation.ShadowCaster, isSkinned: true),
+			new GpuDrawExecutionLaneDefinition(
+				GpuDrawKind.Mesh,
+				GpuDrawBucketId.Water,
+				GpuDrawSidedness.SingleSided,
+				executionIndex: 13,
+				"ForwardTransparent.ExecuteMeshWater",
+				"MeshWater",
+				"WOLF_WATER",
+				DrawPassParticipation.ForwardTransparent),
+			new GpuDrawExecutionLaneDefinition(
+				GpuDrawKind.Mesh,
+				GpuDrawBucketId.Water,
+				GpuDrawSidedness.DoubleSided,
+				executionIndex: 14,
+				"ForwardTransparent.ExecuteMeshWaterDoubleSided",
+				"MeshWaterDoubleSided",
+				"WOLF_WATER",
+				DrawPassParticipation.ForwardTransparent)
 		];
 		// Preserve existing indices and append a mirrored counterpart for every lane.
 		var mirrored = normal.Select(lane => new GpuDrawExecutionLaneDefinition(

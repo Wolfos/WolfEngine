@@ -49,6 +49,8 @@ static const uint LOD_PARAMS_LEVEL_MASK = 0x7u;
 // Bits of GpuMaterialData.materialFlags. Mirrors GpuMaterialFlags in GpuDrawData.cs.
 static const uint GPU_MATERIAL_FLAG_DOUBLE_SIDED = 1u << 0;
 static const uint GPU_MATERIAL_FLAG_FOLIAGE = 1u << 1;
+// Bits 2 and 3 hold the foliage normal mode; see foliage_shading.slang.
+static const uint GPU_MATERIAL_FLAG_WATER = 1u << 4;
 static const uint GPU_MATERIAL_FOLIAGE_NORMAL_MODE_SHIFT = 2u;
 static const uint GPU_MATERIAL_FOLIAGE_NORMAL_MODE_MASK = 0x3u;
 // Mirrors FoliageNormalMode.
@@ -70,10 +72,11 @@ struct GpuMaterialData
     uint emissiveHandle;
     uint samplerHandle;
     uint materialFlags;
-    // Foliage only, zero otherwise: RGBA8 unorm tints, and (translucency, normal blend, tint variation, 0).
-    uint foliageHealthyTint;
-    uint foliageDryTint;
-    float4 foliageParams;
+    // The shading model's parameters, zero for the standard surface model. Foliage: RGBA8 unorm healthy and dry tints,
+    // and (translucency, normal blend, tint variation, 0); see foliage_shading.slang. Water: see water_surface.slang.
+    uint shadingWord0;
+    uint shadingWord1;
+    float4 shadingParams;
     // WIND_MODE_ in wind.slang; zero for no wind.
     uint windMode;
     // Strength scale and flutter scale, as two halves.
@@ -272,9 +275,9 @@ struct GpuDrawMaterialUpdateData
     uint32_t emissiveHandle;
     uint32_t samplerHandle;
     uint32_t materialFlags;
-    uint32_t foliageHealthyTint;
-    uint32_t foliageDryTint;
-    float4 foliageParams;
+    uint32_t shadingWord0;
+    uint32_t shadingWord1;
+    float4 shadingParams;
     uint32_t windMode;
     uint32_t windScales;
     uint32_t windPad0;

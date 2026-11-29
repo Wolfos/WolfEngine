@@ -19,7 +19,13 @@ public enum MaterialPropertyKind
 	FoliageNormalBlend,
 	FoliageTintVariation,
 	FoliageHealthyTint,
-	FoliageDryTint
+	FoliageDryTint,
+	WaterAbsorption,
+	WaterFoamAmount,
+	WaterNormalTiling,
+	WaterRefractionStrength,
+	WaterShoreFade,
+	WaterFlowNormalStrength
 }
 
 public sealed class MaterialPropertyDefinition
@@ -114,6 +120,23 @@ public sealed class MaterialTypeRegistry : IMaterialTypeRegistry
 		new() { Kind = MaterialPropertyKind.EmissiveTexture, DisplayName = "Emissive" }
 	];
 
+	// Water's colour is the light it scatters back, its albedo the foam and its normal the ripples. It is always
+	// two-sided and never metallic or emissive.
+	private static readonly IReadOnlyList<MaterialPropertyDefinition> WaterProperties =
+	[
+		new() { Kind = MaterialPropertyKind.BaseColor, DisplayName = "Scatter Color" },
+		new() { Kind = MaterialPropertyKind.RoughnessFactor, DisplayName = "Roughness" },
+		new() { Kind = MaterialPropertyKind.NormalScale, DisplayName = "Normal Strength" },
+		new() { Kind = MaterialPropertyKind.WaterAbsorption, DisplayName = "Absorption Per Meter" },
+		new() { Kind = MaterialPropertyKind.WaterFoamAmount, DisplayName = "Foam Amount" },
+		new() { Kind = MaterialPropertyKind.WaterNormalTiling, DisplayName = "Normal Tiling" },
+		new() { Kind = MaterialPropertyKind.WaterRefractionStrength, DisplayName = "Refraction Strength" },
+		new() { Kind = MaterialPropertyKind.WaterShoreFade, DisplayName = "Shore Fade" },
+		new() { Kind = MaterialPropertyKind.WaterFlowNormalStrength, DisplayName = "Flow Normal Strength" },
+		new() { Kind = MaterialPropertyKind.AlbedoTexture, DisplayName = "Foam" },
+		new() { Kind = MaterialPropertyKind.NormalTexture, DisplayName = "Normal" }
+	];
+
 	private readonly IReadOnlyList<MaterialTypeDescriptor> _descriptors =
 	[
 		new()
@@ -147,6 +170,14 @@ public sealed class MaterialTypeRegistry : IMaterialTypeRegistry
 			ShaderPath = "gbuffer.slang",
 			RuntimeAlphaMode = AlphaMode.AlphaTest,
 			Properties = FoliageProperties
+		},
+		new()
+		{
+			Type = MaterialAssetType.Water,
+			DisplayName = "Water",
+			ShaderPath = "transparent_forward.slang",
+			RuntimeAlphaMode = AlphaMode.AlphaBlend,
+			Properties = WaterProperties
 		}
 	];
 

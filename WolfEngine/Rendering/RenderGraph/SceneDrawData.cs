@@ -104,6 +104,12 @@ public sealed class SceneDrawData
 	/// <summary>The wind the view rendered with last frame, for motion vectors; equal to <see cref="Wind"/> after a reset.</summary>
 	public WindFrameState PreviousWind { get; init; } = WindFrameState.Calm;
 
+	/// <summary>The frame's water, or null when its worlds have none. See docs/water.md.</summary>
+	public WaterFrame? Water { get; init; }
+
+	/// <summary>The clock water animates by, in seconds. It is the wind's, so both move together.</summary>
+	public float WaterTimeSeconds { get; init; }
+
 	public IReadOnlyList<LightPacket> Lights { get; }
 
 	public IReadOnlyList<DecalProjectorPacket> Decals { get; }

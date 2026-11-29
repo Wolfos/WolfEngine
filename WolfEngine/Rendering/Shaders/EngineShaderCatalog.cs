@@ -53,6 +53,7 @@ public static class EngineShaderPrograms
 	public static readonly ShaderProgramId FoliageCull = Id("foliage-cull");
 	public static readonly ShaderProgramId FoliageDetailGenerate = Id("foliage-detail-generate");
 	public static readonly ShaderProgramId TransparentForward = Id("transparent-forward");
+	public static readonly ShaderProgramId WaterScreen = Id("water-screen");
 	public static readonly ShaderProgramId ShadowMap = Id("shadow-map");
 	public static readonly ShaderProgramId AmbientOcclusionVbao = Id("ao-vbao");
 	public static readonly ShaderProgramId AmbientOcclusionRayTraced = Id("ao-rtao");
@@ -146,6 +147,7 @@ public sealed class EngineShaderCatalog
 			D(EngineShaderPrograms.FoliageCull, "GpuDraw/foliage_cull.compute.slang"),
 			D(EngineShaderPrograms.FoliageDetailGenerate, "GpuDraw/foliage_detail_generate.compute.slang"),
 			D(EngineShaderPrograms.TransparentForward, "Geometry/transparent_forward.slang"),
+			D(EngineShaderPrograms.WaterScreen, "Water/water_screen.compute.slang"),
 			D(EngineShaderPrograms.ShadowMap, "Geometry/shadow_map.slang"),
 			D(EngineShaderPrograms.AmbientOcclusionVbao, "AmbientOcclusion/ao_vbao.compute.slang"),
 			D(EngineShaderPrograms.AmbientOcclusionRayTraced, "AmbientOcclusion/ao_rtao.compute.slang"),
@@ -243,6 +245,7 @@ public sealed class EngineShaderCatalog
 			var legal = define == "WOLF_GBUFFER_SKINNED" && request.ProgramId == EngineShaderPrograms.GBuffer ||
                             define == "WOLF_ALPHA_CLIP" && SupportsAlphaClip(request.ProgramId) ||
 			            define == "WOLF_GPU_DRAW_DIAGNOSTICS" && request.ProgramId == EngineShaderPrograms.GpuDrawCull ||
+			            define == "WOLF_WATER" && request.ProgramId == EngineShaderPrograms.TransparentForward ||
 			            define == DdgiUtilities.GetVisibilityIntegrateDefine(DdgiUtilities.HalfVisibilityTileInteriorSize) &&
 			            request.ProgramId == EngineShaderPrograms.DdgiIntegrate ||
 			            request.ProgramId == EngineShaderPrograms.ShadowMap &&
@@ -293,6 +296,8 @@ public sealed class EngineShaderCatalog
 				}
 				if (SupportsAlphaClip(descriptor.Id))
 					requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_ALPHA_CLIP"));
+				if (descriptor.Id == EngineShaderPrograms.TransparentForward)
+					requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_WATER"));
                 if (descriptor.Id == EngineShaderPrograms.GBuffer)
                 {
                     requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_GBUFFER_SKINNED"));
@@ -387,6 +392,7 @@ public sealed class EngineShaderCatalog
 		if (id == EngineShaderPrograms.GpuDrawCompact) return ["CSCompact"];
 		if (id == EngineShaderPrograms.FoliageCull) return ["CSCullFoliage"];
 		if (id == EngineShaderPrograms.FoliageDetailGenerate) return ["CSGenerateDetail"];
+		if (id == EngineShaderPrograms.WaterScreen) return ["CSCopyRefraction", "CSUnderwater"];
 		if (id == EngineShaderPrograms.AmbientOcclusionVbao) return ["AmbientOcclusionVisibilityBitmaskCS"];
 		if (id == EngineShaderPrograms.AmbientOcclusionRayTraced) return ["AmbientOcclusionRayTracedCS"];
 		if (id == EngineShaderPrograms.ReflectionsScreenSpace) return ["ReflectionsScreenSpaceCS"];

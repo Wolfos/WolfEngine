@@ -473,7 +473,9 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 					: 0.0f,
 				SunLightAttenuation = SunLightAttenuation.ForSky(snapshot.Config.Sky, cameraPosition.Y),
 				Wind = wind,
-				PreviousWind = _view.HasPreviousWind ? _view.PreviousWind : wind
+				PreviousWind = _view.HasPreviousWind ? _view.PreviousWind : wind,
+				Water = snapshot.Water,
+				WaterTimeSeconds = GetWindTimeSeconds()
 			};
 
 			_view.PreviousWind = wind;
@@ -1154,6 +1156,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 				viewSnapshot.SkyHdri);
 			_frameBuilder.SetViewRenderFeatures(viewSnapshot.RenderFeatureFrames);
 			_frameBuilder.SetViewVfx(viewSnapshot.VfxFrame);
+			_frameBuilder.SetViewWater(viewSnapshot.Water, viewCameraPosition);
 		}
 
 		// Every view is set up before anything is recorded: the shared draw update records first and

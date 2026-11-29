@@ -249,6 +249,7 @@ public sealed class TransparentForwardPass
 		environmentWriter.SetUInt("fogSliceCount", (uint)config.FogSliceCount);
 		environmentWriter.SetFloat("fogMaxDistance", config.FogMaxDistance);
 		config.Clouds.Write(environmentWriter);
+		WriteWater(environmentWriter, context, sceneData);
 
 		var lightingWriter = _environmentShader.Writer("LightingParams");
 		lightingWriter.Clear();
@@ -460,6 +461,36 @@ public sealed class TransparentForwardPass
 			pipeline,
 			SharedDrawGraphicsBufferBindings.FromTransparentReflection(reflection),
 			reflection);
+	}
+
+	/// <summary>
+	/// The water lane's inputs: the view's water map window and the scene copies taken before transparents. Without
+	/// water the lane has no draws, and the window reads as empty.
+	/// </summary>
+	private void WriteWater(ShaderPropertyWriter writer, RenderGraphContext context, SceneDrawData sceneData)
+	{
+		var water = context.ViewState.Water;
+		writer.SetFloat("waterTimeSeconds", sceneData.WaterTimeSeconds);
+		if (water.Active == false)
+		{
+			writer.SetUInt("waterMap.enabled", 0u);
+			writer.SetUInt("waterSceneValid", 0u);
+			writer.SetUInt("waterSceneColorHandle", _bindlessRegistry.ErrorTextureHandle.Value);
+			writer.SetUInt("waterSceneDepthHandle", _bindlessRegistry.ErrorTextureHandle.Value);
+			return;
+		}
+
+		writer.SetVector4("waterMap.originTexelSize", water.WindowParams);
+		writer.SetUInt("waterMap.heightHandle", _bindlessRegistry.GetTextureHandle(context.GetTexture(water.HeightHandle)).Value);
+		writer.SetUInt("waterMap.surfaceHandle", _bindlessRegistry.GetTextureHandle(context.GetTexture(water.SurfaceHandle)).Value);
+		writer.SetUInt("waterMap.enabled", 1u);
+		writer.SetUInt("waterSceneValid", 1u);
+		writer.SetUInt(
+			"waterSceneColorHandle",
+			_bindlessRegistry.GetTextureHandle(context.GetTexture(water.RefractionColor)).Value);
+		writer.SetUInt(
+			"waterSceneDepthHandle",
+			_bindlessRegistry.GetTextureHandle(context.GetTexture(water.RefractionDepth)).Value);
 	}
 
 	private static ShaderProgramId GetShaderPath(GpuDrawKind drawKind) => drawKind switch

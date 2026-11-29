@@ -108,6 +108,7 @@ public class RenderPipeline : IRenderPipeline
 	private readonly TerrainRuntimeCache _terrainRuntimeCache = new();
 	private readonly FoliageRuntimeCache _foliageRuntimeCache = new();
 	private readonly FoliageDrawGather _foliageDrawGather = new();
+	private readonly WaterRuntimeCache _waterRuntimeCache = new();
 	private readonly TerrainDetailRuntimeCache _terrainDetailRuntimeCache = new();
 	private readonly DebugPrimitiveMeshFactory _debugPrimitiveMeshFactory = new();
 	private readonly Dictionary<GpuDrawDatabase, List<World>> _renderWorldsByDatabase = new();
@@ -369,6 +370,7 @@ public class RenderPipeline : IRenderPipeline
 			using (FrameProfiler.Instance.Measure("Begin Sync"))
 			{
 				gpuDrawDatabase.BeginSync(reconcilePersistentMeshes);
+				_waterRuntimeCache.BeginSync();
 			}
 
 			for (var i = 0; i < (worlds?.Count ?? 0); i++)
@@ -596,6 +598,11 @@ public class RenderPipeline : IRenderPipeline
 					}
 				}
 
+				using (FrameProfiler.Instance.Measure("Gather water"))
+				{
+					_waterRuntimeCache.Gather(_renderGraph, world, gpuDrawDatabase);
+				}
+
 				using (FrameProfiler.Instance.Measure("Gather lights"))
 				{
 					foreach (var entry in world.View<WorldTransform, Light>())
@@ -650,6 +657,7 @@ public class RenderPipeline : IRenderPipeline
 			}
 
 			_foliageDrawGather.EndSync(gpuDrawDatabase);
+			snapshot.SetWater(_waterRuntimeCache.EndSync(worlds));
 			gpuDrawDatabase.EndSync();
 	}
 

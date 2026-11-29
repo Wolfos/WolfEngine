@@ -106,6 +106,11 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 			return DrawFloatArray(context.Label, value as float[]);
 		}
 
+		if (IsStructArray(valueType))
+		{
+			return DrawStructArray(context, value as Array);
+		}
+
 		if (valueType == typeof(string))
 		{
 			var stringValue = (string?)value ?? string.Empty;
@@ -687,6 +692,139 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		}
 
 		return new PropertyDrawerResult(true, changed, next);
+	}
+
+	/// <summary>An array of structs with fields to edit, such as a water body's points.</summary>
+	private static bool IsStructArray(Type valueType)
+	{
+		if (valueType.IsSZArray == false)
+		{
+			return false;
+		}
+
+		var elementType = valueType.GetElementType()!;
+
+		return elementType.IsValueType &&
+		       elementType.IsPrimitive == false &&
+		       elementType.IsEnum == false &&
+		       GetStructElementFields(elementType).Length > 0;
+	}
+
+	private static FieldInfo[] GetStructElementFields(Type elementType)
+	{
+		return elementType
+			.GetFields(BindingFlags.Instance | BindingFlags.Public)
+			.Where(field => field.IsInitOnly == false &&
+			                Attribute.IsDefined(field, typeof(NotSerializedAttribute)) == false &&
+			                Attribute.IsDefined(field, typeof(HideFromEditorAttribute)) == false)
+			.OrderBy(field => field.MetadataToken)
+			.ToArray();
+	}
+
+	/// <summary>
+	/// A collapsible list with a collapsible entry per element, whose fields draw as any field does. Add appends a copy of
+	/// the last element, so a path grows from where it ends. Any change returns a new array, so undo keeps the old one.
+	/// </summary>
+	private PropertyDrawerResult DrawStructArray(PropertyDrawerContext context, Array? value)
+	{
+		var elementType = context.ValueType.GetElementType()!;
+		var fields = GetStructElementFields(elementType);
+		var current = value ?? Array.CreateInstance(elementType, 0);
+		Array? next = null;
+
+		ImGui.PushID(context.Label);
+		try
+		{
+			if (ImGui.TreeNode($"{context.Label} ({current.Length})") == false)
+			{
+				return new PropertyDrawerResult(true, false, current);
+			}
+
+			try
+			{
+				if (ImGui.SmallButton("Add"))
+				{
+					next = Array.CreateInstance(elementType, current.Length + 1);
+					Array.Copy(current, next, current.Length);
+					next.SetValue(
+						current.Length > 0 ? current.GetValue(current.Length - 1) : DataAssetArrayEditing.CreateElement(elementType),
+						current.Length);
+				}
+
+				var removeIndex = -1;
+				for (var i = 0; i < current.Length && next is null; i++)
+				{
+					ImGui.PushID(i);
+					try
+					{
+						var open = ImGui.TreeNode($"[{i}]");
+						ImGui.SameLine();
+						if (ImGui.SmallButton("Remove"))
+						{
+							removeIndex = i;
+						}
+
+						if (open == false)
+						{
+							continue;
+						}
+
+						try
+						{
+							var element = current.GetValue(i)!;
+							var elementChanged = false;
+							for (var f = 0; f < fields.Length; f++)
+							{
+								var field = fields[f];
+								var result = Draw(new PropertyDrawerContext(
+									field.Name,
+									field.FieldType,
+									field.GetValue(element),
+									context.Scene,
+									context.OwnerEntity,
+									field));
+								if (result.Handled && result.Changed)
+								{
+									field.SetValue(element, result.Value);
+									elementChanged = true;
+								}
+							}
+
+							if (elementChanged)
+							{
+								next = (Array)current.Clone();
+								next.SetValue(element, i);
+							}
+						}
+						finally
+						{
+							ImGui.TreePop();
+						}
+					}
+					finally
+					{
+						ImGui.PopID();
+					}
+				}
+
+				if (next is null && removeIndex >= 0)
+				{
+					next = DataAssetArrayEditing.RemoveElement(current, removeIndex);
+				}
+			}
+			finally
+			{
+				ImGui.TreePop();
+			}
+		}
+		finally
+		{
+			ImGui.PopID();
+		}
+
+		return next is null
+			? new PropertyDrawerResult(true, false, current)
+			: new PropertyDrawerResult(true, true, next);
 	}
 
 	private static bool TryGetRuntimeAssetDescriptor(Type runtimeType, out RuntimeAssetAttribute descriptor)

@@ -224,7 +224,9 @@ public sealed class RuntimeAssetStore : IRuntimeAssetStore, IAssetInstanceRegist
 			descriptor.RuntimeAlphaMode,
 			asset.AlphaCutoff,
 			doubleSided: asset.RendersDoubleSided(),
-			foliage: asset.GetFoliageShading());
+			foliage: asset.GetFoliageShading(),
+			wind: asset.Wind,
+			water: asset.GetWaterShading());
 	}
 
 	public object? GetInstance(Guid assetId, Type expectedType) => Load(assetId, expectedType);

@@ -122,6 +122,23 @@ namespace WolfEngine.UnityExporter
 			_builder.Append(']');
 		}
 
+		public void WriteFloatArray(string name, IReadOnlyList<float> values)
+		{
+			WriteName(name);
+			_builder.Append('[');
+			for (var i = 0; i < values.Count; i++)
+			{
+				if (i > 0)
+				{
+					_builder.Append(", ");
+				}
+
+				WriteFloat(values[i]);
+			}
+
+			_builder.Append(']');
+		}
+
 		public void WriteStrings(string name, IReadOnlyList<string> values)
 		{
 			WriteName(name);

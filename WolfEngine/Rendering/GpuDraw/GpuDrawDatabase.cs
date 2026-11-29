@@ -147,6 +147,19 @@ public sealed class GpuDrawDatabase
 		RemoveRecord(new DrawRecordKey(worldId, entity, subdrawId));
 	}
 
+	/// <summary>
+	/// Draws one chunk of a water body's surface for this sync. Untouched next sync, it is released. Water chunks are
+	/// told apart on the entity by their index, after the entity's own mesh draw.
+	/// </summary>
+	internal void TouchWaterChunk(Entity entity, int chunkIndex, Mesh mesh, Material material, in Matrix4x4 worldTransform)
+	{
+		ArgumentOutOfRangeException.ThrowIfNegative(chunkIndex);
+		ArgumentNullException.ThrowIfNull(mesh);
+		ArgumentNullException.ThrowIfNull(material);
+
+		TouchMesh(entity, mesh, material, worldTransform, persistent: false, default, GpuDrawRole.Draw, chunkIndex + 1);
+	}
+
 	/// <summary>The world scope that draws touched now belong to.</summary>
 	internal int CurrentWorldId => _currentWorldId;
 

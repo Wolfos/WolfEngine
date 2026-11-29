@@ -335,6 +335,57 @@ public sealed class UnityPrefabImporter
 		return nodeId;
 	}
 
+	/// <summary>
+	/// Writes a Water material for a Unity water material, with its normal map and foam texture, and returns its node id.
+	/// A material already at that path is kept as it is, so importing again does not undo tuning done since.
+	/// </summary>
+	public Guid ImportWaterMaterial(
+		UnitySceneExport export,
+		string unityProjectPath,
+		string targetFolder,
+		UnityWaterMaterialPlan plan,
+		ICollection<string> warnings)
+	{
+		ArgumentNullException.ThrowIfNull(export);
+		ArgumentNullException.ThrowIfNull(plan);
+		ArgumentNullException.ThrowIfNull(warnings);
+
+		var session = new Session(export, unityProjectPath, ProjectPathUtility.NormalizeAssetsFolderPath(targetFolder), warnings);
+		var fileName = SanitizeFileName(plan.Name);
+		var relativePath = $"{session.TargetFolder}/Materials/{fileName}{MaterialAsset.FileExtension}";
+		var absolutePath = _projectService.GetAbsolutePath(relativePath);
+		var metaPath = AssetFileExtensions.GetMetaPath(absolutePath);
+		if (File.Exists(absolutePath) && File.Exists(metaPath))
+		{
+			var existing = _metadataStore.Load(metaPath).SubAssets.FirstOrDefault(entry => entry.Type == AssetType.Material);
+			if (existing is not null && existing.NodeId != Guid.Empty)
+			{
+				return existing.NodeId;
+			}
+		}
+
+		var material = _materialAssetStore.CreateDefault(MaterialAssetType.Water);
+		material.BaseColor = new ColorRGBA(plan.ScatterColor.X, plan.ScatterColor.Y, plan.ScatterColor.Z, 1.0f);
+		material.NormalScale = plan.NormalScale;
+		material.MetallicFactor = 0.0f;
+		material.RoughnessFactor = plan.Roughness;
+		material.Water = plan.Water;
+		material.Textures.Normal = WriteTexture(session, plan.NormalPath, "Normal", TextureSemantic.Normal, image => image);
+		material.Textures.Albedo = WriteTexture(session, plan.FoamPath, "Foam", TextureSemantic.BaseColor, image => image);
+
+		Directory.CreateDirectory(Path.GetDirectoryName(absolutePath)!);
+		var nodeId = Guid.NewGuid();
+		_materialAssetStore.SaveAsset(absolutePath, material);
+		_metadataStore.Save(metaPath, CreateMaterialMetadata(fileName, nodeId));
+		_projectService.RefreshAssetSource(relativePath);
+		if (plan.Approximations.Count > 0)
+		{
+			warnings.Add($"Water material '{plan.Name}': {string.Join("; ", plan.Approximations)}.");
+		}
+
+		return nodeId;
+	}
+
 	/// <summary>Unity mask maps hold metallic, occlusion, a detail mask and smoothness; ORM holds occlusion, roughness and metallic.</summary>
 	private static RgbaImage CreateOrm(RgbaImage mask, UnityMaskConversion conversion)
 	{

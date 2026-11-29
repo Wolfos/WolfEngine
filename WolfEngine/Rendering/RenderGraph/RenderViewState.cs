@@ -195,6 +195,9 @@ internal sealed class RenderViewState
 
 	/// <summary>The wind this view last rendered with, which motion vectors evaluate previous positions in.</summary>
 	public WindFrameState PreviousWind = WindFrameState.Calm;
+
+	/// <summary>The view's water map window and this frame's water copies; see docs/water.md.</summary>
+	public readonly WaterViewState Water = new();
 	public bool HasPreviousWind;
 	public bool SceneDataPreviousTaaEnabled;
 	public AntiAliasingMode SceneDataPreviousAntiAliasingMode;
@@ -305,6 +308,7 @@ internal sealed class RenderViewState
 	/// </param>
 	public void ReleaseAll(IGfxDevice? device)
 	{
+		Water.Release(device);
 		ReleaseTemporalHistoryResources();
 		ReleaseFogHistoryResources();
 		ReleaseCloudHistoryResources();

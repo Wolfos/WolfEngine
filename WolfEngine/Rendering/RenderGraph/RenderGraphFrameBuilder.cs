@@ -212,6 +212,7 @@ internal sealed class RenderGraphFrameBuilder
 	private readonly ColorPyramidPass _colorPyramidPass;
 	private readonly TonemappingPass _tonemappingPass;
 	private readonly CasSharpenPass _casSharpenPass;
+	private readonly WaterPass _waterPass;
 	private readonly CopyToFinalPass _copyToFinalPass;
 	private readonly MotionVectorDebugPass _motionVectorDebugPass;
 	private readonly ShadowMapPass _shadowMapPass;
@@ -316,6 +317,7 @@ internal sealed class RenderGraphFrameBuilder
 		_colorPyramidPass = passSet.ColorPyramidPass;
 		_tonemappingPass = passSet.TonemappingPass;
 		_casSharpenPass = passSet.CasSharpenPass;
+		_waterPass = passSet.WaterPass;
 		_copyToFinalPass = passSet.CopyToFinalPass;
 		_motionVectorDebugPass = passSet.MotionVectorDebugPass;
 		_shadowMapPass = passSet.ShadowMapPass;
@@ -1193,6 +1195,37 @@ internal sealed class RenderGraphFrameBuilder
 
 	internal void SetViewVfx(VfxWorldFrame? frame) => _view.VfxFrame = frame;
 
+	/// <summary>
+	/// Sets up the bound view's water for this frame: moves and refills its water map window if needed, and creates the
+	/// scene copies the water lane reads. A view that draws no scene, or a frame without water, runs no water passes.
+	/// </summary>
+	internal void SetViewWater(WaterFrame? water, Vector3 cameraPosition)
+	{
+		var viewWater = _view.Water;
+		viewWater.BeginFrame(
+			_renderer.GetGfxDevice(),
+			_view.FrameResources.SceneEnabled && _view.FrameResources.LightingBuffer.IsValid ? water : null,
+			cameraPosition);
+		if (viewWater.Active == false)
+		{
+			return;
+		}
+
+		viewWater.HeightHandle = _resources.ImportTexture(
+			viewWater.HeightTexture!,
+			takeOwnership: false,
+			initialState: viewWater.HeightState);
+		viewWater.SurfaceHandle = _resources.ImportTexture(
+			viewWater.SurfaceTexture!,
+			takeOwnership: false,
+			initialState: viewWater.SurfaceState);
+
+		var lighting = _resources.GetTextureDescriptor(_view.FrameResources.LightingBuffer);
+		var size = new Int2(lighting.Width, lighting.Height);
+		viewWater.RefractionColor = _resources.CreateTransientTexture(WaterPass.CreateRefractionColorDescriptor(size));
+		viewWater.RefractionDepth = _resources.CreateTransientTexture(WaterPass.CreateRefractionDepthDescriptor(size));
+	}
+
 	/// <summary>Once per frame, after execution and before the resource registry ends the frame.</summary>
 	internal void CompleteRenderFeatures() => _renderFeatureHost.CompleteFrame();
 
@@ -1420,6 +1453,11 @@ internal sealed class RenderGraphFrameBuilder
 		}
 		_deferredLightingPass.AddNodes(graph, _view.FrameResources, _sharedResources);
 
+		if (_view.Water.Active)
+		{
+			_waterPass.AddBeforeTransparentNodes(graph, _view.FrameResources, _view.Water);
+		}
+
 		var transparentForwardBuilder = graph.AddPass("Transparent Forward", PassKind.Graphics)
 			.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.DepthWrite)
 			.ReadTexture(_view.FrameResources.ShadowMapDepth0, ResourceState.ShaderResource)
@@ -1441,6 +1479,15 @@ internal sealed class RenderGraphFrameBuilder
 			transparentForwardBuilder.ReadTexture(_view.FrameResources.FogIntegrated, ResourceState.ShaderResource);
 		}
 			
+		if (_view.Water.Active)
+		{
+			transparentForwardBuilder
+				.ReadTexture(_view.Water.RefractionColor, ResourceState.ShaderResource)
+				.ReadTexture(_view.Water.RefractionDepth, ResourceState.ShaderResource)
+				.ReadTexture(_view.Water.HeightHandle, ResourceState.ShaderResource)
+				.ReadTexture(_view.Water.SurfaceHandle, ResourceState.ShaderResource);
+		}
+
 		transparentForwardBuilder.ReadSkyLighting(_view.FrameResources, _sharedResources);
 		transparentForwardBuilder.ReadCloudShadow(_view.FrameResources);
 		transparentForwardBuilder.SetExecute(_transparentForwardExecute);
@@ -1448,6 +1495,11 @@ internal sealed class RenderGraphFrameBuilder
 		if (VfxPass.HasWork(_view.VfxFrame))
 		{
 			_vfxPass.AddNodes(graph, _view.FrameResources);
+		}
+
+		if (_view.Water.Active)
+		{
+			_waterPass.AddUnderwaterNodes(graph, _view.FrameResources, _view.Water);
 		}
 
 		_renderFeatureHost.Record(
@@ -2412,6 +2464,12 @@ internal sealed class RenderGraphFrameBuilder
 		{
 			_view.Fsr3FrameInfoState = _resources.GetResourceState(_view.FrameResources.Fsr3.FrameInfo);
 			_view.Fsr3FrameIndex++;
+		}
+
+		if (_view.Water.Active)
+		{
+			_view.Water.HeightState = _resources.GetResourceState(_view.Water.HeightHandle);
+			_view.Water.SurfaceState = _resources.GetResourceState(_view.Water.SurfaceHandle);
 		}
 
 		if (_view.DdgiHistory.IsImported)

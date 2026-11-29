@@ -24,6 +24,7 @@ public sealed class Material
     private float _alphaCutoff;
     private bool _doubleSided;
 	private FoliageShading? _foliage;
+	private WaterShading? _water;
 	private MaterialWind _wind = new();
     private IMaterialResources? _resources;
     private int _contentRevision = 1;
@@ -142,6 +143,16 @@ public sealed class Material
 	{
 		get => _foliage;
 		set => SetField(ref _foliage, value);
+	}
+
+	/// <summary>
+	/// The water shading model, or null for any other. A water material draws in the transparent pass's water lane,
+	/// which refracts the scene behind it; see docs/water.md.
+	/// </summary>
+	public WaterShading? Water
+	{
+		get => _water;
+		set => SetField(ref _water, value);
 	}
 
 	/// <summary>How the material's vertices move in the scene's wind, in every pass that rasterises it.</summary>

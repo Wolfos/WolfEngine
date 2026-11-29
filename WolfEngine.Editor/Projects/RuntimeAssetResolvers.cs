@@ -84,7 +84,8 @@ public sealed class MaterialRuntimeAssetResolver : IMaterialRuntimeAssetResolver
 			uvOffsetScale: properties.UvOffsetScale,
 			doubleSided: materialAsset.RendersDoubleSided(),
 			foliage: materialAsset.GetFoliageShading(),
-			wind: materialAsset.Wind);
+			wind: materialAsset.Wind,
+			water: materialAsset.GetWaterShading());
 	}
 
 	private static Texture? ResolveTexture(AssetRef<Texture> reference)

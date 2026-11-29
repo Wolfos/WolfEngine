@@ -99,12 +99,18 @@ Beside it, per terrain:
   - Intensity is multiplied by a request setting (default 2.5), since the two engines' units differ.
 - **Camera:** the main camera becomes a camera entity, which drives the view in Play mode.
 
+- **Water:**
+  - Water tools such as R.A.M. keep their splines in their own components, which a package without the tool lacks. The exporter writes each surface drawn with a `/Water/` shader as world-space mesh data instead.
+  - Rivers are rebuilt from the surface's rows and lakes from their outlines, as water bodies with Water materials. See `water.md`.
+  - The Forest demo has 4 rivers, two of them with waterfalls, and 8 lakes and swamps. Its other R.A.M. splines are roads, which are not imported: their meshes live inside the scene file and have no mesh asset.
+
 ## Not built yet
 
 - Particle systems, wind zones and other non-mesh components.
 - Material layers beyond the first, the dry colour variation, and texture tiling.
 - Instance overrides other than transforms.
-- Re-importing into an existing scene. Each import writes a new scene and new assets.
+- Re-importing into an existing scene, except water (`import_unity_water`). Each import writes a new scene and new assets.
+- Meshes stored inside the Unity scene rather than as assets, such as R.A.M.'s roads.
 - Terrain holes.
 - Detail placement that does not follow the layers. That needs override paint (see `foliage.md`), which has no importer yet.
 - Grass billboard detail prototypes.

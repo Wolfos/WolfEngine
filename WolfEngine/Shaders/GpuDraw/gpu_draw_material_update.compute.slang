@@ -52,9 +52,9 @@ void CSUpdateMaterial(uint3 dispatchThreadId : SV_DispatchThreadID)
     materialData.emissiveHandle = update.emissiveHandle;
     materialData.samplerHandle = update.samplerHandle;
     materialData.materialFlags = update.materialFlags;
-    materialData.foliageHealthyTint = update.foliageHealthyTint;
-    materialData.foliageDryTint = update.foliageDryTint;
-    materialData.foliageParams = update.foliageParams;
+    materialData.shadingWord0 = update.shadingWord0;
+    materialData.shadingWord1 = update.shadingWord1;
+    materialData.shadingParams = update.shadingParams;
     materialData.windMode = update.windMode;
     materialData.windScales = update.windScales;
     g_MaterialTable[materialIndex] = materialData;

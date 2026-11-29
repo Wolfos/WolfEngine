@@ -249,6 +249,11 @@ public sealed class MaterialAssetEditor
 		{
 			DrawFoliageEditor(asset, materialAsset.Foliage);
 		}
+
+		if (HasProperty(propertyDefinitions, MaterialPropertyKind.WaterAbsorption))
+		{
+			DrawWaterEditor(asset, materialAsset.Water);
+		}
 		DrawWindEditor(asset, materialAsset);
 
 		ImGui.Separator();
@@ -288,6 +293,7 @@ public sealed class MaterialAssetEditor
 		              material.AlphaCutoff != asset.AlphaCutoff ||
 		              material.DoubleSided != asset.RendersDoubleSided() ||
 		              material.Foliage != asset.GetFoliageShading() ||
+		              material.Water != asset.GetWaterShading() ||
 		              material.Wind != asset.Wind;
 		material.Color = properties.BaseColor;
 		material.UvOffsetScale = properties.UvOffsetScale;
@@ -304,6 +310,7 @@ public sealed class MaterialAssetEditor
 		material.AlphaCutoff = asset.AlphaCutoff;
 		material.DoubleSided = asset.RendersDoubleSided();
 		material.Foliage = asset.GetFoliageShading();
+		material.Water = asset.GetWaterShading();
 		material.Wind = asset.Wind;
 		if (changed) _renderGraph.EnsureMaterialResources(material);
 		return material;
@@ -443,6 +450,51 @@ public sealed class MaterialAssetEditor
 			foliage.DryTint = new ColorRGBA(dry.X, dry.Y, dry.Z, 1.0f);
 			_hasPendingChanges = true;
 		}
+	}
+
+	private void DrawWaterEditor(AssetDatabaseEntry asset, WaterMaterialSettings water)
+	{
+		ImGui.Separator();
+		ImGui.TextUnformatted("Water");
+
+		var absorption = water.AbsorptionPerMeter;
+		if (EditorUIUtility.InputVector3("Absorption Per Meter", ref absorption))
+		{
+			BeginPendingChange(asset);
+			water.AbsorptionPerMeter = Vector3.Max(absorption, Vector3.Zero);
+			_hasPendingChanges = true;
+		}
+
+		DrawFloatEditor("Foam Amount", water.FoamAmount, value =>
+		{
+			BeginPendingChange(asset);
+			water.FoamAmount = Math.Max(0.0f, value);
+			_hasPendingChanges = true;
+		});
+		DrawFloatEditor("Normal Tiling", water.NormalTilingMeters, value =>
+		{
+			BeginPendingChange(asset);
+			water.NormalTilingMeters = Math.Max(0.01f, value);
+			_hasPendingChanges = true;
+		});
+		DrawFloatEditor("Refraction Strength", water.RefractionStrength, value =>
+		{
+			BeginPendingChange(asset);
+			water.RefractionStrength = Math.Clamp(value, 0.0f, 0.25f);
+			_hasPendingChanges = true;
+		});
+		DrawFloatEditor("Shore Fade", water.ShoreFadeMeters, value =>
+		{
+			BeginPendingChange(asset);
+			water.ShoreFadeMeters = Math.Max(0.001f, value);
+			_hasPendingChanges = true;
+		});
+		DrawFloatEditor("Flow Normal Strength", water.FlowNormalStrength, value =>
+		{
+			BeginPendingChange(asset);
+			water.FlowNormalStrength = Math.Clamp(value, 0.0f, 1.0f);
+			_hasPendingChanges = true;
+		});
 	}
 
 	private void DrawEmissiveFactorEditor(AssetDatabaseEntry asset, MaterialSurfaceProperties properties)

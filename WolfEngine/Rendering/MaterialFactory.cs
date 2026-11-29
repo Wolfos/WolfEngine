@@ -23,7 +23,8 @@ public interface IMaterialFactory
 		Vector4? uvOffsetScale = null,
 		bool doubleSided = false,
 		FoliageShading? foliage = null,
-		MaterialWind? wind = null);
+		MaterialWind? wind = null,
+		WaterShading? water = null);
 }
 
 public class MaterialFactory : IMaterialFactory
@@ -54,7 +55,8 @@ public class MaterialFactory : IMaterialFactory
 		Vector4? uvOffsetScale = null,
 		bool doubleSided = false,
 		FoliageShading? foliage = null,
-		MaterialWind? wind = null)
+		MaterialWind? wind = null,
+		WaterShading? water = null)
 	{
 		if (string.IsNullOrWhiteSpace(shader))
 		{
@@ -78,6 +80,7 @@ public class MaterialFactory : IMaterialFactory
 			AlphaCutoff = alphaCutoff,
 			DoubleSided = doubleSided,
 			Foliage = foliage,
+			Water = water,
 			Wind = wind ?? new MaterialWind()
 		};
 		_renderGraph.EnsureMaterialResources(material);

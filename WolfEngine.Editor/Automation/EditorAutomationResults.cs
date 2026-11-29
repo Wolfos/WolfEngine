@@ -48,6 +48,11 @@ public sealed record UnitySceneImportResult(
 	long EditorFrameSequence,
 	long RenderFrameSequence);
 
+public sealed record UnityWaterImportResult(
+	UnityWaterImportReport Report,
+	long EditorFrameSequence,
+	long RenderFrameSequence);
+
 public sealed record SceneLoadResult(
 	string ScenePath,
 	Guid SceneAssetId,
