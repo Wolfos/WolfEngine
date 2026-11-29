@@ -229,49 +229,26 @@ float3 SampleSkyIrradiance(float3 normal)
         .SampleLevel(GetSampler(samplerHandle), DirToEnvUV(normal), 0.0f).rgb * IBL_EXPOSURE / PI;
 }
 
-/// Irradiance / PI arriving at a world position, from the probes inside the grid and the sky
-/// irradiance outside it, blended the same way deferred lighting blends them. The sky is only
-/// fetched where it contributes: most hits sit well inside the grid, where its weight is zero.
-float3 SampleIndirectIrradiance(DdgiSampleParams params, float3 worldPosition, float3 normal)
+/// At a hit, evaluate diffuse irradiance. A miss samples incoming radiance along the ray
+/// at the end of its range, with the probe bias facing back toward the ray origin.
+float3 SampleGatherIndirect(
+    DdgiSampleParams params, float3 worldPosition, float3 normal, float3 rayDirection, bool hit)
 {
     float gridInfluence = DdgiGridInfluence(params, worldPosition);
-    if (gridInfluence <= 0.0f)
+    float3 probeLighting = 0.0f.xxx;
+    if (gridInfluence > 0.0f)
     {
-        return SampleSkyIrradiance(normal);
+        DdgiProbeDebug debug;
+        DdgiShSample sample = SampleDdgiSh(params, worldPosition, normal, gridInfluence, 0u, debug);
+        probeLighting = hit ? EvaluateDdgiDiffuse(sample, normal) : EvaluateDdgiRadiance(sample, rayDirection);
+        if (gridInfluence >= 1.0f)
+        {
+            return probeLighting;
+        }
     }
 
-    DdgiProbeDebug debug;
-    DdgiShSample sample = SampleDdgiSh(params, worldPosition, normal, gridInfluence, 0u, debug);
-    float3 probeIrradiance = EvaluateDdgiDiffuse(sample, normal);
-    if (gridInfluence >= 1.0f)
-    {
-        return probeIrradiance;
-    }
-
-    return lerp(SampleSkyIrradiance(normal), probeIrradiance, gridInfluence);
-}
-
-/// Radiance travelling back along a ray that left the gather range without hitting anything. The
-/// end point is known to be open space, so the probes there are a safe stand-in for the rest of the
-/// path. The receiver normal faces back toward the ray origin, which keeps the probe view bias on
-/// the side the ray came from.
-float3 SampleUnoccludedRadiance(DdgiSampleParams params, float3 endPosition, float3 direction)
-{
-    float gridInfluence = DdgiGridInfluence(params, endPosition);
-    if (gridInfluence <= 0.0f)
-    {
-        return SampleSkyRadiance(direction);
-    }
-
-    DdgiProbeDebug debug;
-    DdgiShSample sample = SampleDdgiSh(params, endPosition, -direction, gridInfluence, 0u, debug);
-    float3 probeRadiance = EvaluateDdgiRadiance(sample, direction);
-    if (gridInfluence >= 1.0f)
-    {
-        return probeRadiance;
-    }
-
-    return lerp(SampleSkyRadiance(direction), probeRadiance, gridInfluence);
+    float3 skyLighting = hit ? SampleSkyIrradiance(normal) : SampleSkyRadiance(rayDirection);
+    return lerp(skyLighting, probeLighting, gridInfluence);
 }
 
 float TraceDirectionalVisibility(float3 worldPosition, float3 geometricNormal, float3 lightDirection)
@@ -284,10 +261,8 @@ float TraceDirectionalVisibility(float3 worldPosition, float3 geometricNormal, f
     return WolfTraceAnyAlphaTested(sceneTlas, ray, 0xFF, RtCreateAlphaTest(FinalGatherSceneTables())).hit ? 0.0f : 1.0f;
 }
 
-/// Outgoing diffuse radiance of a hit surface, lit the same way the DDGI probe rays light theirs:
-/// the primary directional light, shadowed by the cascades where they cover the hit and by a traced
-/// ray elsewhere, plus the probe irradiance at the hit.
-float3 ShadeHitSurface(DdgiSampleParams params, RtHitSurface surface)
+/// Direct irradiance / PI from the primary light, using a shadow ray where the cascades do not cover the hit.
+float3 SampleGatherDirect(RtHitSurface surface)
 {
     float3 direct = 0.0f.xxx;
     if (dot(directLightColorIntensity, directLightColorIntensity) > 1e-10f)
@@ -313,8 +288,7 @@ float3 ShadeHitSurface(DdgiSampleParams params, RtHitSurface surface)
         }
     }
 
-    float3 indirect = SampleIndirectIrradiance(params, surface.worldPosition, surface.worldNormal);
-    return surface.albedo * (direct + indirect) + surface.emissive;
+    return direct;
 }
 
 [numthreads(8, 8, 1)]
@@ -368,12 +342,14 @@ void DdgiFinalGatherCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     float tracePixelScale = float(size.x) / float(outputSize.x);
     float coneWidthAtOrigin = pixelFootprint * max(tracePixelScale, 1.0f);
 
-    DdgiSampleParams params = MakeDdgiSampleParams();
-    float3 radiance;
-    float hitDistance = maxRayDistance;
+    float hitDistance = hit.hit ? hit.distance : maxRayDistance;
+    float3 probePosition = ray.Origin + direction * hitDistance;
+    float3 probeNormal = -direction;
+    float3 albedo = 1.0f.xxx;
+    float3 emissive = 0.0f.xxx;
+    float3 direct = 0.0f.xxx;
     if (hit.hit)
     {
-        hitDistance = hit.distance;
         RtHitSurface surface;
         bool resolved = sidecarHitShadingAvailable != 0u && RtTryResolveHitSurface(
             FinalGatherSceneTables(),
@@ -389,8 +365,7 @@ void DdgiFinalGatherCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         {
             // Geometry without a resolvable material still blocks the ray. Treat it as a mid-grey
             // diffuser lit by the probes so it neither leaks nor punches a black hole.
-            float3 hitPosition = ray.Origin + direction * hit.distance;
-            radiance = 0.5f * SampleIndirectIrradiance(params, hitPosition, -direction);
+            albedo = 0.5f.xxx;
         }
         else if (dot(surface.worldGeometricNormal, direction) > 0.0f)
         {
@@ -398,20 +373,30 @@ void DdgiFinalGatherCS(uint3 dispatchThreadId : SV_DispatchThreadID)
             // left, which says nothing about the light there; take the probes' estimate for this point
             // instead. Further away, the ray reached the back of a closed mesh and nothing lit can be
             // seen from there. The probe trace makes the same call.
-            radiance = hit.distance < selfHitDistance
-                ? SampleIndirectIrradiance(params, worldPosition, normal)
-                : 0.0f.xxx;
+            if (hit.distance < selfHitDistance)
+            {
+                probePosition = worldPosition;
+                probeNormal = normal;
+            }
+            else
+            {
+                outputTexture[outputPixel] = float4(0.0f.xxx, hitDistance);
+                return;
+            }
         }
         else
         {
-            radiance = ShadeHitSurface(params, surface);
+            probePosition = surface.worldPosition;
+            probeNormal = surface.worldNormal;
+            albedo = surface.albedo;
+            emissive = surface.emissive;
+            direct = SampleGatherDirect(surface);
         }
     }
-    else
-    {
-        radiance = SampleUnoccludedRadiance(params, ray.Origin + direction * maxRayDistance, direction);
-    }
 
+    // Resolve all outcomes first so the shader emits one probe lookup for hits and misses.
+    float3 indirect = SampleGatherIndirect(MakeDdgiSampleParams(), probePosition, probeNormal, direction, hit.hit);
+    float3 radiance = albedo * (direct + indirect) + emissive;
     radiance = FinalGatherIsFinite(float4(radiance, 0.0f)) ? max(radiance, 0.0f.xxx) : 0.0f.xxx;
     if (fireflyClamp > 0.0f)
     {

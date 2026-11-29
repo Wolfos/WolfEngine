@@ -22,6 +22,7 @@ struct DdgiSampleParams
     float probeSpacing;
     uint3 probeCount;
     uint totalProbeCount;
+    // Each component is wrapped into [0, probeCount) by the scrolling probe grid.
     int3 storageOffset;
     uint atlasColumns;
     uint atlasRows;
@@ -130,6 +131,21 @@ uint DdgiPhysicalProbeIndex(DdgiSampleParams params, uint logicalProbeIndex)
     return DdgiPhysicalProbeIndexFromLayout(logicalProbeIndex, params.probeCount, params.storageOffset);
 }
 
+float2 DdgiProbeAtlasUvFromTile(
+    uint2 probeTile,
+    float3 direction,
+    uint interiorSize,
+    uint borderSize,
+    uint atlasColumns,
+    uint atlasRows)
+{
+    uint tileSize = interiorSize + borderSize * 2u;
+    float2 interiorUv = DdgiOctEncode(normalize(direction)) * 0.5f + 0.5f;
+    float2 atlasPixel = float2(probeTile * tileSize + borderSize) +
+        interiorUv * float(interiorSize - 1u) + 0.5f.xx;
+    return atlasPixel / float2(atlasColumns * tileSize, atlasRows * tileSize);
+}
+
 /// Octahedral atlas lookup for an already-resolved physical probe slot.
 float2 DdgiProbeAtlasUvFromLayout(
     uint physicalProbeIndex,
@@ -139,13 +155,9 @@ float2 DdgiProbeAtlasUvFromLayout(
     uint atlasColumns,
     uint atlasRows)
 {
-    uint tileSize = interiorSize + borderSize * 2u;
-    uint tileX = physicalProbeIndex % max(atlasColumns, 1u);
-    uint tileY = physicalProbeIndex / max(atlasColumns, 1u);
-    float2 interiorUv = DdgiOctEncode(normalize(direction)) * 0.5f + 0.5f;
-    float2 atlasPixel = float2(tileX * tileSize + borderSize, tileY * tileSize + borderSize) +
-        interiorUv * float(interiorSize - 1u) + 0.5f.xx;
-    return atlasPixel / float2(atlasColumns * tileSize, atlasRows * tileSize);
+    uint columns = max(atlasColumns, 1u);
+    uint2 probeTile = uint2(physicalProbeIndex % columns, physicalProbeIndex / columns);
+    return DdgiProbeAtlasUvFromTile(probeTile, direction, interiorSize, borderSize, atlasColumns, atlasRows);
 }
 
 float2 DdgiProbeAtlasUv(DdgiSampleParams params, uint logicalProbeIndex, float3 direction, uint interiorSize)
@@ -233,6 +245,8 @@ DdgiShSample SampleDdgiSh(
     float3 baseFloat = floor(sampleGrid);
     float3 fracPart = saturate(sampleGrid - baseFloat);
     int3 baseCoord = int3(baseFloat);
+    uint3 physicalBase = uint3(baseCoord) + uint3(params.storageOffset);
+    uint probeSliceStride = params.probeCount.x * params.probeCount.y;
     Texture2D<float4> irradianceL0Tex = GetTexture(params.irradianceL0Handle);
     Texture2D<float4> irradianceLyTex = GetTexture(params.irradianceLyHandle);
     Texture2D<float4> irradianceLzTex = GetTexture(params.irradianceLzHandle);
@@ -269,12 +283,13 @@ DdgiShSample SampleDdgiSh(
                     continue;
                 }
 
-                uint probeIndex = uint(coord.x) +
-                    uint(coord.y) * params.probeCount.x +
-                    uint(coord.z) * params.probeCount.x * params.probeCount.y;
                 float3 tri = lerp(1.0f.xxx - fracPart, fracPart, float3(x, y, z));
                 float trilinearWeight = tri.x * tri.y * tri.z;
-                uint physicalProbeIndex = DdgiPhysicalProbeIndex(params, probeIndex);
+                // The logical coordinates and storage offset are both in range, so each axis
+                // can wrap at most once.
+                uint3 physical = physicalBase + uint3(x, y, z);
+                physical = select(physical < params.probeCount, physical, physical - params.probeCount);
+                uint physicalProbeIndex = physical.x + physical.y * params.probeCount.x + physical.z * probeSliceStride;
                 uint2 probePixel = DdgiCoefficientPixel(params, physicalProbeIndex);
 
                 // Every fetch for this probe is issued before any of them is tested. They do not depend on
@@ -306,8 +321,8 @@ DdgiShSample SampleDdgiSh(
                 float wrappedNormal = saturate(dot(normal, -direction) * 0.5f + 0.5f);
                 float nWeight = wrappedNormal * wrappedNormal;
                 float weight = probeUsable ? trilinearWeight * nWeight : 0.0f;
-                float2 visibilityUv = DdgiProbeAtlasUvFromLayout(
-                    physicalProbeIndex,
+                float2 visibilityUv = DdgiProbeAtlasUvFromTile(
+                    probePixel,
                     direction,
                     params.visibilityTileInteriorSize,
                     params.tileBorderSize,
