@@ -448,6 +448,18 @@ float3 AccumulateLight(
     return (diffuse + specular) * lightColor * attenuation * NdotL * shadowFactor;
 }
 
+/// How much sunlight a thin foliage surface transmits from behind: the back face's diffuse term plus a
+/// forward-scattering lobe toward a viewer looking into the light. NdotL is taken against the front normal.
+float EvaluateDirectionalTransmittance(float NdotL, float3 viewDir, float3 L)
+{
+    float backNdotL = saturate(-NdotL);
+    float forwardScatter = pow(saturate(dot(viewDir, -L)), 8.0f);
+    // Thin leaves scatter light forward strongly; the lobe still needs light on the back face to exist.
+    return backNdotL + forwardScatter * saturate(backNdotL + 0.5f) * 2.0f;
+}
+
+/// Pass transmissionTranslucency > 0 for foliage to add the light transmitted through the leaf from
+/// behind, tinted by albedo and scaled by translucency.
 float3 EvaluateDirectionalLights(
     SurfaceLightingInput surface,
     float3 viewDir,
@@ -469,16 +481,23 @@ float3 EvaluateDirectionalLights(
     float shadowStrength,
     uint shadowsEnabled,
     float shadowMaxDistance,
-    bool skipBackFacingLights = false)
+    bool skipBackFacingLights = false,
+    float transmissionTranslucency = 0.0f)
 {
     float3 color = 0.0f.xxx;
+    float3 normal = normalize(surface.normal);
     [unroll]
     for (uint i = 0; i < directionalLightCount && i < MAX_DIRECTIONAL_LIGHTS; ++i)
     {
         DirectionalLightData light = directionalLights[i];
         float3 L = -normalize(light.directionAndType.xyz);
-        // The direct BRDF is zero for back-facing light, so these pixels need no cascade lookup.
-        if (skipBackFacingLights && dot(normalize(surface.normal), L) <= 0.0f)
+        float NdotL = dot(normal, L);
+        // The direct BRDF is zero for back-facing light, so it needs no cascade lookup there.
+        bool evaluateFront = skipBackFacingLights == false || NdotL > 0.0f;
+        float transmittance = transmissionTranslucency > 0.0f
+            ? EvaluateDirectionalTransmittance(NdotL, viewDir, L)
+            : 0.0f;
+        if (evaluateFront == false && transmittance <= 0.0f)
         {
             continue;
         }
@@ -491,9 +510,15 @@ float3 EvaluateDirectionalLights(
             if (shadowMaxDistance <= 0.0f || receiverDistanceSq <= maxShadowDistanceSq)
             {
                 float receiverDistance = sqrt(receiverDistanceSq);
+                // Look the shadow up from the side of the surface that faces the light. For the
+                // front-face BRDF that is the surface normal whenever the term is non-zero. For
+                // transmission through a thin leaf it keeps the leaf from shadowing its own
+                // transmitted light, while leaves between it and the sun still do. Because both terms
+                // want the same side, one lookup serves them both.
+                float3 shadowNormal = transmittance > 0.0f && NdotL < 0.0f ? -normal : surface.normal;
                 float pcf = ComputeCascadedDirectionalShadow(
                     surface.worldPos,
-                    surface.normal,
+                    shadowNormal,
                     L,
                     receiverDistance,
                     shadowViewProjection0,
@@ -512,91 +537,14 @@ float3 EvaluateDirectionalLights(
             }
         }
 
-        color += AccumulateLight(surface, viewDir, lightColor, L, 1.0f, shadow);
-    }
-
-    return color;
-}
-
-/// Sunlight transmitted through a thin foliage surface from behind: the back face's diffuse term plus a
-/// forward-scattering lobe toward a viewer looking into the light, tinted by albedo and scaled by translucency.
-/// The shadow is looked up from the light's side of the leaf (the flipped normal), so the leaf itself does not
-/// shadow its own transmission while leaves between it and the sun still do.
-float3 EvaluateDirectionalTransmission(
-    SurfaceLightingInput surface,
-    float3 viewDir,
-    float translucency,
-    uint directionalLightCount,
-    DirectionalLightData directionalLights[MAX_DIRECTIONAL_LIGHTS],
-    float4x4 shadowViewProjection0,
-    float4x4 shadowViewProjection1,
-    float4x4 shadowViewProjection2,
-    uint shadowMapHandle0,
-    uint shadowMapHandle1,
-    uint shadowMapHandle2,
-    uint shadowSamplerHandle,
-    float3 shadowSplits,
-    float shadowCascadeBlendDistance,
-    uint shadowLightIndex,
-    float2 shadowTexelSize,
-    float3 shadowDepthBiases,
-    float3 shadowNormalOffsets,
-    float shadowStrength,
-    uint shadowsEnabled,
-    float shadowMaxDistance)
-{
-    float3 color = 0.0f.xxx;
-    if (translucency <= 0.0f)
-    {
-        return color;
-    }
-
-    float3 backNormal = -normalize(surface.normal);
-    [unroll]
-    for (uint i = 0; i < directionalLightCount && i < MAX_DIRECTIONAL_LIGHTS; ++i)
-    {
-        DirectionalLightData light = directionalLights[i];
-        float3 L = -normalize(light.directionAndType.xyz);
-        float backNdotL = saturate(dot(backNormal, L));
-        float forwardScatter = pow(saturate(dot(viewDir, -L)), 8.0f);
-        // Thin leaves scatter light forward strongly; the lobe still needs light on the back face to exist.
-        float transmittance = backNdotL + forwardScatter * saturate(backNdotL + 0.5f) * 2.0f;
-        if (transmittance <= 0.0f)
+        if (evaluateFront)
         {
-            continue;
+            color += AccumulateLight(surface, viewDir, lightColor, L, 1.0f, shadow);
         }
-
-        float shadow = 1.0f;
-        if (shadowsEnabled != 0u && i == shadowLightIndex)
+        if (transmittance > 0.0f)
         {
-            float maxShadowDistanceSq = shadowMaxDistance * shadowMaxDistance;
-            float receiverDistanceSq = dot(surface.worldPos, surface.worldPos);
-            if (shadowMaxDistance <= 0.0f || receiverDistanceSq <= maxShadowDistanceSq)
-            {
-                float receiverDistance = sqrt(receiverDistanceSq);
-                float pcf = ComputeCascadedDirectionalShadow(
-                    surface.worldPos,
-                    backNormal,
-                    L,
-                    receiverDistance,
-                    shadowViewProjection0,
-                    shadowViewProjection1,
-                    shadowViewProjection2,
-                    shadowMapHandle0,
-                    shadowMapHandle1,
-                    shadowMapHandle2,
-                    shadowSamplerHandle,
-                    shadowSplits,
-                    shadowCascadeBlendDistance,
-                    shadowTexelSize,
-                    shadowDepthBiases,
-                    shadowNormalOffsets);
-                shadow = lerp(1.0f, pcf, saturate(shadowStrength));
-            }
+            color += surface.albedo * transmissionTranslucency * (1.0f - surface.metallic) * lightColor * transmittance * shadow / PI;
         }
-
-        float3 lightColor = light.colorIntensity.rgb * light.colorIntensity.a;
-        color += surface.albedo * translucency * (1.0f - surface.metallic) * lightColor * transmittance * shadow / PI;
     }
 
     return color;

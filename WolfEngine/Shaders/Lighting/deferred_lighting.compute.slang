@@ -283,32 +283,8 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         shadowTexelSizeBiasStrength.w,
         shadowsEnabled,
         shadowMaxDistance,
-        true);
-    if (isFoliage)
-    {
-        color += EvaluateDirectionalTransmission(
-            surface,
-            viewDir,
-            foliageTranslucency,
-            directionalLightCount,
-            shadedDirectionalLights,
-            shadowViewProjection0,
-            shadowViewProjection1,
-            shadowViewProjection2,
-            shadowMapHandle0,
-            shadowMapHandle1,
-            shadowMapHandle2,
-            shadowSamplerHandle,
-            shadowSplitsBlend.xyz,
-            shadowSplitsBlend.w,
-            shadowLightIndex,
-            shadowTexelSizeBiasStrength.xy,
-            shadowDepthBiases.xyz,
-            shadowNormalOffsets.xyz,
-            shadowTexelSizeBiasStrength.w,
-            shadowsEnabled,
-            shadowMaxDistance);
-    }
+        true,
+        isFoliage ? foliageTranslucency : 0.0f);
 
     uint clusterIndex = ComputeClusterIndex(dispatchThreadId.xy, uint2(framebufferSizeX, framebufferSizeY), max(viewPos.z, nearPlane), nearPlane, farPlane);
     ClusterHeader header = g_ClusterHeaders[clusterIndex];
