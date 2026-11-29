@@ -46,6 +46,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	private readonly Dictionary<RenderViewId, RenderGraphResourceHandle> _sceneColorHandles = new();
 	private readonly Dictionary<RenderViewId, SceneDrawData?> _sceneDataByView = new();
 	private readonly IUiFrameProvider _uiFrameProvider;
+	private readonly HeldUiFrame _uiFrame = new();
 	private readonly IGameplayUiFrameProvider _gameplayUiFrameProvider;
 	private GameplayUiRenderFrame _gameplayUiFrame = GameplayUiRenderFrame.Empty;
 	private readonly EditorViewportStateBus _viewportStateBus;
@@ -873,77 +874,68 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 
 		using (FrameProfiler.Instance.Measure("Build Frame"))
 		{
-			var uiFrame = UiFrameData.Empty;
-			try
+			_resourceRegistry.BeginFrame();
+			ReleasePasses();
+
+			// The window is cleared under the UI whenever no backbuffer view drew into it, so drawing no UI would
+			// present an empty window. Without a new UI frame the last one is drawn again.
+			var uiFrame = _uiFrame.Advance(_uiFrameProvider);
+
+			var frameBufferSize = _renderer.GetFrameBufferSize();
+			RenderGraphResourceHandle windowColor;
+			RenderGraphResourceHandle sceneCaptureColor;
+			bool sceneInWindow;
+			if (sceneFrame)
 			{
-				_resourceRegistry.BeginFrame();
-				ReleasePasses();
+				RenderScene(snapshot, primarySnapshot, primaryView, frameBufferSize);
+				windowColor = _frameBuilder.GetFinalColorHandle();
+				sceneCaptureColor = ResolveSceneCaptureHandle();
+				sceneInWindow = primaryView.Output == RenderViewOutput.Backbuffer &&
+				                primaryView.FrameResources.SceneEnabled;
+			}
+			else
+			{
+				_frameBuilder.KeepPersistentViewportOutputs();
+				windowColor = _resourceRegistry.ImportTexture(
+					_frameBuilder.WindowColorTarget.EnsureTarget(_renderer.GetGfxDevice(), frameBufferSize),
+					takeOwnership: false,
+					initialState: _frameBuilder.WindowColorTarget.CurrentState);
+				sceneCaptureColor = ResolveHeldSceneCaptureHandle();
+				sceneInWindow = false;
+			}
 
-				if (_uiFrameProvider.TryConsumeLatest(out var latestUi))
-				{
-					uiFrame = latestUi;
-				}
-
-				var frameBufferSize = _renderer.GetFrameBufferSize();
-				RenderGraphResourceHandle windowColor;
-				RenderGraphResourceHandle sceneCaptureColor;
-				bool sceneInWindow;
-				if (sceneFrame)
-				{
-					RenderScene(snapshot, primarySnapshot, primaryView, frameBufferSize);
-					windowColor = _frameBuilder.GetFinalColorHandle();
-					sceneCaptureColor = ResolveSceneCaptureHandle();
-					sceneInWindow = primaryView.Output == RenderViewOutput.Backbuffer &&
-					                primaryView.FrameResources.SceneEnabled;
-				}
-				else
-				{
-					_frameBuilder.KeepPersistentViewportOutputs();
-					windowColor = _resourceRegistry.ImportTexture(
-						_frameBuilder.WindowColorTarget.EnsureTarget(_renderer.GetGfxDevice(), frameBufferSize),
-						takeOwnership: false,
-						initialState: _frameBuilder.WindowColorTarget.CurrentState);
-					sceneCaptureColor = ResolveHeldSceneCaptureHandle();
-					sceneInWindow = false;
-				}
-
-				SelectView(RenderViewId.Primary);
-				using (FrameProfiler.Instance.Measure("UI"))
-				{
-					_frameBuilder.ResolveUiViewportTextures(uiFrame);
-					_uiCompositor.Compose(
-						_renderer.GetGfxDevice(),
-						uiFrame,
-						_resourceRegistry.GetTexture(windowColor),
-						clearTarget: sceneInWindow == false,
-						_gpuFrameCapture);
-				}
-
-				// The splash fades out over the game's first frames; with nothing showing this releases its textures.
-				_splashScreenRenderer.Compose(
+			SelectView(RenderViewId.Primary);
+			using (FrameProfiler.Instance.Measure("UI"))
+			{
+				_frameBuilder.ResolveUiViewportTextures(uiFrame);
+				_uiCompositor.Compose(
 					_renderer.GetGfxDevice(),
+					uiFrame,
 					_resourceRegistry.GetTexture(windowColor),
-					splashFrame,
-					clearTarget: false);
-				if (splashFrame.IsVisible && sceneFrame)
-				{
-					_splashScreen.MarkDrawnOverGame(Stopwatch.GetTimestamp());
-				}
-
-				_gpuFrameCapture?.Seal();
-				_gpuFrameCapture = null;
-				if (sceneCaptureColor.IsValid || windowColor.IsValid)
-				{
-					_renderer.CompletePendingFrameCapture(_resourceRegistry, sceneCaptureColor, windowColor);
-				}
-
-				_renderer.Render(_resourceRegistry, windowColor);
-				_resourceRegistry.EndFrame();
+					clearTarget: sceneInWindow == false,
+					_gpuFrameCapture);
 			}
-			finally
+
+			// The splash fades out over the game's first frames; with nothing showing this releases its textures.
+			_splashScreenRenderer.Compose(
+				_renderer.GetGfxDevice(),
+				_resourceRegistry.GetTexture(windowColor),
+				splashFrame,
+				clearTarget: false);
+			if (splashFrame.IsVisible && sceneFrame)
 			{
-				uiFrame.Release();
+				_splashScreen.MarkDrawnOverGame(Stopwatch.GetTimestamp());
 			}
+
+			_gpuFrameCapture?.Seal();
+			_gpuFrameCapture = null;
+			if (sceneCaptureColor.IsValid || windowColor.IsValid)
+			{
+				_renderer.CompletePendingFrameCapture(_resourceRegistry, sceneCaptureColor, windowColor);
+			}
+
+			_renderer.Render(_resourceRegistry, windowColor);
+			_resourceRegistry.EndFrame();
 		}
 
 		if (sceneFrame)
