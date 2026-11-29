@@ -217,11 +217,23 @@ uint ResolveMaterialIndex(uint materialHandle)
     return 0;
 }
 
-float3 GetTriplanarWeights(float3 worldNormal)
+// World-position derivatives taken once at the top of the pixel shader, in uniform control flow, and
+// scaled so that sampling with them picks the same mip SampleBias(materialMipBias) would. Each
+// projection's UV is linear in world position, so its UV gradients are the same projection of these.
+// Explicit gradients are what make it legal to branch around projections and layers.
+struct TriplanarGradients
 {
-    float3 weights = pow(abs(normalize(worldNormal)), 4.0f);
-    float sum = weights.x + weights.y + weights.z;
-    return sum > 1e-5f ? weights / sum : float3(0.0f, 1.0f, 0.0f);
+    float3 dPdx;
+    float3 dPdy;
+};
+
+TriplanarGradients ComputeTriplanarGradients(float3 worldPosition)
+{
+    float mipScale = exp2(materialMipBias);
+    TriplanarGradients gradients;
+    gradients.dPdx = ddx(worldPosition) * mipScale;
+    gradients.dPdy = ddy(worldPosition) * mipScale;
+    return gradients;
 }
 
 float2 GetTriplanarUvX(float3 worldPosition, float layerScale)
@@ -239,13 +251,45 @@ float2 GetTriplanarUvZ(float3 worldPosition, float layerScale)
     return worldPosition.xy / max(layerScale, 0.001f);
 }
 
-float4 SampleTriplanarFloat4(uint textureHandle, SamplerState samplerState, float3 worldPosition, float3 worldNormal, float layerScale)
+float4 SampleTriplanarProjectionX(Texture2D<float4> texture, SamplerState samplerState, float3 worldPosition, TriplanarGradients gradients, float layerScale)
 {
-    float3 weights = GetTriplanarWeights(worldNormal);
-    float4 sampleX = GetTexture(textureHandle).SampleBias(samplerState, GetTriplanarUvX(worldPosition, layerScale), materialMipBias);
-    float4 sampleY = GetTexture(textureHandle).SampleBias(samplerState, GetTriplanarUvY(worldPosition, layerScale), materialMipBias);
-    float4 sampleZ = GetTexture(textureHandle).SampleBias(samplerState, GetTriplanarUvZ(worldPosition, layerScale), materialMipBias);
-    return sampleX * weights.x + sampleY * weights.y + sampleZ * weights.z;
+    return texture.SampleGrad(samplerState, GetTriplanarUvX(worldPosition, layerScale),
+        GetTriplanarUvX(gradients.dPdx, layerScale), GetTriplanarUvX(gradients.dPdy, layerScale));
+}
+
+float4 SampleTriplanarProjectionY(Texture2D<float4> texture, SamplerState samplerState, float3 worldPosition, TriplanarGradients gradients, float layerScale)
+{
+    return texture.SampleGrad(samplerState, GetTriplanarUvY(worldPosition, layerScale),
+        GetTriplanarUvY(gradients.dPdx, layerScale), GetTriplanarUvY(gradients.dPdy, layerScale));
+}
+
+float4 SampleTriplanarProjectionZ(Texture2D<float4> texture, SamplerState samplerState, float3 worldPosition, TriplanarGradients gradients, float layerScale)
+{
+    return texture.SampleGrad(samplerState, GetTriplanarUvZ(worldPosition, layerScale),
+        GetTriplanarUvZ(gradients.dPdx, layerScale), GetTriplanarUvZ(gradients.dPdy, layerScale));
+}
+
+// Projections the weights dropped are not sampled at all; see ComputeTerrainTriplanarWeights.
+float4 SampleTriplanarFloat4(uint textureHandle, SamplerState samplerState, float3 worldPosition, float3 weights, TriplanarGradients gradients, float layerScale)
+{
+    Texture2D<float4> texture = GetTexture(textureHandle);
+    float4 result = 0.0f.xxxx;
+    [branch]
+    if (weights.x > 0.0f)
+    {
+        result += SampleTriplanarProjectionX(texture, samplerState, worldPosition, gradients, layerScale) * weights.x;
+    }
+    [branch]
+    if (weights.y > 0.0f)
+    {
+        result += SampleTriplanarProjectionY(texture, samplerState, worldPosition, gradients, layerScale) * weights.y;
+    }
+    [branch]
+    if (weights.z > 0.0f)
+    {
+        result += SampleTriplanarProjectionZ(texture, samplerState, worldPosition, gradients, layerScale) * weights.z;
+    }
+    return result;
 }
 
 float NonZeroSign(float value)
@@ -253,27 +297,41 @@ float NonZeroSign(float value)
     return value < 0.0f ? -1.0f : 1.0f;
 }
 
-float3 DecodeTriplanarNormal(uint normalHandle, SamplerState samplerState, float3 worldPosition, float3 worldNormal, float layerScale)
+float3 DecodeTriplanarNormal(uint normalHandle, SamplerState samplerState, float3 worldPosition, float3 geometryNormal, float3 weights, TriplanarGradients gradients, float layerScale)
 {
-    float3 geometryNormal = normalize(worldNormal);
-    float3 weights = GetTriplanarWeights(geometryNormal);
+    Texture2D<float4> texture = GetTexture(normalHandle);
     float3 axisSign = float3(
         NonZeroSign(geometryNormal.x),
         NonZeroSign(geometryNormal.y),
         NonZeroSign(geometryNormal.z));
-    float3 normalX = DecodeNormalMapSample(GetTexture(normalHandle).SampleBias(samplerState, GetTriplanarUvX(worldPosition, layerScale), materialMipBias));
-    float3 normalY = DecodeNormalMapSample(GetTexture(normalHandle).SampleBias(samplerState, GetTriplanarUvY(worldPosition, layerScale), materialMipBias));
-    float3 normalZ = DecodeNormalMapSample(GetTexture(normalHandle).SampleBias(samplerState, GetTriplanarUvZ(worldPosition, layerScale), materialMipBias));
-
-    float3 worldNormalX = normalize(float3(normalX.z * axisSign.x, normalX.y, normalX.x));
-    float3 worldNormalY = normalize(float3(normalY.x, normalY.z * axisSign.y, normalY.y));
-    float3 worldNormalZ = normalize(float3(normalZ.x, normalZ.y, normalZ.z * axisSign.z));
-    return normalize(worldNormalX * weights.x + worldNormalY * weights.y + worldNormalZ * weights.z);
+    float3 result = 0.0f.xxx;
+    [branch]
+    if (weights.x > 0.0f)
+    {
+        float3 normalX = DecodeNormalMapSample(SampleTriplanarProjectionX(texture, samplerState, worldPosition, gradients, layerScale));
+        result += normalize(float3(normalX.z * axisSign.x, normalX.y, normalX.x)) * weights.x;
+    }
+    [branch]
+    if (weights.y > 0.0f)
+    {
+        float3 normalY = DecodeNormalMapSample(SampleTriplanarProjectionY(texture, samplerState, worldPosition, gradients, layerScale));
+        result += normalize(float3(normalY.x, normalY.z * axisSign.y, normalY.y)) * weights.y;
+    }
+    [branch]
+    if (weights.z > 0.0f)
+    {
+        float3 normalZ = DecodeNormalMapSample(SampleTriplanarProjectionZ(texture, samplerState, worldPosition, gradients, layerScale));
+        result += normalize(float3(normalZ.x, normalZ.y, normalZ.z * axisSign.z)) * weights.z;
+    }
+    return normalize(result);
 }
 
+// geometryNormal must already be normalised; triplanarWeights come from it.
 LayerSample SampleTriplanarLayer(
     float3 worldPosition,
     float3 geometryNormal,
+    float3 triplanarWeights,
+    TriplanarGradients gradients,
     uint albedoHandle,
     uint normalHandle,
     uint ormHandle,
@@ -286,19 +344,19 @@ LayerSample SampleTriplanarLayer(
 {
     SamplerState samplerState = GetSampler(terrainData.layerSamplerHandle);
     LayerSample sample;
-    sample.albedo = SampleTriplanarFloat4(albedoHandle, samplerState, worldPosition, geometryNormal, layerScale);
+    sample.albedo = SampleTriplanarFloat4(albedoHandle, samplerState, worldPosition, triplanarWeights, gradients, layerScale);
     float4 orm = hasOrmMap != 0u
-        ? SampleTriplanarFloat4(ormHandle, samplerState, worldPosition, geometryNormal, layerScale)
+        ? SampleTriplanarFloat4(ormHandle, samplerState, worldPosition, triplanarWeights, gradients, layerScale)
         : float4(0.0f, 1.0f, 0.0f, 1.0f);
     float heightValue = 0.5f;
     if (hasHeightMap != 0)
     {
-        heightValue = SampleTriplanarFloat4(heightHandle, samplerState, worldPosition, geometryNormal, layerScale).r;
+        heightValue = SampleTriplanarFloat4(heightHandle, samplerState, worldPosition, triplanarWeights, gradients, layerScale).r;
     }
 
     sample.normal = hasNormalMap != 0u
-        ? DecodeTriplanarNormal(normalHandle, samplerState, worldPosition, geometryNormal, layerScale)
-        : normalize(geometryNormal);
+        ? DecodeTriplanarNormal(normalHandle, samplerState, worldPosition, geometryNormal, triplanarWeights, gradients, layerScale)
+        : geometryNormal;
     sample.occlusion = saturate(orm.r);
     sample.roughness = saturate(orm.g);
     sample.metallic = saturate(orm.b);
@@ -331,6 +389,11 @@ PSOutput fragmentShader(VSOutput input)
         input.normal,
         terrainData);
     blend.weights = MaskInactiveTerrainLayers(blend.weights, terrainData.layerCount);
+    // Everything that needs derivatives is computed here, before the per-layer and per-projection
+    // branches below.
+    TriplanarGradients gradients = ComputeTriplanarGradients(input.worldPosition);
+    float3 geometryNormal = normalize(input.normal);
+    float3 triplanarWeights = ComputeTerrainTriplanarWeights(geometryNormal);
     LayerSample layerSamples[4];
     [unroll]
     for (uint i = 0; i < 4; i++)
@@ -345,7 +408,9 @@ PSOutput fragmentShader(VSOutput input)
         GpuTerrainLayerData layerData = g_TerrainLayerTable[terrainData.layerStart + layerIndex];
         layerSamples[i] = SampleTriplanarLayer(
             input.worldPosition,
-            input.normal,
+            geometryNormal,
+            triplanarWeights,
+            gradients,
             layerData.albedoHandle,
             layerData.normalHandle,
             layerData.ormHandle,

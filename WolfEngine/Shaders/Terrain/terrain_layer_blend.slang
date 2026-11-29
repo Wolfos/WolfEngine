@@ -11,6 +11,27 @@ struct TerrainLayerBlend
     float4 weights;
 };
 
+// Triplanar projections whose share falls under this cutoff are dropped and the rest renormalised.
+// Subtracting the cutoff instead of clamping at it keeps every weight continuous, so a projection
+// fades out rather than popping at a threshold. On slopes up to roughly 25 degrees only the top-down
+// projection survives, which is what lets the samplers skip the other two.
+static const float TERRAIN_TRIPLANAR_WEIGHT_CUTOFF = 0.05f;
+
+// Shared by the g-buffer pass and the ray-traced hit shading so both read the same projections.
+float3 ComputeTerrainTriplanarWeights(float3 worldNormal)
+{
+    float3 weights = pow(abs(worldNormal), 4.0f);
+    float sum = weights.x + weights.y + weights.z;
+    if (sum <= 1e-5f)
+    {
+        return float3(0.0f, 1.0f, 0.0f);
+    }
+
+    // The largest share is at least a third, so something always survives the cutoff.
+    weights = max(weights / sum - TERRAIN_TRIPLANAR_WEIGHT_CUTOFF, 0.0f);
+    return weights / (weights.x + weights.y + weights.z);
+}
+
 void AddTerrainLayerContribution(inout TerrainLayerBlend blend, uint layerIndex, float contribution)
 {
     if (contribution <= 0.0f)

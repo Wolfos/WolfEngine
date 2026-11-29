@@ -210,13 +210,7 @@ float3 RtComputeTerrainLocalNormal(float2 uv, GpuInstanceData instanceData, GpuT
     return RtSafeNormalize(cross(tangentZ, tangentX));
 }
 
-float3 RtGetTriplanarWeights(float3 worldNormal)
-{
-    float3 weights = pow(abs(normalize(worldNormal)), 4.0f);
-    float sum = weights.x + weights.y + weights.z;
-    return sum > 1e-5f ? weights / sum : float3(0.0f, 1.0f, 0.0f);
-}
-
+// Same projection weights as the g-buffer pass, so dropped projections are skipped here too.
 float4 RtSampleTriplanarFloat4(
     uint textureHandle,
     SamplerState samplerState,
@@ -225,14 +219,27 @@ float4 RtSampleTriplanarFloat4(
     float layerScale,
     float coneWidth)
 {
-    float3 weights = RtGetTriplanarWeights(worldNormal);
+    float3 weights = ComputeTerrainTriplanarWeights(worldNormal);
     float safeScale = max(layerScale, 0.001f);
     Texture2D<float4> texture = GetTexture(textureHandle);
     float lod = RtTriplanarLod(texture, safeScale, coneWidth);
-    float4 sampleX = texture.SampleLevel(samplerState, worldPosition.zy / safeScale, lod);
-    float4 sampleY = texture.SampleLevel(samplerState, worldPosition.xz / safeScale, lod);
-    float4 sampleZ = texture.SampleLevel(samplerState, worldPosition.xy / safeScale, lod);
-    return sampleX * weights.x + sampleY * weights.y + sampleZ * weights.z;
+    float4 result = 0.0f.xxxx;
+    [branch]
+    if (weights.x > 0.0f)
+    {
+        result += texture.SampleLevel(samplerState, worldPosition.zy / safeScale, lod) * weights.x;
+    }
+    [branch]
+    if (weights.y > 0.0f)
+    {
+        result += texture.SampleLevel(samplerState, worldPosition.xz / safeScale, lod) * weights.y;
+    }
+    [branch]
+    if (weights.z > 0.0f)
+    {
+        result += texture.SampleLevel(samplerState, worldPosition.xy / safeScale, lod) * weights.z;
+    }
+    return result;
 }
 
 RtTerrainLayerSample RtSampleTerrainLayer(
