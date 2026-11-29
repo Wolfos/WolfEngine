@@ -226,7 +226,8 @@ public sealed class RuntimeAssetStore : IRuntimeAssetStore, IAssetInstanceRegist
 			doubleSided: asset.RendersDoubleSided(),
 			foliage: asset.GetFoliageShading(),
 			wind: asset.Wind,
-			water: asset.GetWaterShading());
+			water: asset.GetWaterShading(),
+			tracedReflections: asset.UsesTracedReflections());
 	}
 
 	public object? GetInstance(Guid assetId, Type expectedType) => Load(assetId, expectedType);

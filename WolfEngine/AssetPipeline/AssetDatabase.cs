@@ -359,6 +359,19 @@ public sealed class MaterialAsset : MaterialSurfaceProperties
 	/// <summary>The foliage shading settings. Read only when <see cref="MaterialType"/> is Foliage.</summary>
 	public FoliageMaterialSettings Foliage { get; set; } = new();
 
+	/// <summary>
+	/// Traces reflections from the surface instead of reading them from the sky. Read only for AlphaBlend and Water
+	/// materials; opaque surfaces always get them when the view traces reflections.
+	/// </summary>
+	public bool TracedReflections { get; set; }
+
+	/// <summary>Whether the material traces its reflections: <see cref="TracedReflections"/> on a transparent type.</summary>
+	public bool UsesTracedReflections()
+	{
+		return TracedReflections &&
+		       (MaterialType == MaterialAssetType.AlphaBlend || MaterialType == MaterialAssetType.Water);
+	}
+
 	/// <summary>The water shading settings. Read only when <see cref="MaterialType"/> is Water.</summary>
 	public WaterMaterialSettings Water { get; set; } = new();
 

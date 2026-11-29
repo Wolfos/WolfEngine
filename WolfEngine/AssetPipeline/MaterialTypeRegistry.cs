@@ -25,7 +25,8 @@ public enum MaterialPropertyKind
 	WaterNormalTiling,
 	WaterRefractionStrength,
 	WaterShoreFade,
-	WaterFlowNormalStrength
+	WaterFlowNormalStrength,
+	TracedReflections
 }
 
 public sealed class MaterialPropertyDefinition
@@ -85,6 +86,7 @@ public sealed class MaterialTypeRegistry : IMaterialTypeRegistry
 
 	private static readonly IReadOnlyList<MaterialPropertyDefinition> AlphaBlendProperties =
 	[
+		new() { Kind = MaterialPropertyKind.TracedReflections, DisplayName = "Traced Reflections" },
 		new() { Kind = MaterialPropertyKind.BaseColor, DisplayName = "Base Color" },
 		new() { Kind = MaterialPropertyKind.MetallicFactor, DisplayName = "Metallic" },
 		new() { Kind = MaterialPropertyKind.RoughnessFactor, DisplayName = "Roughness" },
@@ -124,6 +126,7 @@ public sealed class MaterialTypeRegistry : IMaterialTypeRegistry
 	// two-sided and never metallic or emissive.
 	private static readonly IReadOnlyList<MaterialPropertyDefinition> WaterProperties =
 	[
+		new() { Kind = MaterialPropertyKind.TracedReflections, DisplayName = "Traced Reflections" },
 		new() { Kind = MaterialPropertyKind.BaseColor, DisplayName = "Scatter Color" },
 		new() { Kind = MaterialPropertyKind.RoughnessFactor, DisplayName = "Roughness" },
 		new() { Kind = MaterialPropertyKind.NormalScale, DisplayName = "Normal Strength" },

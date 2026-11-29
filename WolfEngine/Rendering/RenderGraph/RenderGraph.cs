@@ -1157,6 +1157,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 			_frameBuilder.SetViewRenderFeatures(viewSnapshot.RenderFeatureFrames);
 			_frameBuilder.SetViewVfx(viewSnapshot.VfxFrame);
 			_frameBuilder.SetViewWater(viewSnapshot.Water, viewCameraPosition);
+			_frameBuilder.SetViewTransparentReflections();
 		}
 
 		// Every view is set up before anything is recorded: the shared draw update records first and

@@ -162,6 +162,7 @@ public sealed class EditorAssetSnapshotService : IEditorAssetSnapshotService
 		runtimeMaterial.DoubleSided = materialAsset.RendersDoubleSided();
 		runtimeMaterial.Foliage = materialAsset.GetFoliageShading();
 		runtimeMaterial.Water = materialAsset.GetWaterShading();
+		runtimeMaterial.TracedReflections = materialAsset.UsesTracedReflections();
 		runtimeMaterial.Wind = materialAsset.Wind;
 		_renderGraph.RefreshMaterialResources(runtimeMaterial);
 	}

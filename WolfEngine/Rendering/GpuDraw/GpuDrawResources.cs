@@ -274,6 +274,12 @@ public sealed class GpuDrawResources : IDisposable
 
 	public IGfxBuffer? TransparentEnvironmentBuffer => ActiveView.TransparentEnvironment[_activeFrameSlot];
 
+	/// <summary>
+	/// The transparent shader's environment constants as the reflection prepass sees them. A buffer of its own, since the
+	/// transparent pass rewrites its own later in the frame, before the GPU runs either.
+	/// </summary>
+	public IGfxBuffer? ReflectionPrepassEnvironmentBuffer => ActiveView.ReflectionPrepassEnvironment[_activeFrameSlot];
+
 	public IGfxBuffer? TransparentLightingBuffer => ActiveView.TransparentLighting[_activeFrameSlot];
 
 	public IGfxBuffer? DdgiDebugBuffer => ActiveView.DdgiDebug[_activeFrameSlot];
@@ -326,6 +332,7 @@ public sealed class GpuDrawResources : IDisposable
 		public readonly IGfxBuffer?[] Camera = new IGfxBuffer?[MaxFramesInFlight];
 		public readonly IGfxBuffer?[] ShadowCamera = new IGfxBuffer?[MaxFramesInFlight];
 		public readonly IGfxBuffer?[] TransparentEnvironment = new IGfxBuffer?[MaxFramesInFlight];
+		public readonly IGfxBuffer?[] ReflectionPrepassEnvironment = new IGfxBuffer?[MaxFramesInFlight];
 		public readonly IGfxBuffer?[] TransparentLighting = new IGfxBuffer?[MaxFramesInFlight];
 		public readonly IGfxBuffer?[] DdgiDebug = new IGfxBuffer?[MaxFramesInFlight];
 		public readonly IGfxBuffer?[] ClusterPointLight = new IGfxBuffer?[MaxFramesInFlight];
@@ -335,7 +342,7 @@ public sealed class GpuDrawResources : IDisposable
 
 		public IEnumerable<IGfxBuffer?[]> All =>
 		[
-			Camera, ShadowCamera, TransparentEnvironment, TransparentLighting, DdgiDebug,
+			Camera, ShadowCamera, TransparentEnvironment, ReflectionPrepassEnvironment, TransparentLighting, DdgiDebug,
 			ClusterPointLight, ClusterOverflow, DecalProjector, FogVolume
 		];
 	}
@@ -464,6 +471,12 @@ public sealed class GpuDrawResources : IDisposable
 				ActiveView.TransparentEnvironment[i],
 				_transparentEnvironmentBufferSizeInBytes,
 				$"TransparentEnvironmentBuffer[{i}]");
+
+			ActiveView.ReflectionPrepassEnvironment[i] = EnsureConstantBufferCapacity(
+				device,
+				ActiveView.ReflectionPrepassEnvironment[i],
+				_transparentEnvironmentBufferSizeInBytes,
+				$"ReflectionPrepassEnvironmentBuffer[{i}]");
 
 			ActiveView.TransparentLighting[i] = EnsureConstantBufferCapacity(
 				device,

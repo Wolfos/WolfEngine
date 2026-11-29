@@ -24,6 +24,9 @@ cbuffer BindlessHandles : register(b0)
     uint outputHandle;
     uint samplerHandle;
     uint errorTextureHandle;
+    // The opaque scene's depth, which screen reuse checks a hit against. The same as depthHandle when tracing from
+    // the G-buffer; the G-buffer's when tracing from transparent surfaces, whose own depth holds only them.
+    uint sceneDepthHandle;
 };
 
 cbuffer CameraParams : register(b1)
@@ -194,7 +197,7 @@ float ComputeScreenReuseWeight(
 
     uint2 size = uint2(framebufferSizeX, framebufferSizeY);
     uint2 hitPixel = min(uint2(saturate(uv) * float2(size)), size - 1u);
-    float sceneDepth = GetTexture(depthHandle).Load(int3(hitPixel, 0)).r;
+    float sceneDepth = GetTexture(sceneDepthHandle).Load(int3(hitPixel, 0)).r;
     if (IsBackgroundDepth(sceneDepth))
     {
         return 0.0f;

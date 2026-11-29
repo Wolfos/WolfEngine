@@ -25,6 +25,7 @@ public sealed class Material
     private bool _doubleSided;
 	private FoliageShading? _foliage;
 	private WaterShading? _water;
+	private bool _tracedReflections;
 	private MaterialWind _wind = new();
     private IMaterialResources? _resources;
     private int _contentRevision = 1;
@@ -153,6 +154,16 @@ public sealed class Material
 	{
 		get => _water;
 		set => SetField(ref _water, value);
+	}
+
+	/// <summary>
+	/// For a transparent material: reflections are traced from its surface rather than read from the sky, when the
+	/// view traces reflections. Only the nearest such surface in each pixel gets them; see docs/transparent-reflections.md.
+	/// </summary>
+	public bool TracedReflections
+	{
+		get => _tracedReflections;
+		set => SetField(ref _tracedReflections, value);
 	}
 
 	/// <summary>How the material's vertices move in the scene's wind, in every pass that rasterises it.</summary>

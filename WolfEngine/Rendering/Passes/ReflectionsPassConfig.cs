@@ -13,6 +13,9 @@ public readonly struct ReflectionsPassConfig
 	public required IGfxPipeline Pipeline { get; init; }
 	public required ReflectionMode Mode { get; init; }
 	public required DescriptorHandle Depth { get; init; }
+
+	/// <summary>The opaque scene's depth, which screen reuse checks hits against; the same as <see cref="Depth"/> unless tracing from transparents.</summary>
+	public required DescriptorHandle SceneDepth { get; init; }
 	public required DescriptorHandle Normal { get; init; }
 	public required DescriptorHandle Material { get; init; }
 	public required DescriptorHandle Velocity { get; init; }

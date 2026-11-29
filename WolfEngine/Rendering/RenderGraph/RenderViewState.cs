@@ -198,6 +198,9 @@ internal sealed class RenderViewState
 
 	/// <summary>The view's water map window and this frame's water copies; see docs/water.md.</summary>
 	public readonly WaterViewState Water = new();
+
+	/// <summary>This frame's targets for traced transparent reflections; see docs/transparent-reflections.md.</summary>
+	public readonly TransparentReflectionTargets TransparentReflections = new();
 	public bool HasPreviousWind;
 	public bool SceneDataPreviousTaaEnabled;
 	public AntiAliasingMode SceneDataPreviousAntiAliasingMode;

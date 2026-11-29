@@ -246,6 +246,7 @@ public sealed class EngineShaderCatalog
                             define == "WOLF_ALPHA_CLIP" && SupportsAlphaClip(request.ProgramId) ||
 			            define == "WOLF_GPU_DRAW_DIAGNOSTICS" && request.ProgramId == EngineShaderPrograms.GpuDrawCull ||
 			            define == "WOLF_WATER" && request.ProgramId == EngineShaderPrograms.TransparentForward ||
+			            define == "WOLF_REFLECTION_PREPASS" && request.ProgramId == EngineShaderPrograms.TransparentForward ||
 			            define == DdgiUtilities.GetVisibilityIntegrateDefine(DdgiUtilities.HalfVisibilityTileInteriorSize) &&
 			            request.ProgramId == EngineShaderPrograms.DdgiIntegrate ||
 			            request.ProgramId == EngineShaderPrograms.ShadowMap &&
@@ -297,7 +298,17 @@ public sealed class EngineShaderCatalog
 				if (SupportsAlphaClip(descriptor.Id))
 					requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_ALPHA_CLIP"));
 				if (descriptor.Id == EngineShaderPrograms.TransparentForward)
+				{
 					requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_WATER"));
+					requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_REFLECTION_PREPASS"));
+					requests.Add(ShaderRequest.Graphics(
+						descriptor.Id,
+						"vertexShader",
+						"fragmentShader",
+						backendKind,
+						"WOLF_WATER",
+						"WOLF_REFLECTION_PREPASS"));
+				}
                 if (descriptor.Id == EngineShaderPrograms.GBuffer)
                 {
                     requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_GBUFFER_SKINNED"));

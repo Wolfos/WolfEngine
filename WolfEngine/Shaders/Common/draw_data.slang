@@ -51,6 +51,7 @@ static const uint GPU_MATERIAL_FLAG_DOUBLE_SIDED = 1u << 0;
 static const uint GPU_MATERIAL_FLAG_FOLIAGE = 1u << 1;
 // Bits 2 and 3 hold the foliage normal mode; see foliage_shading.slang.
 static const uint GPU_MATERIAL_FLAG_WATER = 1u << 4;
+static const uint GPU_MATERIAL_FLAG_TRACED_REFLECTIONS = 1u << 5;
 static const uint GPU_MATERIAL_FOLIAGE_NORMAL_MODE_SHIFT = 2u;
 static const uint GPU_MATERIAL_FOLIAGE_NORMAL_MODE_MASK = 0x3u;
 // Mirrors FoliageNormalMode.

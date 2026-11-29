@@ -260,6 +260,7 @@ internal sealed class RenderGraphFrameBuilder
 	
 	private readonly Action<RenderGraphContext> _gbufferExecute;
 	private readonly Action<RenderGraphContext> _transparentForwardExecute;
+	private readonly Action<RenderGraphContext> _transparentReflectionPrepassExecute;
 	private readonly Action<RenderGraphContext> _gameplayScreenEncodedUiExecute;
 	private readonly Action<RenderGraphContext> _gameplayScreenFinalUiExecute;
 	private readonly Action<RenderGraphContext> _gpuDrawUpdateExecute;
@@ -329,6 +330,7 @@ internal sealed class RenderGraphFrameBuilder
 
 		_gbufferExecute = ExecuteGBuffer;
 		_transparentForwardExecute = ExecuteTransparentForward;
+		_transparentReflectionPrepassExecute = ExecuteTransparentReflectionPrepass;
 		_gameplayScreenEncodedUiExecute = ExecuteGameplayScreenEncodedUi;
 		_gameplayScreenFinalUiExecute = ExecuteGameplayScreenFinalUi;
 		_gpuDrawUpdateExecute = ExecuteGpuDrawUpdate;
@@ -1196,6 +1198,38 @@ internal sealed class RenderGraphFrameBuilder
 	internal void SetViewVfx(VfxWorldFrame? frame) => _view.VfxFrame = frame;
 
 	/// <summary>
+	/// Creates the bound view's targets for traced transparent reflections when it traces reflections with rays; the
+	/// screen-space tracer has no transparent layer. See docs/transparent-reflections.md.
+	/// </summary>
+	internal void SetViewTransparentReflections()
+	{
+		var targets = _view.TransparentReflections;
+		var resources = _view.FrameResources;
+		if (resources.SceneEnabled == false ||
+		    resources.ReflectionsRadiance.IsValid == false ||
+		    resources.Config.Reflections.Mode != ReflectionMode.RayTraced ||
+		    resources.GBufferDepth.IsValid == false)
+		{
+			targets.Deactivate();
+			return;
+		}
+
+		var depth = _resources.GetTextureDescriptor(resources.GBufferDepth);
+		var trace = _resources.GetTextureDescriptor(resources.ReflectionsTrace);
+		targets.Create(_resources, new Int2(depth.Width, depth.Height), new Int2(trace.Width, trace.Height));
+		RegisterSceneDebugView(
+			SceneDebugViewIds.TransparentReflections,
+			"Transparent Reflection Radiance",
+			targets.Radiance,
+			SceneDebugViewKind.Color);
+		RegisterSceneDebugView(
+			SceneDebugViewIds.TransparentReflectionNormal,
+			"Transparent Reflection Normal",
+			targets.Normal,
+			SceneDebugViewKind.Color);
+	}
+
+	/// <summary>
 	/// Sets up the bound view's water for this frame: moves and refills its water map window if needed, and creates the
 	/// scene copies the water lane reads. A view that draws no scene, or a frame without water, runs no water passes.
 	/// </summary>
@@ -1359,6 +1393,11 @@ internal sealed class RenderGraphFrameBuilder
 		graph.AddPass("GpuDraw Cull (Camera View)", PassKind.Compute)
 			.SetExecute(_gpuDrawCameraCullExecute);
 
+		if (_view.Water.Active)
+		{
+			_waterPass.AddUploadNodes(graph, _view.Water);
+		}
+
 		var gbufferBuilder = graph.AddPass("GBuffer", PassKind.Graphics)
 			.WriteTexture(_view.FrameResources.DecalSourceGBufferAlbedo.IsValid ? _view.FrameResources.DecalSourceGBufferAlbedo : _view.FrameResources.GBufferAlbedo, ResourceState.RenderTarget)
 			.WriteTexture(_view.FrameResources.DecalSourceGBufferNormal.IsValid ? _view.FrameResources.DecalSourceGBufferNormal : _view.FrameResources.GBufferNormal, ResourceState.RenderTarget)
@@ -1442,6 +1481,24 @@ internal sealed class RenderGraphFrameBuilder
 		// term directly. Shaded hit color therefore comes from the previous frame's pyramid.
 		if (_view.FrameResources.ReflectionsRadiance.IsValid)
 		{
+			if (_view.TransparentReflections.Active)
+			{
+				var prepassBuilder = graph.AddPass("Transparent Reflection Prepass", PassKind.Graphics)
+					.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
+					.WriteTexture(_view.TransparentReflections.Normal, ResourceState.RenderTarget)
+					.WriteTexture(_view.TransparentReflections.Material, ResourceState.RenderTarget)
+					.WriteTexture(_view.TransparentReflections.Depth, ResourceState.DepthWrite);
+				if (_view.Water.Active)
+				{
+					prepassBuilder
+						.ReadTexture(_view.Water.HeightHandle, ResourceState.ShaderResource)
+						.ReadTexture(_view.Water.SurfaceHandle, ResourceState.ShaderResource);
+				}
+
+				prepassBuilder.SetExecute(_transparentReflectionPrepassExecute);
+				_reflectionsPass.AddTransparentNodes(graph, _view.FrameResources, _sharedResources, _view.TransparentReflections);
+			}
+
 			_reflectionsPass.AddNodes(graph, _view.FrameResources, _sharedResources);
 
 			if (_view.FrameResources.Config.Reflections.Mode == ReflectionMode.RayTraced &&
@@ -1486,6 +1543,14 @@ internal sealed class RenderGraphFrameBuilder
 				.ReadTexture(_view.Water.RefractionDepth, ResourceState.ShaderResource)
 				.ReadTexture(_view.Water.HeightHandle, ResourceState.ShaderResource)
 				.ReadTexture(_view.Water.SurfaceHandle, ResourceState.ShaderResource);
+		}
+
+		if (_view.TransparentReflections.Active)
+		{
+			transparentForwardBuilder
+				.ReadTexture(_view.TransparentReflections.Depth, ResourceState.ShaderResource)
+				.ReadTexture(_view.TransparentReflections.Material, ResourceState.ShaderResource)
+				.ReadTexture(_view.TransparentReflections.Radiance, ResourceState.ShaderResource);
 		}
 
 		transparentForwardBuilder.ReadSkyLighting(_view.FrameResources, _sharedResources);
@@ -2326,6 +2391,20 @@ internal sealed class RenderGraphFrameBuilder
 		return antiAliasing.UsesFsr3
 			? displaySize
 			: renderSize;
+	}
+
+	private void ExecuteTransparentReflectionPrepass(RenderGraphContext context)
+	{
+		var device = _renderer.GetGfxDevice();
+		_transparentForwardPass.EnsurePrepassIndirectResources(device, _gpuDrawResources.ActiveViewIndex);
+		_gpuDrawPass.EnsureIndirectCommands(
+			_transparentForwardPass.GetPrepassIndirectCommandSet(_gpuDrawResources.ActiveViewIndex),
+			SharedDrawIndirectEncodeResources.FromGpuDrawResources(_gpuDrawResources));
+		_transparentForwardPass.RecordReflectionPrepass(
+			context,
+			_view.FrameResources,
+			_view.TransparentReflections,
+			context.SceneData);
 	}
 
 	private void ExecuteTransparentForward(RenderGraphContext context)

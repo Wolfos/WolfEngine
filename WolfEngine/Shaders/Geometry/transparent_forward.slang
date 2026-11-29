@@ -58,6 +58,17 @@ cbuffer TransparentEnvironmentParams : register(b0)
     /// Non-zero when the scene copies exist. A view without water bodies, such as a material preview, has none, and
     /// water drawn there shades as deep water with nothing seen through it.
     uint waterSceneValid;
+    /// Traced reflections for flagged transparents; see docs/transparent-reflections.md. The opaque depth is what the
+    /// reflection prepass tests against; the prepass's own depth and its (instance id, roughness) target tell a surface
+    /// whether it is the one the reflection was traced for; the radiance is the traced reflection and its weight.
+    uint reflectionOpaqueDepthHandle;
+    uint reflectionDepthHandle;
+    uint reflectionMaterialHandle;
+    uint reflectionRadianceHandle;
+    uint reflectionsEnabled;
+    uint _reflectionPadding0;
+    uint _reflectionPadding1;
+    uint _reflectionPadding2;
 };
 
 cbuffer CameraParams : register(b2)
@@ -198,6 +209,106 @@ struct TransparentOutput
     float4 reactive : SV_Target1;
 };
 
+// What the reflection prepass keeps of the nearest flagged transparent surface in each pixel: its shading normal, encoded
+// as the G-buffer's, and its instance id and roughness. The reflection kernel reads roughness from the second target's
+// green channel, as it reads the G-buffer's material target.
+struct ReflectionPrepassOutput
+{
+    float4 normal : SV_Target0;
+    float4 material : SV_Target1;
+};
+
+// Two depths of one surface rasterised by two passes match to within this.
+static const float REFLECTION_DEPTH_MATCH = 1.0e-5f;
+
+GpuMaterialData ResolveFragmentMaterial(uint instanceId)
+{
+    GpuInstanceData instanceData = g_InstanceTable[instanceId];
+    uint materialIndex = 0u;
+    uint materialHandle = instanceData.materialHandle;
+    if (IsPackedHandleValid(materialHandle))
+    {
+        uint candidateIndex = GetHandleIndex(materialHandle);
+        uint candidateGeneration = GetHandleGeneration(materialHandle);
+        if (candidateIndex < WOLF_MAX_MATERIAL_COUNT &&
+            g_MaterialGenerations[candidateIndex] == candidateGeneration)
+        {
+            materialIndex = candidateIndex;
+        }
+    }
+
+    return g_MaterialTable[materialIndex];
+}
+
+bool HasTracedReflections(GpuMaterialData materialData)
+{
+    return (materialData.materialFlags & GPU_MATERIAL_FLAG_TRACED_REFLECTIONS) != 0u;
+}
+
+// The traced reflection at this fragment, radiance in rgb and replacement weight in a, when this fragment is the surface
+// the prepass kept in its pixel; zero otherwise, so the fragment keeps the sky's reflection.
+float4 LoadTracedReflection(float4 position, uint instanceId, GpuMaterialData materialData)
+{
+    if (reflectionsEnabled == 0u || HasTracedReflections(materialData) == false)
+    {
+        return 0.0f.xxxx;
+    }
+
+    int3 pixel = int3(int2(position.xy), 0);
+    float keptDepth = GetTexture(reflectionDepthHandle).Load(pixel).r;
+    float keptInstance = GetTexture(reflectionMaterialHandle).Load(pixel).r;
+    if (abs(keptInstance - float(instanceId)) > 0.5f || abs(keptDepth - position.z) > REFLECTION_DEPTH_MATCH)
+    {
+        return 0.0f.xxxx;
+    }
+
+    // Traced at the reflection resolution, which may be below the frame's.
+    float2 uv = position.xy / float2(frameSizeX, frameSizeY);
+    return GetTexture(reflectionRadianceHandle).SampleLevel(GetSampler(samplerHandle), uv, 0.0f);
+}
+
+// The sky's specular reflection, or where a reflection was traced for this fragment, the traced one in its place by its
+// weight, as deferred lighting does for opaque surfaces.
+float3 EvaluateTransparentSpecular(SurfaceLightingInput surface, float3 viewDir, float4 traced)
+{
+    float3 specular = EvaluateSpecularImageBasedLighting(
+        surface,
+        viewDir,
+        prefilteredHandle,
+        brdfLutHandle,
+        samplerHandle,
+        IBL_EXPOSURE);
+    if (traced.a <= 0.0f)
+    {
+        return specular;
+    }
+
+    float3 tracedSpecular = EvaluateSpecularImageBasedLightingFromRadiance(
+        surface,
+        viewDir,
+        traced.rgb,
+        brdfLutHandle,
+        samplerHandle);
+    return lerp(specular, tracedSpecular, saturate(traced.a));
+}
+
+// The standard model's shading normal: the normal map in the mesh's tangent frame, facing the viewer.
+float3 ComputeStandardShadingNormal(VSOutput input, bool isFrontFace, GpuMaterialData materialData)
+{
+    SamplerState sampler = GetSampler(materialData.samplerHandle);
+    float2 materialUv = input.uv * materialData.uvOffsetScale.zw + materialData.uvOffsetScale.xy;
+    float3 tangentNormal = ApplyNormalMapScale(
+        DecodeNormalMapSample(GetTexture(materialData.normalHandle).SampleBias(sampler, materialUv, materialMipBias)),
+        materialData.metallicRoughness.w);
+
+    // A double-sided lane rasterises back faces, whose interpolated normal still points away from the
+    // viewer. Single-sided lanes cull them, so the flip only ever fires for geometry that asked for it.
+    float3 N = normalize(input.normal) * (isFrontFace ? 1.0f : -1.0f);
+    float3 T = normalize(input.tangent.xyz);
+    float3 B = normalize(cross(N, T) * input.tangent.w);
+    return normalize(mul(tangentNormal, float3x3(T, B, N)));
+}
+
 #if defined(WOLF_WATER)
 // The scene's linear view depth at a pixel of the refraction copy. Sky reads as far away.
 float LoadWaterSceneDepth(int2 pixel)
@@ -238,6 +349,49 @@ float3 EvaluateWaterDirectionalLight(SurfaceLightingInput surface, float3 viewDi
         shadowMaxDistance);
 }
 
+// Where the water surface is and how it moves at a fragment: the rippled shading normal and the geometric one, both
+// facing the viewer, the flow in UV space and the water map there. The reflection prepass takes its normal from here
+// too, so traced reflections follow the same ripples.
+struct WaterSurfaceFrame
+{
+    float3 normal;
+    float3 geometricNormal;
+    float2 uvFlow;
+    WaterMapSample map;
+};
+
+WaterSurfaceFrame ComputeWaterSurfaceFrame(
+    VSOutput input,
+    bool isFrontFace,
+    GpuMaterialData materialData,
+    WaterMaterialParams water)
+{
+    WaterSurfaceFrame frame;
+    SamplerState sampler = GetSampler(materialData.samplerHandle);
+    float3 geometricNormal = normalize(input.normal);
+    float3 tangent = normalize(input.tangent.xyz);
+    float3 bitangent = normalize(cross(geometricNormal, tangent) * input.tangent.w);
+    float3 absoluteWorldPos = input.worldPos + cameraPosition;
+    frame.map = SampleWaterMap(waterMap, absoluteWorldPos.xz);
+    frame.uvFlow = GetWaterUvFlow(frame.map.valid ? frame.map.flow : 0.0f.xx, geometricNormal, tangent, bitangent);
+
+    float3 tangentNormal = SampleWaterFlowNormal(
+        GetTexture(materialData.normalHandle),
+        sampler,
+        input.uv,
+        frame.uvFlow,
+        water,
+        materialData.metallicRoughness.w,
+        waterTimeSeconds,
+        materialMipBias);
+    float3x3 tbn = float3x3(tangent, bitangent, geometricNormal);
+    float3 normal = normalize(mul(tangentNormal, tbn));
+    float facing = isFrontFace ? 1.0f : -1.0f;
+    frame.normal = normal * facing;
+    frame.geometricNormal = geometricNormal * facing;
+    return frame;
+}
+
 // The water shading model: sky and sun reflected by the rippled surface, over what is under it refracted and absorbed
 // on the way through the water and lit water scattered back, with foam on top. From below, the scene above shows
 // through Snell's window and the rest reflects the water. See docs/water.md.
@@ -255,31 +409,11 @@ TransparentOutput ShadeWater(VSOutput input, bool isFrontFace, GpuMaterialData m
     WaterMaterialParams water = UnpackWaterMaterial(materialData);
     SamplerState sampler = GetSampler(materialData.samplerHandle);
     Texture2D<float4> foamTexture = GetTexture(materialData.albedoHandle);
-    Texture2D<float4> normalTexture = GetTexture(materialData.normalHandle);
-
-    float3 geometricNormal = normalize(input.normal);
-    float3 tangent = normalize(input.tangent.xyz);
-    float3 bitangent = normalize(cross(geometricNormal, tangent) * input.tangent.w);
-    float3 absoluteWorldPos = input.worldPos + cameraPosition;
-    WaterMapSample map = SampleWaterMap(waterMap, absoluteWorldPos.xz);
-    float2 uvFlow = GetWaterUvFlow(map.valid ? map.flow : 0.0f.xx, geometricNormal, tangent, bitangent);
-
-    float3 tangentNormal = SampleWaterFlowNormal(
-        normalTexture,
-        sampler,
-        input.uv,
-        uvFlow,
-        water,
-        materialData.metallicRoughness.w,
-        waterTimeSeconds,
-        materialMipBias);
-    float3x3 tbn = float3x3(tangent, bitangent, geometricNormal);
-    float3 normal = normalize(mul(tangentNormal, tbn));
-    if (isFrontFace == false)
-    {
-        normal = -normal;
-        geometricNormal = -geometricNormal;
-    }
+    WaterSurfaceFrame frame = ComputeWaterSurfaceFrame(input, isFrontFace, materialData, water);
+    float3 normal = frame.normal;
+    float3 geometricNormal = frame.geometricNormal;
+    float2 uvFlow = frame.uvFlow;
+    WaterMapSample map = frame.map;
 
     float surfaceDistance = length(input.worldPos);
     float3 viewDir = input.worldPos / max(surfaceDistance, 1e-4f) * -1.0f;
@@ -337,7 +471,7 @@ TransparentOutput ShadeWater(VSOutput input, bool isFrontFace, GpuMaterialData m
     if (isFrontFace)
     {
         float3 reflected = EvaluateWaterDirectionalLight(surface, viewDir) +
-            EvaluateSpecularImageBasedLighting(surface, viewDir, prefilteredHandle, brdfLutHandle, samplerHandle, IBL_EXPOSURE);
+            EvaluateTransparentSpecular(surface, viewDir, LoadTracedReflection(input.position, input.instanceId, materialData));
         float3 transmittance = exp(-water.absorptionPerMeter * pathLength);
         float3 body = refracted * transmittance + scattered * (1.0f.xxx - transmittance);
 
@@ -386,6 +520,47 @@ TransparentOutput ShadeWater(VSOutput input, bool isFrontFace, GpuMaterialData m
 }
 #endif
 
+#if defined(WOLF_REFLECTION_PREPASS)
+// The reflection prepass: keeps the nearest surface of a material with traced reflections in each pixel, in front of
+// the opaque scene, for the reflection pass to trace from. Back faces are left out: from below, water reflects itself,
+// and the far side of glass is behind its near side.
+ReflectionPrepassOutput fragmentShader(VSOutput input, bool isFrontFace : SV_IsFrontFace)
+{
+    ReflectionPrepassOutput output;
+    if (input.instanceId == 0u || input.instanceId >= WOLF_MAX_INSTANCE_COUNT || isFrontFace == false)
+    {
+        discard;
+    }
+
+    GpuMaterialData materialData = ResolveFragmentMaterial(input.instanceId);
+    if (HasTracedReflections(materialData) == false)
+    {
+        discard;
+    }
+
+    float opaqueDepth = GetTexture(reflectionOpaqueDepthHandle).Load(int3(int2(input.position.xy), 0)).r;
+    if (input.position.z >= opaqueDepth)
+    {
+        discard;
+    }
+
+#if defined(WOLF_WATER)
+    WaterSurfaceFrame frame = ComputeWaterSurfaceFrame(input, true, materialData, UnpackWaterMaterial(materialData));
+    float3 normal = frame.normal;
+    float roughness = saturate(materialData.metallicRoughness.y);
+#else
+    float3 normal = ComputeStandardShadingNormal(input, true, materialData);
+    SamplerState sampler = GetSampler(materialData.samplerHandle);
+    float2 materialUv = input.uv * materialData.uvOffsetScale.zw + materialData.uvOffsetScale.xy;
+    float ormRoughness = GetTexture(materialData.ormHandle).SampleBias(sampler, materialUv, materialMipBias).g;
+    float roughness = saturate(ormRoughness * materialData.metallicRoughness.y);
+#endif
+
+    output.normal = float4(normal * 0.5f + 0.5f, 1.0f);
+    output.material = float4(float(input.instanceId), roughness, 0.0f, 0.0f);
+    return output;
+}
+#else
 TransparentOutput fragmentShader(VSOutput input, bool isFrontFace : SV_IsFrontFace)
 {
     TransparentOutput output;
@@ -414,30 +589,17 @@ TransparentOutput fragmentShader(VSOutput input, bool isFrontFace : SV_IsFrontFa
 #if defined(WOLF_WATER)
     return ShadeWater(input, isFrontFace, materialData);
 #endif
-    // A double-sided lane rasterises back faces, whose interpolated normal still points away from the
-    // viewer. Single-sided lanes cull them, so the flip only ever fires for geometry that asked for it.
-    float3 normal = normalize(input.normal) * (isFrontFace ? 1.0f : -1.0f);
-
     SamplerState sampler = GetSampler(materialData.samplerHandle);
     Texture2D<float4> albedoTex = GetTexture(materialData.albedoHandle);
     Texture2D<float4> ormTex = GetTexture(materialData.ormHandle);
-    Texture2D<float4> normalTex = GetTexture(materialData.normalHandle);
     Texture2D<float4> emissiveTex = GetTexture(materialData.emissiveHandle);
 
     float2 materialUv = input.uv * materialData.uvOffsetScale.zw + materialData.uvOffsetScale.xy;
     float4 albedoSample = albedoTex.SampleBias(sampler, materialUv, materialMipBias);
     float4 ormSample = ormTex.SampleBias(sampler, materialUv, materialMipBias);
-    float3 tangentNormal = ApplyNormalMapScale(
-        DecodeNormalMapSample(normalTex.SampleBias(sampler, materialUv, materialMipBias)),
-        materialData.metallicRoughness.w);
     float4 emissiveSample = emissiveTex.SampleBias(sampler, materialUv, materialMipBias);
     float3 emissive = emissiveSample.rgb * materialData.emissiveFactorIntensity.rgb * materialData.emissiveFactorIntensity.a;
-
-    float3 N = normal;
-    float3 T = normalize(input.tangent.xyz);
-    float3 B = normalize(cross(N, T) * input.tangent.w);
-    float3x3 TBN = float3x3(T, B, N);
-    normal = normalize(mul(tangentNormal, TBN));
+    float3 normal = ComputeStandardShadingNormal(input, isFrontFace, materialData);
 
     SurfaceLightingInput surface;
     surface.worldPos = input.worldPos;
@@ -490,14 +652,8 @@ TransparentOutput fragmentShader(VSOutput input, bool isFrontFace : SV_IsFrontFa
         color += EvaluatePointLight(surface, viewDir, g_PointLights[pointLightIndex]);
     }
 
-    color += EvaluateImageBasedLighting(
-        surface,
-        viewDir,
-        irradianceHandle,
-        prefilteredHandle,
-        brdfLutHandle,
-        samplerHandle,
-        IBL_EXPOSURE);
+    color += EvaluateDiffuseImageBasedLighting(surface, irradianceHandle, samplerHandle, IBL_EXPOSURE);
+    color += EvaluateTransparentSpecular(surface, viewDir, LoadTracedReflection(input.position, input.instanceId, materialData));
     color += surface.emissive;
 
     // Atmosphere between the surface and the camera, then local fog in front of it.
@@ -522,3 +678,4 @@ TransparentOutput fragmentShader(VSOutput input, bool isFrontFace : SV_IsFrontFa
     output.reactive = float4(1.0f, 1.0f, 1.0f, alpha);
     return output;
 }
+#endif

@@ -41,7 +41,7 @@ This is the first of three parts. The ocean (a third body kind with waves on a c
 - **Water lane.** Water materials draw in the transparent pass's Water bucket, the `WOLF_WATER` variant of `transparent_forward.slang` (helpers in `water_surface.slang`):
   - **Ripples:** the normal texture moves along the flow by the two-phase flow-map method. Flow comes from the water map, turned into UV space by the tangent frame; steep surfaces also run downhill.
   - **What is under it** is refracted, absorbed per colour over the distance light travels through the water, and mixed with the material's colour lit by the sun and sky.
-  - **Reflection:** sky and sun reflect with water's Fresnel.
+  - **Reflection:** sky and sun reflect with water's Fresnel. With the material's Traced Reflections on, the scene reflects too; see `transparent-reflections.md`.
   - **Foam** comes from the map, from steepness and from a thin shoreline band.
   - **Edge:** the surface fades in over `ShoreFadeMeters` of depth, so it never needs to meet the terrain exactly.
   - **From below:** the scene above shows through Snell's window, and beyond it the water reflects itself.

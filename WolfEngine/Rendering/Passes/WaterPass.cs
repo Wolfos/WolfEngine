@@ -48,19 +48,25 @@ public sealed class WaterPass
 		TextureFormat.R32Float,
 		TextureUsage.ShaderResource | TextureUsage.UnorderedAccess);
 
-	/// <summary>Uploads the window if it moved or the maps changed, then copies the scene for the water lane.</summary>
-	internal void AddBeforeTransparentNodes(RenderGraph graph, RenderViewResources resources, WaterViewState water)
+	/// <summary>Uploads the window if it moved or the maps changed. Runs early, since the reflection prepass reads it.</summary>
+	internal void AddUploadNodes(RenderGraph graph, WaterViewState water)
 	{
-		if (water.UploadPending)
+		if (water.UploadPending == false)
 		{
-			graph.AddPass("Water Map Upload (Height)", PassKind.Compute)
-				.WriteTexture(water.HeightHandle, ResourceState.CopyDestination)
-				.SetExecute(_uploadHeight);
-			graph.AddPass("Water Map Upload (Surface)", PassKind.Compute)
-				.WriteTexture(water.SurfaceHandle, ResourceState.CopyDestination)
-				.SetExecute(_uploadSurface);
+			return;
 		}
 
+		graph.AddPass("Water Map Upload (Height)", PassKind.Compute)
+			.WriteTexture(water.HeightHandle, ResourceState.CopyDestination)
+			.SetExecute(_uploadHeight);
+		graph.AddPass("Water Map Upload (Surface)", PassKind.Compute)
+			.WriteTexture(water.SurfaceHandle, ResourceState.CopyDestination)
+			.SetExecute(_uploadSurface);
+	}
+
+	/// <summary>Copies the lit scene and its depth for the water lane.</summary>
+	internal void AddBeforeTransparentNodes(RenderGraph graph, RenderViewResources resources, WaterViewState water)
+	{
 		graph.AddPass("Water Refraction Copy", PassKind.Compute)
 			.ReadTexture(resources.LightingBuffer, ResourceState.ShaderResource)
 			.ReadTexture(resources.GBufferDepth, ResourceState.ShaderResource)

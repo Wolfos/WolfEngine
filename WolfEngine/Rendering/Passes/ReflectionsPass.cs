@@ -23,6 +23,7 @@ public sealed class ReflectionsPass
 	private readonly GpuDrawResources _gpuDrawResources;
 	private readonly RayTracingScene _rayTracingScene;
 	private readonly Action<RenderGraphContext> _execute;
+	private readonly Action<RenderGraphContext> _executeTransparent;
 
 	internal ReflectionsPass(
 		ShaderSource shaderSource,
@@ -40,6 +41,7 @@ public sealed class ReflectionsPass
 		_gpuDrawResources = gpuDrawResources ?? throw new ArgumentNullException(nameof(gpuDrawResources));
 		_rayTracingScene = rayTracingScene ?? throw new ArgumentNullException(nameof(rayTracingScene));
 		_execute = Execute;
+		_executeTransparent = ExecuteTransparent;
 	}
 
 	/// <summary>
@@ -70,6 +72,34 @@ public sealed class ReflectionsPass
 		reflectionsBuilder.SetExecute(_execute);
 	}
 
+	/// <summary>
+	/// Adds the trace from transparent surfaces whose materials ask for traced reflections: the same kernel, tracing
+	/// from the reflection prepass's targets at full resolution, so only pixels with such a surface do any work. Ray
+	/// traced mode only. See docs/transparent-reflections.md.
+	/// </summary>
+	internal void AddTransparentNodes(
+		RenderGraph graph,
+		in RenderViewResources resources,
+		in RenderFrameSharedResources sharedResources,
+		TransparentReflectionTargets targets)
+	{
+		var builder = graph.AddPass("Reflections (Transparent)", PassKind.Compute)
+			.ReadTexture(targets.Depth, ResourceState.ShaderResource)
+			.ReadTexture(targets.Normal, ResourceState.ShaderResource)
+			.ReadTexture(targets.Material, ResourceState.ShaderResource)
+			.ReadTexture(resources.GBufferDepth, ResourceState.ShaderResource)
+			.ReadTexture(resources.GBufferVelocity, ResourceState.ShaderResource)
+			.ReadTexture(resources.GBufferEmissive, ResourceState.ShaderResource)
+			.WriteTexture(targets.Radiance, ResourceState.UnorderedAccess);
+		foreach (var colorPyramidLevel in resources.ColorPyramidLevels)
+		{
+			builder.ReadTexture(colorPyramidLevel, ResourceState.ShaderResource);
+		}
+
+		builder.ReadSkyLighting(resources, sharedResources);
+		builder.SetExecute(_executeTransparent);
+	}
+
 	private void Execute(RenderGraphContext context)
 	{
 		var resources = context.ViewState.FrameResources;
@@ -81,7 +111,22 @@ public sealed class ReflectionsPass
 			context.Device,
 			_renderer,
 			_gpuDrawResources,
-			isRayTraced ? _rayTracingScene.Resources : null);
+			isRayTraced ? _rayTracingScene.Resources : null,
+			transparentTargets: null);
+		Record(context, in config, context.SceneData);
+	}
+
+	private void ExecuteTransparent(RenderGraphContext context)
+	{
+		var config = BuildConfig(
+			context,
+			context.ViewState.FrameResources,
+			context.SharedResources,
+			context.Device,
+			_renderer,
+			_gpuDrawResources,
+			_rayTracingScene.Resources,
+			context.ViewState.TransparentReflections);
 		Record(context, in config, context.SceneData);
 	}
 
@@ -92,7 +137,8 @@ public sealed class ReflectionsPass
 		IGfxDevice device,
 		IRenderer renderer,
 		GpuDrawResources gpuDrawResources,
-		IRayTracingSceneResources? rayTracingSceneResources)
+		IRayTracingSceneResources? rayTracingSceneResources,
+		TransparentReflectionTargets? transparentTargets)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(device);
@@ -142,14 +188,20 @@ public sealed class ReflectionsPass
 				: _bindlessRegistry.GetTextureHandle(emissiveFallback);
 		}
 
-		var outputTexture = context.GetTexture(resources.ReflectionsTrace);
+		var sceneDepth = _bindlessRegistry.RegisterDepthTexture(context.GetTexture(resources.GBufferDepth));
+		var outputTexture = context.GetTexture(transparentTargets?.Radiance ?? resources.ReflectionsTrace);
 		return new ReflectionsPassConfig
 		{
 			Pipeline = pipeline,
 			Mode = settings.Mode,
-			Depth = _bindlessRegistry.RegisterDepthTexture(context.GetTexture(resources.GBufferDepth)),
-			Normal = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.GBufferNormal)),
-			Material = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.GBufferMaterial)),
+			Depth = transparentTargets is null
+				? sceneDepth
+				: _bindlessRegistry.RegisterDepthTexture(context.GetTexture(transparentTargets.Depth)),
+			SceneDepth = sceneDepth,
+			Normal = _bindlessRegistry.GetTextureHandle(
+				context.GetTexture(transparentTargets?.Normal ?? resources.GBufferNormal)),
+			Material = _bindlessRegistry.GetTextureHandle(
+				context.GetTexture(transparentTargets?.Material ?? resources.GBufferMaterial)),
 			Velocity = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.GBufferVelocity)),
 			Irradiance = _bindlessRegistry.GetTextureHandle(irradiance),
 			PrefilteredEnvironment = _bindlessRegistry.GetTextureHandle(prefiltered),
@@ -217,6 +269,7 @@ public sealed class ReflectionsPass
 			bindlessWriter.SetUInt("prefilteredHandle", config.PrefilteredEnvironment.Value);
 			bindlessWriter.SetUInt("brdfLutHandle", config.BrdfLut.Value);
 			bindlessWriter.SetUInt("errorTextureHandle", config.ErrorTexture.Value);
+			bindlessWriter.SetUInt("sceneDepthHandle", config.SceneDepth.Value);
 		}
 		bindlessWriter.SetUInt("outputHandle", config.Output.Value);
 		bindlessWriter.SetUInt("samplerHandle", config.LinearSampler.Value);

@@ -138,6 +138,9 @@ public static class GpuMaterialFlags
 	/// <summary>The material uses the water shading model; <see cref="GpuWaterMaterial"/> holds its parameters.</summary>
 	public const uint Water = 1u << 4;
 
+	/// <summary>A transparent material whose reflections are traced; see <see cref="Material.TracedReflections"/>.</summary>
+	public const uint TracedReflections = 1u << 5;
+
 	public static uint FromMaterial(Material material)
 	{
 		var flags = 0u;
@@ -155,6 +158,11 @@ public static class GpuMaterialFlags
 		if (material.Water is not null)
 		{
 			flags |= Water;
+		}
+
+		if (material.TracedReflections && material.AlphaMode == AlphaMode.AlphaBlend)
+		{
+			flags |= TracedReflections;
 		}
 
 		return flags;

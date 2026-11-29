@@ -250,6 +250,16 @@ public sealed class MaterialAssetEditor
 			DrawFoliageEditor(asset, materialAsset.Foliage);
 		}
 
+		if (HasProperty(propertyDefinitions, MaterialPropertyKind.TracedReflections))
+		{
+			DrawBoolEditor("Traced Reflections", materialAsset.TracedReflections, value =>
+			{
+				BeginPendingChange(asset);
+				materialAsset.TracedReflections = value;
+				_hasPendingChanges = true;
+			});
+		}
+
 		if (HasProperty(propertyDefinitions, MaterialPropertyKind.WaterAbsorption))
 		{
 			DrawWaterEditor(asset, materialAsset.Water);
@@ -294,6 +304,7 @@ public sealed class MaterialAssetEditor
 		              material.DoubleSided != asset.RendersDoubleSided() ||
 		              material.Foliage != asset.GetFoliageShading() ||
 		              material.Water != asset.GetWaterShading() ||
+		              material.TracedReflections != asset.UsesTracedReflections() ||
 		              material.Wind != asset.Wind;
 		material.Color = properties.BaseColor;
 		material.UvOffsetScale = properties.UvOffsetScale;
@@ -311,6 +322,7 @@ public sealed class MaterialAssetEditor
 		material.DoubleSided = asset.RendersDoubleSided();
 		material.Foliage = asset.GetFoliageShading();
 		material.Water = asset.GetWaterShading();
+		material.TracedReflections = asset.UsesTracedReflections();
 		material.Wind = asset.Wind;
 		if (changed) _renderGraph.EnsureMaterialResources(material);
 		return material;
