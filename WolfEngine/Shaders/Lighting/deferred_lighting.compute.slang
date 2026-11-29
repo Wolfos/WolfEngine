@@ -177,33 +177,8 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
 
     float2 uv = (float2(dispatchThreadId.xy) + 0.5f) / float2(width, height);
 
-    Texture2D<float4> gbufferAlbedo = GetTexture(gbufferAlbedoHandle);
-    Texture2D<float4> gbufferNormal = GetTexture(gbufferNormalHandle);
-    Texture2D<float4> gbufferMaterial = GetTexture(gbufferMaterialHandle);
-    Texture2D<float4> gbufferEmissive = GetTexture(gbufferEmissiveHandle);
-    Texture2D<float4> gbufferDepth = GetTexture(gbufferDepthHandle);
-    Texture2D<float4> ambientOcclusionTexture = GetTexture(ambientOcclusionHandle);
-    SamplerState linearSampler = GetSampler(samplerHandle);
-
-    float3 albedo = gbufferAlbedo.SampleLevel(linearSampler, uv, 0.0f).rgb;
-    float4 normalSample = gbufferNormal.SampleLevel(linearSampler, uv, 0.0f);
-    float3 normal = DecodeNormal(normalSample.xyz);
-    float foliageTranslucency;
-    bool isFoliage = DecodeGBufferFoliage(normalSample.w, foliageTranslucency);
-    float4 material = gbufferMaterial.SampleLevel(linearSampler, uv, 0.0f);
-    float3 emissive = gbufferEmissive.SampleLevel(linearSampler, uv, 0.0f).rgb;
-
-    float occlusion = material.r;
-    float materialOcclusion = occlusion;
-    float roughness = material.g;
-    float metallic = material.b;
-    if (aoEnabled != 0u)
-    {
-        float aoFactor = ambientOcclusionTexture.SampleLevel(linearSampler, uv, 0.0f).r;
-        occlusion = saturate(occlusion * aoFactor);
-    }
-
-    float depth = gbufferDepth.Load(int3(dispatchThreadId.xy, 0)).r;
+    int3 pixel = int3(dispatchThreadId.xy, 0);
+    float depth = GetTexture(gbufferDepthHandle).Load(pixel).r;
     if (IsBackgroundDepth(depth))
     {
         float3 skyDir = ReconstructWorldDirection(dispatchThreadId.xy, uint2(width, height), 1.0f, camera.invViewProjection);
@@ -244,6 +219,25 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         }
         lightingTarget[dispatchThreadId.xy] = float4(skyColor, 1.0f);
         return;
+    }
+
+    // The G-buffer matches the lighting target pixel for pixel.
+    float3 albedo = GetTexture(gbufferAlbedoHandle).Load(pixel).rgb;
+    float4 normalSample = GetTexture(gbufferNormalHandle).Load(pixel);
+    float3 normal = DecodeNormal(normalSample.xyz);
+    float foliageTranslucency;
+    bool isFoliage = DecodeGBufferFoliage(normalSample.w, foliageTranslucency);
+    float4 material = GetTexture(gbufferMaterialHandle).Load(pixel);
+    float3 emissive = GetTexture(gbufferEmissiveHandle).Load(pixel).rgb;
+
+    float materialOcclusion = material.r;
+    float occlusion = materialOcclusion;
+    float roughness = material.g;
+    float metallic = material.b;
+    if (aoEnabled != 0u)
+    {
+        float aoFactor = GetTexture(ambientOcclusionHandle).SampleLevel(GetSampler(samplerHandle), uv, 0.0f).r;
+        occlusion = saturate(occlusion * aoFactor);
     }
 
     float3 cameraRelativeWorldPos = ReconstructCameraRelativeWorldPosition(dispatchThreadId.xy, uint2(width, height), depth, camera.invViewProjection);
@@ -288,7 +282,8 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         shadowNormalOffsets.xyz,
         shadowTexelSizeBiasStrength.w,
         shadowsEnabled,
-        shadowMaxDistance);
+        shadowMaxDistance,
+        true);
     if (isFoliage)
     {
         color += EvaluateDirectionalTransmission(
@@ -325,22 +320,8 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         color += EvaluatePointLight(surface, viewDir, g_PointLights[pointLightIndex]);
     }
 
-    float3 skyDiffuseContribution = EvaluateDiffuseImageBasedLighting(
-        surface,
-        irradianceHandle,
-        samplerHandle,
-        IBL_EXPOSURE);
-    float3 skySpecularContribution = EvaluateSpecularImageBasedLighting(
-        surface,
-        viewDir,
-        prefilteredHandle,
-        brdfLutHandle,
-        samplerHandle,
-        IBL_EXPOSURE);
     DdgiSampleParams ddgiParams = MakeDdgiSampleParams();
     float ddgiGridInfluence = DdgiGridInfluence(ddgiParams, absoluteWorldPos);
-    float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), albedo, metallic);
-    float3 diffuseEnergy = (1.0f - metallic) * (1.0f - F0);
     DdgiProbeDebug ddgiDebug;
     DdgiShSample ddgiSample = SampleDdgiSh(
         ddgiParams,
@@ -349,49 +330,43 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         ddgiGridInfluence,
         ddgiProbeDebugEnabled,
         ddgiDebug);
-    float3 ddgiDiffuseIrradiance = EvaluateDdgiDiffuse(ddgiSample, normal);
-    float3 ddgiContribution =
-        ddgiDiffuseIrradiance * diffuseEnergy * albedo * occlusion;
-    float3 reflectionDirection = reflect(-viewDir, normal);
-    float3 ddgiSpecularRadiance = EvaluateDdgiRadiance(ddgiSample, reflectionDirection);
-    float3 ddgiSpecularContribution = EvaluateSpecularImageBasedLightingFromRadiance(
-        surface,
-        viewDir,
-        ddgiSpecularRadiance,
-        brdfLutHandle,
-        samplerHandle);
+
+    // Each source uses the same surface BRDF, so blend the incoming radiance first.
+    float3 skyRadiance = SamplePrefiltered(
+        prefilteredHandle, samplerHandle, reflect(-viewDir, normalize(normal)), roughness) * IBL_EXPOSURE;
+    float3 probeRadiance = EvaluateDdgiRadiance(ddgiSample, reflect(-viewDir, normal));
     float ddgiSpecularBlend = ddgiSample.valid != 0u
         ? ddgiGridInfluence * smoothstep(0.25f, 0.6f, roughness)
         : 0.0f;
-    float3 specularContribution = lerp(
-        skySpecularContribution,
-        ddgiSpecularContribution,
-        ddgiSpecularBlend);
+    float3 specularRadiance = lerp(skyRadiance, probeRadiance, ddgiSpecularBlend);
     if (reflectionsEnabled != 0u)
     {
-        // The reflection buffer carries traced incident radiance plus the weight with which it
-        // should replace the probe/environment estimate for this pixel's specular lobe.
-        float4 reflectionSample = GetTexture(reflectionsHandle).Load(int3(dispatchThreadId.xy, 0));
-        float3 reflectionSpecularContribution = EvaluateSpecularImageBasedLightingFromRadiance(
-            surface,
-            viewDir,
-            reflectionSample.rgb,
-            brdfLutHandle,
-            samplerHandle);
-        specularContribution = lerp(
-            specularContribution,
-            reflectionSpecularContribution,
-            saturate(reflectionSample.a));
+        float4 reflectionSample = GetTexture(reflectionsHandle).Load(pixel);
+        specularRadiance = lerp(specularRadiance, reflectionSample.rgb, saturate(reflectionSample.a));
     }
-    float3 diffuseIndirectContribution = lerp(
-        skyDiffuseContribution,
-        ddgiContribution,
-        ddgiGridInfluence);
+    float3 specularContribution = EvaluateSpecularImageBasedLightingFromRadiance(
+        surface, viewDir, specularRadiance, brdfLutHandle, samplerHandle);
+
+    float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), albedo, metallic);
+    float3 diffuseEnergy = (1.0f - metallic) * (1.0f - F0);
+    float3 ddgiDiffuseIrradiance;
+    float3 diffuseIndirectContribution;
     if (ddgiFinalGatherEnabled != 0u)
     {
-        ddgiDiffuseIrradiance = GetTexture(ddgiFinalGatherHandle).Load(int3(dispatchThreadId.xy, 0)).rgb * occlusion;
+        ddgiDiffuseIrradiance = GetTexture(ddgiFinalGatherHandle).Load(pixel).rgb * occlusion;
         ddgiGridInfluence = 1.0f;
         diffuseIndirectContribution = ddgiDiffuseIrradiance * diffuseEnergy * albedo * materialOcclusion;
+    }
+    else
+    {
+        float3 skyDiffuseContribution = EvaluateDiffuseImageBasedLighting(
+            surface,
+            irradianceHandle,
+            samplerHandle,
+            IBL_EXPOSURE);
+        ddgiDiffuseIrradiance = EvaluateDdgiDiffuse(ddgiSample, normal);
+        float3 ddgiContribution = ddgiDiffuseIrradiance * diffuseEnergy * albedo * occlusion;
+        diffuseIndirectContribution = lerp(skyDiffuseContribution, ddgiContribution, ddgiGridInfluence);
     }
     diffuseIndirectContribution *= diffuseIndirectMultiplier;
     specularContribution *= specularIndirectMultiplier;

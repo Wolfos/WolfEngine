@@ -468,7 +468,8 @@ float3 EvaluateDirectionalLights(
     float3 shadowNormalOffsets,
     float shadowStrength,
     uint shadowsEnabled,
-    float shadowMaxDistance)
+    float shadowMaxDistance,
+    bool skipBackFacingLights = false)
 {
     float3 color = 0.0f.xxx;
     [unroll]
@@ -476,6 +477,11 @@ float3 EvaluateDirectionalLights(
     {
         DirectionalLightData light = directionalLights[i];
         float3 L = -normalize(light.directionAndType.xyz);
+        // The direct BRDF is zero for back-facing light, so these pixels need no cascade lookup.
+        if (skipBackFacingLights && dot(normalize(surface.normal), L) <= 0.0f)
+        {
+            continue;
+        }
         float3 lightColor = light.colorIntensity.rgb * light.colorIntensity.a;
         float shadow = 1.0f;
         if (shadowsEnabled != 0u && i == shadowLightIndex)
