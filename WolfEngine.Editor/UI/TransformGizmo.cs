@@ -55,6 +55,9 @@ public sealed class TransformGizmo
 
 	public bool IsDragging => _dragState.Active;
 
+	/// <summary>True while the pointer is over one of the gizmo's handles, so a click there belongs to the gizmo.</summary>
+	public bool IsHovered => _hoveredAxis != GizmoAxis.None;
+
 	/// <summary>Runs hover, drag start, drag update and release for one frame. Call <see cref="Draw"/> afterwards.</summary>
 	public void Update(
 		ITransformGizmoTarget? target,

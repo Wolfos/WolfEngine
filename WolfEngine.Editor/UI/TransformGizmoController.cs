@@ -17,6 +17,7 @@ public sealed class TransformGizmoController
 	private readonly EditorCameraContext _cameraContext;
 	private readonly ISceneAuthoringService _sceneAuthoring;
 	private readonly TransformGizmo _gizmo = new();
+	private readonly WaterPointEditor _waterPoints = new();
 
 	public TransformGizmoController(
 		EditorViewportStateBus viewportStateBus,
@@ -54,6 +55,20 @@ public sealed class TransformGizmoController
 			return;
 		}
 
+		var viewProjection = _viewportStateBus.GetRenderState(RenderViewId.Primary).ViewProjection;
+		if (transformEntities.Count == 1 &&
+		    _waterPoints.Draw(world, transformEntities[0], viewportState, viewProjection.WorldToClip, ImGui.GetWindowDrawList()))
+		{
+			if (DrawAndHandleWaterPoint(scene, transformEntities[0], viewportState, viewProjection))
+			{
+				return;
+			}
+		}
+		else
+		{
+			_waterPoints.Reset();
+		}
+
 		var pivotWorld = transformEntities.Count == 1
 			? ResolveGizmoPivotWorld(world, transformEntities[0], pivotMode)
 			: GetAverageWorldPosition(world, transformEntities);
@@ -61,9 +76,7 @@ public sealed class TransformGizmoController
 			scene,
 			transformEntities,
 			_sceneAuthoring);
-		var view = new TransformGizmoView(
-			viewportState,
-			_viewportStateBus.GetRenderState(RenderViewId.Primary).ViewProjection);
+		var view = new TransformGizmoView(viewportState, viewProjection);
 		var options = new TransformGizmoOptions(
 			mode,
 			space,
@@ -73,6 +86,47 @@ public sealed class TransformGizmoController
 		_gizmo.Update(target, view, TransformGizmoPointer.FromImGui(viewportState), options);
 		_gizmo.Draw(ImGui.GetWindowDrawList());
 		_viewportStateBus.PublishGizmoDragging(_gizmo.IsDragging);
+	}
+
+	/// <summary>
+	/// Moves the selected water body's selected point with the gizmo. A click on another point selects that one, and
+	/// the press is claimed so it does not also change the entity selection. Returns false when no point is selected,
+	/// so the gizmo moves the body as a whole.
+	/// </summary>
+	private bool DrawAndHandleWaterPoint(
+		EditorScene scene,
+		Entity entity,
+		in SceneViewportUiState viewportState,
+		ViewProjection viewProjection)
+	{
+		if (_gizmo.IsDragging == false &&
+		    _gizmo.IsHovered == false &&
+		    viewportState.PointerAvailable &&
+		    ImGui.IsMouseClicked(ImGuiMouseButton.Left) &&
+		    _waterPoints.TryPick(ImGui.GetIO().MousePos))
+		{
+			_gizmo.Cancel();
+			_viewportStateBus.PublishGizmoDragging(true);
+			return true;
+		}
+
+		if (_waterPoints.SelectedPoint < 0)
+		{
+			return false;
+		}
+
+		var target = new WaterPointGizmoTarget(scene, entity, _waterPoints.SelectedPoint, _sceneAuthoring);
+		var view = new TransformGizmoView(viewportState, viewProjection);
+		var options = new TransformGizmoOptions(
+			TransformGizmoMode.Translate,
+			TransformSpace.World,
+			target.GetState(0).WorldPosition,
+			false);
+
+		_gizmo.Update(target, view, TransformGizmoPointer.FromImGui(viewportState), options);
+		_gizmo.Draw(ImGui.GetWindowDrawList());
+		_viewportStateBus.PublishGizmoDragging(_gizmo.IsDragging);
+		return true;
 	}
 
 	private void CancelAndPublish()
