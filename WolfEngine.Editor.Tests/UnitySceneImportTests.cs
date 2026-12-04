@@ -111,7 +111,7 @@ public sealed class UnitySceneImportTests
 	}
 
 	[Test]
-	public void Group_JoinsTerrainsOnOneGridAroundTheMiddleTile()
+	public void Group_JoinsTerrainsOnOneGridCountedFromTheWorldOrigin()
 	{
 		// A row of three 1000 m terrains, from -1000 to 2000 along X, off by a millimetre as Unity scenes are; one off the
 		// grid; and a large background.
@@ -144,6 +144,49 @@ public sealed class UnitySceneImportTests
 			Assert.That(groups[1].Name, Is.EqualTo("Loose"));
 			Assert.That(groups[2].Tiles.Single().Coordinate, Is.EqualTo(TerrainTileCoordinate.Origin));
 			Assert.That(groups[2].EntityPosition, Is.EqualTo(new Vector3(0.0f, -20.0f, 0.0f)));
+		});
+	}
+
+	[Test]
+	public void Group_NumbersTilesByTheirUnityPositionEvenAwayFromTheOrigin()
+	{
+		// Two terrains east of the origin keep their place on the world grid, so tile (0, 0) has no terrain.
+		var groups = UnityTerrainGrouping.Group(
+		[
+			CreateTerrain("East_(3000, -2000)", 3000.0f, 0.0f, -2000.0f),
+			CreateTerrain("East_(2000, -2000)", 2000.0f, 0.0f, -2000.0f)
+		]);
+
+		var group = groups.Single();
+		Assert.Multiple(() =>
+		{
+			Assert.That(group.Tiles.Select(tile => tile.Coordinate), Is.EqualTo(new[]
+			{
+				new TerrainTileCoordinate(3, -2),
+				new TerrainTileCoordinate(2, -2)
+			}));
+			Assert.That(Vector3.Distance(group.EntityPosition, new Vector3(500.0f, 0.0f, 500.0f)), Is.LessThan(0.01f));
+		});
+	}
+
+	[Test]
+	public void Group_ShiftsAGridThatMissesTheOriginByLessThanATile()
+	{
+		var groups = UnityTerrainGrouping.Group(
+		[
+			CreateTerrain("A", 1250.0f, 0.0f, 250.0f),
+			CreateTerrain("B", 250.0f, 0.0f, 250.0f)
+		]);
+
+		var group = groups.Single();
+		Assert.Multiple(() =>
+		{
+			Assert.That(group.Tiles.Select(tile => tile.Coordinate), Is.EqualTo(new[]
+			{
+				new TerrainTileCoordinate(1, 0),
+				new TerrainTileCoordinate(0, 0)
+			}));
+			Assert.That(Vector3.Distance(group.EntityPosition, new Vector3(750.0f, 0.0f, 750.0f)), Is.LessThan(0.01f));
 		});
 	}
 

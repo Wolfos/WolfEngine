@@ -341,8 +341,8 @@ public sealed class UnitySceneImporter
 			LayerSet = layerSet
 		};
 		var (resampled, edgeStep) = AddTerrainTiles(context, group, layers, terrainAsset);
+		var trees = ImportTrees(context, group, terrainAsset);
 		var terrainAssetId = RequireCreated(_terrainAssetCreator.CreateTerrainAsset(terrainFolder, terrainAsset), $"terrain '{name}'");
-		var trees = ImportTrees(context, group, name, terrainFolder, out var foliageId);
 
 		var entity = scene.World.CreateEntity(name, group.EntityPosition, Quaternion.Identity, Vector3.One);
 		var component = new TerrainComponent();
@@ -350,10 +350,6 @@ public sealed class UnitySceneImporter
 		UnityTerrainGrouping.ApplyTo(ref component, group);
 		component.TerrainAsset = new AssetRef<TerrainAsset> { NodeId = terrainAssetId };
 		component.LayerSetAsset = layerSet;
-		if (foliageId != Guid.Empty)
-		{
-			component.Foliage = new AssetRef<TerrainFoliage> { NodeId = foliageId };
-		}
 
 		scene.World.AddComponent(entity, component);
 
@@ -931,19 +927,14 @@ public sealed class UnitySceneImporter
 	}
 
 	/// <summary>
-	/// Places every tile's terrain trees as foliage of the terrain, in its entity's space. Tree prototypes are matched
-	/// across tiles by prefab, so each prefab is one foliage type.
+	/// Places every tile's terrain trees as the terrain asset's placed foliage, in its entity's space, so each tree is
+	/// stored on the tile it stands on. Tree prototypes are matched across tiles by prefab, so each prefab is one foliage
+	/// type in the terrain's type list.
 	/// </summary>
 	/// <returns>The trees placed.</returns>
-	private int ImportTrees(
-		ImportContext context,
-		UnityTerrainGroup group,
-		string terrainName,
-		string terrainFolder,
-		out Guid foliageId)
+	private int ImportTrees(ImportContext context, UnityTerrainGroup group, TerrainAsset terrainAsset)
 	{
-		foliageId = Guid.Empty;
-		var foliage = new TerrainFoliage();
+		var foliage = terrainAsset.Foliage;
 		var typeIndicesByPrefab = new Dictionary<string, int>(StringComparer.Ordinal);
 		var instances = new List<FoliageInstance>();
 		foreach (var tile in group.Tiles)
@@ -978,11 +969,8 @@ public sealed class UnitySceneImporter
 
 		if (foliage.Types.Count == 0 || instances.Count == 0) return 0;
 
-		foliage.SetInstances(instances);
+		foliage.AddInstances(terrainAsset.GetLayout(group.TileSizeMeters), instances);
 		context.TreesImported += instances.Count;
-		foliageId = RequireCreated(
-			_dataAssetCreator.CreateDataAsset(typeof(TerrainFoliage), terrainFolder, $"{terrainName} Foliage", foliage),
-			$"the foliage of '{terrainName}'");
 
 		return instances.Count;
 	}
@@ -990,7 +978,7 @@ public sealed class UnitySceneImporter
 	/// <summary>The foliage type index drawing a tree prototype's prefab, adding the type on first use, or -1 when it did not convert.</summary>
 	private int ResolveTreeType(
 		ImportContext context,
-		TerrainFoliage foliage,
+		TerrainFoliageData foliage,
 		Dictionary<string, int> typeIndicesByPrefab,
 		string? prefabPath)
 	{
@@ -1001,8 +989,7 @@ public sealed class UnitySceneImporter
 		if (context.ConvertedPrefabs.TryGetValue(prefabPath, out var converted) &&
 		    _projectService.TryGetAsset(converted.PrefabId, out var prefab))
 		{
-			index = foliage.Types.Count;
-			foliage.Types.Add(GetOrCreateFoliageType(context, prefab));
+			index = foliage.AddType(GetOrCreateFoliageType(context, prefab));
 		}
 
 		typeIndicesByPrefab.Add(prefabPath, index);
