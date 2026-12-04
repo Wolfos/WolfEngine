@@ -123,12 +123,16 @@ public sealed record FoliageSnapResult(
 	int Moved,
 	int Total);
 
+/// <param name="TerrainAssetId">The terrain asset whose tiles hold the foliage.</param>
+/// <param name="Tiles">The tiles whose foliage the stamp changed, as file stems such as <c>x0_y-1</c>.</param>
+/// <param name="Total">Placed instances on every tile of the terrain after the stamp.</param>
 public sealed record FoliagePaintResult(
 	Guid TerrainEntityId,
-	Guid? FoliageAssetId,
+	Guid TerrainAssetId,
 	int Added,
 	int Removed,
-	int Total);
+	int Total,
+	IReadOnlyList<string> Tiles);
 
 /// <summary>A prefab written from an authoring-scene entity subtree, as the hierarchy's Save as Prefab writes it.</summary>
 public sealed record SavedPrefabResult(
@@ -234,7 +238,15 @@ public sealed record FoliageStateResult(
 	int DetailCandidateCount,
 	float DetailDistanceScale,
 	int TlasInstanceCount,
-	long RenderFrameSequence);
+	long RenderFrameSequence)
+{
+	/// <summary>Per tile of each terrain in the authoring scene, its placed instances and cells, as the terrain asset holds them.</summary>
+	public IReadOnlyList<FoliageTileState> PlacedTiles { get; init; } = [];
+}
+
+/// <summary>One terrain tile's placed foliage.</summary>
+/// <param name="Tile">The tile's file stem, such as <c>x0_y-1</c>.</param>
+public sealed record FoliageTileState(Guid TerrainEntityId, string Tile, int Instances, int Cells);
 
 public sealed record FrameCaptureResult(
 	string OutputPath,

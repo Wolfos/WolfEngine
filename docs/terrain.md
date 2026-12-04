@@ -59,7 +59,7 @@ shared edge cannot drift apart; `ReadHeightRegion` reads across tiles. Layer map
 ```
 Forest.terrain                 the header: shared settings and the tile list (JSON)
 Forest.tiles/x3_y-2.terraintile  one tile's heights and layer maps (binary, top mips)
-Forest.tiles/x3_y-2.foliage      one tile's placed foliage and detail paint (planned, see foliage.md)
+Forest.tiles/x3_y-2.foliage      one tile's placed foliage (binary, see foliage.md)
 ```
 
 The header lists tiles by file name, one per line, so adding a tile is a one-line diff. Heights and foliage are

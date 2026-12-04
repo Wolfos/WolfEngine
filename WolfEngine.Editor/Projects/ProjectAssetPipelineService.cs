@@ -1350,6 +1350,17 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 			});
 		}
 
+		foreach (var foliageTypeId in header.FoliageTypeIds.Distinct())
+		{
+			dependencies.Add(new AssetDependencyRecord
+			{
+				FromNodeId = nodeId,
+				ToNodeId = foliageTypeId,
+				Kind = "terrain-foliage-type",
+				IsHard = true
+			});
+		}
+
 		return new ImportGraph
 		{
 			Nodes =

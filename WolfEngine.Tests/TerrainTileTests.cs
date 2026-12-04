@@ -152,7 +152,7 @@ public sealed class TerrainTileTests
 
 		Assert.That(File.Exists(TerrainAssetSerializer.GetTilePath(path, new TerrainTileCoordinate(1, 0))), Is.False);
 		Assert.That(File.Exists(TerrainAssetSerializer.GetTilePath(path, TerrainTileCoordinate.Origin)), Is.True);
-		Assert.That(File.Exists(foliagePath), Is.True, "Tile folders also hold foliage files, which the height writer leaves alone.");
+		Assert.That(File.Exists(foliagePath), Is.False, "Writing a whole terrain writes its foliage too, so a tile without foliage keeps no foliage file.");
 		Assert.That(TerrainAssetSerializer.Read(path, "Grid").TileCount, Is.EqualTo(1));
 	}
 

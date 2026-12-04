@@ -593,8 +593,9 @@ public class RenderPipeline : IRenderPipeline
 							cameraOrigin,
 							gpuDrawDatabase);
 
-						if (entry.Second.Foliage.Asset is { } foliage &&
-						    _foliageRuntimeCache.Resolve(foliage, _renderGraph) is { } foliageRuntime)
+						TerrainFoliageMigration.TryMigrate(entry.Second);
+						if (entry.Second.TerrainAsset.Asset is { } terrainAsset &&
+						    _foliageRuntimeCache.Resolve(terrainAsset, _renderGraph) is { } foliageRuntime)
 						{
 							_foliageDrawGather.Gather(
 								gpuDrawDatabase,
