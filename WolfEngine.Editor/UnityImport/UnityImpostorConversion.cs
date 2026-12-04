@@ -10,6 +10,12 @@ namespace WolfEngine.Editor.UnityImport;
 /// own level-0 renderers. The renderer's entity keeps its id and level range; the bake keeps the Unity impostor's
 /// frame count and projection. See docs/impostors.md.
 /// </summary>
+/// <remarks>
+/// The impostor's assets keep their ids the way the import's own do (<see cref="UnityImportIds"/>): a re-import with
+/// <see cref="UnitySceneImportRequest.Replace"/> has deleted their sources but kept their meta files, so the bake writes
+/// them again under the same ids, and a fresh target folder gets ids derived from the paths. A bake that fails leaves
+/// its meta files without sources, which the re-import then deletes as stale.
+/// </remarks>
 internal static class UnityImpostorConversion
 {
 	/// <summary>

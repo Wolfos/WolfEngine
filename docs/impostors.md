@@ -40,7 +40,7 @@ The same input gives the same bytes, so baking again changes nothing in Git.
 
 `ImpostorBakeService` (WolfEngine.Editor) bakes a prefab and makes the result its last level:
 
-- It writes `<Prefab>_Impostor_Albedo.png`, `_NormalDepth.png`, `_Orm.png` and `<Prefab>_Impostor.mat.json` in an `Impostors` folder beside the prefab. Files that exist keep their node ids, and unchanged bytes are not rewritten.
+- It writes `<Prefab>_Impostor_Albedo.png`, `_NormalDepth.png`, `_Orm.png` and `<Prefab>_Impostor.mat.json` in an `Impostors` folder beside the prefab. A file with a meta file keeps its ids; a new one gets ids derived from its path through `UnityImportIds`, as the Unity import's own assets do, so a re-import that cleared the folder (`UnitySceneImportRequest.Replace`) writes the same ids. Unchanged bytes are not rewritten.
 - The entity that becomes the impostor level is the one named by `ReplaceEntityId`, or else the one already drawing this prefab's (or any) impostor material. It keeps its id and its level range, and gets the card, the material and the transform.
 - Otherwise a child named `Impostor` is added on a new last level, with an id derived from the root's, and the group gains a threshold at half the previous last one. A prefab without a `LodGroup` gets one, with its renderers at level 0 and the impostor at level 1.
 

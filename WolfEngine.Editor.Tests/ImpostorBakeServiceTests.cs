@@ -4,6 +4,7 @@ using NSubstitute;
 using WolfEngine.AssetPipeline;
 using WolfEngine.Editor.Impostors;
 using WolfEngine.Editor.Projects;
+using WolfEngine.Editor.UnityImport;
 using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.Tests;
@@ -113,6 +114,10 @@ public sealed class ImpostorBakeServiceTests
 
 		var second = _service.BakePrefab(PrefabPath, SmallOptions());
 
+		Assert.That(
+			Guid.Parse(first.MaterialId),
+			Is.EqualTo(UnityImportIds.Derive("Assets/Trees/Impostors/Tree_Impostor.mat.json", "main")),
+			"A new impostor asset's ids derive from its path, as the Unity import's do.");
 		Assert.That(second.ImpostorEntityId, Is.EqualTo(first.ImpostorEntityId));
 		Assert.That(second.MaterialId, Is.EqualTo(first.MaterialId));
 		Assert.That(second.AddedLevel, Is.False, "The second bake should reuse the impostor level, not add another.");
