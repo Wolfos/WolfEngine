@@ -208,6 +208,7 @@ public sealed class EditorProjectService : IEditorProjectService
 			// Upgrade sources before importing them; the importer cannot read the old reference shape.
 			var migratedAnimationAssets = AnimationSequenceMigration.UpgradeProject(fullProjectRoot) +
 				AnimationAssetRefMigration.UpgradeProject(fullProjectRoot);
+			WaterSplineMigration.UpgradeProject(fullProjectRoot);
 			_projectRootPath = fullProjectRoot;
 			_shaderProvider?.SetProjectRoot(_projectRootPath);
 			_projectManifest = manifest;

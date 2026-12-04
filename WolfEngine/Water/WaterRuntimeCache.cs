@@ -6,7 +6,7 @@ namespace WolfEngine;
 
 /// <summary>
 /// Turns the scene's <see cref="WaterBody"/> components into what the renderer draws and reads: each body's chunk meshes,
-/// built when its points change, and one <see cref="WaterMap"/> per world, built when any of that world's bodies change
+/// built when its <see cref="Spline"/> changes, and one <see cref="WaterMap"/> per world, built when any of that world's bodies change
 /// or move. An ocean is drawn with the <see cref="WaterOceanGrid"/> around each view's camera, and its waves are
 /// handed to the frame at the world's water clock. Nothing is rebuilt on a frame where nothing changed. Game thread
 /// only. See docs/water.md.
@@ -42,7 +42,7 @@ internal sealed class WaterRuntimeCache
 	}
 
 	/// <summary>
-	/// Touches the draws of one world's water bodies, rebuilding the meshes of any whose points changed. The ocean's
+	/// Touches the draws of one world's water bodies, rebuilding the meshes of any whose spline changed. The ocean's
 	/// grid is placed around <paramref name="cameraOrigin"/>.
 	/// </summary>
 	public void Gather(RenderGraph renderGraph, World world, GpuDrawDatabase database, Vector3 cameraOrigin)
@@ -62,7 +62,8 @@ internal sealed class WaterRuntimeCache
 		foreach (var entry in world.View<WorldTransform, WaterBody>())
 		{
 			ref var body = ref entry.Second;
-			if (world.IsEnabled(entry.Entity) == false || body.IsValid == false)
+			var spline = WaterBody.GetSpline(world, entry.Entity);
+			if (world.IsEnabled(entry.Entity) == false || body.IsValidWith(spline) == false)
 			{
 				continue;
 			}
@@ -80,7 +81,7 @@ internal sealed class WaterRuntimeCache
 			}
 
 			var key = (world.Id, entry.Entity);
-			var signature = ComputeSignature(body);
+			var signature = ComputeSignature(body, spline);
 			var localToWorld = entry.First.LocalToWorld;
 			if (_bodies.TryGetValue(key, out var runtime) == false)
 			{
@@ -113,7 +114,7 @@ internal sealed class WaterRuntimeCache
 
 			if (runtime.Meshes is null || runtime.Signature != signature)
 			{
-				runtime.Meshes = BuildMeshes(body);
+				runtime.Meshes = BuildMeshes(body, spline);
 				runtime.Signature = signature;
 				runtime.Shape = null;
 			}
@@ -121,7 +122,7 @@ internal sealed class WaterRuntimeCache
 			if (runtime.Shape is null || runtime.LocalToWorld != localToWorld || ReferenceEquals(runtime.Material, material) == false)
 			{
 				runtime.LocalToWorld = localToWorld;
-				runtime.Shape = BuildShape(body, localToWorld, GetLook(material));
+				runtime.Shape = BuildShape(body, spline, localToWorld, GetLook(material));
 				worldWater.Dirty = true;
 			}
 
@@ -306,22 +307,23 @@ internal sealed class WaterRuntimeCache
 		return _lookMaterials.Count - 1;
 	}
 
-	private static IReadOnlyList<Mesh> BuildMeshes(in WaterBody body)
+	private static IReadOnlyList<Mesh> BuildMeshes(in WaterBody body, in Spline spline)
 	{
 		return body.Kind == WaterBodyKind.Lake
-			? WaterMeshBuilder.BuildLake(body.Points)
-			: WaterMeshBuilder.BuildRiver(WaterRiverPath.Sample(body.Points));
+			? WaterMeshBuilder.BuildLake(WaterBody.GetLakeOutline(spline))
+			: WaterMeshBuilder.BuildRiver(WaterRiverPath.Sample(spline));
 	}
 
-	internal static WaterMapShape BuildShape(in WaterBody body, in Matrix4x4 localToWorld, int look)
+	internal static WaterMapShape BuildShape(in WaterBody body, in Spline spline, in Matrix4x4 localToWorld, int look)
 	{
 		if (body.Kind == WaterBodyKind.Lake)
 		{
-			var outline = new Vector2[body.Points.Length];
+			var points = WaterBody.GetLakeOutline(spline);
+			var outline = new Vector2[points.Length];
 			var surfaceHeight = Vector3.Transform(Vector3.Zero, localToWorld).Y;
-			for (var i = 0; i < body.Points.Length; i++)
+			for (var i = 0; i < points.Length; i++)
 			{
-				var local = body.Points[i].Position;
+				var local = points[i];
 				var world = Vector3.Transform(new Vector3(local.X, 0.0f, local.Z), localToWorld);
 				outline[i] = new Vector2(world.X, world.Z);
 			}
@@ -329,7 +331,7 @@ internal sealed class WaterRuntimeCache
 			return new WaterMapLake(outline, surfaceHeight, look);
 		}
 
-		var samples = WaterRiverPath.Sample(body.Points);
+		var samples = WaterRiverPath.Sample(spline);
 		var worldSamples = new WaterPathSample[samples.Length];
 		for (var i = 0; i < samples.Length; i++)
 		{
@@ -348,7 +350,7 @@ internal sealed class WaterRuntimeCache
 		return new WaterMapRiver(worldSamples, look);
 	}
 
-	internal static int ComputeSignature(in WaterBody body)
+	internal static int ComputeSignature(in WaterBody body, in Spline spline)
 	{
 		var hash = new HashCode();
 		hash.Add(body.Kind);
@@ -363,15 +365,7 @@ internal sealed class WaterRuntimeCache
 			return hash.ToHashCode();
 		}
 
-		hash.Add(body.Points.Length);
-		for (var i = 0; i < body.Points.Length; i++)
-		{
-			var point = body.Points[i];
-			hash.Add(point.Position);
-			hash.Add(point.Width);
-			hash.Add(point.FlowSpeed);
-			hash.Add(point.Foam);
-		}
+		hash.Add(spline.ComputeSignature());
 
 		return hash.ToHashCode();
 	}

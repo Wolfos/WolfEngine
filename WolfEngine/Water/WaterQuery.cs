@@ -124,7 +124,8 @@ public static class WaterQuery
 			foreach (var entry in world.View<WorldTransform, WaterBody>())
 			{
 				ref var body = ref entry.Second;
-				if (world.IsEnabled(entry.Entity) == false || body.IsValid == false)
+				var spline = WaterBody.GetSpline(world, entry.Entity);
+				if (world.IsEnabled(entry.Entity) == false || body.IsValidWith(spline) == false)
 				{
 					continue;
 				}
@@ -141,7 +142,7 @@ public static class WaterQuery
 					oceanEntity = entry.Entity;
 				}
 
-				var signature = WaterRuntimeCache.ComputeSignature(body);
+				var signature = WaterRuntimeCache.ComputeSignature(body, spline);
 				var localToWorld = entry.First.LocalToWorld;
 				if (_bodies.TryGetValue(entry.Entity, out var record) == false)
 				{
@@ -160,7 +161,7 @@ public static class WaterQuery
 				record.Signature = signature;
 				record.LocalToWorld = localToWorld;
 				record.HasShape = true;
-				record.Shape = body.Kind == WaterBodyKind.Ocean ? null : WaterRuntimeCache.BuildShape(body, localToWorld, 0);
+				record.Shape = body.Kind == WaterBodyKind.Ocean ? null : WaterRuntimeCache.BuildShape(body, spline, localToWorld, 0);
 				record.Ocean = body.Kind == WaterBodyKind.Ocean
 					? new WaterOcean(localToWorld.Translation.Y, WaterOceanWaves.Build(body.Ocean))
 					: null;

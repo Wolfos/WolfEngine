@@ -88,12 +88,13 @@ public static class WaterMeshBuilder
 		return chunks;
 	}
 
-	public static IReadOnlyList<Mesh> BuildLake(ReadOnlySpan<WaterBodyPoint> outline)
+	/// <summary>A lake's meshes inside <paramref name="outline"/>, in local space; only X and Z are read.</summary>
+	public static IReadOnlyList<Mesh> BuildLake(ReadOnlySpan<Vector3> outline)
 	{
 		var polygon = new List<Vector2>(outline.Length);
 		for (var i = 0; i < outline.Length; i++)
 		{
-			var point = new Vector2(outline[i].Position.X, outline[i].Position.Z);
+			var point = new Vector2(outline[i].X, outline[i].Z);
 			if (float.IsFinite(point.X) == false || float.IsFinite(point.Y) == false)
 			{
 				continue;
@@ -112,7 +113,7 @@ public static class WaterMeshBuilder
 			polygon.RemoveAt(polygon.Count - 1);
 		}
 
-		var triangles = WaterPolygon.Triangulate(polygon);
+		var triangles = SplineMath.TriangulateXZ(polygon);
 		if (triangles.Count == 0)
 		{
 			return [];

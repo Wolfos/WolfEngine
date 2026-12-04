@@ -94,7 +94,7 @@ public sealed class WaterTests
 			Point(40.0f, 0.0f, 0.0f)
 		};
 
-		var chunks = WaterMeshBuilder.BuildLake(outline);
+		var chunks = WaterMeshBuilder.BuildLake(outline.Select(point => point.Position).ToArray());
 
 		var area = 0.0f;
 		foreach (var chunk in chunks)

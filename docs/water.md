@@ -1,6 +1,6 @@
 # Water
 
-Rivers, lakes and the ocean are **water bodies**: a component holding a river's centreline, a lake's outline or the ocean's waves, with a Water material. Everything else is built from those whenever they change, never each frame:
+Rivers, lakes and the ocean are **water bodies**: a component with a Water material, shaped by a [spline](splines.md) on the same entity for a river's centreline or a lake's outline, or by its waves for the ocean. Everything else is built from those whenever they change, never each frame:
 
 - **Render meshes.** Each river or lake gets meshes split into chunks, each with a coarser level of detail, drawn and culled through the GPU-driven pipeline like any mesh. The ocean is drawn with a grid that follows the camera.
 - **The water map.** World-space tiles store surface height, flow, foam and which water it is. Under-water fog and the water shader read it.
@@ -10,13 +10,17 @@ A ripple simulation and boat exclusion masks are not built yet; see the end.
 
 ## Water bodies
 
-`WaterBody` (`WolfEngine/Water/WaterBody.cs`) has a `Kind`, a `Material` and `Points`, all in the entity's local space.
+`WaterBody` (`WolfEngine/Water/WaterBody.cs`) has a `Kind`, a `Material` and, for an ocean, its waves. A river's or lake's points are on the entity's `Spline`, in its local space. Adding a water body in the editor adds the spline too, with three **water channels**: `Width` in metres, `FlowSpeed` in metres per second and an extra `Foam` from 0 to 1.
 
-- **River.** Points run from upstream to downstream along the centre of the surface. Each sets a `Width`, a `FlowSpeed` in metres per second and an extra `Foam`. The surface height comes from each point's Y, so a river slopes downhill. A steep stretch is a waterfall: it draws as a vertical sheet of mesh and foams because it is steep.
-- **Lake.** Points are the outline, in either winding; only X and Z are read. The surface is flat at the entity's height.
-- **Ocean.** Endless, at the entity's height, its sea level. Points are not read; `Ocean` holds its waves. A world has one ocean: further ones are ignored. See [The ocean](#the-ocean).
+- **River.** The spline runs from upstream to downstream along the centre of the surface, read as a path whether or not it is closed. The channels set the width, flow and foam at each point. The surface height comes from each point's Y, so a river slopes downhill. A steep stretch is a waterfall: it draws as a vertical sheet of mesh and foams because it is steep.
+- **Lake.** The spline is the outline, in either winding, read as an outline whether or not it is closed; only X and Z are read. With `Linear` interpolation the outline is exactly the points, as for imported lakes; with `CatmullRom` it is the sampled curve. The surface is flat at the entity's height.
+- **Ocean.** Endless, at the entity's height, its sea level. It needs no spline; `Ocean` holds its waves. A world has one ocean: further ones are ignored. See [The ocean](#the-ocean).
 
-`WaterRiverPath` samples a river into an evenly spaced centreline, 1 m apart. It uses a centripetal Catmull-Rom curve through every point, so sparse authored points bend smoothly, and dense imported ones are followed exactly. Across the flow is always horizontal, even on a waterfall. The meshes and the water map are both built from these samples, so what is drawn and what the map says agree.
+`WaterRiverPath` samples a river's spline into an evenly spaced centreline, 1 m apart, through `SplineMath.Sample`: a centripetal Catmull-Rom curve through every point, so sparse authored points bend smoothly, and dense imported ones are followed exactly. Across the flow is always horizontal, even on a waterfall. The meshes and the water map are both built from these samples, so what is drawn and what the map says agree.
+
+**Editing.** Select a river or lake and the scene view shows the spline tool: the curve, its points and, for a river, both banks. Click a point to move it with the gizmo, shift-click the curve to add one, press Delete to remove the selected one, and edit its channels or snap it to the terrain in the panel. A lake's points stay flat at its surface. See [splines](splines.md#editing).
+
+**Migration.** Bodies were saved with their own `Points`, each with a width, flow speed and foam. Opening a project moves them onto a spline with the water channels (`WaterSplineMigration`): a river's spline is open and Catmull-Rom, a lake's closed and linear, so both draw exactly as before. An ocean had no points and gets no spline.
 
 `WaterMeshBuilder` makes the meshes:
 - A river's quads are up to 0.75 m across and 1 m along, split into 32 m chunks.
@@ -32,7 +36,7 @@ A ripple simulation and boat exclusion masks are not built yet; see the end.
 - **Steep stretches:** river stretches steeper than 45° are left out. A waterfall's face is nothing to be under, and leaving it out keeps the pool below from reading as submerged.
 
 `WaterRuntimeCache` keeps each body's meshes and each world's map:
-- **Rebuilds:** it rebuilds a body's meshes when its points change, and the world's map when any body changes or moves.
+- **Rebuilds:** it rebuilds a body's meshes when its spline changes, and the world's map when any body changes or moves.
 - **Every frame:** it touches each chunk's draw and hands the frame a `WaterFrame` with the maps and the **looks**.
 - **Looks:** a look is each Water material's absorption and colour. Under-water fog uses the look of the water the camera is in.
 
@@ -124,9 +128,9 @@ R.A.M. builds rivers and lakes as meshes, from splines and outlines kept in its 
 
 **Export.** The exporter writes every renderer with a `/Water/` shader as world-space mesh data, with the material's colours and textures. A surface split into parts under its parent is written once, from the parent.
 
-**Import.** `UnityWaterConversion` rebuilds the bodies:
-- **Rivers:** a river is a strip of rows. Each row becomes a point, with its centre, width and mean height. Points run downhill, and flow speed grows with slope.
-- **Lakes:** a lake is flat; its boundary loop, after welding, is the outline.
+**Import.** `UnityWaterConversion` rebuilds the bodies, each a water body and a spline:
+- **Rivers:** a river is a strip of rows. Each row becomes a point of an open Catmull-Rom spline, with its centre and mean height, and its width in the `Width` channel. Points run downhill, and flow speed grows with slope.
+- **Lakes:** a lake is flat; its boundary loop, after welding, is the outline, a closed linear spline.
 - **Materials:**
   - R.A.M.'s shallow colour becomes the scatter colour.
   - Absorption is estimated from the deep colour: the channels it has least of are absorbed most.
@@ -150,7 +154,7 @@ To check that queries match the drawn surface:
 - **Ripples:** a simulation that splashes write into, drawn as extra displacement and normals.
 - **Boat exclusion masks:** keeping water out of hulls, and the ocean out of rooms below sea level.
 - **Ocean near the coast:** waves calming in shallow water and harbours, and breaking on the shore.
-- **Authoring:** editing points in the scene view, and carving terrain under a new river.
+- **Authoring:** carving terrain under a new river.
 - **Detail foliage under water:** detail foliage still grows on lake beds.
 - **Swamp detail:** the swamps' floating duckweed.
 - **Transparents under water:** transparents drawn under water before the water lane are hidden by its refraction.

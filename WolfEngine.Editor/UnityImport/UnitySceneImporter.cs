@@ -1372,12 +1372,7 @@ public sealed class UnitySceneImporter
 			}
 
 			var entity = scene.World.CreateEntity(plan.Name, plan.Origin, Quaternion.Identity, Vector3.One);
-			scene.World.AddComponent(entity, new WaterBody
-			{
-				Kind = plan.Kind,
-				Material = new AssetRef<Material> { NodeId = materialId },
-				Points = plan.Points
-			});
+			UnityWaterConversion.AddBody(scene.World, entity, plan, materialId);
 
 			if (plan.Kind == WaterBodyKind.River)
 			{

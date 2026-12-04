@@ -309,7 +309,7 @@ public sealed class WaterMap
 			for (var x = minX; x <= maxX; x++)
 			{
 				var centre = new Vector2((x + 0.5f) * TexelSizeMeters, (z + 0.5f) * TexelSizeMeters);
-				if (WaterPolygon.Contains(outline, centre))
+				if (SplineMath.ContainsXZ(outline, centre))
 				{
 					WriteTexel(tiles, x, z, surface);
 				}
