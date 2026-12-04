@@ -63,6 +63,12 @@ public sealed class AudioPlaybackOptions
 	/// Leave it off for menu sounds, which must play while the game is paused.
 	/// </summary>
 	public bool PausesWithGame { get; set; }
+
+	/// <summary>
+	/// Keeps the sound playing when the host replaces the scene (see <see cref="IAudioRuntime.StopSceneAudio"/>), such as
+	/// a stinger that plays through a loading transition. Stopping Play mode and quitting still stop it.
+	/// </summary>
+	public bool PersistsAcrossScenes { get; set; }
 }
 
 public sealed class AudioMusicOptions
@@ -187,6 +193,16 @@ public interface IAudioRuntime
 
 	/// <summary>Releases every voice and ends a <see cref="PauseAll"/>.</summary>
 	void StopAll();
+
+	/// <summary>
+	/// Releases the voices that belong to the scene being replaced: positional sounds, and 2D sounds on the
+	/// <see cref="AudioBus.Sfx"/> and <see cref="AudioBus.Ambient"/> buses. 2D sounds on the <see cref="AudioBus.Music"/>
+	/// bus, including <see cref="IAudioService.PlayMusic"/>, and sounds played with
+	/// <see cref="AudioPlaybackOptions.PersistsAcrossScenes"/> keep playing, so music carries on through a scene change.
+	/// Only voices that exist when it is called are released, never sounds the next scene starts after it. A
+	/// <see cref="PauseAll"/> stays in effect.
+	/// </summary>
+	void StopSceneAudio();
 }
 
 /// <summary>Internal boundary that keeps hardware and native calls on the audio thread.</summary>
@@ -293,7 +309,8 @@ public sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 			options.Spatial,
 			options.Position,
 			options.Velocity,
-			options.PausesWithGame);
+			options.PausesWithGame,
+			options.PersistsAcrossScenes);
 
 		return ReserveAndQueue(request, TimeSpan.Zero);
 	}
@@ -313,7 +330,8 @@ public sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 			Spatial: null,
 			Vector3.Zero,
 			Vector3.Zero,
-			PausesWithGame: false);
+			PausesWithGame: false,
+			PersistsAcrossScenes: false);
 
 		return ReserveAndQueue(request, options.CrossfadeDuration);
 	}
@@ -582,6 +600,37 @@ public sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 		});
 	}
 
+	public void StopSceneAudio()
+	{
+		// Chosen now rather than when the audio thread gets to it, so a sound the next scene starts in between is kept.
+		var handles = new List<AudioPlaybackHandle>();
+		lock (_slotsLock)
+		{
+			for (var index = 0; index < _voices.Length; index++)
+			{
+				var slot = _voices[index];
+				if (Volatile.Read(ref slot.State) != Empty &&
+				    BelongsToScene(slot))
+				{
+					handles.Add(new AudioPlaybackHandle(index, slot.Generation));
+				}
+			}
+		}
+
+		if (handles.Count == 0)
+		{
+			return;
+		}
+
+		Enqueue(() =>
+		{
+			foreach (var handle in handles)
+			{
+				StopOnAudioThread(handle);
+			}
+		});
+	}
+
 	public async Task PreloadAsync(AssetRef<AudioClip> clip, CancellationToken cancellationToken = default)
 	{
 		if (clip.NodeId == Guid.Empty) return;
@@ -666,6 +715,7 @@ public sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 			slot.Position = request.Position;
 			slot.Velocity = request.Velocity;
 			slot.PausesWithGame = request.PausesWithGame;
+			slot.PersistsAcrossScenes = request.PersistsAcrossScenes;
 			slot.Pause = PauseFlags.None;
 			slot.DurationSeconds = 0.0;
 			slot.PlayedSeconds = 0.0;
@@ -812,6 +862,18 @@ public sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 			slot.Fade.StartRamp(0.0f, seconds);
 			slot.StopWhenFaded = true;
 		}
+	}
+
+	/// <summary>Whether <see cref="StopSceneAudio"/> releases the slot's voice. Call it holding <see cref="_slotsLock"/>.</summary>
+	private static bool BelongsToScene(VoiceSlot slot)
+	{
+		if (slot.PersistsAcrossScenes)
+		{
+			return false;
+		}
+
+		return slot.Spatial is not null ||
+		       slot.Bus != AudioBus.Music;
 	}
 
 	private void StopOnAudioThread(AudioPlaybackHandle handle)
@@ -1144,7 +1206,8 @@ public sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 		AudioSpatialSettings? Spatial,
 		Vector3 Position,
 		Vector3 Velocity,
-		bool PausesWithGame);
+		bool PausesWithGame,
+		bool PersistsAcrossScenes);
 
 	private readonly record struct Mix(float Volume, float Pan, float Pitch);
 
@@ -1223,6 +1286,7 @@ public sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 		public bool StopWhenFaded;
 		public PauseFlags Pause;
 		public bool PausesWithGame;
+		public bool PersistsAcrossScenes;
 		public AudioSpatialSettings? Spatial;
 		public Vector3 Position;
 		public Vector3 Velocity;
