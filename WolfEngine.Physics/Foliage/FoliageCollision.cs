@@ -204,6 +204,20 @@ public static class FoliageCollision
 		return foliage.GetStats();
 	}
 
+	/// <summary>The foliage cells that have bodies, per terrain entity, as of the world's last physics step.</summary>
+	public static IReadOnlyList<(Entity Terrain, TerrainFoliageCellKey Cell)> GetActiveCells(World world)
+	{
+		ArgumentNullException.ThrowIfNull(world);
+
+		if (PhysicsWorldRegistry.TryGetWorldState(world, out var state) == false ||
+		    state.FoliageCollision is not { } foliage)
+		{
+			return [];
+		}
+
+		return foliage.GetActiveCells();
+	}
+
 	/// <summary>Each listed type's colliders, by type index; null for a type that cannot be resolved.</summary>
 	internal static FoliageTypeCollision?[] ResolveTypes(TerrainFoliageData foliage)
 	{

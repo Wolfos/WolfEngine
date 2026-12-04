@@ -127,9 +127,11 @@ public sealed class FoliageCollisionTests
 
 		system.PhysicsUpdate(FixedDeltaTime, world);
 
-		var activeTiles = PhysicsWorldRegistry.TryGetWorldState(world, out var state)
-			? state.FoliageCollision!.GetActiveCells(terrain).Select(cell => cell.Tile).Distinct().ToArray()
-			: [];
+		var activeTiles = FoliageCollision.GetActiveCells(world)
+			.Where(cell => cell.Terrain == terrain)
+			.Select(cell => cell.Cell.Tile)
+			.Distinct()
+			.ToArray();
 		Assert.That(activeTiles, Is.EquivalentTo(new[] { TerrainTileCoordinate.Origin, new TerrainTileCoordinate(1, 0) }));
 		Assert.That(FoliageCollision.GetStats(world).ShapeCount, Is.EqualTo(3));
 		foreach (var tree in new[] { west, onEdge, east })
