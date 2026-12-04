@@ -149,6 +149,8 @@ public sealed class RuntimeHost : IDisposable
 		// Before TransformSystem, so exposed bone sockets propagate in the frame they are posed.
 		// Tagged Game, not the default All, so animation holds its pose while the world is paused.
 		_worldManager.AddSystem(new AnimationSystem(WorldTag.Game, services.GetService<ILogService>()));
+		// Right after animation, so root motion moves characters by the pose just evaluated.
+		_worldManager.AddSystem(new RootMotionSystem(_rigidbodySystem is null ? null : services.GetRequiredService<CharacterControllerSystem>()));
 		if (_rigidbodySystem is not null)
 		{
 			// Register before TransformSystem so interpolated child poses propagate this frame.
@@ -167,6 +169,7 @@ public sealed class RuntimeHost : IDisposable
 		_worldManager.AddSystem<TransformSystem>();
 		// After transforms, so attached effects follow this frame's poses.
 		_worldManager.AddSystem(new VfxSystem(services.GetRequiredService<VfxService>()), SystemExecutionGroup.Gameplay);
+		_worldManager.AddSystem(new SpatialAudioSystem(services.GetRequiredService<IAudioService>()), SystemExecutionGroup.Gameplay);
 
 		// Gameplay services live as long as the game runs, across every scene the session replaces.
 		_gameplayServices = GameplayServices.Create(_gameplay, services);

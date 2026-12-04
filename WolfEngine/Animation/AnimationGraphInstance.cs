@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace WolfEngine.Animation;
 
 /// <summary>Per-character clocks and reusable buffers. Evaluation does not allocate after initialization.</summary>
@@ -17,6 +19,17 @@ public sealed class AnimationGraphInstance
 	private readonly float[] _times;
 	private readonly float[] _previousTimes;
 	private readonly float[] _weights;
+
+	/// <summary>Each node's share of the root motion: <see cref="_weights"/>, less what transitions and masks hold back.</summary>
+	private readonly float[] _rootMotionWeights;
+
+	/// <summary>The clip time each clip node's root motion runs from and to in the current evaluation.</summary>
+	private readonly float[] _rootMotionFrom;
+
+	private readonly float[] _rootMotionTo;
+
+	/// <summary>How far a synchronized clip's time advanced in this evaluation, for a clip that just became active.</summary>
+	private readonly float[] _syncAdvances;
 	private readonly float[] _syncTimes;
 	private readonly float[] _blendTimes;
 	private readonly float[] _sampledTimes;
@@ -55,6 +68,23 @@ public sealed class AnimationGraphInstance
 	public IReadOnlyList<AnimationStateInspection> States => _inspections;
 	public float Time { get; private set; }
 
+	/// <summary>
+	/// How far the clips moved and turned the character over the last <see cref="EvaluatePose"/>, blended by the weight
+	/// each clip has in the output and scaled by <see cref="CompiledAnimationGraph.RootMotionScale"/>. Read it after
+	/// evaluation; <see cref="AdvanceClock"/> clears it, and a <see cref="Seek"/> moves nothing.
+	/// </summary>
+	/// <remarks>
+	/// Each clip contributes the motion of its <see cref="RootMotionCurves"/> between the clip times it played this
+	/// evaluation, so the motion summed over a clip equals the clip's travel at any frame rate. A state machine
+	/// transition fades the new state's motion in as its pose fades in, since the pose it leaves is held still. A masked
+	/// blend takes its overlay's motion in proportion to the mask's weight on the hips (the first bone on a rig that is
+	/// not humanoid), so an upper-body layer leaves root motion to the layer below.
+	/// </remarks>
+	public RootMotionDelta RootMotion { get; private set; }
+
+	/// <summary>Counts <see cref="EvaluatePose"/> calls, so a reader can tell a new <see cref="RootMotion"/> from one it already took.</summary>
+	internal uint Evaluations { get; private set; }
+
 	/// <summary>Clip players that sampled keys during the last pose evaluation.</summary>
 	public int SampledClipCount { get; private set; }
 
@@ -73,6 +103,10 @@ public sealed class AnimationGraphInstance
 		_times = new float[count];
 		_previousTimes = new float[count];
 		_weights = new float[count];
+		_rootMotionWeights = new float[count];
+		_rootMotionFrom = new float[count];
+		_rootMotionTo = new float[count];
+		_syncAdvances = new float[count];
 		_syncTimes = new float[count];
 		_blendTimes = new float[count];
 		_visited = new int[count];
@@ -267,6 +301,7 @@ public sealed class AnimationGraphInstance
 		}
 
 		_markers.Clear();
+		RootMotion = default;
 		var delta = Playing ? deltaTime * Speed : 0;
 		Time += delta;
 		_pendingDelta += delta;
@@ -299,7 +334,9 @@ public sealed class AnimationGraphInstance
 		_inspections.Clear();
 
 		EvaluateNode(_graph.Output);
-		AccumulateWeights(_graph.Output, 1);
+		AccumulateWeights(_graph.Output, 1, _weights, rootMotion: false);
+		Evaluations++;
+		RootMotion = _seeking ? default : IntegrateRootMotion();
 
 		var pose = _poses[_graph.Output];
 		if (_graph.Retarget is { } retarget)
@@ -440,7 +477,9 @@ public sealed class AnimationGraphInstance
 		_times[index] += _delta * frequency;
 		for (var i = 0; i < inputs.Length; i++)
 		{
-			_syncTimes[inputs[i]] = _times[index] * _graph.Clips[inputs[i]]!.Clip.Duration;
+			var duration = _graph.Clips[inputs[i]]!.Clip.Duration;
+			_syncTimes[inputs[i]] = _times[index] * duration;
+			_syncAdvances[inputs[i]] = _delta * frequency * duration;
 		}
 
 		if (a == b || weight == 0)
@@ -649,13 +688,18 @@ public sealed class AnimationGraphInstance
 		var activation = _started[index] == false || (wasActive == false && node.RestartOnActivation) || sequence != _sequences[index];
 		var previous = _times[index];
 
+		// Where root motion runs from: an action's new occurrence starts moving from its first sampled time, and a clip
+		// joining a synchronized group from one advance before its shared phase.
+		float rootMotionFrom;
 		if (_graph.TimeParameters[index] >= 0)
 		{
 			_times[index] = Math.Clamp(_parameters[_graph.TimeParameters[index]], 0, 1) * clip.Duration;
+			rootMotionFrom = activation ? _times[index] : previous;
 		}
 		else if (float.IsNaN(_syncTimes[index]) == false)
 		{
 			_times[index] = _syncTimes[index];
+			rootMotionFrom = wasActive ? previous : _times[index] - _syncAdvances[index];
 		}
 		else
 		{
@@ -664,8 +708,12 @@ public sealed class AnimationGraphInstance
 				_times[index] = node.StartTime;
 			}
 
+			rootMotionFrom = _times[index];
 			_times[index] += _delta * node.Speed * bound.PlaybackSpeed * (_graph.Parameters[index] >= 0 ? Value(index) : 1);
 		}
+
+		_rootMotionFrom[index] = rootMotionFrom;
+		_rootMotionTo[index] = _times[index];
 
 		_previousTimes[index] = activation ? -float.Epsilon : previous;
 		if (activation && float.IsNaN(_syncTimes[index]) == false)
@@ -746,52 +794,113 @@ public sealed class AnimationGraphInstance
 		}
 	}
 
-	private void AccumulateWeights(int index, float weight)
+	/// <summary>
+	/// Adds each node's share of the output into <paramref name="weights"/>. For <paramref name="rootMotion"/>, a state
+	/// machine's current state gets only the share its pose has faded in, and a masked blend's overlay only the mask's
+	/// weight on the root-motion bone.
+	/// </summary>
+	private void AccumulateWeights(int index, float weight, float[] weights, bool rootMotion)
 	{
 		if (weight <= 0)
 		{
 			return;
 		}
 
-		_weights[index] += weight;
+		weights[index] += weight;
 		var inputs = _graph.Inputs[index];
 		switch (_graph.Nodes[index].Kind)
 		{
 			case AnimationNodeKind.Blend:
 			case AnimationNodeKind.MaskedBlend:
 				var alpha = Math.Clamp(Value(index), 0, 1);
+				var overlay = alpha;
 				var baseWeight = 1 - alpha;
 				if (_graph.Nodes[index].Kind == AnimationNodeKind.MaskedBlend)
 				{
-					baseWeight = 1 - alpha * _graph.MinimumMaskWeights[index];
+					if (rootMotion)
+					{
+						overlay = alpha * _graph.RootMotionMaskWeights[index];
+						baseWeight = 1 - overlay;
+					}
+					else
+					{
+						baseWeight = 1 - alpha * _graph.MinimumMaskWeights[index];
+					}
 				}
 
-				AccumulateWeights(inputs[0], weight * baseWeight);
-				AccumulateWeights(inputs[1], weight * alpha);
+				AccumulateWeights(inputs[0], weight * baseWeight, weights, rootMotion);
+				AccumulateWeights(inputs[1], weight * overlay, weights, rootMotion);
 				break;
 
 			case AnimationNodeKind.Select:
-				AccumulateWeights(inputs[Math.Clamp((int)Value(index), 0, inputs.Length - 1)], weight);
+				AccumulateWeights(inputs[Math.Clamp((int)Value(index), 0, inputs.Length - 1)], weight, weights, rootMotion);
 				break;
 
 			case AnimationNodeKind.StateMachine:
-				AccumulateWeights(inputs[_states[index]], weight);
+				var share = rootMotion ? TransitionShare(index) : 1;
+				AccumulateWeights(inputs[_states[index]], weight * share, weights, rootMotion);
 				break;
 
 			case AnimationNodeKind.Locomotion1D:
 				Bracket(index, Value(index), out var a, out var b, out var blend);
-				AccumulateWeights(inputs[a], weight * (1 - blend));
-				AccumulateWeights(inputs[b], weight * blend);
+				AccumulateWeights(inputs[a], weight * (1 - blend), weights, rootMotion);
+				AccumulateWeights(inputs[b], weight * blend, weights, rootMotion);
 				break;
 
 			default:
 				foreach (var input in inputs)
 				{
-					AccumulateWeights(input, weight);
+					AccumulateWeights(input, weight, weights, rootMotion);
 				}
 
 				break;
 		}
+	}
+
+	/// <summary>How much of a state machine's pose its current state has faded in; the rest is the held pose it left.</summary>
+	private float TransitionShare(int index)
+	{
+		if (_blendTimes[index] > 0 && _previousTimes[index] > 0)
+		{
+			return 1 - _blendTimes[index] / _previousTimes[index];
+		}
+
+		return 1;
+	}
+
+	private RootMotionDelta IntegrateRootMotion()
+	{
+		if (_graph.HasRootMotion == false)
+		{
+			return default;
+		}
+
+		Array.Clear(_rootMotionWeights);
+		AccumulateWeights(_graph.Output, 1, _rootMotionWeights, rootMotion: true);
+
+		var translation = Vector3.Zero;
+		var yaw = 0.0f;
+		for (var i = 0; i < _rootMotionWeights.Length; i++)
+		{
+			var weight = _rootMotionWeights[i];
+			if (weight <= 0 || _visited[i] != _tick)
+			{
+				continue;
+			}
+
+			if (_graph.Clips[i]?.RootMotion is not { } track)
+			{
+				continue;
+			}
+
+			var clipTranslation = Vector3.Zero;
+			var clipYaw = 0.0f;
+			track.Integrate(_rootMotionFrom[i], _rootMotionTo[i], _graph.Nodes[i].Loop, ref clipTranslation, ref clipYaw);
+			translation += clipTranslation * weight;
+			yaw += clipYaw * weight;
+		}
+
+		return new RootMotionDelta(translation * _graph.RootMotionScale, yaw);
 	}
 
 	private void CollectMarkers(int index, BoundAnimationClip bound)

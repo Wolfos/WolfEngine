@@ -203,11 +203,14 @@ public class WolfEngineEditor
 		_worldManager.AddSystem(
 			new AnimationSystem(WorldTag.Game, _serviceProvider.GetRequiredService<ILogService>()),
 			SystemExecutionGroup.Gameplay);
+		// Right after animation, so root motion moves characters by the pose just evaluated.
+		_worldManager.AddSystem(new RootMotionSystem(_serviceProvider.GetRequiredService<CharacterControllerSystem>()), SystemExecutionGroup.Gameplay);
 		_worldManager.AddSystem<TransformSystem>();
 		// After transforms, so attached effects follow this frame's poses; gameplay group, so they pause with Play.
 		_worldManager.AddSystem(
 			new VfxSystem(_serviceProvider.GetRequiredService<VfxService>()),
 			SystemExecutionGroup.Gameplay);
+		_worldManager.AddSystem(new SpatialAudioSystem(_serviceProvider.GetRequiredService<IAudioService>()), SystemExecutionGroup.Gameplay);
 		_editorCameraSystem = _serviceProvider.GetRequiredService<EditorCameraSystem>();
 		_worldManager.AddSystem(_editorCameraSystem);
 		_worldManager.AddSystem(_boxColliderGizmoDrawer);
