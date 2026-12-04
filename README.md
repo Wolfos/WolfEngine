@@ -42,6 +42,7 @@ As part of this vision, WolfEngine is distributed as source code only. An engine
 
 ## Manual
 
+- [Gameplay modules and services](Manual/Gameplay.md)
 - [Screen points and world rays](Manual/ScreenToRay.md)
 - [Animation graphs](Manual/Animation.md)
 - [Audio](Manual/Audio.md)

@@ -127,6 +127,35 @@ public sealed class EditorPlaySessionTests
 	}
 
 	[Test]
+	public void Stopped_IsRaisedWhenPlayStopsButNotOnSceneReplacement()
+	{
+		var manager = new WorldManager();
+		var factory = Substitute.For<IEditorSceneFactory>();
+		var workspace = new EditorSceneWorkspace(factory, manager);
+		workspace.Initialize(CreateAuthoringScene(manager));
+		var play = new EditorPlaySession(workspace, new EditorSceneReloadService(new TestTypeResolver()), manager);
+		var events = new List<string>();
+		play.RuntimeSceneUnloading += _ => events.Add("unloading");
+		play.Stopped += () =>
+		{
+			Assert.That(play.RuntimeScene, Is.Null, "the runtime scene is gone when Stopped is raised");
+			events.Add("stopped");
+		};
+
+		play.EnterPlay();
+		var assetId = Guid.NewGuid();
+		factory.Load(assetId).Returns(CreateAuthoringScene(new WorldManager()));
+		play.ReplaceRuntimeScene(play.PrepareSceneLoad(assetId));
+
+		Assert.That(events, Is.EqualTo(new[] { "unloading" }));
+
+		play.Stop();
+		play.Stop();
+
+		Assert.That(events, Is.EqualTo(new[] { "unloading", "unloading", "stopped" }));
+	}
+
+	[Test]
 	public void FailedScenePreparation_PreservesRuntimeScene()
 	{
 		var manager = new WorldManager();

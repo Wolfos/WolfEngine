@@ -12,6 +12,13 @@ public enum EditorPlayState
 public interface IEditorPlaySession
 {
 	event Action<World>? RuntimeSceneUnloading;
+
+	/// <summary>
+	/// Raised when Play mode has stopped and its runtime scene is gone, after <see cref="RuntimeSceneUnloading"/>. Not
+	/// raised when a scene load replaces the runtime scene, so it marks the end of a play session.
+	/// </summary>
+	event Action? Stopped;
+
 	EditorPlayState State { get; }
 	bool IsActive { get; }
 	EditorScene AuthoringScene { get; }
@@ -44,6 +51,8 @@ public sealed class EditorPlaySession : IEditorPlaySession
 	}
 
 	public event Action<World>? RuntimeSceneUnloading;
+
+	public event Action? Stopped;
 
 	public EditorPlayState State { get; private set; } = EditorPlayState.Edit;
 
@@ -122,6 +131,8 @@ public sealed class EditorPlaySession : IEditorPlaySession
 		_worldManager.RemoveWorld(_runtimeScene.World);
 		_runtimeScene = null;
 		State = EditorPlayState.Edit;
+		Stopped?.Invoke();
+
 		return true;
 	}
 

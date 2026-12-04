@@ -82,6 +82,7 @@ public sealed class RuntimeHost : IDisposable
 {
 	private readonly ServiceProvider _services;
 	private readonly IGameplayModule _gameplay;
+	private readonly GameplayServices _gameplayServices;
 	private readonly GameplayWorldSession _session;
 	private readonly RenderGraph _renderGraph;
 	private readonly SplashScreen _splashScreen;
@@ -167,11 +168,14 @@ public sealed class RuntimeHost : IDisposable
 		// After transforms, so attached effects follow this frame's poses.
 		_worldManager.AddSystem(new VfxSystem(services.GetRequiredService<VfxService>()), SystemExecutionGroup.Gameplay);
 
+		// Gameplay services live as long as the game runs, across every scene the session replaces.
+		_gameplayServices = GameplayServices.Create(_gameplay, services);
+
 		var renderGraph = _renderGraph;
 		_session = new GameplayWorldSession(
 			_worldManager,
 			_gameplay,
-			services,
+			_gameplayServices.Provider,
 			next =>
 			{
 				if (renderGraph.RebindView(_primaryView, next) == false)
@@ -390,13 +394,25 @@ public sealed class RuntimeHost : IDisposable
 			_sceneRequests.CancelPending();
 			_frameCoordinator.RequestShutdown();
 			_renderer.RequestShutdown();
+
+			// After the session stopped, so no gameplay system still uses a service being disposed. Last, because
+			// gameplay code may throw here, and the host must shut down regardless.
+			_gameplayServices.Dispose();
 		}
 	}
 
 	public void Dispose()
 	{
-		AssetDatabase.ClearInstanceRegistry();
-		_services.Dispose();
+		try
+		{
+			// Also when the host is disposed without Stop. Disposing twice does nothing.
+			_gameplayServices.Dispose();
+		}
+		finally
+		{
+			AssetDatabase.ClearInstanceRegistry();
+			_services.Dispose();
+		}
 	}
 
 	/// <summary>Diagnostic: <c>WOLF_MEMORY_REPORT_FRAME=N</c> prints where memory goes once N frames have run.</summary>
