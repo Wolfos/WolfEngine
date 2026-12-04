@@ -482,6 +482,7 @@ public sealed class RuntimeHost : IDisposable
 		services.AddSingleton<IRuntimeAssetStore>(provider => provider.GetRequiredService<RuntimeAssetStore>());
 		services.AddSingleton<IAssetInstanceRegistry>(provider => provider.GetRequiredService<RuntimeAssetStore>());
 		services.AddSingleton<IRuntimeSceneLoader, RuntimeSceneLoader>();
+		services.AddSingleton<ISceneEntityTargetDirectory>(new CookedSceneEntityTargetDirectory(catalog));
 		services.AddSingleton<RigidbodySystem>();
 		services.AddSingleton<CharacterControllerSystem>();
 	}

@@ -57,7 +57,10 @@ public sealed class ContentCooker
 				}
 
 				var serializedType = SerializedTypeRegistry.GetComponent(componentType);
-				components.Add(new CookedComponent(serializedType, CookComponent(component, serializedType)));
+				var data = componentType == typeof(SceneEntityTarget)
+					? CookSceneEntityTarget(source.EntityId, serializedType)
+					: CookComponent(component, serializedType);
+				components.Add(new CookedComponent(serializedType, data));
 			}
 
 			entities.Add(new CookedEntity
@@ -72,6 +75,32 @@ public sealed class ContentCooker
 		}
 
 		return CookedSceneCell.Write(entities);
+	}
+
+	/// <summary>
+	/// Cooks a scene manifest: the authored manifest with its target table, built from <paramref name="cells"/>, the
+	/// saved cells the manifest lists. The manifest stays JSON; see <see cref="SceneManifestDocument"/>.
+	/// </summary>
+	public static byte[] CookSceneManifest(Guid sceneId, SceneManifestDocument manifest, IReadOnlyList<SceneCellEntities> cells)
+	{
+		ArgumentNullException.ThrowIfNull(manifest);
+		ArgumentNullException.ThrowIfNull(cells);
+
+		if (manifest.Version != SceneManifestDocument.CurrentVersion)
+		{
+			throw new InvalidDataException(
+				$"Scene '{sceneId}' has unsupported version {manifest.Version}. Expected {SceneManifestDocument.CurrentVersion}.");
+		}
+
+		var cooked = new SceneManifestDocument
+		{
+			Version = manifest.Version,
+			GlobalCellId = manifest.GlobalCellId,
+			SpatialCells = manifest.SpatialCells,
+			Targets = SceneEntityTargetTable.Build(cells)
+		};
+
+		return JsonSerializer.SerializeToUtf8Bytes(cooked, EngineJsonContext.Default.SceneManifestDocument);
 	}
 
 	public byte[] CookPrefab(Guid prefabId, PrefabDocument document)
@@ -144,6 +173,21 @@ public sealed class ContentCooker
 			Entities = _entityReferences
 		};
 		serializedType.WriteBoxed(writer, value);
+
+		return writer.ToArray();
+	}
+
+	/// <summary>
+	/// A target's id is always its entity's scene GUID, whatever the authored data says, so a copied entity can never
+	/// carry another entity's id into a game.
+	/// </summary>
+	private static byte[] CookSceneEntityTarget(Guid entityId, SerializedComponentType serializedType)
+	{
+		var writer = new BinaryAssetWriter();
+		serializedType.WriteBoxed(writer, new SceneEntityTarget
+		{
+			Id = entityId
+		});
 
 		return writer.ToArray();
 	}

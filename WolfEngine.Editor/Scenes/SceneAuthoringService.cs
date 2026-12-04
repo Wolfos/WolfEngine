@@ -163,14 +163,17 @@ public sealed class SceneAuthoringService : ISceneAuthoringService
 	private readonly IEditorInteractionState _interactionState;
 	private readonly IEditorProjectService _projectService;
 	private readonly IProjectAssetPipelineService _assetPipelineService;
+	private readonly ISceneEntityTargetGuard? _targetGuard;
 
 	public SceneAuthoringService(
 		IEditorSceneSnapshotService sceneSnapshotService,
 		IEditorUndoRedoService undoRedoService,
 		IEditorInteractionState interactionState,
 		IEditorProjectService projectService,
-		IProjectAssetPipelineService assetPipelineService)
+		IProjectAssetPipelineService assetPipelineService,
+		ISceneEntityTargetGuard? targetGuard = null)
 	{
+		_targetGuard = targetGuard;
 		_sceneSnapshotService = sceneSnapshotService ?? throw new ArgumentNullException(nameof(sceneSnapshotService));
 		_undoRedoService = undoRedoService ?? throw new ArgumentNullException(nameof(undoRedoService));
 		_interactionState = interactionState ?? throw new ArgumentNullException(nameof(interactionState));
@@ -329,6 +332,7 @@ public sealed class SceneAuthoringService : ISceneAuthoringService
 		var snapshots = IsAuthoring(scene)
 			? _sceneSnapshotService.CaptureDeletedEntities(scene, deletedEntities)
 			: [];
+		_targetGuard?.CheckDelete(scene, deletedEntities);
 
 		for (var i = 0; i < roots.Count; i++)
 		{
@@ -615,6 +619,7 @@ public sealed class SceneAuthoringService : ISceneAuthoringService
 		var snapshot = IsAuthoring(scene)
 			? _sceneSnapshotService.CaptureComponent(scene, entity, componentType)
 			: (SceneComponentSnapshot?)null;
+		_targetGuard?.CheckRemoveComponent(scene, entity, componentType);
 		RuntimeComponentAccessor.Remove(world, entity, componentType);
 
 		if (snapshot is { } removed)
