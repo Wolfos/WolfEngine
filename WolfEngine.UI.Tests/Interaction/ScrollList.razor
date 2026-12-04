@@ -1,0 +1,19 @@
+@namespace WolfEngine.UI.Tests
+<div id="list" class="list">
+	@for (var i = 0; i < Model.ItemCount; i++)
+	{
+		var index = i;
+		<button id="item-@index" class="row" @key="index" @onclick='() => Model.Calls.Add("item " + index)'>Item @index</button>
+	}
+</div>
+<div id="fade" class="@(Model.Faded ? "fade hidden" : "fade")">Fades</div>
+<div id="marker" class="marker" data-world-anchor="enemy"></div>
+<div id="circle" class="circle"><button id="inside" class="inside" @onclick='() => Model.Calls.Add("inside")'></button></div>
+@code {
+	[Parameter] public InteractionModel Model { get; set; } = null!;
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		Model.Renders++;
+	}
+}

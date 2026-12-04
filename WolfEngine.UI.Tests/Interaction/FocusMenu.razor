@@ -1,0 +1,21 @@
+@namespace WolfEngine.UI.Tests
+<div class="menu" @onkeydown="KeyDown" @onkeydown:preventDefault="Model.PreventTab">
+	<button id="first" class="item" autofocus @onclick='() => Model.Calls.Add("first")'>First</button>
+	<button id="second" class="item" disabled="@Model.DisableSecond" @onclick='() => Model.Calls.Add("second")'>Second</button>
+	<button id="skipped" class="item" tabindex="-1" @onclick='() => Model.Calls.Add("skipped")'>Skipped</button>
+	<button id="third" class="item" @onclick='() => Model.Calls.Add("third")' @onfocus='() => Model.Calls.Add("focus third")' @onblur='() => Model.Calls.Add("blur third")'>Third</button>
+</div>
+<div class="grid">
+	<button id="a" class="cell" @onclick='() => Model.Calls.Add("a")'>A</button>
+	<button id="b" class="cell" @onclick='() => Model.Calls.Add("b")'>B</button>
+	<button id="c" class="cell" @onclick='() => Model.Calls.Add("c")'>C</button>
+	<button id="d" class="cell" @onclick='() => Model.Calls.Add("d")'>D</button>
+</div>
+@code {
+	[Parameter] public InteractionModel Model { get; set; } = null!;
+
+	private void KeyDown(KeyboardEventArgs args)
+	{
+		Model.Calls.Add("key " + args.Key);
+	}
+}

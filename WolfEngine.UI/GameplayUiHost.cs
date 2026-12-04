@@ -12,7 +12,7 @@ using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.UI;
 
-internal sealed class GameplayUiSurface : IGameplayUiSurface
+internal sealed partial class GameplayUiSurface : IGameplayUiSurface
 {
 	private readonly object _rebuildSync = new();
 	private readonly GameplayUiHost _host;
@@ -52,6 +52,7 @@ internal sealed class GameplayUiSurface : IGameplayUiSurface
 		_parameters = new Dictionary<string, object?>(initialParameters);
 		_renderer = new RazorTreeRenderer(services, host.Dispatcher, host.Images);
 		Pointer = new UiPointerController(this);
+		Keyboard = new UiFocusController(this);
 		_rootComponentId = _renderer.AttachRoot(componentType);
 		_styleSheet = CssStyleSheet.Parse(css ?? string.Empty);
 		_text = new UiTextService(host.Fonts);
@@ -126,7 +127,8 @@ internal sealed class GameplayUiSurface : IGameplayUiSurface
 
 	internal void DispatchMouse(ulong handler, MouseEventArgs args)
 	{
-		_renderer.DispatchMouse(handler, args); FlushComponentRender();
+		_renderer.DispatchEvent(handler, args);
+		FlushComponentRender();
 	}
 	internal void FlushComponentRender()
 	{
@@ -140,12 +142,7 @@ internal sealed class GameplayUiSurface : IGameplayUiSurface
 	{
 		using (FrameProfiler.Instance.Measure(_profilerName))
 		{
-			var isScreen = Options.Kind == UiSurfaceKind.Screen;
-			var scale = isScreen ? _host.DisplayScale : 1.0f;
-			var outputWidth = isScreen ? Math.Max(1, _host.ViewportSize.X) : Math.Max(1, Options.Width);
-			var outputHeight = isScreen ? Math.Max(1, _host.ViewportSize.Y) : Math.Max(1, Options.Height);
-			var width = Math.Max(1, (int)MathF.Round(outputWidth / scale));
-			var height = Math.Max(1, (int)MathF.Round(outputHeight / scale));
+			ResolveOutput(out var scale, out var outputWidth, out var outputHeight, out var width, out var height);
 			var allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
 			var timer = Stopwatch.StartNew();
 			using (FrameProfiler.Instance.Measure("Gameplay UI.Razor Render"))
@@ -162,7 +159,13 @@ internal sealed class GameplayUiSurface : IGameplayUiSurface
 					CaptureStyles(_root!);
 					updatedRoot = _root!;
 				}
-				else updatedRoot = _renderer.BuildTree(_rootComponentId);
+				else
+				{
+					updatedRoot = _renderer.BuildTree(_rootComponentId);
+					TextInputs.Decorate(updatedRoot, _renderer, Keyboard.Focused);
+					Keyboard.AfterTreeBuilt(updatedRoot);
+				}
+
 				Pointer.ApplyState(updatedRoot);
 			}
 
@@ -206,22 +209,10 @@ internal sealed class GameplayUiSurface : IGameplayUiSurface
 				_layoutHeight = height;
 				_layoutScale = scale;
 			}
-			var geometryChanged = layoutRan || changes.VisualChanged;
+			var geometryChanged = layoutRan || changes.VisualChanged || _paintDirty;
 			if (geometryChanged)
 			{
-				using (FrameProfiler.Instance.Measure("Gameplay UI.Build Geometry"))
-				{
-					var nextFrame = _frames.Build(_root!, outputWidth, outputHeight, scale);
-					// Publish/retain and replacement/release share a lock: pooled geometry
-					// must not be returned while another surface publishes this one.
-					lock (_host.FrameSync)
-					{
-						var previousFrame = Frame;
-						Frame = nextFrame;
-						FrameRevision++;
-						previousFrame.Release();
-					}
-				}
+				BuildGeometry(outputWidth, outputHeight, scale);
 			}
 			timer.Stop();
 			_revision++;
@@ -265,6 +256,7 @@ internal sealed class GameplayUiSurface : IGameplayUiSurface
 			if (_disposed) return;
 			_disposed = true;
 			Pointer.Cancel();
+			Keyboard.Reset();
 #pragma warning disable BL0006
 			_renderer.Dispose();
 #pragma warning restore BL0006
@@ -294,6 +286,16 @@ public sealed class GameplayUiHost : IGameplayUiHost, IGameplayUiFrameProvider, 
 	internal UiDispatcher Dispatcher { get; } = new();
 	private GameplayUiSurface? _inputSurface;
 	private PointerInputContext _inputContext;
+	private readonly Stopwatch _clock = Stopwatch.StartNew();
+	private readonly List<GameplayUiSurface> _tickSurfaces = [];
+	private ViewProjection? _worldView;
+
+	/// <summary>Real time in seconds for transitions, the caret blink and key repeat. Tests replace it.</summary>
+	internal Func<double>? Clock { get; set; }
+	internal double Now => Clock?.Invoke() ?? _clock.Elapsed.TotalSeconds;
+
+	/// <summary>The camera world-anchored elements project through, or null when none is set.</summary>
+	internal ViewProjection? WorldView => _worldView;
 
 	private const float MinDisplayScale = 0.25f;
 	private const float MaxDisplayScale = 8.0f;
@@ -388,11 +390,79 @@ public sealed class GameplayUiHost : IGameplayUiHost, IGameplayUiFrameProvider, 
 				surface.FlushComponentRender();
 				if (surface.Options.Kind == UiSurfaceKind.Screen && (selected is null || surface.Options.Layer >= selected.Options.Layer)) selected = surface;
 			}
-			if (!ReferenceEquals(_inputSurface, selected)) { _inputSurface?.Pointer.Cancel(); _inputSurface = selected; }
+			if (!ReferenceEquals(_inputSurface, selected))
+			{
+				_inputSurface?.Pointer.Cancel();
+				_inputSurface?.Keyboard.Reset();
+				_inputSurface = selected;
+			}
 		}
 		_inputSurface?.Pointer.BeginFrame(context);
+		_inputSurface?.Keyboard.BeginFrame(context);
+		TickSurfaces();
 	}
-	public bool Route(PointerInputEvent input) => _inputSurface?.Pointer.Route(input) ?? false;
+
+	public bool Route(PointerInputEvent input)
+	{
+		if (input.IsKey || input.IsText)
+		{
+			return _inputSurface?.Keyboard.Route(input) ?? false;
+		}
+
+		return _inputSurface?.Pointer.Route(input) ?? false;
+	}
+
+	/// <summary>
+	/// Sets the camera that elements with <c>data-world-anchor</c> project through, and repaints them at once. Call it
+	/// every frame after the camera and the anchored objects moved, so anchors never lag a frame behind.
+	/// </summary>
+	public void SetWorldView(in ViewProjection view)
+	{
+		Dispatcher.Bind();
+		_worldView = view.IsValid ? view : null;
+		RepaintAnchoredSurfaces();
+	}
+
+	/// <summary>Removes the world camera: every anchored element is hidden until a view is set again.</summary>
+	public void ClearWorldView()
+	{
+		Dispatcher.Bind();
+		_worldView = null;
+		RepaintAnchoredSurfaces();
+	}
+
+	private void RepaintAnchoredSurfaces()
+	{
+		GameplayUiSurface[] surfaces;
+		lock (_sync)
+		{
+			surfaces = _surfaces.ToArray();
+		}
+
+		foreach (var surface in surfaces)
+		{
+			if (surface.UsesWorldAnchors)
+			{
+				surface.RepaintDynamic();
+			}
+		}
+	}
+
+	private void TickSurfaces()
+	{
+		_tickSurfaces.Clear();
+		lock (_sync)
+		{
+			_tickSurfaces.AddRange(_surfaces);
+		}
+
+		foreach (var surface in _tickSurfaces)
+		{
+			surface.Tick();
+		}
+
+		_tickSurfaces.Clear();
+	}
 	public void EndFrame()
 	{
 		Dispatcher.Pump();

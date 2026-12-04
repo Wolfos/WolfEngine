@@ -1,0 +1,3 @@
+.field { width: 200px; height: 30px; padding: 0 6px; background-color: #101010; }
+.field:focus { background-color: #303030; }
+.go { width: 80px; height: 30px; }

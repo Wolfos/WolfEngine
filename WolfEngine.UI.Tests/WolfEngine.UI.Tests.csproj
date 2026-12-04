@@ -19,6 +19,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <EmbeddedResource Include="Pointer.css" />
     <EmbeddedResource Include="PathImageHud.css" />
+    <EmbeddedResource Include="Interaction/*.css" />
     <Using Include="NUnit.Framework" />
   </ItemGroup>
 

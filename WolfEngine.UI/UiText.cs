@@ -65,7 +65,7 @@ internal sealed class UiFont : IDisposable
 				}
 				var p = positions[i];
 				result[i] = new ShapedGlyph(glyph!, baked ? p.XAdvance / units : glyph!.Advance,
-					new Vector2(p.XOffset / units, -p.YOffset / units));
+					new Vector2(p.XOffset / units, -p.YOffset / units), (int)infos[i].Cluster);
 			}
 			// Both shape and layout caches are bounded; dynamic counters cannot grow them forever.
 			while (_shapes.Count > 0 && (_shapes.Count >= 16384 || _cachedGlyphs + result.Length > 131072))
@@ -79,7 +79,8 @@ internal sealed class UiFont : IDisposable
 	public void Dispose() { _buffer.Dispose(); _font.Dispose(); _face.Dispose(); _blob.Dispose(); }
 }
 
-internal readonly record struct ShapedGlyph(FontGlyph Glyph, float Advance, Vector2 Offset);
+/// <param name="Cluster">The UTF-16 index, within the shaped string, of the first character this glyph draws.</param>
+internal readonly record struct ShapedGlyph(FontGlyph Glyph, float Advance, Vector2 Offset, int Cluster);
 internal readonly record struct TextGlyph(FontGlyph Glyph, Vector2 Origin, int Line);
 internal sealed record UiTextLayout(UiFont? Font, TextGlyph[] Glyphs, float Width, float Height, float[] LineWidths)
 {
@@ -157,6 +158,97 @@ internal sealed class UiTextService(UiFontCatalog? catalog = null)
 		return result;
 	}
 	private static readonly UiTextLayout EmptyLayout = new(null, [], 0, 0, []);
+
+	/// <summary>
+	/// The caret position before each UTF-16 index of <paramref name="text"/> laid out on one line, and after its
+	/// end, in logical pixels from the start of the line. <paramref name="stops"/> receives text.Length + 1 values.
+	/// A position inside a ligature or surrogate pair is interpolated across the glyph.
+	/// </summary>
+	public void CaretStops(string text, ComputedStyle style, float[] stops)
+	{
+		if (stops.Length < text.Length + 1)
+		{
+			throw new ArgumentException("Caret stops need text.Length + 1 entries.", nameof(stops));
+		}
+
+		var font = ResolveFont(style.FontFamily);
+		var size = style.FontSize;
+		Array.Fill(stops, float.NaN, 0, text.Length + 1);
+		var pen = 0.0f;
+
+		foreach (Match part in Regex.Matches(text, @"[^\s]+|\s+"))
+		{
+			var token = part.Value;
+			var start = part.Index;
+			var shaped = font?.Shape(token);
+
+			if (shaped is null)
+			{
+				for (var i = 0; i < token.Length; i++)
+				{
+					stops[start + i] = pen;
+					pen += size * 0.6f;
+				}
+
+				continue;
+			}
+
+			var tokenStart = pen;
+			foreach (var glyph in shaped)
+			{
+				var index = start + Math.Clamp(glyph.Cluster, 0, token.Length - 1);
+				if (float.IsNaN(stops[index]) || pen < stops[index])
+				{
+					stops[index] = pen;
+				}
+
+				pen += glyph.Advance * size;
+			}
+
+			if (float.IsNaN(stops[start]))
+			{
+				stops[start] = tokenStart;
+			}
+		}
+
+		stops[text.Length] = pen;
+
+		// Indices inside a cluster have no glyph of their own: spread them evenly across it.
+		var previous = 0;
+		for (var i = 1; i <= text.Length; i++)
+		{
+			if (float.IsNaN(stops[i]))
+			{
+				continue;
+			}
+
+			for (var j = previous + 1; j < i; j++)
+			{
+				stops[j] = stops[previous] + (stops[i] - stops[previous]) * (j - previous) / (i - previous);
+			}
+
+			previous = i;
+		}
+	}
+
+	private UiFont? ResolveFont(string fontFamily)
+	{
+		if (_resolvedFamilies.TryGetValue(fontFamily, out var font))
+		{
+			return font;
+		}
+
+		foreach (var family in fontFamily.Split(','))
+		{
+			if (_families.TryGetValue(family.Trim().Trim('\'', '"'), out font) && font is not null)
+			{
+				break;
+			}
+		}
+
+		_resolvedFamilies[fontFamily] = font;
+		return font;
+	}
 
 	private static UiTextLayout BuildLayout(UiFont? font, string text, ComputedStyle style, float width, float resolvedLineHeight)
 	{
