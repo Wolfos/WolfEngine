@@ -58,18 +58,20 @@ The vertex shader works in impostor space, which it reaches through the inverse 
 
 1. The direction toward the viewer picks three frames and their barycentric weights.
 2. The card faces the viewer on the sphere's near side, grown under perspective to cover the sphere's silhouette.
-3. For each frame it passes where the view ray through the corner crosses the frame's plane, and how depth moves along the ray.
+3. It passes the view ray through the corner, from the viewer through the card and on through the object, in impostor space and in each frame's basis (right, up and the frame's direction).
 
-The fragment shader then, per frame, looks up depth where the ray crosses the plane, steps along the ray by it (one parallax step), and samples albedo there. If the blended coverage is under the cutoff it discards before the normal and ORM look-ups, since most of a card is empty. Otherwise it blends normal, ORM and the distance along the ray, weighted by coverage, and writes:
+Every part of that ray is an affine function of the card point, so perspective-correct interpolation gives each pixel its own ray exactly. The fragment shader then, per frame, intersects the pixel's ray with the frame's plane, looks up depth there, steps along the ray by it (one parallax step), and samples albedo there. If the blended coverage is under the cutoff it discards before the normal and ORM look-ups, since most of a card is empty. Otherwise it blends normal, ORM and the ray parameter of the surface, weighted by coverage, and writes:
 
 - albedo, decoded from sRGB by the texture sampler, times the material's base colour;
 - the normal, turned to world space by the inverse transpose;
 - the foliage shading code of the strongest frame, so foliage impostors transmit sunlight as their leaves do;
 - motion vectors and depth from the reconstructed surface point.
 
+The rays must fan out from the viewer as the camera's do. A card on the near side traced along the single direction toward the viewer, as the first version did, shows the object magnified by the ratio of the sphere centre's distance to the card's: at a tree's switch distance, 6 to 26% wider and taller than its mesh, and up to 2.7 times its area at half that distance.
+
 The card is on the near side, so every baked surface lies at or behind it and depth only grows. The shaders declare `SV_DepthGreaterEqual` and clamp to the rasterised depth, which keeps early depth rejection; with a plain depth output a forest cost three times as much.
 
-Shadows face the card toward the light, whose direction comes from the cascade's view-projection, use the strongest frame alone, and write the baked surface's depth, so a camera-facing impostor does not shadow itself where its surface is lit.
+Shadows face the card toward the light, whose direction comes from the cascade's view-projection and whose rays are parallel, use the strongest frame alone, and write the baked surface's depth, so a camera-facing impostor does not shadow itself where its surface is lit.
 
 Impostors are lit by the deferred lighting pass from the G-buffer like any surface, so they agree with the mesh levels in sun, shadow, ambient occlusion, DDGI and fog.
 
@@ -102,6 +104,21 @@ Before the near-side card and early discard, the same impostors cost 12.3 ms of 
 
 Memory: each type has two 2048 BC3 atlases and a 1024 one, about 12.6 MB with mips, a seventh of the four 4096 textures each Amplify impostor had.
 
+Silhouettes, after the rays were made to fan out from the viewer: each prefab floated in an empty gradient sky and was captured with every mesh at level 0 and with every impostor forced (LOD bias 0.0001), at half, one and two times its switch distance. The masks are where a capture differs from the empty sky; overlays are in `ByCoinAndBlade/Artifacts/visual/wpal/`. At the switch distance:
+
+| Prefab | Switch | Area, impostor / mesh, before | After | Overlap (IoU), before | After |
+| --- | --- | --- | --- | --- | --- |
+| SM_Env_Tree_Forest_01 | 71 m | 1.33 | 1.00 | 0.71 | 0.99 |
+| SM_Env_Tree_Forest_02 | 46 m | 1.34 | 1.00 | 0.67 | 0.98 |
+| Tree_Birch_01 | 40 m | 1.56 | 1.00 | 0.63 | 0.98 |
+| Tree_Birch_03 | 28 m | 1.35 | 1.00 | 0.69 | 0.98 |
+| TEM_Tree_06A | 46 m | 1.18 | 0.99 | 0.84 | 0.98 |
+| SM_Tree_Pine_01 | 25 m | 1.40 | 0.96 | 0.54 | 0.94 |
+| P_Bush_01 | 29 m | 1.08 | 1.00 | 0.92 | 0.99 |
+| P_Bush_03 | 43 m | 1.14 | 1.00 | 0.87 | 0.99 |
+
+At half the switch distance the overlap is 0.88 to 0.99. The pine is lowest: its impostor is about 6% narrower across the needle tips.
+
 ## Not built
 
 - Foliage tint variation: the impostor writes the albedo it was baked with, without the per-instance tint.
@@ -109,3 +126,4 @@ Memory: each type has two 2048 BC3 atlases and a 1024 one, about 12.6 MB with mi
 - Rebaking when the prefab, its meshes or its materials change; bake again by hand or reimport.
 - Tighter cards: the card covers the bounding sphere, so a tall, thin tree leaves much of it empty, which the early discard pays for.
 - The D3D12 backend: the shaders were compiled and run on Metal only.
+- Matching brightness: in the same captures (SM_Env_Tree_Forest_02 at 46 m) an impostor reads about 9% darker than its mesh in direct sunlight with ambient occlusion, DDGI, reflections and fog off, and about 25% darker with them on; with the sun and those effects off they match. Ambient occlusion darkens the impostor by 15% and the mesh by 6%; DDGI, reflections and fog together by 22% and 12%. The cause is not found yet.

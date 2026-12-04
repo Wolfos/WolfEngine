@@ -54,14 +54,13 @@ struct VSInput
 struct VSOutput
 {
     float4 position : SV_Position;
-    float3 localPosition : TEXCOORD0;
-    nointerpolation float3 toLight : TEXCOORD1;
+    // The pixel's ray from the light, in impostor space and in the strongest frame's basis; see ImpostorCardVertex.
+    float3 rayOrigin : TEXCOORD0;
+    nointerpolation float3 rayDirection : TEXCOORD1;
     nointerpolation uint instanceId : TEXCOORD2;
     nointerpolation uint frame : TEXCOORD3;
-    float2 framePlane : TEXCOORD4;
-    float planeDistance : TEXCOORD5;
-    nointerpolation float inverseFacing : TEXCOORD6;
-    nointerpolation float2 parallax : TEXCOORD7;
+    float3 frameOrigin : TEXCOORD4;
+    nointerpolation float3 frameRay : TEXCOORD5;
 };
 
 uint ResolveMaterialIndex(uint materialHandle)
@@ -120,37 +119,32 @@ VSOutput vertexShader(VSInput input)
     float3 towardLightLocal = mul(towardLightWorld, InvertImpostorBasis((float3x3)instanceData.world));
     ImpostorCardVertex card = BuildImpostorCardVertex(towardLightLocal, false, input.uv, layout);
 
-    float4 worldPosition = mul(float4(card.localPosition, 1.0f), instanceData.world);
+    float4 worldPosition = mul(float4(card.rayOrigin, 1.0f), instanceData.world);
     worldPosition.xyz -= cameraPosition;
     output.position = mul(worldPosition, cascadeViewProjection);
-    output.localPosition = card.localPosition;
-    output.toLight = card.toViewer;
+    // The light's rays are parallel, so the direction is the same at every corner.
+    output.rayOrigin = card.rayOrigin;
+    output.rayDirection = card.rayDirection;
     output.instanceId = instanceId;
 
     // Shadows use the strongest frame alone.
     if (card.weights.x >= card.weights.y && card.weights.x >= card.weights.z)
     {
         output.frame = card.packedFrames & 0x3FFu;
-        output.framePlane = card.framePlane0;
-        output.planeDistance = card.planeDistance.x;
-        output.inverseFacing = card.inverseFacing.x;
-        output.parallax = card.parallax01.xy;
+        output.frameOrigin = card.frameOrigin0;
+        output.frameRay = card.frameRay0;
     }
     else if (card.weights.y >= card.weights.z)
     {
         output.frame = (card.packedFrames >> 10u) & 0x3FFu;
-        output.framePlane = card.framePlane1;
-        output.planeDistance = card.planeDistance.y;
-        output.inverseFacing = card.inverseFacing.y;
-        output.parallax = card.parallax01.zw;
+        output.frameOrigin = card.frameOrigin1;
+        output.frameRay = card.frameRay1;
     }
     else
     {
         output.frame = (card.packedFrames >> 20u) & 0x3FFu;
-        output.framePlane = card.framePlane2;
-        output.planeDistance = card.planeDistance.z;
-        output.inverseFacing = card.inverseFacing.z;
-        output.parallax = card.parallax2;
+        output.frameOrigin = card.frameOrigin2;
+        output.frameRay = card.frameRay2;
     }
 
     return output;
@@ -171,13 +165,13 @@ float fragmentShader(VSOutput input) : SV_DepthGreaterEqual
     Texture2D<float4> albedoTexture = GetTexture(materialData.albedoHandle);
     Texture2D<float4> normalDepthTexture = GetTexture(materialData.normalHandle);
     uint2 frame = UnpackImpostorFrame(input.frame);
+    ImpostorFrameRay ray = IntersectImpostorFrame(input.frameOrigin, input.frameRay);
     float2 atlasUv = TraceImpostorFrame(
         normalDepthTexture,
         sampler,
         0.0f,
         frame,
-        input.framePlane,
-        input.parallax,
+        ray,
         layout);
     float alpha = albedoTexture.Sample(sampler, atlasUv).a * materialData.baseColor.a;
     if (alpha < materialData.metallicRoughness.z)
@@ -185,11 +179,8 @@ float fragmentShader(VSOutput input) : SV_DepthGreaterEqual
         discard;
     }
 
-    float rayDepth = GetImpostorRayDepth(
-        normalDepthTexture.Sample(sampler, atlasUv).a,
-        input.planeDistance,
-        input.inverseFacing);
-    float3 surfaceLocal = input.localPosition - input.toLight * rayDepth;
+    float rayParameter = GetImpostorRayParameter(normalDepthTexture.Sample(sampler, atlasUv).a, ray);
+    float3 surfaceLocal = input.rayOrigin + input.rayDirection * rayParameter;
     float3 surfaceWorld = mul(float4(surfaceLocal, 1.0f), instanceData.world).xyz;
     float4 clip = mul(float4(surfaceWorld - cameraPosition, 1.0f), GetCascadeViewProjection());
     return clamp(clip.z / clip.w, input.position.z, 1.0f);

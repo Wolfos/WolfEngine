@@ -154,47 +154,37 @@ float3x3 InvertImpostorBasis(float3x3 basis)
     return transpose(float3x3(cofactor0, cofactor1, cofactor2)) * inverseDeterminant;
 }
 
-/// What a card vertex hands its pixels: the card point, and per selected frame where the view ray through it meets the
-/// frame's plane and how depth moves along the ray.
+/// What a card vertex hands its pixels: the view ray through the card point, in impostor space and in the basis of each
+/// selected frame. The ray starts on the card and leads away from the viewer, through the object. Every part of it is an
+/// affine function of the card point, so perspective-correct interpolation gives each pixel its own ray exactly. Under
+/// perspective the rays fan out from the viewer; tracing every pixel along the one direction toward the viewer instead
+/// shows the object magnified by the ratio of the sphere centre's distance to the card's.
 struct ImpostorCardVertex
 {
-    // The vertex on the card, in impostor space.
-    float3 localPosition;
-    // Unit direction toward the viewer, in impostor space.
+    // The vertex on the card, in impostor space, where its ray starts.
+    float3 rayOrigin;
+    // The ray's direction, away from the viewer, in impostor space. Not normalised under perspective.
+    float3 rayDirection;
+    // Unit direction from the impostor's centre toward the viewer, which picks the frames.
     float3 toViewer;
     uint packedFrames;
     float3 weights;
-    // Plane coordinates of the view ray's crossing of each frame's plane.
-    float2 framePlane0;
-    float2 framePlane1;
-    float2 framePlane2;
-    // How far along the ray toward the viewer each frame's plane lies from the card point.
-    float3 planeDistance;
-    // 1 / dot(toViewer, frame direction): how far the ray moves per unit of a frame's depth.
-    float3 inverseFacing;
-    // Plane offset per unit of a frame's depth, for the parallax lookup.
-    float4 parallax01;
-    float2 parallax2;
+    // The ray's origin and direction in each selected frame's basis: right, up and the frame's direction.
+    float3 frameOrigin0;
+    float3 frameOrigin1;
+    float3 frameOrigin2;
+    float3 frameRay0;
+    float3 frameRay1;
+    float3 frameRay2;
 };
 
-void ProjectOntoImpostorFrame(
-    float3 cardPoint,
-    float3 toViewer,
-    float3 frameDirection,
-    out float2 planePosition,
-    out float planeDistance,
-    out float inverseFacing,
-    out float2 parallax)
+/// A vector in the basis of the frame baked from frameDirection: along its right, its up and frameDirection.
+float3 ToImpostorFrameBasis(float3 value, float3 frameDirection)
 {
     float3 right;
     float3 up;
     GetImpostorFrameBasis(frameDirection, right, up);
-    float facing = max(dot(toViewer, frameDirection), 0.05f);
-    inverseFacing = 1.0f / facing;
-    planeDistance = dot(cardPoint, frameDirection) * inverseFacing;
-    float3 onPlane = cardPoint - toViewer * planeDistance;
-    planePosition = float2(dot(onPlane, right), dot(onPlane, up));
-    parallax = float2(dot(toViewer, right), dot(toViewer, up)) * inverseFacing;
+    return float3(dot(value, right), dot(value, up), dot(value, frameDirection));
 }
 
 /// Builds a corner of a card facing the viewer that covers the unit sphere, on the sphere's near side: every baked
@@ -222,38 +212,47 @@ ImpostorCardVertex BuildImpostorCardVertex(float3 viewerOffset, bool perspective
     float3 up;
     GetImpostorFrameBasis(vertex.toViewer, right, up);
     float2 corner = cornerUv * 2.0f - 1.0f;
-    vertex.localPosition = (right * corner.x + up * corner.y) * expand + vertex.toViewer * nearSide;
+    vertex.rayOrigin = (right * corner.x + up * corner.y) * expand + vertex.toViewer * nearSide;
+    vertex.rayDirection = perspective ? vertex.rayOrigin - viewerOffset : -vertex.toViewer;
 
     SelectImpostorFrames(vertex.toViewer, layout, vertex.packedFrames, vertex.weights);
 
-    float2 parallax0;
-    float2 parallax1;
-    ProjectOntoImpostorFrame(
-        vertex.localPosition,
-        vertex.toViewer,
-        GetImpostorFrameDirection(GetSelectedImpostorFrame(vertex.packedFrames, 0u), layout),
-        vertex.framePlane0,
-        vertex.planeDistance.x,
-        vertex.inverseFacing.x,
-        parallax0);
-    ProjectOntoImpostorFrame(
-        vertex.localPosition,
-        vertex.toViewer,
-        GetImpostorFrameDirection(GetSelectedImpostorFrame(vertex.packedFrames, 1u), layout),
-        vertex.framePlane1,
-        vertex.planeDistance.y,
-        vertex.inverseFacing.y,
-        parallax1);
-    ProjectOntoImpostorFrame(
-        vertex.localPosition,
-        vertex.toViewer,
-        GetImpostorFrameDirection(GetSelectedImpostorFrame(vertex.packedFrames, 2u), layout),
-        vertex.framePlane2,
-        vertex.planeDistance.z,
-        vertex.inverseFacing.z,
-        vertex.parallax2);
-    vertex.parallax01 = float4(parallax0, parallax1);
+    float3 frameDirection0 = GetImpostorFrameDirection(GetSelectedImpostorFrame(vertex.packedFrames, 0u), layout);
+    float3 frameDirection1 = GetImpostorFrameDirection(GetSelectedImpostorFrame(vertex.packedFrames, 1u), layout);
+    float3 frameDirection2 = GetImpostorFrameDirection(GetSelectedImpostorFrame(vertex.packedFrames, 2u), layout);
+    vertex.frameOrigin0 = ToImpostorFrameBasis(vertex.rayOrigin, frameDirection0);
+    vertex.frameOrigin1 = ToImpostorFrameBasis(vertex.rayOrigin, frameDirection1);
+    vertex.frameOrigin2 = ToImpostorFrameBasis(vertex.rayOrigin, frameDirection2);
+    vertex.frameRay0 = ToImpostorFrameBasis(vertex.rayDirection, frameDirection0);
+    vertex.frameRay1 = ToImpostorFrameBasis(vertex.rayDirection, frameDirection1);
+    vertex.frameRay2 = ToImpostorFrameBasis(vertex.rayDirection, frameDirection2);
     return vertex;
+}
+
+/// Where a pixel's view ray crosses a frame's plane, and how the crossing moves with the frame's depth.
+struct ImpostorFrameRay
+{
+    // Plane coordinates of the ray's crossing of the frame's plane.
+    float2 planePosition;
+    // Plane offset per unit of the frame's depth, for the parallax lookup.
+    float2 parallax;
+    // The ray origin's depth along the frame's direction.
+    float originDepth;
+    // How the ray's depth along the frame's direction changes per unit of its parameter: negative, since the ray leads
+    // away from the viewer.
+    float depthStep;
+};
+
+/// Intersects a pixel's view ray, given in a frame's basis, with the frame's plane.
+ImpostorFrameRay IntersectImpostorFrame(float3 frameOrigin, float3 frameRay)
+{
+    ImpostorFrameRay ray;
+    // A frame seen almost edge-on is held at a slope that keeps the parallax step bounded.
+    ray.depthStep = min(frameRay.z, -0.05f * length(frameRay));
+    ray.parallax = frameRay.xy / ray.depthStep;
+    ray.planePosition = frameOrigin.xy - ray.parallax * frameOrigin.z;
+    ray.originDepth = frameOrigin.z;
+    return ray;
 }
 
 /// Where on a frame the view ray meets the baked surface, after one parallax step: the depth where the ray crosses
@@ -263,18 +262,19 @@ float2 TraceImpostorFrame(
     SamplerState sampler,
     float mipBias,
     uint2 frame,
-    float2 framePlane,
-    float2 parallax,
+    ImpostorFrameRay ray,
     ImpostorLayout layout)
 {
-    float height = normalDepthTexture.SampleBias(sampler, GetImpostorAtlasUv(frame, framePlane, layout), mipBias).a * 2.0f - 1.0f;
-    return GetImpostorAtlasUv(frame, framePlane + parallax * height, layout);
+    float2 planeUv = GetImpostorAtlasUv(frame, ray.planePosition, layout);
+    float height = normalDepthTexture.SampleBias(sampler, planeUv, mipBias).a * 2.0f - 1.0f;
+    return GetImpostorAtlasUv(frame, ray.planePosition + ray.parallax * height, layout);
 }
 
-/// How far along the view ray, away from the viewer, the card point's surface lies, given the frame's depth there.
-float GetImpostorRayDepth(float encodedDepth, float planeDistance, float inverseFacing)
+/// The ray's parameter, in units of its direction, where it reaches the frame's depth there: the baked surface lies
+/// at the ray's origin plus its direction times this.
+float GetImpostorRayParameter(float encodedDepth, ImpostorFrameRay ray)
 {
-    return planeDistance - (encodedDepth * 2.0f - 1.0f) * inverseFacing;
+    return ((encodedDepth * 2.0f - 1.0f) - ray.originDepth) / ray.depthStep;
 }
 
 // The ORM texture's alpha: zero for a standard surface, otherwise (1 + 254 * translucency) / 255 for foliage.
