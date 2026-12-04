@@ -9,6 +9,7 @@ using WolfEngine.Editor.UnityImport;
 using WolfEngine.Importing;
 using WolfEngine.Physics;
 using WolfEngine.Rendering;
+using WolfEngine.Rendering.Passes;
 
 namespace WolfEngine.Editor.Tests;
 
@@ -157,6 +158,29 @@ public sealed class UnityComponentImportTests
 			// Colours are sRGB in Unity and linear here.
 			Assert.That(plan.Light.Color.G, Is.EqualTo(0.214f).Within(0.001f));
 			Assert.That(plan.Approximations, Is.Empty);
+		});
+	}
+
+	[Test]
+	public void DaylightScale_PutsAnHdrpSunOnWolfEnginesScaleAndKeepsTheImage()
+	{
+		const float sunLux = 106001.48f;
+		const float unityEv100 = 13.2f;
+
+		var scale = UnityLightConversion.GetIntensityScale(UnityLightConversion.DaylightEv100);
+		var sun = sunLux * scale;
+		var wolfEv100 = unityEv100 - UnityLightConversion.DaylightEv100;
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(scale, Is.EqualTo(UnityLightConversion.DaylightIntensityScale));
+			Assert.That(sun, Is.InRange(1.0f, 4.0f));
+			Assert.That(UnityLightConversion.GetIntensityScale(0.0f), Is.EqualTo(1.0f));
+
+			// Lights a number of stops down, shown at an EV100 as many stops down, look the same.
+			Assert.That(
+				sun * ExposureMath.Ev100ToExposure(wolfEv100),
+				Is.EqualTo(sunLux * ExposureMath.Ev100ToExposure(unityEv100)).Within(0.001f));
 		});
 	}
 

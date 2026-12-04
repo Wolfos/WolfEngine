@@ -520,7 +520,10 @@ public struct AutoExposureConfig
 		set => _minEv100 = float.IsFinite(value) ? Math.Clamp(value, MinSupportedEv100, MaxSupportedEv100) : -4.0f;
 	}
 
-	/// <summary>Brightest EV100 the meter settles on. Full sunlight on a bright surface meters around 15.</summary>
+	/// <summary>
+	/// Brightest EV100 the meter settles on. A sunlit scene meters around 0 to 2 on WolfEngine's scale, a sun of 1 to 4,
+	/// and around 15 with a physical 100,000 lux sun.
+	/// </summary>
 	public float MaxEv100
 	{
 		readonly get => _maxEv100;
