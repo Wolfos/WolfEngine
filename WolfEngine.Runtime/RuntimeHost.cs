@@ -191,7 +191,7 @@ public sealed class RuntimeHost : IDisposable
 					throw new InvalidOperationException("Runtime render view is unavailable.");
 				}
 			},
-			_audio.StopAll);
+			_audio.StopSceneAudio);
 	}
 
 	public CookedRuntimeSettings Settings { get; }

@@ -4,12 +4,16 @@ using WolfEngine.Rendering.Features;
 namespace WolfEngine.Gameplay;
 
 /// <summary>Owns one runtime world and the gameplay systems bound to it. Called only between host frames.</summary>
+/// <param name="stopSceneAudio">
+/// Stops the outgoing world's sounds when it is torn down, normally <c>IAudioRuntime.StopSceneAudio</c>, which leaves
+/// music playing through the scene change.
+/// </param>
 public sealed class GameplayWorldSession(
 	IWorldManager manager,
 	IGameplayModule gameplay,
 	IServiceProvider services,
 	Action<World> bindView,
-	Action stopAudio)
+	Action stopSceneAudio)
 {
 	private readonly List<ISystem> _systems = [];
 	public World? World { get; private set; }
@@ -45,7 +49,7 @@ public sealed class GameplayWorldSession(
 		Clean(() => gameplay.OnUnloading(old));
 		// Features the module forgot to unregister must not keep running against a world that is gone.
 		Clean(() => (services.GetService(typeof(IRenderFeatureRegistry)) as IRenderFeatureRegistry)?.UnregisterWorld(old));
-		Clean(stopAudio);
+		Clean(stopSceneAudio);
 		// Removal listeners must run before gameplay systems are detached.
 		Clean(() => manager.RemoveWorld(old));
 		foreach (var system in _systems) Clean(() => manager.RemoveSystem(system));

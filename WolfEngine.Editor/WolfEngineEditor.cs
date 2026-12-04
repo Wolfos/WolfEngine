@@ -626,6 +626,10 @@ public class WolfEngineEditor
 
 		UnbindGameplayModule();
 		_playSession.Stop();
+		// Play restarts within this frame, so UpdateAudioLifecycle never sees it stop. The old module's music goes too,
+		// and a Play mode restarted paused pauses audio again.
+		_audioRuntime.StopAll();
+		_lastAudioPlayState = EditorPlayState.Edit;
 		// Stopping Play released them, but they must not keep the old gameplay assembly loaded in any case.
 		ReleaseGameplayServices();
 		_editorGui.PrepareForGameplayReload();
@@ -810,7 +814,9 @@ public class WolfEngineEditor
 			() => _boundGameplayModule?.OnUnloading(_boundGameplayWorld));
 		// Features the module forgot to unregister must not outlive it: they hold its types.
 		_renderFeatures?.UnregisterWorld(_boundGameplayWorld);
-		_audioRuntime.StopAll();
+		// Only the world's own sounds: music plays on through a scene load. Stopping Play mode stops everything, in
+		// UpdateAudioLifecycle.
+		_audioRuntime.StopSceneAudio();
 		for (var index = _registeredGameplaySystems.Count - 1; index >= 0; index--)
 		{
 			var system = _registeredGameplaySystems[index];

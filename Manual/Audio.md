@@ -263,7 +263,28 @@ Gameplay code can call `IAudioService` from its normal update thread. Calls queu
 work to the dedicated WolfEngine audio thread; gameplay code must not call MiniAudio
 directly. The native output callback is owned by MiniAudio separately.
 
-The editor pauses active voices when Play mode pauses, resumes them when Play mode
-resumes, and releases session voices when Play mode stops, the gameplay world reloads,
-a scene is loaded, or the application shuts down. Gameplay systems should still stop state-specific
-loops explicitly rather than relying on session cleanup.
+The editor pauses active voices when Play mode pauses and resumes them when Play mode
+resumes. Stopping Play mode, reloading gameplay code and shutting down release every
+voice.
+
+## Scene changes
+
+Loading a scene, in the editor's Play mode or the built game, releases only the
+outgoing scene's sounds: positional sounds, `AudioSource` sounds, and 2D sounds on
+the `Sfx` and `Ambient` buses. Music started with `PlayMusic`, and other 2D sounds on
+the `Music` bus, play on, so a music director can carry a track through a dungeon
+transition, or crossfade to the next scene's music, without a gap. A host does this
+with `IAudioRuntime.StopSceneAudio`.
+
+To keep another sound playing through a scene change, such as a stinger over a
+loading screen, play it with `PersistsAcrossScenes`:
+
+```csharp
+_audio.PlaySfx(TransitionWhoosh, new AudioPlaybackOptions
+{
+    PersistsAcrossScenes = true
+});
+```
+
+Gameplay systems should still stop state-specific loops explicitly rather than
+relying on scene cleanup.
