@@ -1,11 +1,15 @@
 using System.Numerics;
 using System.Text.Json;
 using WolfEngine.AssetPipeline;
+using WolfEngine.ECS;
 
 namespace WolfEngine.Editor.UnityImport;
 
 /// <summary>A water body rebuilt from an exported water surface, in world space.</summary>
-/// <param name="Points">A river's centreline downstream, or a lake's outline at height zero.</param>
+/// <param name="Points">
+/// A river's centreline downstream, or a lake's outline at height zero, with the water channels; they become the
+/// body's <see cref="Spline"/>.
+/// </param>
 /// <param name="Origin">Where the body's entity goes: the origin for a river, the surface height for a lake.</param>
 public sealed record UnityWaterBodyPlan(
 	string Name,
@@ -50,6 +54,24 @@ public static class UnityWaterConversion
 	/// </summary>
 	private const float RapidsFoamStartDegrees = 6.0f;
 	private const float RapidsFoamFullDegrees = 20.0f;
+
+	/// <summary>
+	/// Gives <paramref name="entity"/> the water body <paramref name="plan"/> describes: a <see cref="WaterBody"/> with
+	/// the Water material, and a <see cref="Spline"/> through its points with the water channels. A lake's spline is
+	/// closed and straight from point to point, since its points are the surface's own outline.
+	/// </summary>
+	public static void AddBody(World world, Entity entity, UnityWaterBodyPlan plan, Guid materialId)
+	{
+		ArgumentNullException.ThrowIfNull(world);
+		ArgumentNullException.ThrowIfNull(plan);
+
+		world.AddComponent(entity, WaterBody.CreateSpline(plan.Kind, plan.Points));
+		world.AddComponent(entity, new WaterBody
+		{
+			Kind = plan.Kind,
+			Material = new AssetRef<Material> { NodeId = materialId }
+		});
+	}
 
 	public static bool IsWaterShader(string? shader)
 	{

@@ -8,17 +8,18 @@ namespace WolfEngine;
 public enum WaterBodyKind
 {
 	/// <summary>
-	/// A surface along a centreline. Each point sets the width, surface height, flow speed and foam there, so a river
-	/// slopes downhill, and a steep stretch with high flow and foam is a waterfall.
+	/// A surface along its spline, the centreline. Each point sets the surface height there, and the spline's water
+	/// channels the width, flow speed and foam, so a river slopes downhill, and a steep stretch with high flow and foam is
+	/// a waterfall.
 	/// </summary>
 	River,
 
-	/// <summary>A flat surface inside an outline, at the height of the entity's origin. Points are the outline.</summary>
+	/// <summary>A flat surface inside its spline, the outline, at the height of the entity's origin.</summary>
 	Lake,
 
 	/// <summary>
 	/// The sea: an endless surface at the height of the entity's origin, its sea level, moved by the waves of
-	/// <see cref="WaterBody.Ocean"/>. Points are not read. A world has at most one; further oceans are ignored.
+	/// <see cref="WaterBody.Ocean"/>. It needs no spline. A world has at most one; further oceans are ignored.
 	/// </summary>
 	Ocean
 }
@@ -55,7 +56,10 @@ public struct WaterOceanSettings
 	public float Choppiness = 0.7f;
 }
 
-/// <summary>One point of a <see cref="WaterBody"/>, in the entity's local space.</summary>
+/// <summary>
+/// One point of a river or lake with its water channels, for building a <see cref="WaterBody"/>'s spline with
+/// <see cref="WaterBody.CreateSpline"/>. Bodies keep their points on the <see cref="Spline"/>, not in this form.
+/// </summary>
 public struct WaterBodyPoint
 {
 	public WaterBodyPoint()
@@ -68,10 +72,10 @@ public struct WaterBodyPoint
 	public Vector3 Position;
 
 	/// <summary>River only: the surface's width across the flow, in metres.</summary>
-	public float Width = 4.0f;
+	public float Width = WaterBody.DefaultWidth;
 
 	/// <summary>River only: how fast the surface moves downstream, in metres per second.</summary>
-	public float FlowSpeed = 1.0f;
+	public float FlowSpeed = WaterBody.DefaultFlowSpeed;
 
 	/// <summary>
 	/// River only: extra foam from 0 to 1, for rapids. Steep stretches foam regardless, so waterfalls need none.
@@ -80,12 +84,35 @@ public struct WaterBodyPoint
 }
 
 /// <summary>
-/// A river, lake or ocean. A river's or lake's render meshes and its part of the water map are built from these points
-/// when they change, not each frame, and the water map is what underwater rendering and <see cref="WaterQuery"/> ask
-/// where the surface is. An ocean is drawn as a grid that follows the camera. See docs/water.md.
+/// A river, lake or ocean. A river's or lake's shape is the <see cref="Spline"/> on the same entity: a river's
+/// centreline, with <see cref="WidthChannel"/>, <see cref="FlowSpeedChannel"/> and <see cref="FoamChannel"/> per point,
+/// or a lake's outline. Its render meshes and its part of the water map are built from the spline when it changes, not
+/// each frame, and the water map is what underwater rendering and <see cref="WaterQuery"/> ask where the surface is. An
+/// ocean needs no spline and is drawn as a grid that follows the camera. See docs/water.md.
 /// </summary>
 public struct WaterBody : IEntityComponent
 {
+	/// <summary>The spline channel holding a river's width across the flow at each point, in metres.</summary>
+	public const string WidthChannel = "Width";
+
+	/// <summary>The spline channel holding how fast a river moves downstream at each point, in metres per second.</summary>
+	public const string FlowSpeedChannel = "FlowSpeed";
+
+	/// <summary>The spline channel holding a river's extra foam at each point, from 0 to 1, for rapids.</summary>
+	public const string FoamChannel = "Foam";
+
+	public const float DefaultWidth = 4.0f;
+	public const float DefaultFlowSpeed = 1.0f;
+	public const float DefaultFoam = 0.0f;
+
+	/// <summary>The channels a water body adds to its spline.</summary>
+	public static readonly SplineChannelDeclaration[] SplineChannels =
+	[
+		new(WidthChannel, DefaultWidth),
+		new(FlowSpeedChannel, DefaultFlowSpeed),
+		new(FoamChannel, DefaultFoam)
+	];
+
 	public WaterBody()
 	{
 	}
@@ -96,30 +123,98 @@ public struct WaterBody : IEntityComponent
 	/// <summary>A Water material. Other material types are not drawn as water.</summary>
 	public AssetRef<Material> Material;
 
-	/// <summary>
-	/// A river's centreline from upstream to downstream, or a lake's outline in either winding. An ocean has none.
-	/// </summary>
-	public WaterBodyPoint[] Points = [];
-
 	/// <summary>Ocean only: its waves.</summary>
 	public WaterOceanSettings Ocean = new();
 
-	public readonly bool IsValid
+	/// <summary>
+	/// Gives a body added in the editor the defaults above, which the editor's zeroed struct lacks, and a spline with the
+	/// water channels.
+	/// </summary>
+	public void ApplyDefaultValues(World world, Entity entity)
 	{
-		get
+		this = new WaterBody();
+		Spline.Require(world, entity, SplineChannels);
+	}
+
+	/// <summary>
+	/// True when the body is enabled and has a shape: an ocean always, a river with a path of two points or more, and a
+	/// lake with an outline of three or more. A river reads its spline as a path and a lake as an outline, whether or
+	/// not the spline is marked closed.
+	/// </summary>
+	public readonly bool IsValidWith(in Spline spline)
+	{
+		if (Enabled == false)
 		{
-			if (Enabled == false)
-			{
-				return false;
-			}
-
-			if (Kind == WaterBodyKind.Ocean)
-			{
-				return true;
-			}
-
-			return Points is not null &&
-				Points.Length >= (Kind == WaterBodyKind.Lake ? 3 : 2);
+			return false;
 		}
+
+		if (Kind == WaterBodyKind.Ocean)
+		{
+			return true;
+		}
+
+		return spline.PointCount >= (Kind == WaterBodyKind.Lake ? Spline.MinClosedPoints : Spline.MinOpenPoints);
+	}
+
+	/// <summary>
+	/// The body's spline, or an empty one when its entity has none, as an ocean needs none. A copy: edit the
+	/// component in the world to change it.
+	/// </summary>
+	public static Spline GetSpline(World world, Entity entity)
+	{
+		ArgumentNullException.ThrowIfNull(world);
+
+		return world.HasComponent<Spline>(entity) ? world.GetComponent<Spline>(entity) : new Spline();
+	}
+
+	/// <summary>
+	/// A spline for a body of <paramref name="kind"/> through <paramref name="points"/>, with the water channels. A
+	/// lake's is closed and straight from corner to corner, so its outline is exactly the points.
+	/// </summary>
+	public static Spline CreateSpline(WaterBodyKind kind, ReadOnlySpan<WaterBodyPoint> points)
+	{
+		var positions = new Vector3[points.Length];
+		var widths = new float[points.Length];
+		var flowSpeeds = new float[points.Length];
+		var foams = new float[points.Length];
+		for (var i = 0; i < points.Length; i++)
+		{
+			positions[i] = points[i].Position;
+			widths[i] = points[i].Width;
+			flowSpeeds[i] = points[i].FlowSpeed;
+			foams[i] = points[i].Foam;
+		}
+
+		var lake = kind == WaterBodyKind.Lake;
+
+		return new Spline
+		{
+			Closed = lake,
+			Interpolation = lake ? SplineInterpolation.Linear : SplineInterpolation.CatmullRom,
+			Points = positions,
+			Channels =
+			[
+				new SplineChannel { Name = WidthChannel, DefaultValue = DefaultWidth, Values = widths },
+				new SplineChannel { Name = FlowSpeedChannel, DefaultValue = DefaultFlowSpeed, Values = flowSpeeds },
+				new SplineChannel { Name = FoamChannel, DefaultValue = DefaultFoam, Values = foams }
+			]
+		};
+	}
+
+	/// <summary>
+	/// A lake's outline in the entity's local space: its points when the spline is straight from point to point, or the
+	/// sampled curve otherwise. Only X and Z are read.
+	/// </summary>
+	public static Vector3[] GetLakeOutline(in Spline spline)
+	{
+		if (spline.Interpolation == SplineInterpolation.Linear)
+		{
+			return spline.Points ?? [];
+		}
+
+		var samples = SplineMath.Sample(spline.Points ?? [], closed: true, spline.Interpolation, []);
+		var count = Math.Max(0, samples.Count - 1);
+
+		return samples.Positions[..count].ToArray();
 	}
 }

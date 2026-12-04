@@ -17,7 +17,7 @@ public sealed class TransformGizmoController
 	private readonly EditorCameraContext _cameraContext;
 	private readonly ISceneAuthoringService _sceneAuthoring;
 	private readonly TransformGizmo _gizmo = new();
-	private readonly WaterPointEditor _waterPoints = new();
+	private readonly SplinePointEditor _splinePoints = new();
 
 	public TransformGizmoController(
 		EditorViewportStateBus viewportStateBus,
@@ -57,16 +57,18 @@ public sealed class TransformGizmoController
 
 		var viewProjection = _viewportStateBus.GetRenderState(RenderViewId.Primary).ViewProjection;
 		if (transformEntities.Count == 1 &&
-		    _waterPoints.Draw(world, transformEntities[0], viewportState, viewProjection.WorldToClip, ImGui.GetWindowDrawList()))
+		    _splinePoints.Draw(world, transformEntities[0], viewportState, viewProjection.WorldToClip, ImGui.GetWindowDrawList()))
 		{
-			if (DrawAndHandleWaterPoint(scene, transformEntities[0], viewportState, viewProjection))
+			var handled = DrawAndHandleSplinePoint(scene, transformEntities[0], viewportState, viewProjection);
+			_splinePoints.DrawPanel(scene, _sceneAuthoring, viewportState);
+			if (handled)
 			{
 				return;
 			}
 		}
 		else
 		{
-			_waterPoints.Reset();
+			_splinePoints.Reset();
 		}
 
 		var pivotWorld = transformEntities.Count == 1
@@ -89,11 +91,12 @@ public sealed class TransformGizmoController
 	}
 
 	/// <summary>
-	/// Moves the selected water body's selected point with the gizmo. A click on another point selects that one, and
-	/// the press is claimed so it does not also change the entity selection. Returns false when no point is selected,
-	/// so the gizmo moves the body as a whole.
+	/// Edits the selected entity's spline: moves its selected point with the gizmo, and inserts and deletes points. A
+	/// click on another point selects that one, and the press is claimed so it does not also change the entity
+	/// selection. Returns false when no point is selected and the input was not the tool's, so the gizmo moves the
+	/// entity as a whole.
 	/// </summary>
-	private bool DrawAndHandleWaterPoint(
+	private bool DrawAndHandleSplinePoint(
 		EditorScene scene,
 		Entity entity,
 		in SceneViewportUiState viewportState,
@@ -103,19 +106,30 @@ public sealed class TransformGizmoController
 		    _gizmo.IsHovered == false &&
 		    viewportState.PointerAvailable &&
 		    ImGui.IsMouseClicked(ImGuiMouseButton.Left) &&
-		    _waterPoints.TryPick(ImGui.GetIO().MousePos))
+		    ImGui.GetIO().KeyShift == false &&
+		    _splinePoints.TryPick(ImGui.GetIO().MousePos))
 		{
 			_gizmo.Cancel();
 			_viewportStateBus.PublishGizmoDragging(true);
 			return true;
 		}
 
-		if (_waterPoints.SelectedPoint < 0)
+		var toolView = new SplineToolView(viewportState, viewProjection.WorldToClip, ImGui.GetWindowDrawList());
+		if (_gizmo.IsDragging == false &&
+		    _gizmo.IsHovered == false &&
+		    _splinePoints.HandleEditInput(scene, _sceneAuthoring, viewportState, toolView))
+		{
+			_gizmo.Cancel();
+			_viewportStateBus.PublishGizmoDragging(true);
+			return true;
+		}
+
+		if (_splinePoints.SelectedPoint < 0)
 		{
 			return false;
 		}
 
-		var target = new WaterPointGizmoTarget(scene, entity, _waterPoints.SelectedPoint, _sceneAuthoring);
+		var target = new SplinePointGizmoTarget(scene, entity, _splinePoints.SelectedPoint, _sceneAuthoring);
 		var view = new TransformGizmoView(viewportState, viewProjection);
 		var options = new TransformGizmoOptions(
 			TransformGizmoMode.Translate,

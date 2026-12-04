@@ -205,14 +205,8 @@ public sealed class WaterQueryTests
 	[Test]
 	public void Surface_TheHigherOfOceanAndLakeWins()
 	{
-		var high = WaterRuntimeCache.BuildShape(
-			Lake(Square(0.0f, 0.0f, 20.0f)),
-			Matrix4x4.CreateTranslation(0.0f, 25.0f, 0.0f),
-			0);
-		var low = WaterRuntimeCache.BuildShape(
-			Lake(Square(100.0f, 0.0f, 20.0f)),
-			Matrix4x4.CreateTranslation(0.0f, 10.0f, 0.0f),
-			0);
+		var high = BuildShape(Lake(Square(0.0f, 0.0f, 20.0f)), Matrix4x4.CreateTranslation(0.0f, 25.0f, 0.0f));
+		var low = BuildShape(Lake(Square(100.0f, 0.0f, 20.0f)), Matrix4x4.CreateTranslation(0.0f, 10.0f, 0.0f));
 		var ocean = new WaterOcean(SeaLevel, WaterOceanWaves.Build(RoughSea()));
 		var surface = new WaterSurface(WaterMap.Build([high, low]), ocean);
 
@@ -233,7 +227,7 @@ public sealed class WaterQueryTests
 	{
 		var world = new World(WorldTag.Game);
 		var lakeEntity = world.CreateEntity("Lake", Matrix4x4.CreateTranslation(0.0f, 30.0f, 0.0f));
-		world.AddComponent(lakeEntity, Lake(Square(0.0f, 0.0f, 10.0f)));
+		AddBody(world, lakeEntity, Lake(Square(0.0f, 0.0f, 10.0f)));
 		var oceanEntity = world.CreateEntity("Sea", Matrix4x4.CreateTranslation(0.0f, SeaLevel, 0.0f));
 		world.AddComponent(oceanEntity, new WaterBody { Kind = WaterBodyKind.Ocean, Ocean = RoughSea() });
 		new TransformSystem().PreRender(0.0f, world);
@@ -382,23 +376,34 @@ public sealed class WaterQueryTests
 		};
 	}
 
-	private static WaterSurface Surface(in WaterBody body, Matrix4x4 localToWorld)
+	private static WaterSurface Surface(in BodyShape body, Matrix4x4 localToWorld)
 	{
-		return new WaterSurface(WaterMap.Build([WaterRuntimeCache.BuildShape(body, localToWorld, 0)]), null);
+		return new WaterSurface(WaterMap.Build([BuildShape(body, localToWorld)]), null);
 	}
 
-	private static WaterBody River(params WaterBodyPoint[] points)
+	private static WaterMapShape BuildShape(in BodyShape body, Matrix4x4 localToWorld)
 	{
-		return new WaterBody { Kind = WaterBodyKind.River, Points = points };
+		return WaterRuntimeCache.BuildShape(body.Body, body.Spline, localToWorld, 0);
 	}
 
-	private static WaterBody Lake(Vector2[] outline)
+	private static void AddBody(World world, Entity entity, in BodyShape body)
 	{
-		return new WaterBody
-		{
-			Kind = WaterBodyKind.Lake,
-			Points = outline.Select(corner => new WaterBodyPoint { Position = new Vector3(corner.X, 0.0f, corner.Y) }).ToArray()
-		};
+		world.AddComponent(entity, body.Spline);
+		world.AddComponent(entity, body.Body);
+	}
+
+	private static BodyShape River(params WaterBodyPoint[] points)
+	{
+		return new BodyShape(
+			new WaterBody { Kind = WaterBodyKind.River },
+			WaterBody.CreateSpline(WaterBodyKind.River, points));
+	}
+
+	private static BodyShape Lake(Vector2[] outline)
+	{
+		var points = outline.Select(corner => new WaterBodyPoint { Position = new Vector3(corner.X, 0.0f, corner.Y) }).ToArray();
+
+		return new BodyShape(new WaterBody { Kind = WaterBodyKind.Lake }, WaterBody.CreateSpline(WaterBodyKind.Lake, points));
 	}
 
 	private static WaterBodyPoint Point(float x, float y, float z, float width = 4.0f, float flowSpeed = 1.0f)
@@ -433,4 +438,7 @@ public sealed class WaterQueryTests
 			Assert.That(Vector3.Cross(b - a, c - a).Y, Is.GreaterThan(0.0f), $"Triangle {i / 3} faces away.");
 		}
 	}
+
+	/// <summary>A water body and the spline that shapes it, as they sit on one entity.</summary>
+	private readonly record struct BodyShape(WaterBody Body, Spline Spline);
 }
