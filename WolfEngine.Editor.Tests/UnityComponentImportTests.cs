@@ -224,7 +224,7 @@ public sealed class UnityComponentImportTests
 		};
 		var approximations = new List<string>();
 
-		var volume = UnityFogConversion.Convert(fog, approximations);
+		var volume = UnityFogConversion.Convert(fog, approximations)!.Value;
 
 		Assert.Multiple(() =>
 		{
@@ -233,6 +233,103 @@ public sealed class UnityComponentImportTests
 			Assert.That(volume.Albedo, Is.EqualTo(new Vector3(0.5f, 0.6f, 0.7f)));
 			Assert.That(volume.BlendDistance, Is.EqualTo(1.0f).Within(0.0001f));
 			Assert.That(approximations, Has.Count.EqualTo(1));
+		});
+	}
+
+	[Test]
+	public void FogVolume_ThatMultipliesTheFogIsLeftOutWithItsFactor()
+	{
+		// BCAB's valley volumes: a mean free path of 5 m blended by multiplying thins the fog to a fifth, rather than
+		// filling the box with 0.2/m of fog.
+		var fog = new UnityFogVolumeExport
+		{
+			Size = [6000.0f, 300.0f, 4000.0f],
+			MeanFreePath = 5.0f,
+			BlendingMode = "Multiply"
+		};
+		var approximations = new List<string>();
+
+		var volume = UnityFogConversion.Convert(fog, approximations);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(volume, Is.Null);
+			Assert.That(UnityFogConversion.ScalesExistingFog(fog), Is.True);
+			Assert.That(UnityFogConversion.GetDensityFactor(fog), Is.EqualTo(0.2f).Within(0.0001f));
+			Assert.That(approximations, Has.Count.EqualTo(1));
+			Assert.That(approximations[0], Does.Contain("0.2"));
+		});
+	}
+
+	[Test]
+	public void Import_AgainWithReplace_RewritesTheSameFiles()
+	{
+		using var environment = new ImportEnvironment();
+		environment.WriteTerrainFixture();
+		environment.Import(null, replace: true);
+		var first = environment.ReadImportedFiles();
+
+		environment.Import(null, replace: true);
+		var second = environment.ReadImportedFiles();
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(second.Keys, Is.EquivalentTo(first.Keys));
+			foreach (var (path, content) in first)
+			{
+				Assert.That(second[path], Is.EqualTo(content), path);
+			}
+		});
+	}
+
+	[Test]
+	public void Import_WithReplace_DeletesAssetsTheExportNoLongerHas()
+	{
+		using var environment = new ImportEnvironment();
+		environment.Import(null, replace: true);
+		var kept = environment.GetAbsolutePath("Assets/Imported/Prefabs/Door.prefab.json");
+		var stale = environment.GetAbsolutePath("Assets/Imported/Prefabs/Removed.prefab.json");
+		File.Copy(kept, stale);
+		var meta = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(kept + ".meta"))!.AsObject();
+		meta["SourceId"] = Guid.NewGuid().ToString();
+		meta["SubAssets"]![0]!["NodeId"] = Guid.NewGuid().ToString();
+		File.WriteAllText(stale + ".meta", meta.ToJsonString());
+
+		var report = environment.Import(null, replace: true);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(File.Exists(stale), Is.False);
+			Assert.That(File.Exists(stale + ".meta"), Is.False);
+			Assert.That(File.Exists(kept), Is.True);
+			Assert.That(report.Warnings, Has.Some.Contains("no longer"));
+		});
+	}
+
+	[Test]
+	public void Import_WithoutReplace_RefusesAnExistingScene()
+	{
+		using var environment = new ImportEnvironment();
+		environment.Import(null);
+
+		Assert.Throws<InvalidOperationException>(() => environment.Import(null));
+	}
+
+	[Test]
+	public void Import_IntoTwoProjects_GivesEntitiesAndPrefabsTheSameIds()
+	{
+		using var first = new ImportEnvironment();
+		using var second = new ImportEnvironment();
+
+		var firstScene = first.Load(first.Import(null).SceneId);
+		var secondScene = second.Load(second.Import(null).SceneId);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(secondScene.EntityIds.Values, Is.EquivalentTo(firstScene.EntityIds.Values));
+			Assert.That(
+				File.ReadAllText(second.GetAbsolutePath("Assets/Imported/Prefabs/Door.prefab.json.meta")),
+				Is.EqualTo(File.ReadAllText(first.GetAbsolutePath("Assets/Imported/Prefabs/Door.prefab.json.meta"))));
 		});
 	}
 
@@ -546,14 +643,25 @@ public sealed class UnityComponentImportTests
 		public string ExportFolder { get; }
 		public string UnityProject { get; }
 
-		public UnitySceneImportReport Import(UnityComponentConverters? converters)
+		public UnitySceneImportReport Import(UnityComponentConverters? converters, bool replace = false)
 		{
 			return _importer.Import(new UnitySceneImportRequest(
 				ExportFolder,
 				"Assets/Imported",
 				"Dungeon",
 				UnityProject,
-				ComponentConverters: converters));
+				ComponentConverters: converters,
+				ScenePath: "Assets/Imported/Dungeon.scene.json",
+				Replace: replace));
+		}
+
+		/// <summary>Every file under the import's folder, by its path there, with its content.</summary>
+		public Dictionary<string, byte[]> ReadImportedFiles()
+		{
+			var folder = GetAbsolutePath("Assets/Imported");
+
+			return Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+				.ToDictionary(path => Path.GetRelativePath(folder, path), File.ReadAllBytes);
 		}
 
 		public string GetAbsolutePath(string relativePath)

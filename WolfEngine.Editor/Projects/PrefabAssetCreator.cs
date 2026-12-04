@@ -8,6 +8,13 @@ namespace WolfEngine.Editor.Projects;
 public interface IPrefabAssetCreator
 {
 	EditorAssetCreationResult SaveEntityAsPrefab(EditorScene scene, Entity rootEntity, string targetRelativeFolderPath);
+
+	/// <summary>
+	/// Writes the entity and its children as the prefab at <paramref name="relativeAssetPath"/> with
+	/// <paramref name="metadata"/>, replacing a prefab already there. An importer uses it to keep a prefab's ids when it
+	/// writes the prefab again.
+	/// </summary>
+	EditorAssetCreationResult SaveEntityAsPrefab(EditorScene scene, Entity rootEntity, string relativeAssetPath, AssetSourceMetaFile metadata);
 }
 
 public sealed class PrefabAssetCreator : IPrefabAssetCreator
@@ -45,7 +52,6 @@ public sealed class PrefabAssetCreator : IPrefabAssetCreator
 			return EditorAssetCreationResult.Failed("Cannot create a prefab from a deleted entity.");
 		}
 
-		var rootEntityId = _sceneSnapshotService.EnsurePersistentEntityId(scene, rootEntity);
 		var assetName = scene.World.HasComponent<NameComponent>(rootEntity)
 			? scene.World.GetComponent<NameComponent>(rootEntity).Name ?? "New Prefab"
 			: "New Prefab";
@@ -57,6 +63,48 @@ public sealed class PrefabAssetCreator : IPrefabAssetCreator
 		var targetFolderPath = ProjectPathUtility.NormalizeAssetsFolderPath(targetRelativeFolderPath);
 		var resolvedAssetName = GetNextPrefabName(SanitizePathSegment(assetName.Trim()), targetFolderPath);
 		var relativeAssetPath = $"{targetFolderPath}/{resolvedAssetName}{PrefabAssetFile.FileExtension}";
+		var metadata = new AssetSourceMetaFile
+		{
+			SourceId = Guid.NewGuid(),
+			ImporterId = AssetImporterIds.EditorPrefab,
+			ImporterVersion = 1,
+			SubAssets =
+			[
+				new AssetSubAssetManifestEntry
+				{
+					Key = "main",
+					NodeId = Guid.NewGuid(),
+					Type = AssetType.Prefab,
+					Name = resolvedAssetName
+				}
+			]
+		};
+
+		return WritePrefab(scene, rootEntity, relativeAssetPath, metadata);
+	}
+
+	public EditorAssetCreationResult SaveEntityAsPrefab(EditorScene scene, Entity rootEntity, string relativeAssetPath, AssetSourceMetaFile metadata)
+	{
+		ArgumentNullException.ThrowIfNull(scene);
+		ArgumentException.ThrowIfNullOrWhiteSpace(relativeAssetPath);
+		ArgumentNullException.ThrowIfNull(metadata);
+
+		if (_projectService.HasOpenProject == false)
+		{
+			return EditorAssetCreationResult.Failed("Open or create a project before creating prefabs.");
+		}
+
+		if (scene.World.IsAlive(rootEntity) == false)
+		{
+			return EditorAssetCreationResult.Failed("Cannot create a prefab from a deleted entity.");
+		}
+
+		return WritePrefab(scene, rootEntity, relativeAssetPath, metadata);
+	}
+
+	private EditorAssetCreationResult WritePrefab(EditorScene scene, Entity rootEntity, string relativeAssetPath, AssetSourceMetaFile metadata)
+	{
+		var rootEntityId = _sceneSnapshotService.EnsurePersistentEntityId(scene, rootEntity);
 		var absoluteAssetPath = _projectService.GetAbsolutePath(relativeAssetPath);
 		var absoluteMetaPath = absoluteAssetPath + ".meta";
 
@@ -81,24 +129,8 @@ public sealed class PrefabAssetCreator : IPrefabAssetCreator
 				prefabFile.Entities.Add(serializedEntity);
 			}
 
-			Directory.CreateDirectory(_projectService.GetAbsolutePath(targetFolderPath));
 			WriteJsonAtomicallyIfChanged(absoluteAssetPath, prefabFile);
-			_metadataStore.Save(absoluteMetaPath, new AssetSourceMetaFile
-			{
-				SourceId = Guid.NewGuid(),
-				ImporterId = AssetImporterIds.EditorPrefab,
-				ImporterVersion = 1,
-				SubAssets =
-				[
-					new AssetSubAssetManifestEntry
-					{
-						Key = "main",
-						NodeId = Guid.NewGuid(),
-						Type = AssetType.Prefab,
-						Name = resolvedAssetName
-					}
-				]
-			});
+			_metadataStore.Save(absoluteMetaPath, metadata);
 			_projectService.RefreshAssetSource(relativeAssetPath);
 			if (_assetPipelineService.TryGetPrimaryNodeIdForRelativeSourcePath(_projectService.ProjectRootPath!, relativeAssetPath, out var prefabNodeId) == false)
 			{

@@ -39,6 +39,7 @@ It returns what was imported, skipped and approximated. Assets go under the targ
 `scene.json` holds format version 2. The importer still reads format 1, which has no `sceneObjects`, node ids or node components, and places its instances flat under a `Props` entity.
 
 - **Terrains:** position, size, map resolutions, layers (textures, tiling, remaps), tree prototypes (prefab paths), and trees. Tree positions are 0 to 1 across the terrain; each tree has a rotation about Y and separate width and height scales.
+- **Object ids:** every scene object and instance object has an `id`, made from Unity's own id for it (`GlobalObjectId`: its file id and that of the prefab instance it is in, as `g<object>_<instance>` in hex). It stays the same from one export to the next, so the entities the import derives from it keep their ids too.
 - **Prefab instances:** every prefab instance, inactive ones included, with its prefab path, world transform, `id` and `parent` (the id of the object it hangs from, or null). Each one records how many overrides it has beyond its root transform, and of what kind. Its `nodes[]` are the instance's objects that come from its prefab, root first, each with:
   - `id`, `prefabNode` (index into the prefab's nodes) and `parent` (index into `nodes`);
   - its name, `active`, local transform and `transformOverridden`;
@@ -120,12 +121,13 @@ Beside it, per terrain:
   - A trigger without a rigidbody becomes a kinematic sensor body, so it reports what moves through it; a trigger mesh, a static sensor. A rigidbody becomes a kinematic or dynamic body with its mass and gravity.
   - The layer and its row of Unity's collision matrix become a `CollisionFilter`.
   - Disabled colliders are left out.
-- **Lights:**
-  - Directional lights come from the scene's light list. Colour temperature is folded into the colour, and intensity is multiplied by `LightIntensityScale` (default 2.5), since the two engines' units differ.
+- **Lights** are in photometric units in both engines. A WolfEngine light's intensity times its falloff is the illuminance in lux it gives a surface facing it, and [auto exposure](auto-exposure.md) meters the result in HDRP's EV100, so a scene converted at physical values exposes as it does in Unity.
+  - Directional lights come from the scene's light list. HDRP gives them in lux, which carry over unchanged (`LightIntensityScale`, default 1): BCAB's sun is 106,000 lux. Colour temperature is folded into the colour.
   - Point, spot and area lights on any node become point lights (`UnityLightConversion`), the only local light WolfEngine has. Each emits the flux of the Unity light: a spot's candela times its cone's share of the sphere, an area light's luminance times its area over four.
-  - WolfEngine's point light falls off as (1 − d/range)², with no inverse square, so the intensity matches Unity's illuminance, I/d², at a quarter of the range, times `LocalLightIntensityScale` (default 0.2) for the difference in exposure. The default is not yet matched against Unity's renders.
+  - WolfEngine's point light falls off as (1 − d/range)², with no inverse square, so no intensity matches Unity's I/d² everywhere. The conversion matches it at a quarter of the range, which is also what a least-squares fit in stops over the range picks. From 15% of the range out the light is within about a stop of Unity's, a stop brighter around half the range, and darker close in: four stops at 5% of the range. Lit rooms fall off more gently than in Unity. `LocalLightIntensityScale` (default 1) multiplies the result.
   - Colours are converted from sRGB to linear. Shadows are reported: WolfEngine point lights cast none. A disabled light on a prefab is left out; an instance that disables one sets its intensity to zero.
-- **Fog** (`UnityFogConversion`): a `LocalVolumetricFog` becomes a box `FogVolume` with its size and albedo, extinction one over the mean free path, and the mean of its six face fades as the blend distance. A density mask, distance fade and non-additive blending are reported.
+- **Fog** (`UnityFogConversion`): a `LocalVolumetricFog` becomes a box `FogVolume` with its size and albedo, extinction one over the mean free path, and the mean of its six face fades as the blend distance. A density mask and distance fade are reported. So are the `Overwrite` and `Max` blending modes, which become additive.
+  - A volume blending by `Multiply` or `Min` scales the fog already there instead of adding its own: HDRP multiplies the density in its box by one over its mean free path, so a mean free path of 5 m thins the fog to a fifth. WolfEngine fog volumes only add fog, so such a volume is left out and reported with its factor. Converting it as 0.2/m of fog would fill its box. A game can apply the factor to the scene's global fog (BCAB does).
 - **Reflection probes** are counted and skipped: DDGI covers them.
 - **Camera:** the main camera becomes a camera entity, which drives the view in Play mode.
 
@@ -161,6 +163,16 @@ var report = importer.Import(new UnitySceneImportRequest(exportFolder, "Assets/I
   - `Warn` adds a line to the report naming the component and node.
 - **The report** (`UnitySceneImportReport.Components`) counts converted and unconverted game components per type, lights, colliders and fog volumes, once per object in the scene. A converter that throws becomes a warning and the import goes on.
 - **Where the scene goes:** `UnitySceneImportRequest.ScenePath` puts the scene file at a project path of the game's choosing, for example following the Unity scene's folders (`Assets/Scenes/Dungeons/Crypt/Crypt.scene.json`). Cells are saved next to the scene file, so give each scene a folder of its own.
+- **Render settings:** `UnitySceneImportRequest.RenderConfig` gives the scene a render config, written as `<scene> Render Config.data.json` in the target folder and assigned in its `WorldSettings`. HDRP volume profiles are not exported, so a game builds it from them itself; BCAB's `BcabImport` reads the profiles' YAML.
+
+## Importing again
+
+`UnitySceneImportRequest.Replace` imports over a scene imported before, which an import otherwise refuses to do. The target folder and the scene's own files belong to the import:
+
+- Files the import writes again keep their ids, so an unchanged export rewrites the same files and leaves Git with nothing to commit. Each asset keeps the ids in the meta file beside it (`UnityImportIds`), and a new asset gets ids derived from its path, so an import into an empty folder gives the same ids each time too. glTF meshes keep their meta file, and the asset pipeline their sub-assets' ids by key.
+- Entities get ids derived from the scene's or prefab's path and the Unity object they came from (its export `id`). Entities the import adds of its own, such as a submesh's or a second collider's, derive theirs from their parent's and their name; an entity of a placed prefab, from the instance and the prefab entity.
+- Assets an earlier import wrote and this one does not are deleted, with their meta files.
+- Before writing, the import deletes the folder's files apart from their meta files. If it fails part way, restore the folder from version control.
 - **Checking the result:** the `get_scene_component_counts` automation tool counts the entities holding each component type, gameplay components included, and `raycast` casts a ray against the scene's colliders, in Play mode or the authoring scene.
 - **Headless:** the importer takes only project services, so a console tool can run it. Instantiating prefabs deserialises their components, so set an `AssetDatabase` instance registry first; one that loads no instances will do, since materials need the GPU.
 
@@ -171,7 +183,7 @@ var report = importer.Import(new UnitySceneImportRequest(exportFolder, "Assets/I
 - Compound colliders on a dynamic body, and instance overrides to a node's second and later colliders.
 - Removing a prefab's components from an instance.
 - Material layers beyond the first, the dry colour variation, and texture tiling.
-- Re-importing into an existing scene, except water (`import_unity_water`). Each import writes a new scene and new assets.
+- Keeping edits made to an imported scene or its assets when importing again: `Replace` writes them as the export has them.
 - Meshes stored inside the Unity scene rather than as assets, such as R.A.M.'s roads, except on loose objects in a format 2 export.
 - Terrain holes.
 - Detail placement that does not follow the layers. That needs override paint (see `foliage.md`), which has no importer yet.

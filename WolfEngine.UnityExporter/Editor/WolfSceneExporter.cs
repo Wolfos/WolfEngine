@@ -690,6 +690,7 @@ namespace WolfEngine.UnityExporter
 			public int ReflectionProbeCount;
 
 			private readonly Dictionary<GameObject, string> _ids = new Dictionary<GameObject, string>();
+			private readonly HashSet<string> _assigned = new HashSet<string>(StringComparer.Ordinal);
 			private readonly Dictionary<string, Dictionary<Transform, int>> _prefabNodeIndices = new Dictionary<string, Dictionary<Transform, int>>();
 
 			/// <summary>The id of an exported scene object, or null for one outside the scene.</summary>
@@ -782,9 +783,25 @@ namespace WolfEngine.UnityExporter
 				}
 			}
 
+			/// <summary>
+			/// Gives the object its export id: Unity's own id for it, its <see cref="GlobalObjectId"/>'s file id together
+			/// with the file id of the prefab instance it is part of, if any. It stays the same from one export to the
+			/// next however the scene around the object changes, so the entities an importer derives from it keep their
+			/// ids too. An object without one, which only an unsaved scene has, is numbered instead.
+			/// </summary>
 			private string Assign(GameObject gameObject)
 			{
-				var id = "s" + _ids.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+				var globalId = GlobalObjectId.GetGlobalObjectIdSlow(gameObject);
+				var id = globalId.targetObjectId != 0
+					? "g" + globalId.targetObjectId.ToString("x", System.Globalization.CultureInfo.InvariantCulture) +
+					  "_" + globalId.targetPrefabId.ToString("x", System.Globalization.CultureInfo.InvariantCulture)
+					: "s" + _ids.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+				if (_assigned.Add(id) == false)
+				{
+					id += "_" + _ids.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+					_assigned.Add(id);
+				}
+
 				_ids.Add(gameObject, id);
 
 				return id;

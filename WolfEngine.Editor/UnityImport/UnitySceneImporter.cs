@@ -16,8 +16,14 @@ namespace WolfEngine.Editor.UnityImport;
 /// Name of the new scene, saved as <c>Assets/Scenes/Name/Name.scene.json</c> unless <paramref name="ScenePath"/> is given.
 /// </param>
 /// <param name="UnityProjectPath">The Unity project the export came from, which its textures are read from.</param>
-/// <param name="RenderConfigPath">Optional project path of a RenderConfig for the scene's world settings.</param>
-/// <param name="LightIntensityScale">Multiplies Unity light intensities, whose units differ from WolfEngine's.</param>
+/// <param name="RenderConfigPath">
+/// Optional project path of a RenderConfig for the scene's world settings. Ignored when <paramref name="RenderConfig"/> is
+/// given.
+/// </param>
+/// <param name="LightIntensityScale">
+/// Multiplies directional light intensities. HDRP gives them in lux, which is what a WolfEngine directional light's
+/// intensity is, so the default is one; see <see cref="UnityLightConversion"/>.
+/// </param>
 /// <param name="PlacePrefabInstances">
 /// Converts the prefabs the scene places and places them, and the scene's other objects, as well as the terrain.
 /// </param>
@@ -26,13 +32,22 @@ namespace WolfEngine.Editor.UnityImport;
 /// converts the built-in components only and reports every game component.
 /// </param>
 /// <param name="LocalLightIntensityScale">
-/// WolfEngine point light intensity per lux Unity's light gives at a quarter of its range; see
-/// <see cref="UnityLightConversion"/>. It stands for the difference in exposure between the two engines.
+/// Multiplies the point light intensity <see cref="UnityLightConversion"/> computes, which already matches Unity's
+/// illuminance in lux; one keeps it physically matched.
 /// </param>
 /// <param name="ScenePath">
 /// Project path of the new scene file, such as <c>Assets/Scenes/Dungeons/Crypt/Crypt.scene.json</c> to follow the Unity
 /// scene's folders. Its cells are saved in the same folder, so give each scene a folder of its own. Null saves it as
 /// <c>Assets/Scenes/&lt;SceneName&gt;/&lt;SceneName&gt;.scene.json</c>.
+/// </param>
+/// <param name="Replace">
+/// Imports over a scene imported before instead of refusing to. Everything in <paramref name="TargetFolder"/> and the
+/// scene's own files belong to the import: files the import writes again keep their ids, and those it no longer writes
+/// are deleted. See <see cref="UnityImportIds"/>.
+/// </param>
+/// <param name="RenderConfig">
+/// Optional render config for the scene's world settings, written as <c>&lt;SceneName&gt; Render Config.data.json</c> in
+/// <paramref name="TargetFolder"/>.
 /// </param>
 public sealed record UnitySceneImportRequest(
 	string ExportFolder,
@@ -40,17 +55,22 @@ public sealed record UnitySceneImportRequest(
 	string SceneName,
 	string UnityProjectPath,
 	string? RenderConfigPath = null,
-	float LightIntensityScale = 2.5f,
+	float LightIntensityScale = 1.0f,
 	bool PlacePrefabInstances = true,
 	UnityComponentConverters? ComponentConverters = null,
 	float LocalLightIntensityScale = UnitySceneImportRequest.DefaultLocalLightIntensityScale,
-	string? ScenePath = null)
+	string? ScenePath = null,
+	bool Replace = false,
+	RenderConfig? RenderConfig = null)
 {
 	/// <summary>
-	/// The default <see cref="LocalLightIntensityScale"/>: a guess, not yet matched against Unity's renders, that puts a
-	/// 45 cd torch with a 12 m range at about 1.8, near WolfEngine's daylight sun.
+	/// The default <see cref="LocalLightIntensityScale"/>. WolfEngine lights are in physical units, lux for the
+	/// illuminance a light gives, and auto exposure meters them as HDRP does, so no scale is needed.
 	/// </summary>
-	public const float DefaultLocalLightIntensityScale = 0.2f;
+	public const float DefaultLocalLightIntensityScale = 1.0f;
+
+	/// <summary>The file name, without extension, of the render config written for <see cref="RenderConfig"/>.</summary>
+	public string RenderConfigName => $"{SceneName} Render Config";
 }
 
 /// <param name="UnresolvedTreePrefabs">Unity tree prefabs that could not be converted, and their tree counts.</param>
@@ -103,7 +123,10 @@ public sealed record UnitySceneImportReport(
 /// <param name="UnconvertedGameComponents">Game components no converter is registered for, per Unity type.</param>
 /// <param name="Lights">Lights other than directional ones, per Unity type; all import as point lights.</param>
 /// <param name="Colliders">Colliders, per type.</param>
-/// <param name="FogVolumes">HDRP local volumetric fogs, imported as fog volumes.</param>
+/// <param name="FogVolumes">
+/// HDRP local volumetric fogs, imported as fog volumes except those that scale the fog already there, which
+/// <see cref="Approximations"/> lists.
+/// </param>
 /// <param name="SkippedReflectionProbes">Reflection probes, which are not imported since DDGI lights the scene.</param>
 /// <param name="Approximations">What converting components approximated, per kind, counted per conversion.</param>
 public sealed record UnitySceneComponentReport(
@@ -193,6 +216,8 @@ public sealed record UnityDetailPrototypeReport(
 /// </remarks>
 public sealed class UnitySceneImporter
 {
+	private const string MetaExtension = ".meta";
+
 	private readonly IEditorProjectService _projectService;
 	private readonly IAssetMetadataStore _metadataStore;
 	private readonly IProjectAssetPipelineService _assetPipelineService;
@@ -240,6 +265,11 @@ public sealed class UnitySceneImporter
 		scene.Name = request.SceneName;
 		scene.RelativeAssetPath = request.ScenePath ??
 			$"Assets/Scenes/{request.SceneName}/{request.SceneName}{EditorSceneAssetFile.FileExtension}";
+		if (request.Replace)
+		{
+			ClearForReimport(context, scene.RelativeAssetPath);
+		}
+
 		if (File.Exists(_projectService.GetAbsolutePath(scene.RelativeAssetPath)))
 		{
 			throw new InvalidOperationException($"A scene already exists at '{scene.RelativeAssetPath}'.");
@@ -292,7 +322,12 @@ public sealed class UnitySceneImporter
 		AddMainCamera(context, scene);
 		AddWorldSettings(context, scene);
 
+		UnityImportIds.AssignEntityIds(scene, scene.RelativeAssetPath, context.NodeKeys);
 		_sceneFactory.Save(scene);
+		if (request.Replace)
+		{
+			DeleteStaleAssets(context, scene.RelativeAssetPath);
+		}
 
 		return new UnitySceneImportReport(
 			scene.AssetId,
@@ -342,7 +377,18 @@ public sealed class UnitySceneImporter
 		};
 		var (resampled, edgeStep) = AddTerrainTiles(context, group, layers, terrainAsset);
 		var trees = ImportTrees(context, group, terrainAsset);
-		var terrainAssetId = RequireCreated(_terrainAssetCreator.CreateTerrainAsset(terrainFolder, terrainAsset), $"terrain '{name}'");
+		var terrainFileName = context.Session.ReserveName("terrain", name);
+		var terrainPath = $"{terrainFolder}/{terrainFileName}{TerrainAsset.FileExtension}";
+		var terrainMetadata = UnityImportIds.CreateMetadata(
+			_projectService,
+			_metadataStore,
+			terrainPath,
+			AssetImporterIds.Terrain,
+			AssetType.Terrain,
+			terrainFileName);
+		var terrainAssetId = RequireCreated(
+			_terrainAssetCreator.ReplaceTerrainAsset(terrainPath, terrainAsset, terrainMetadata),
+			$"terrain '{name}'");
 
 		var entity = scene.World.CreateEntity(name, group.EntityPosition, Quaternion.Identity, Vector3.One);
 		var component = new TerrainComponent();
@@ -568,6 +614,11 @@ public sealed class UnitySceneImporter
 		var all = new List<Entity>();
 		world.GetAllEntities(all);
 		UnityNodeComponentConversion.ApplyActiveStates(world, nodeActive, all);
+		foreach (var (entity, key) in map.GetNodeKeys())
+		{
+			context.NodeKeys.TryAdd(entity, key);
+		}
+
 		context.SceneObjectsImported = sceneObjects.Count;
 		context.InactiveObjects = nodeActive.Count(entry => entry.Value == false) - context.RemovedPrefabObjects;
 	}
@@ -777,7 +828,7 @@ public sealed class UnitySceneImporter
 		context.LayerCount += layers.Layers.Count;
 
 		return RequireCreated(
-			_dataAssetCreator.CreateDataAsset(typeof(TerrainLayerSet), terrainFolder, $"{terrainName} Layers", layerSet),
+			WriteDataAsset(context, typeof(TerrainLayerSet), terrainFolder, $"{terrainName} Layers", layerSet),
 			$"the layer set of '{terrainName}'");
 	}
 
@@ -1134,7 +1185,7 @@ public sealed class UnitySceneImporter
 				Entries = entries[layer]
 			};
 			var biomeId = RequireCreated(
-				_dataAssetCreator.CreateDataAsset(typeof(FoliageBiome), $"{terrainFolder}/Biomes", $"{terrainName} {layerName}", biome),
+				WriteDataAsset(context, typeof(FoliageBiome), $"{terrainFolder}/Biomes", $"{terrainName} {layerName}", biome),
 				$"the biome of layer '{layerName}'");
 			biomes[layer] = new AssetRef<FoliageBiome> { NodeId = biomeId };
 		}
@@ -1233,7 +1284,7 @@ public sealed class UnitySceneImporter
 			DetailFadeDistance = cullDistance * 0.25f
 		};
 		var typeId = RequireCreated(
-			_dataAssetCreator.CreateDataAsset(typeof(FoliageType), $"{context.TargetFolder}/Foliage Types", name, type),
+			WriteDataAsset(context, typeof(FoliageType), $"{context.TargetFolder}/Foliage Types", name, type),
 			$"the detail foliage type for '{name}'");
 		var created = new AssetRef<FoliageType> { NodeId = typeId };
 		context.DetailTypesByPrefab.Add(prefab.Id, created);
@@ -1263,7 +1314,8 @@ public sealed class UnitySceneImporter
 
 		foreach (var mounted in _projectService.CurrentAssetCatalog.Assets)
 		{
-			if (FoliageAssetTypes.IsFoliageType(mounted.Asset) == false)
+			if (FoliageAssetTypes.IsFoliageType(mounted.Asset) == false ||
+			    mounted.Asset.RelativeSourcePath.StartsWith(context.TargetFolder + "/", StringComparison.OrdinalIgnoreCase))
 			{
 				continue;
 			}
@@ -1282,7 +1334,7 @@ public sealed class UnitySceneImporter
 			Prefab = new AssetRef<Prefab> { NodeId = prefab.Id }
 		};
 		var typeId = RequireCreated(
-			_dataAssetCreator.CreateDataAsset(typeof(FoliageType), $"{context.TargetFolder}/Foliage Types", name, type),
+			WriteDataAsset(context, typeof(FoliageType), $"{context.TargetFolder}/Foliage Types", name, type),
 			$"the foliage type for '{name}'");
 		var created = new AssetRef<FoliageType> { NodeId = typeId };
 		context.FoliageTypesByPrefab.Add(prefab.Id, created);
@@ -1442,12 +1494,21 @@ public sealed class UnitySceneImporter
 
 	private void AddWorldSettings(ImportContext context, EditorScene scene)
 	{
-		if (string.IsNullOrWhiteSpace(context.Request.RenderConfigPath)) return;
-
-		if (_assetPipelineService.TryGetPrimaryNodeIdForRelativeSourcePath(
-			    _projectService.ProjectRootPath!,
-			    context.Request.RenderConfigPath,
-			    out var renderConfigId) == false)
+		Guid renderConfigId;
+		if (context.Request.RenderConfig is { } renderConfig)
+		{
+			renderConfigId = RequireCreated(
+				WriteDataAsset(context, typeof(RenderConfig), context.TargetFolder, context.Request.RenderConfigName, renderConfig),
+				"the scene's render config");
+		}
+		else if (string.IsNullOrWhiteSpace(context.Request.RenderConfigPath))
+		{
+			return;
+		}
+		else if (_assetPipelineService.TryGetPrimaryNodeIdForRelativeSourcePath(
+			         _projectService.ProjectRootPath!,
+			         context.Request.RenderConfigPath,
+			         out renderConfigId) == false)
 		{
 			context.Warnings.Add($"Render config '{context.Request.RenderConfigPath}' was not found; the scene uses default settings.");
 			return;
@@ -1476,10 +1537,105 @@ public sealed class UnitySceneImporter
 
 	private AssetRef<Texture> WriteTexture(RgbaImage image, string relativePath, TextureSemantic semantic)
 	{
-		var nodeId = GeneratedTextureWriter.Write(_projectService, _metadataStore, image, relativePath, semantic);
+		var ids = UnityImportIds.GetAssetIds(_projectService, _metadataStore, relativePath);
+		GeneratedTextureWriter.Write(_projectService, _metadataStore, image, relativePath, semantic);
+		var nodeId = UnityImportIds.Restamp(_projectService, _metadataStore, relativePath, ids);
 		_projectService.RefreshAssetSource(relativePath);
 
 		return new AssetRef<Texture> { NodeId = nodeId };
+	}
+
+	/// <summary>
+	/// Writes a data asset under <paramref name="baseName"/>, numbered when this import already wrote one of that name,
+	/// keeping the ids of one written there before.
+	/// </summary>
+	private EditorAssetCreationResult WriteDataAsset(
+		ImportContext context,
+		Type dataAssetType,
+		string folder,
+		string baseName,
+		IDataAsset content)
+	{
+		var name = context.Session.ReserveName($"data:{folder}", baseName);
+		var relativePath = $"{ProjectPathUtility.NormalizeAssetsFolderPath(folder)}/{name}{DataAssetFile.FileExtension}";
+		var metadata = UnityImportIds.CreateMetadata(
+			_projectService,
+			_metadataStore,
+			relativePath,
+			AssetImporterIds.DataAsset,
+			AssetType.DataAsset,
+			name);
+
+		return _dataAssetCreator.ReplaceDataAsset(dataAssetType, relativePath, content, metadata);
+	}
+
+	/// <summary>
+	/// Deletes what an earlier import of this scene wrote, apart from meta files, so that what this import writes again
+	/// keeps its ids and nothing it no longer writes is left behind. <see cref="DeleteStaleAssets"/> removes the meta
+	/// files left without an asset afterwards.
+	/// </summary>
+	private void ClearForReimport(ImportContext context, string scenePath)
+	{
+		if (string.Equals(context.TargetFolder, AssetPipelinePaths.AssetsFolderName, StringComparison.OrdinalIgnoreCase))
+		{
+			throw new InvalidOperationException("Replacing an import needs a target folder of its own, not the Assets folder.");
+		}
+
+		foreach (var file in EnumerateImportFiles(context, scenePath))
+		{
+			if (file.EndsWith(MetaExtension, StringComparison.OrdinalIgnoreCase) == false)
+			{
+				File.Delete(file);
+			}
+		}
+	}
+
+	/// <summary>Deletes, with their meta files, the assets an earlier import wrote that this one did not write again.</summary>
+	private void DeleteStaleAssets(ImportContext context, string scenePath)
+	{
+		var stale = new List<string>();
+		foreach (var file in EnumerateImportFiles(context, scenePath))
+		{
+			if (file.EndsWith(MetaExtension, StringComparison.OrdinalIgnoreCase) &&
+			    File.Exists(file[..^MetaExtension.Length]) == false)
+			{
+				stale.Add(file[..^MetaExtension.Length]);
+			}
+		}
+
+		var projectRoot = _projectService.ProjectRootPath!;
+		foreach (var source in stale)
+		{
+			_projectService.DeleteAssetSource(Path.GetRelativePath(projectRoot, source).Replace('\\', '/'));
+		}
+
+		if (stale.Count > 0)
+		{
+			context.Warnings.Add($"Deleted {stale.Count} assets an earlier import wrote that this one no longer does.");
+		}
+	}
+
+	/// <summary>The files under the target folder and the scene's own: its file and its cells beside it.</summary>
+	private IEnumerable<string> EnumerateImportFiles(ImportContext context, string scenePath)
+	{
+		var files = new SortedSet<string>(StringComparer.Ordinal);
+		var targetFolder = _projectService.GetAbsolutePath(context.TargetFolder);
+		if (Directory.Exists(targetFolder))
+		{
+			files.UnionWith(Directory.EnumerateFiles(targetFolder, "*", SearchOption.AllDirectories));
+		}
+
+		var absoluteScene = _projectService.GetAbsolutePath(scenePath);
+		var sceneFolder = Path.GetDirectoryName(absoluteScene)!;
+		if (Directory.Exists(sceneFolder))
+		{
+			files.UnionWith(Directory.EnumerateFiles(sceneFolder, $"*{Cell.FileExtension}*", SearchOption.TopDirectoryOnly));
+		}
+
+		files.Add(absoluteScene);
+		files.Add(AssetFileExtensions.GetMetaPath(absoluteScene));
+
+		return files.Where(File.Exists).ToList();
 	}
 
 	private static Guid RequireCreated(EditorAssetCreationResult result, string what)
@@ -1543,5 +1699,8 @@ public sealed class UnitySceneImporter
 		public int RiversImported { get; set; }
 		public int LakesImported { get; set; }
 		public float DiscardedLayerWeight { get; set; }
+
+		/// <summary>The Unity export id of each entity made from a Unity object, which its id derives from.</summary>
+		public Dictionary<Entity, string> NodeKeys { get; } = new();
 	}
 }
