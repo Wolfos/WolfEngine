@@ -386,12 +386,11 @@ public static class UnityTerrainGrouping
 
 		public UnityTerrainGroup Build()
 		{
-			var minX = _members.Min(member => member.X);
-			var maxX = _members.Max(member => member.X);
-			var minY = _members.Min(member => member.Y);
-			var maxY = _members.Max(member => member.Y);
-			var originX = (int)Math.Floor((minX + maxX) / 2.0);
-			var originY = (int)Math.Floor((minY + maxY) / 2.0);
+			// The anchor's cell on the grid through the world origin, so tiles count whole tiles from there.
+			var anchorX = _size.X > 0.0f ? (int)MathF.Round(_anchor.X / _size.X) : 0;
+			var anchorY = _size.Z > 0.0f ? (int)MathF.Round(_anchor.Z / _size.Z) : 0;
+			var originX = -anchorX;
+			var originY = -anchorY;
 
 			var tiles = _members
 				.Select(member => new UnityTerrainGroupTile(member.Terrain, new TerrainTileCoordinate(member.X - originX, member.Y - originY)))

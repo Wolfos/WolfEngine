@@ -387,6 +387,46 @@ public sealed class UnityComponentImportTests
 		});
 	}
 
+	[Test]
+	public void Import_JoinsTerrainsAsTilesAndPlacesTreesOnTheTileTheyStandOn()
+	{
+		using var environment = new ImportEnvironment();
+		environment.WriteTerrainFixture();
+
+		var report = environment.Import(null);
+		var scene = environment.Load(report.SceneId);
+		var world = scene.World;
+		var entity = Find(scene, "Terrain");
+		var component = world.GetComponent<TerrainComponent>(entity);
+		var terrain = TerrainAssetSerializer.Read(environment.GetAbsolutePath("Assets/Imported/Terrain/Terrain.terrain"), "Terrain");
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(report.TerrainCount, Is.EqualTo(1));
+			Assert.That(report.TreesImported, Is.EqualTo(2));
+
+			// Tile (0, 0) is the Unity terrain at the origin, centred on the entity.
+			Assert.That(world.GetComponent<LocalTransform>(entity).LocalPosition, Is.EqualTo(new Vector3(5.0f, 0.0f, 5.0f)));
+			Assert.That(component.Foliage.IsValid, Is.False);
+			Assert.That(terrain.Tiles.Select(tile => tile.Coordinate), Is.EquivalentTo(new[]
+			{
+				new TerrainTileCoordinate(0, 0),
+				new TerrainTileCoordinate(1, 0)
+			}));
+
+			// The door prefab is the one tree type; each tree is stored on the tile it stands on.
+			Assert.That(terrain.Foliage.Types, Has.Count.EqualTo(1));
+			Assert.That(terrain.Foliage.TryGetTile(new TerrainTileCoordinate(0, 0), out var origin), Is.True);
+			Assert.That(origin.InstanceCount, Is.EqualTo(1));
+			Assert.That(terrain.Foliage.TryGetTile(new TerrainTileCoordinate(1, 0), out var east), Is.True);
+			Assert.That(east.InstanceCount, Is.EqualTo(1));
+
+			// The east tree stands half way across its tile, at half the height range, in the entity's space.
+			var tree = east.Cells.Single().GetInstance(0);
+			Assert.That(Vector3.Distance(tree.Position, new Vector3(10.0f, 10.0f, -2.5f)), Is.LessThan(0.001f));
+		});
+	}
+
 	private static UnityColliderExport Box(float[]? center = null, float[]? size = null, bool isTrigger = false)
 	{
 		return new UnityColliderExport
@@ -514,6 +554,44 @@ public sealed class UnityComponentImportTests
 				"Dungeon",
 				UnityProject,
 				ComponentConverters: converters));
+		}
+
+		public string GetAbsolutePath(string relativePath)
+		{
+			return _projectService.GetAbsolutePath(relativePath);
+		}
+
+		/// <summary>
+		/// Adds two 10 m Unity terrains side by side to the fixture, each with one tree of the door prefab: one at the
+		/// origin and one east of it.
+		/// </summary>
+		public void WriteTerrainFixture()
+		{
+			var scene = System.Text.Json.Nodes.JsonNode.Parse(SceneFixture)!.AsObject();
+			var terrains = new System.Text.Json.Nodes.JsonArray();
+			for (var i = 0; i < 2; i++)
+			{
+				var stem = $"terrain_{i}";
+				File.WriteAllBytes(Path.Combine(ExportFolder, $"{stem}_heights.r16"), new byte[3 * 3 * 2]);
+				File.WriteAllBytes(Path.Combine(ExportFolder, $"{stem}_alphamaps.u8"), [255, 255, 255, 255]);
+				terrains.Add(System.Text.Json.Nodes.JsonNode.Parse($$"""
+					{
+						"name": "Terrain_({{i * 10}}, 0)",
+						"position": [{{i * 10}}, 0, 0],
+						"size": [10, 20, 10],
+						"heightmapResolution": 3,
+						"heightsFile": "{{stem}}_heights.r16",
+						"alphamapResolution": 2,
+						"alphamapFile": "{{stem}}_alphamaps.u8",
+						"layers": [ { "name": "Grass", "asset": "Assets/Grass.terrainlayer" } ],
+						"treePrototypes": [ { "prefab": "Assets/Door.prefab" } ],
+						"trees": [ { "prototype": 0, "position": [0.5, 0.5, 0.25], "rotation": 0, "widthScale": 1, "heightScale": 1 } ]
+					}
+					"""));
+			}
+
+			scene["terrains"] = terrains;
+			File.WriteAllText(Path.Combine(ExportFolder, UnitySceneExport.SceneFileName), scene.ToJsonString());
 		}
 
 		public EditorScene Load(Guid sceneId)
