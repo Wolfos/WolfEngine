@@ -1,15 +1,33 @@
 using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using Miniaudio;
+using System.Numerics;
 using WolfEngine.AssetPipeline;
 
 namespace WolfEngine.Audio;
 
+/// <summary>A mixer bus. Each bus has its own volume, so players can set them separately, and can be stopped as a whole.</summary>
 public enum AudioBus
 {
 	Sfx,
-	Music
+	Music,
+
+	/// <summary>Environmental loops such as wind, rivers and crowds.</summary>
+	Ambient
+}
+
+internal static class AudioBuses
+{
+	public const int Count = 3;
+
+	public static int ToIndex(AudioBus bus)
+	{
+		var index = (int)bus;
+		if (index < 0 || index >= Count)
+		{
+			return (int)AudioBus.Sfx;
+		}
+
+		return index;
+	}
 }
 
 public readonly record struct AudioPlaybackHandle(int Slot, uint Generation)
@@ -24,6 +42,27 @@ public sealed class AudioPlaybackOptions
 	public float Pitch { get; set; } = 1.0f;
 	public bool Loop { get; set; }
 	public int Priority { get; set; } = 128;
+
+	/// <summary>The bus the sound plays on. <see cref="AudioBus.Music"/> works too, but only <see cref="IAudioService.PlayMusic"/> uses the reserved music voices.</summary>
+	public AudioBus Bus { get; set; } = AudioBus.Sfx;
+
+	/// <summary>Ramps the sound up from silence over this time. Zero starts it at full volume.</summary>
+	public TimeSpan FadeIn { get; set; }
+
+	/// <summary>Makes the sound positional, heard from <see cref="Position"/>. Null plays it in 2D.</summary>
+	public AudioSpatialSettings? Spatial { get; set; }
+
+	/// <summary>Where a positional sound is, in world space. Move it later with <see cref="IAudioService.SetEmitter"/>.</summary>
+	public Vector3 Position { get; set; }
+
+	/// <summary>The sound's velocity in metres per second, for the Doppler effect.</summary>
+	public Vector3 Velocity { get; set; }
+
+	/// <summary>
+	/// Pauses the sound while the game is paused (see <see cref="IAudioService.SetGamePaused"/>), as world sounds should.
+	/// Leave it off for menu sounds, which must play while the game is paused.
+	/// </summary>
+	public bool PausesWithGame { get; set; }
 }
 
 public sealed class AudioMusicOptions
@@ -32,6 +71,43 @@ public sealed class AudioMusicOptions
 	public float Pitch { get; set; } = 1.0f;
 	public bool Loop { get; set; } = true;
 	public TimeSpan CrossfadeDuration { get; set; } = TimeSpan.FromSeconds(1);
+}
+
+/// <summary>What a voice is doing, as the audio thread last mixed it.</summary>
+public readonly record struct AudioVoiceState
+{
+	public AudioBus Bus { get; init; }
+
+	/// <summary>False while it waits to start or is paused.</summary>
+	public bool IsPlaying { get; init; }
+
+	/// <summary>Paused by <see cref="IAudioService.Pause"/>, by the host pausing all audio, or by the game pause.</summary>
+	public bool IsPaused { get; init; }
+
+	public bool IsSpatial { get; init; }
+
+	/// <summary>The volume gameplay set, before fades and distance.</summary>
+	public float Volume { get; init; }
+
+	/// <summary>The fade envelope, from 0 to 1.</summary>
+	public float Fade { get; init; }
+
+	/// <summary>Volume multiplier from distance and spatial blend; 1 for 2D sounds.</summary>
+	public float SpatialGain { get; init; }
+
+	/// <summary>The volume the voice is mixed at: <see cref="Volume"/> × <see cref="Fade"/> × <see cref="SpatialGain"/>, before bus and master volume.</summary>
+	public float EffectiveVolume { get; init; }
+
+	/// <summary>From -1, fully left, to 1, fully right.</summary>
+	public float Pan { get; init; }
+
+	/// <summary>The pitch the voice plays at, including the Doppler shift.</summary>
+	public float Pitch { get; init; }
+
+	/// <summary>From the listener to a positional sound, in metres; 0 for 2D sounds.</summary>
+	public float Distance { get; init; }
+
+	public Vector3 Position { get; init; }
 }
 
 public interface IAudioContentProvider
@@ -56,14 +132,59 @@ public interface IAudioService
 	void SetMasterVolume(float volume);
 	Task PreloadAsync(AssetRef<AudioClip> clip, CancellationToken cancellationToken = default);
 	void Unload(AssetRef<AudioClip> clip);
+
+	/// <summary>
+	/// Real time that keeps running while the game is paused, for timers such as a music director's silences. It stops
+	/// only while the host pauses all audio, as the editor does when it pauses Play mode.
+	/// </summary>
+	AudioClock Clock => AudioClock.Shared;
+
+	/// <summary>Fades the sound out over <paramref name="fadeOut"/>, then stops it.</summary>
+	void Stop(AudioPlaybackHandle handle, TimeSpan fadeOut) => Stop(handle);
+
+	/// <summary>Ramps the sound's volume to <paramref name="volume"/> over <paramref name="duration"/>.</summary>
+	void SetVolume(AudioPlaybackHandle handle, float volume, TimeSpan duration) => SetVolume(handle, volume);
+
+	/// <summary>Where positional sounds are heard from. <see cref="SpatialAudioSystem"/> sets it from the <see cref="AudioListener"/> each frame.</summary>
+	void SetListener(in AudioListenerState listener)
+	{
+	}
+
+	/// <summary>Moves a positional sound. Ignored for 2D sounds and stale handles.</summary>
+	void SetEmitter(AudioPlaybackHandle handle, Vector3 position, Vector3 velocity)
+	{
+	}
+
+	/// <summary>Changes how a sound is placed in the world. A 2D sound becomes positional.</summary>
+	void SetSpatialSettings(AudioPlaybackHandle handle, in AudioSpatialSettings settings)
+	{
+	}
+
+	/// <summary>Pauses or resumes every sound played with <see cref="AudioPlaybackOptions.PausesWithGame"/>. <see cref="SpatialAudioSystem"/> follows the game world's pause.</summary>
+	void SetGamePaused(bool paused)
+	{
+	}
+
+	/// <summary>The voice's mix as of the audio thread's last update. False once the handle is stale.</summary>
+	bool TryGetVoiceState(AudioPlaybackHandle handle, out AudioVoiceState state)
+	{
+		state = default;
+
+		return false;
+	}
 }
 
 public interface IAudioRuntime
 {
 	// Retained for host loop integration. Audio timing and cleanup are owned by the audio thread.
 	void Update(float deltaTime);
+
+	/// <summary>Pauses every voice and the <see cref="AudioClock"/>, as when the editor pauses Play mode.</summary>
 	void PauseAll();
+
+	/// <summary>Undoes <see cref="PauseAll"/>. Voices paused for another reason stay paused.</summary>
 	void ResumeAll();
+
 	void StopAll();
 }
 
@@ -82,15 +203,26 @@ internal interface IAudioBackendVoice : IDisposable
 	void Pause();
 	void SetVolume(float volume);
 	void SetPitch(float pitch);
-	void StopWithFade(float seconds);
+	void SetPan(float pan);
 }
 
-/// <summary>Thread-owned MiniAudio mixer. Public methods never call MiniAudio directly.</summary>
+/// <summary>
+/// Thread-owned MiniAudio mixer. Public methods never call MiniAudio directly: they queue work for the audio thread,
+/// which also runs fades, positional attenuation and panning, and releases finished voices.
+/// </summary>
 public sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 {
 	public const int DefaultVoiceCount = 128;
 	private const int ReservedMusicVoices = 2;
-	private const int Empty = 0, Pending = 1, Playing = 2, Paused = 3;
+	private const int Empty = 0;
+	private const int Pending = 1;
+	private const int Playing = 2;
+	private const int Paused = 3;
+	private const float MaximumTickSeconds = 0.25f;
+	private const float VolumeEpsilon = 0.0005f;
+	private const float PanEpsilon = 0.001f;
+	private const float PitchEpsilon = 0.0005f;
+
 	private readonly object _slotsLock = new();
 	private readonly IAudioContentProvider _content;
 	private readonly VoiceSlot[] _voices;
@@ -100,157 +232,400 @@ public sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 	private readonly ManualResetEventSlim _started = new(false);
 	private readonly Thread _thread;
 	private readonly Func<IAudioBackend> _backendFactory;
+	private readonly AudioClock _clock;
+	private readonly List<(VoiceSlot Slot, uint Generation)> _finished = new();
 	private volatile bool _acceptingCommands = true;
 	private volatile bool _available;
 	private IAudioBackend? _engine;
 	private AudioPlaybackHandle _currentMusic = AudioPlaybackHandle.Invalid;
 	private AudioPlaybackHandle _outgoingMusic = AudioPlaybackHandle.Invalid;
-	private DateTime _crossfadeStartUtc;
-	private float _crossfadeSeconds;
-	private float _incomingMusicVolume;
+	private AudioListenerState _listener = AudioListenerState.Origin;
+	private bool _gamePaused;
+	private TimeSpan _lastTick;
 
 	public AudioService(IAudioContentProvider content, int voiceCount = DefaultVoiceCount)
-		: this(content, voiceCount, static () => new MiniAudioEngine())
+		: this(content, voiceCount, static () => new MiniAudioEngine(), TimeProvider.System)
 	{
 	}
 
 	internal AudioService(IAudioContentProvider content, int voiceCount, Func<IAudioBackend> backendFactory)
+		: this(content, voiceCount, backendFactory, TimeProvider.System)
+	{
+	}
+
+	internal AudioService(IAudioContentProvider content, int voiceCount, Func<IAudioBackend> backendFactory, TimeProvider time)
 	{
 		_content = content ?? throw new ArgumentNullException(nameof(content));
 		_backendFactory = backendFactory ?? throw new ArgumentNullException(nameof(backendFactory));
-		if (voiceCount < ReservedMusicVoices + 1) throw new ArgumentOutOfRangeException(nameof(voiceCount));
+		if (voiceCount < ReservedMusicVoices + 1)
+		{
+			throw new ArgumentOutOfRangeException(nameof(voiceCount));
+		}
+
+		_clock = new AudioClock(time ?? throw new ArgumentNullException(nameof(time)));
 		_voices = Enumerable.Range(0, voiceCount).Select(_ => new VoiceSlot()).ToArray();
-		_thread = new Thread(AudioLoop) { IsBackground = true, Name = "WolfEngine Audio" };
+		_thread = new Thread(AudioLoop)
+		{
+			IsBackground = true,
+			Name = "WolfEngine Audio"
+		};
 		_thread.Start();
 		_started.Wait();
 	}
 
 	public bool IsAvailable => _available && _acceptingCommands;
 
+	public AudioClock Clock => _clock;
+
 	public AudioPlaybackHandle PlaySfx(AssetRef<AudioClip> clip, AudioPlaybackOptions? options = null)
 	{
 		options ??= new AudioPlaybackOptions();
-		return ReserveAndQueue(clip.NodeId, AudioBus.Sfx, options.Volume, options.Pitch, options.Loop, options.Priority,
-			false, TimeSpan.Zero);
+		var request = new VoiceRequest(
+			clip.NodeId,
+			options.Bus,
+			options.Volume,
+			options.Pitch,
+			options.Loop,
+			options.Priority,
+			ReservedMusic: false,
+			FadeInSeconds: ToSeconds(options.FadeIn),
+			options.Spatial,
+			options.Position,
+			options.Velocity,
+			options.PausesWithGame);
+
+		return ReserveAndQueue(request, TimeSpan.Zero);
 	}
 
 	public AudioPlaybackHandle PlayMusic(AssetRef<AudioClip> clip, AudioMusicOptions? options = null)
 	{
 		options ??= new AudioMusicOptions();
-		return ReserveAndQueue(clip.NodeId, AudioBus.Music, options.Volume, options.Pitch, options.Loop, int.MaxValue,
-			true, options.CrossfadeDuration);
+		var request = new VoiceRequest(
+			clip.NodeId,
+			AudioBus.Music,
+			options.Volume,
+			options.Pitch,
+			options.Loop,
+			int.MaxValue,
+			ReservedMusic: true,
+			FadeInSeconds: 0.0f,
+			Spatial: null,
+			Vector3.Zero,
+			Vector3.Zero,
+			PausesWithGame: false);
+
+		return ReserveAndQueue(request, options.CrossfadeDuration);
 	}
 
-	public void Stop(AudioPlaybackHandle handle) => Enqueue(() => StopOnAudioThread(handle));
-
-	public void Pause(AudioPlaybackHandle handle) => Enqueue(() =>
+	public void Stop(AudioPlaybackHandle handle)
 	{
-		if (TryGet(handle, out var slot) && slot.Native is not null)
+		Enqueue(() => StopOnAudioThread(handle));
+	}
+
+	public void Stop(AudioPlaybackHandle handle, TimeSpan fadeOut)
+	{
+		var seconds = ToSeconds(fadeOut);
+		if (seconds <= 0.0f)
 		{
-			slot.Native.Pause();
-			Volatile.Write(ref slot.State, Paused);
-		}
-	});
+			Stop(handle);
 
-	public void Resume(AudioPlaybackHandle handle) => Enqueue(() =>
-	{
-		if (TryGet(handle, out var slot) && slot.Native is not null)
+			return;
+		}
+
+		Enqueue(() =>
 		{
-			slot.Native.Start();
-			Volatile.Write(ref slot.State, Playing);
-		}
-	});
+			if (TryGet(handle, out var slot))
+			{
+				FadeOutAndStop(slot, seconds);
+			}
+		});
+	}
 
-	public bool IsPlaying(AudioPlaybackHandle handle) =>
-		TryGet(handle, out var slot) && Volatile.Read(ref slot.State) == Playing;
-
-	public void SetVolume(AudioPlaybackHandle handle, float volume) => Enqueue(() =>
+	public void Pause(AudioPlaybackHandle handle)
 	{
-		if (TryGet(handle, out var slot) && slot.Native is not null)
+		Enqueue(() =>
 		{
-			slot.Volume = ClampVolume(volume);
-			slot.Native.SetVolume(slot.Volume);
+			if (TryGet(handle, out var slot))
+			{
+				SetPauseFlag(slot, PauseFlags.User, true);
+			}
+		});
+	}
+
+	public void Resume(AudioPlaybackHandle handle)
+	{
+		Enqueue(() =>
+		{
+			if (TryGet(handle, out var slot))
+			{
+				SetPauseFlag(slot, PauseFlags.User, false);
+			}
+		});
+	}
+
+	public bool IsPlaying(AudioPlaybackHandle handle)
+	{
+		return TryGet(handle, out var slot) && Volatile.Read(ref slot.State) == Playing;
+	}
+
+	public void SetVolume(AudioPlaybackHandle handle, float volume)
+	{
+		SetVolume(handle, volume, TimeSpan.Zero);
+	}
+
+	public void SetVolume(AudioPlaybackHandle handle, float volume, TimeSpan duration)
+	{
+		var target = ClampVolume(volume);
+		var seconds = ToSeconds(duration);
+		Enqueue(() =>
+		{
+			if (TryGet(handle, out var slot) == false)
+			{
+				return;
+			}
+
+			lock (_slotsLock)
+			{
+				slot.Volume.StartRamp(target, seconds);
+			}
+
+			ApplyMix(slot);
+		});
+	}
+
+	public void SetPitch(AudioPlaybackHandle handle, float pitch)
+	{
+		var target = ClampPitch(pitch);
+		Enqueue(() =>
+		{
+			if (TryGet(handle, out var slot) == false)
+			{
+				return;
+			}
+
+			lock (_slotsLock)
+			{
+				slot.Pitch = target;
+			}
+
+			ApplyMix(slot);
+		});
+	}
+
+	public void SetListener(in AudioListenerState listener)
+	{
+		lock (_slotsLock)
+		{
+			_listener = listener;
 		}
-	});
+	}
 
-	public void SetPitch(AudioPlaybackHandle handle, float pitch) => Enqueue(() =>
+	public void SetEmitter(AudioPlaybackHandle handle, Vector3 position, Vector3 velocity)
 	{
-		if (TryGet(handle, out var slot)) slot.Native?.SetPitch(ClampPitch(pitch));
-	});
+		lock (_slotsLock)
+		{
+			if (TryGet(handle, out var slot) == false || slot.Spatial is null)
+			{
+				return;
+			}
 
-	public void StopMusic(TimeSpan? fadeDuration = null) => Enqueue(() =>
-		StopMusicOnAudioThread((float)(fadeDuration ?? TimeSpan.Zero).TotalSeconds));
+			slot.Position = position;
+			slot.Velocity = velocity;
+		}
+	}
 
-	public void StopBus(AudioBus bus) => Enqueue(() =>
+	public void SetSpatialSettings(AudioPlaybackHandle handle, in AudioSpatialSettings settings)
 	{
-		foreach (var slot in _voices)
-			if (slot.Bus == bus)
-				Release(slot);
-	});
+		lock (_slotsLock)
+		{
+			if (TryGet(handle, out var slot))
+			{
+				slot.Spatial = settings;
+			}
+		}
+	}
 
-	public void SetBusVolume(AudioBus bus, float volume) =>
+	public void SetGamePaused(bool paused)
+	{
+		Enqueue(() =>
+		{
+			if (_gamePaused == paused)
+			{
+				return;
+			}
+
+			_gamePaused = paused;
+			foreach (var slot in _voices)
+			{
+				if (slot.PausesWithGame && Volatile.Read(ref slot.State) != Empty)
+				{
+					SetPauseFlag(slot, PauseFlags.Game, paused);
+				}
+			}
+		});
+	}
+
+	public bool TryGetVoiceState(AudioPlaybackHandle handle, out AudioVoiceState state)
+	{
+		lock (_slotsLock)
+		{
+			if (TryGet(handle, out var slot) == false)
+			{
+				state = default;
+
+				return false;
+			}
+
+			var stateValue = Volatile.Read(ref slot.State);
+			state = new AudioVoiceState
+			{
+				Bus = slot.Bus,
+				IsPlaying = stateValue == Playing,
+				IsPaused = slot.Pause != PauseFlags.None,
+				IsSpatial = slot.Spatial is not null,
+				Volume = slot.Volume.Current,
+				Fade = slot.Fade.Current,
+				SpatialGain = slot.SpatialGain,
+				EffectiveVolume = slot.AppliedVolume,
+				Pan = slot.AppliedPan,
+				Pitch = slot.AppliedPitch,
+				Distance = slot.Distance,
+				Position = slot.Position
+			};
+
+			return true;
+		}
+	}
+
+	public void StopMusic(TimeSpan? fadeDuration = null)
+	{
+		var seconds = ToSeconds(fadeDuration ?? TimeSpan.Zero);
+		Enqueue(() => StopMusicOnAudioThread(seconds));
+	}
+
+	public void StopBus(AudioBus bus)
+	{
+		Enqueue(() =>
+		{
+			foreach (var slot in _voices)
+			{
+				if (slot.Bus == bus && Volatile.Read(ref slot.State) != Empty)
+				{
+					Release(slot);
+				}
+			}
+		});
+	}
+
+	public void SetBusVolume(AudioBus bus, float volume)
+	{
 		Enqueue(() => _engine?.SetBusVolume(bus, ClampVolume(volume)));
+	}
 
-	public void SetMasterVolume(float volume) => Enqueue(() => _engine?.SetMasterVolume(ClampVolume(volume)));
+	public void SetMasterVolume(float volume)
+	{
+		Enqueue(() => _engine?.SetMasterVolume(ClampVolume(volume)));
+	}
 
 	public void Update(float deltaTime)
 	{
-	} // The dedicated loop owns cleanup and fades.
+		// The dedicated loop owns cleanup and fades.
+	}
 
-	public void PauseAll() => Enqueue(() =>
+	public void PauseAll()
 	{
-		foreach (var slot in _voices)
-			if (slot.Native is not null)
+		// At once, so timers stop with the caller's pause rather than when the audio thread gets to it.
+		_clock.Pause();
+		Enqueue(() =>
+		{
+			foreach (var slot in _voices)
 			{
-				slot.Native.Pause();
-				Volatile.Write(ref slot.State, Paused);
+				if (Volatile.Read(ref slot.State) != Empty)
+				{
+					SetPauseFlag(slot, PauseFlags.Host, true);
+				}
 			}
-	});
+		});
+	}
 
-	public void ResumeAll() => Enqueue(() =>
+	public void ResumeAll()
 	{
-		foreach (var slot in _voices)
-			if (slot.Native is not null && Volatile.Read(ref slot.State) == Paused)
+		_clock.Resume();
+		Enqueue(() =>
+		{
+			foreach (var slot in _voices)
 			{
-				slot.Native.Start();
-				Volatile.Write(ref slot.State, Playing);
+				if (Volatile.Read(ref slot.State) != Empty)
+				{
+					SetPauseFlag(slot, PauseFlags.Host, false);
+				}
 			}
-	});
+		});
+	}
 
-	public void StopAll() => Enqueue(() =>
+	public void StopAll()
 	{
-		foreach (var slot in _voices) Release(slot);
-		_currentMusic = _outgoingMusic = AudioPlaybackHandle.Invalid;
-	});
+		Enqueue(() =>
+		{
+			foreach (var slot in _voices)
+			{
+				Release(slot);
+			}
+
+			_currentMusic = AudioPlaybackHandle.Invalid;
+			_outgoingMusic = AudioPlaybackHandle.Invalid;
+			_gamePaused = false;
+		});
+	}
 
 	public async Task PreloadAsync(AssetRef<AudioClip> clip, CancellationToken cancellationToken = default)
 	{
 		if (clip.NodeId == Guid.Empty) return;
+
 		lock (_slotsLock)
+		{
 			if (_preloaded.ContainsKey(clip.NodeId))
+			{
 				return;
+			}
+		}
+
 		var bytes = await Task.Run<byte[]?>(() =>
 		{
 			using var opened = _content.Open(clip.NodeId);
 			// Streaming assets intentionally remain range-backed; preloading them would defeat music streaming.
-			if (opened.Header.StorageMode != AudioStorageMode.Predecoded) return null;
+			if (opened.Header.StorageMode != AudioStorageMode.Predecoded)
+			{
+				return null;
+			}
+
 			using var artifact = new MemoryStream();
 			AudioArtifact.WriteTo(artifact, opened.Header, opened.Payload);
+
 			return artifact.ToArray();
 		}, cancellationToken).ConfigureAwait(false);
+
 		if (bytes is not null)
+		{
 			lock (_slotsLock)
+			{
 				_preloaded[clip.NodeId] = bytes;
+			}
+		}
 	}
 
 	public void Unload(AssetRef<AudioClip> clip)
 	{
-		lock (_slotsLock) _preloaded.Remove(clip.NodeId);
+		lock (_slotsLock)
+		{
+			_preloaded.Remove(clip.NodeId);
+		}
 	}
 
 	public void Dispose()
 	{
-		if (!_acceptingCommands) return;
+		if (_acceptingCommands == false) return;
+
 		_acceptingCommands = false;
 		_commandSignal.Set();
 		_thread.Join();
@@ -258,38 +633,61 @@ public sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 		_started.Dispose();
 	}
 
-	private AudioPlaybackHandle ReserveAndQueue(Guid assetId, AudioBus bus, float volume, float pitch, bool loop,
-		int priority, bool music, TimeSpan crossfade)
+	private AudioPlaybackHandle ReserveAndQueue(VoiceRequest request, TimeSpan crossfade)
 	{
-		if (!IsAvailable || assetId == Guid.Empty) return AudioPlaybackHandle.Invalid;
+		if (IsAvailable == false || request.AssetId == Guid.Empty) return AudioPlaybackHandle.Invalid;
+
 		AudioPlaybackHandle handle;
 		lock (_slotsLock)
 		{
-			var index = FindSlot(bus, priority);
-			if (index < 0) return AudioPlaybackHandle.Invalid;
+			var index = FindSlot(request.ReservedMusic, request.Priority);
+			if (index < 0)
+			{
+				return AudioPlaybackHandle.Invalid;
+			}
+
 			var slot = _voices[index];
 			slot.Generation = NextGeneration(slot.Generation);
-			slot.AssetId = assetId;
-			slot.Bus = bus;
-			slot.Priority = priority;
-			slot.Volume = ClampVolume(volume);
-			slot.Pitch = ClampPitch(pitch);
-			slot.Loop = loop;
-			slot.StopAfterUtc = null;
-			slot.EndUtc = null;
+			slot.AssetId = request.AssetId;
+			slot.Bus = Enum.IsDefined(request.Bus) ? request.Bus : AudioBus.Sfx;
+			slot.Priority = request.Priority;
+			slot.Volume = new Ramp(ClampVolume(request.Volume));
+			slot.Fade = new Ramp(1.0f);
+			slot.Pitch = ClampPitch(request.Pitch);
+			slot.Loop = request.Loop;
 			slot.Sequence = DateTime.UtcNow.Ticks;
+			slot.FadeInSeconds = request.FadeInSeconds;
+			slot.StopWhenFaded = false;
+			slot.Spatial = request.Spatial;
+			slot.Position = request.Position;
+			slot.Velocity = request.Velocity;
+			slot.PausesWithGame = request.PausesWithGame;
+			slot.Pause = PauseFlags.None;
+			slot.DurationSeconds = 0.0;
+			slot.PlayedSeconds = 0.0;
+			slot.SpatialGain = 1.0f;
+			slot.Distance = 0.0f;
+			slot.AppliedVolume = 0.0f;
+			slot.AppliedPan = 0.0f;
+			slot.AppliedPitch = slot.Pitch;
 			Volatile.Write(ref slot.State, Pending);
 			handle = new AudioPlaybackHandle(index, slot.Generation);
 		}
 
-		Enqueue(() => StartOnAudioThread(handle, music, crossfade));
+		Enqueue(() => StartOnAudioThread(handle, request.ReservedMusic, crossfade));
+
 		return handle;
 	}
 
 	private void StartOnAudioThread(AudioPlaybackHandle handle, bool music, TimeSpan crossfade)
 	{
-		if (!TryGet(handle, out var slot) || Volatile.Read(ref slot.State) != Pending || _engine is null) return;
-		ReleaseNativeOnly(slot); // releases a stolen voice after its handle was invalidated by reservation.
+		if (TryGet(handle, out var slot) == false || Volatile.Read(ref slot.State) != Pending || _engine is null)
+		{
+			return;
+		}
+
+		// Releases a stolen voice after its handle was invalidated by reservation.
+		ReleaseNativeOnly(slot);
 		try
 		{
 			AudioContentStream content;
@@ -300,60 +698,162 @@ public sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 					: _content.Open(slot.AssetId);
 			}
 
-			var startVolume = music && IsHandleActive(_currentMusic) && crossfade > TimeSpan.Zero ? 0 : slot.Volume;
-			slot.Native = _engine.CreateVoice(content, slot.Bus, slot.Loop, startVolume, slot.Pitch);
-			// Do not poll ma_sound_at_end immediately after start. With a custom streaming
-			// data source it can report completion before the mixer has consumed its first
-			// buffer, which truncates one-shots to a chirp. Cooking records duration, so it
-			// is a stable lifetime source for non-looping voices.
-			slot.EndUtc = !slot.Loop && content.Header.DurationSeconds > 0
-				? DateTime.UtcNow.AddSeconds(content.Header.DurationSeconds / slot.Pitch)
-				: null;
-			slot.Native.Start();
-			Volatile.Write(ref slot.State, Playing);
-			if (music) BeginMusicCrossfade(handle, crossfade);
+			var crossfadeSeconds = ToSeconds(crossfade);
+			var fadeInSeconds = slot.FadeInSeconds;
+			if (music && crossfadeSeconds > 0.0f && IsHandleActive(_currentMusic))
+			{
+				fadeInSeconds = crossfadeSeconds;
+			}
+
+			PauseFlags pause;
+			lock (_slotsLock)
+			{
+				if (fadeInSeconds > 0.0f)
+				{
+					slot.Fade = new Ramp(0.0f);
+					slot.Fade.StartRamp(1.0f, fadeInSeconds);
+				}
+
+				if (slot.PausesWithGame && _gamePaused)
+				{
+					slot.Pause |= PauseFlags.Game;
+				}
+
+				pause = slot.Pause;
+				ComputeSpatialUnlocked(slot, _listener);
+			}
+
+			var mix = ComputeMix(slot);
+			slot.Native = _engine.CreateVoice(content, slot.Bus, slot.Loop, mix.Volume, mix.Pitch);
+			slot.Native.SetPan(mix.Pan);
+			StoreApplied(slot, mix);
+
+			// Do not poll ma_sound_at_end immediately after start. With a custom streaming data source it can report
+			// completion before the mixer has consumed its first buffer, which truncates one-shots to a chirp. Cooking
+			// records duration, so the time the voice has played is a stable lifetime source for non-looping voices.
+			slot.DurationSeconds = slot.Loop ? 0.0 : Math.Max(content.Header.DurationSeconds, 0.0);
+			if (pause == PauseFlags.None)
+			{
+				slot.Native.Start();
+				Volatile.Write(ref slot.State, Playing);
+			}
+			else
+			{
+				Volatile.Write(ref slot.State, Paused);
+			}
+
+			if (music)
+			{
+				BeginMusicCrossfade(handle, crossfadeSeconds);
+			}
 		}
 		catch (Exception ex)
 		{
 			Console.Error.WriteLine($"Failed to play audio asset '{slot.AssetId:D}': {ex.Message}");
-			Release(slot);
+			Release(slot, handle.Generation);
 		}
 	}
 
-	private void BeginMusicCrossfade(AudioPlaybackHandle next, TimeSpan duration)
+	private void BeginMusicCrossfade(AudioPlaybackHandle next, float seconds)
 	{
-		if (IsHandleActive(_outgoingMusic)) StopOnAudioThread(_outgoingMusic);
-		_outgoingMusic = IsHandleActive(_currentMusic) ? _currentMusic : AudioPlaybackHandle.Invalid;
-		_currentMusic = next;
-		_crossfadeSeconds = Math.Max(0, (float)duration.TotalSeconds);
-		_crossfadeStartUtc = DateTime.UtcNow;
-		_incomingMusicVolume = TryGet(next, out var incoming) ? incoming.Volume : 1;
-		if (_crossfadeSeconds <= 0 || !IsHandleActive(_outgoingMusic))
+		if (IsHandleActive(_outgoingMusic))
 		{
-			if (TryGet(next, out var solo)) solo.Native?.SetVolume(_incomingMusicVolume);
-			if (IsHandleActive(_outgoingMusic)) StopOnAudioThread(_outgoingMusic);
-			_outgoingMusic = AudioPlaybackHandle.Invalid;
+			StopOnAudioThread(_outgoingMusic);
 		}
+
+		var previous = IsHandleActive(_currentMusic) ? _currentMusic : AudioPlaybackHandle.Invalid;
+		_currentMusic = next;
+		_outgoingMusic = AudioPlaybackHandle.Invalid;
+		if (TryGet(previous, out var outgoing) == false)
+		{
+			return;
+		}
+
+		if (seconds <= 0.0f)
+		{
+			StopOnAudioThread(previous);
+
+			return;
+		}
+
+		_outgoingMusic = previous;
+		FadeOutAndStop(outgoing, seconds);
 	}
 
 	private void StopMusicOnAudioThread(float fadeSeconds)
 	{
-		if (!IsHandleActive(_currentMusic)) return;
-		if (fadeSeconds <= 0) StopOnAudioThread(_currentMusic);
-		else if (TryGet(_currentMusic, out var slot))
+		if (TryGet(_currentMusic, out var slot) == false)
 		{
-			slot.Native?.StopWithFade(fadeSeconds);
-			slot.StopAfterUtc = DateTime.UtcNow.AddSeconds(fadeSeconds);
+			_currentMusic = AudioPlaybackHandle.Invalid;
+
+			return;
+		}
+
+		if (fadeSeconds <= 0.0f)
+		{
+			StopOnAudioThread(_currentMusic);
+		}
+		else
+		{
+			FadeOutAndStop(slot, fadeSeconds);
 		}
 
 		_currentMusic = AudioPlaybackHandle.Invalid;
 	}
 
+	private void FadeOutAndStop(VoiceSlot slot, float seconds)
+	{
+		lock (_slotsLock)
+		{
+			slot.Fade.StartRamp(0.0f, seconds);
+			slot.StopWhenFaded = true;
+		}
+	}
+
 	private void StopOnAudioThread(AudioPlaybackHandle handle)
 	{
-		if (TryGet(handle, out var slot)) Release(slot);
-		if (_currentMusic == handle) _currentMusic = AudioPlaybackHandle.Invalid;
-		if (_outgoingMusic == handle) _outgoingMusic = AudioPlaybackHandle.Invalid;
+		if (TryGet(handle, out var slot))
+		{
+			Release(slot, handle.Generation);
+		}
+
+		if (_currentMusic == handle)
+		{
+			_currentMusic = AudioPlaybackHandle.Invalid;
+		}
+
+		if (_outgoingMusic == handle)
+		{
+			_outgoingMusic = AudioPlaybackHandle.Invalid;
+		}
+	}
+
+	private void SetPauseFlag(VoiceSlot slot, PauseFlags flag, bool set)
+	{
+		PauseFlags pause;
+		lock (_slotsLock)
+		{
+			slot.Pause = set ? slot.Pause | flag : slot.Pause & ~flag;
+			pause = slot.Pause;
+		}
+
+		var state = Volatile.Read(ref slot.State);
+		if (slot.Native is null || state == Empty || state == Pending)
+		{
+			// A voice that hasn't started yet picks its flags up when it does.
+			return;
+		}
+
+		if (pause == PauseFlags.None && state == Paused)
+		{
+			slot.Native.Start();
+			Volatile.Write(ref slot.State, Playing);
+		}
+		else if (pause != PauseFlags.None && state == Playing)
+		{
+			slot.Native.Pause();
+			Volatile.Write(ref slot.State, Paused);
+		}
 	}
 
 	private void AudioLoop()
@@ -369,74 +869,196 @@ public sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 		}
 		finally
 		{
+			_lastTick = _clock.Now;
 			_started.Set();
 		}
 
 		while (_acceptingCommands)
 		{
 			_commandSignal.WaitOne(5);
-			while (_commands.TryDequeue(out var command)) command();
+			while (_commands.TryDequeue(out var command))
+			{
+				command();
+			}
+
 			TickOnAudioThread();
 		}
 
-		while (_commands.TryDequeue(out var command)) command();
-		foreach (var slot in _voices) Release(slot);
+		while (_commands.TryDequeue(out var command))
+		{
+			command();
+		}
+
+		foreach (var slot in _voices)
+		{
+			Release(slot);
+		}
+
 		_engine?.Dispose();
 		_available = false;
 	}
 
 	private void TickOnAudioThread()
 	{
-		foreach (var slot in _voices)
+		var now = _clock.Now;
+		var deltaSeconds = (float)Math.Clamp((now - _lastTick).TotalSeconds, 0.0, MaximumTickSeconds);
+		_lastTick = now;
+
+		_finished.Clear();
+		lock (_slotsLock)
 		{
-			if ((slot.EndUtc is { } endAt && DateTime.UtcNow >= endAt) ||
-			    (slot.StopAfterUtc is { } stopAt && DateTime.UtcNow >= stopAt))
-				Release(slot);
+			var listener = _listener;
+			foreach (var slot in _voices)
+			{
+				var state = Volatile.Read(ref slot.State);
+				if (slot.Native is null || (state != Playing && state != Paused))
+				{
+					continue;
+				}
+
+				var playing = slot.Pause == PauseFlags.None;
+				if (playing)
+				{
+					slot.Volume.Advance(deltaSeconds);
+					slot.Fade.Advance(deltaSeconds);
+				}
+
+				ComputeSpatialUnlocked(slot, listener);
+				var mix = ComputeMix(slot);
+				ApplyMixUnlocked(slot, mix);
+
+				if (playing)
+				{
+					slot.PlayedSeconds += deltaSeconds * mix.Pitch;
+				}
+
+				var fadedOut = slot.StopWhenFaded && slot.Fade.IsRamping == false;
+				var ended = slot.Loop == false && slot.DurationSeconds > 0.0 && slot.PlayedSeconds >= slot.DurationSeconds;
+				if (fadedOut || ended)
+				{
+					_finished.Add((slot, slot.Generation));
+				}
+			}
 		}
 
-		if (_crossfadeSeconds <= 0 || !IsHandleActive(_currentMusic))
+		for (var i = 0; i < _finished.Count; i++)
 		{
-			return;
-		}
-		var t = Math.Clamp((float)(DateTime.UtcNow - _crossfadeStartUtc).TotalSeconds / _crossfadeSeconds, 0, 1);
-		if (TryGet(_currentMusic, out var incoming))
-		{
-			incoming.Native?.SetVolume(_incomingMusicVolume * t);
+			Release(_finished[i].Slot, _finished[i].Generation);
 		}
 
-		if (TryGet(_outgoingMusic, out var outgoing))
-		{
-			outgoing.Native?.SetVolume(outgoing.Volume * (1 - t));
-		}
-
-		if (t < 1)
-		{
-			return;
-		}
-		StopOnAudioThread(_outgoingMusic);
-		_outgoingMusic = AudioPlaybackHandle.Invalid;
-		_crossfadeSeconds = 0;
+		_finished.Clear();
 	}
 
-	private int FindSlot(AudioBus bus, int priority)
+	private void ApplyMix(VoiceSlot slot)
 	{
-		var start = bus == AudioBus.Music ? _voices.Length - ReservedMusicVoices : 0;
-		var end = bus == AudioBus.Music ? _voices.Length : _voices.Length - ReservedMusicVoices;
+		lock (_slotsLock)
+		{
+			ComputeSpatialUnlocked(slot, _listener);
+			ApplyMixUnlocked(slot, ComputeMix(slot));
+		}
+	}
+
+	private static void ComputeSpatialUnlocked(VoiceSlot slot, in AudioListenerState listener)
+	{
+		if (slot.Spatial is not { } spatial)
+		{
+			slot.SpatialGain = 1.0f;
+			slot.SpatialPan = 0.0f;
+			slot.SpatialPitch = 1.0f;
+			slot.Distance = 0.0f;
+
+			return;
+		}
+
+		var result = AudioSpatializer.Compute(slot.Position, slot.Velocity, spatial, listener);
+		slot.SpatialGain = result.Gain;
+		slot.SpatialPan = result.Pan;
+		slot.SpatialPitch = result.PitchFactor;
+		slot.Distance = result.Distance;
+	}
+
+	private static Mix ComputeMix(VoiceSlot slot)
+	{
+		var volume = slot.Volume.Current * slot.Fade.Current * slot.SpatialGain;
+		var pitch = ClampPitch(slot.Pitch * slot.SpatialPitch);
+
+		return new Mix(volume, slot.SpatialPan, pitch);
+	}
+
+	private static void ApplyMixUnlocked(VoiceSlot slot, Mix mix)
+	{
+		var native = slot.Native;
+		if (native is null)
+		{
+			return;
+		}
+
+		if (MathF.Abs(mix.Volume - slot.AppliedVolume) > VolumeEpsilon)
+		{
+			native.SetVolume(mix.Volume);
+			slot.AppliedVolume = mix.Volume;
+		}
+
+		if (MathF.Abs(mix.Pan - slot.AppliedPan) > PanEpsilon)
+		{
+			native.SetPan(mix.Pan);
+			slot.AppliedPan = mix.Pan;
+		}
+
+		if (MathF.Abs(mix.Pitch - slot.AppliedPitch) > PitchEpsilon)
+		{
+			native.SetPitch(mix.Pitch);
+			slot.AppliedPitch = mix.Pitch;
+		}
+	}
+
+	private void StoreApplied(VoiceSlot slot, Mix mix)
+	{
+		lock (_slotsLock)
+		{
+			slot.AppliedVolume = mix.Volume;
+			slot.AppliedPan = mix.Pan;
+			slot.AppliedPitch = mix.Pitch;
+		}
+	}
+
+	private int FindSlot(bool reservedMusic, int priority)
+	{
+		var start = reservedMusic ? _voices.Length - ReservedMusicVoices : 0;
+		var end = reservedMusic ? _voices.Length : _voices.Length - ReservedMusicVoices;
 		for (var i = start; i < end; i++)
+		{
 			if (Volatile.Read(ref _voices[i].State) == Empty)
+			{
 				return i;
-		if (bus == AudioBus.Music) return -1;
-		return Enumerable.Range(start, end - start).Where(i => _voices[i].Priority <= priority)
-			.OrderBy(i => _voices[i].Priority).ThenBy(i => _voices[i].Sequence).FirstOrDefault(-1);
+			}
+		}
+
+		if (reservedMusic)
+		{
+			return -1;
+		}
+
+		return Enumerable.Range(start, end - start)
+			.Where(i => _voices[i].Priority <= priority)
+			.OrderBy(i => _voices[i].Priority)
+			.ThenBy(i => _voices[i].Sequence)
+			.FirstOrDefault(-1);
 	}
 
 	private bool TryGet(AudioPlaybackHandle handle, out VoiceSlot slot)
 	{
 		slot = null!;
-		if (!handle.IsValid || handle.Slot >= _voices.Length) return false;
+		if (handle.IsValid == false || handle.Slot >= _voices.Length) return false;
+
 		var candidate = _voices[handle.Slot];
-		if (candidate.Generation != handle.Generation || Volatile.Read(ref candidate.State) == Empty) return false;
+		if (candidate.Generation != handle.Generation || Volatile.Read(ref candidate.State) == Empty)
+		{
+			return false;
+		}
+
 		slot = candidate;
+
 		return true;
 	}
 
@@ -448,25 +1070,138 @@ public sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 		slot.Native = null;
 	}
 
-	private static void Release(VoiceSlot slot)
+	/// <summary>Releases the slot whatever it holds, as for stopping everything.</summary>
+	private void Release(VoiceSlot slot)
+	{
+		Release(slot, slot.Generation);
+	}
+
+	/// <summary>
+	/// Releases the voice of <paramref name="generation"/>. If another thread reserved the slot for a new sound since,
+	/// only the old native voice goes; the new reservation stays.
+	/// </summary>
+	private void Release(VoiceSlot slot, uint generation)
 	{
 		ReleaseNativeOnly(slot);
-		slot.AssetId = Guid.Empty;
-		slot.StopAfterUtc = null;
-		slot.EndUtc = null;
-		Volatile.Write(ref slot.State, Empty);
+		lock (_slotsLock)
+		{
+			if (slot.Generation != generation)
+			{
+				return;
+			}
+
+			slot.AssetId = Guid.Empty;
+			slot.StopWhenFaded = false;
+			slot.Spatial = null;
+			slot.Pause = PauseFlags.None;
+			Volatile.Write(ref slot.State, Empty);
+		}
 	}
 
 	private void Enqueue(Action action)
 	{
-		if (!_acceptingCommands) return;
+		if (_acceptingCommands == false) return;
+
 		_commands.Enqueue(action);
 		_commandSignal.Set();
 	}
 
 	private static uint NextGeneration(uint current) => current == uint.MaxValue ? 1 : current + 1;
+
 	private static float ClampVolume(float value) => float.IsFinite(value) ? Math.Clamp(value, 0, 4) : 1;
+
 	private static float ClampPitch(float value) => float.IsFinite(value) ? Math.Clamp(value, 0.125f, 8) : 1;
+
+	private static float ToSeconds(TimeSpan duration)
+	{
+		var seconds = (float)duration.TotalSeconds;
+
+		return float.IsFinite(seconds) && seconds > 0.0f ? seconds : 0.0f;
+	}
+
+	[Flags]
+	private enum PauseFlags : byte
+	{
+		None = 0,
+		User = 1,
+		Host = 2,
+		Game = 4
+	}
+
+	private readonly record struct VoiceRequest(
+		Guid AssetId,
+		AudioBus Bus,
+		float Volume,
+		float Pitch,
+		bool Loop,
+		int Priority,
+		bool ReservedMusic,
+		float FadeInSeconds,
+		AudioSpatialSettings? Spatial,
+		Vector3 Position,
+		Vector3 Velocity,
+		bool PausesWithGame);
+
+	private readonly record struct Mix(float Volume, float Pan, float Pitch);
+
+	/// <summary>A value that moves linearly to a target over a time, advanced by the audio thread.</summary>
+	private struct Ramp
+	{
+		private float _from;
+		private float _to;
+		private float _elapsed;
+		private float _duration;
+
+		public Ramp(float value)
+		{
+			Current = value;
+			_from = value;
+			_to = value;
+			_elapsed = 0.0f;
+			_duration = 0.0f;
+		}
+
+		public float Current { get; private set; }
+
+		public readonly bool IsRamping => _duration > 0.0f;
+
+		public void StartRamp(float target, float seconds)
+		{
+			if (seconds <= 0.0f)
+			{
+				Current = target;
+				_from = target;
+				_to = target;
+				_duration = 0.0f;
+
+				return;
+			}
+
+			_from = Current;
+			_to = target;
+			_elapsed = 0.0f;
+			_duration = seconds;
+		}
+
+		public void Advance(float seconds)
+		{
+			if (_duration <= 0.0f)
+			{
+				return;
+			}
+
+			_elapsed += seconds;
+			if (_elapsed >= _duration)
+			{
+				Current = _to;
+				_duration = 0.0f;
+
+				return;
+			}
+
+			Current = _from + (_to - _from) * (_elapsed / _duration);
+		}
+	}
 
 	private sealed class VoiceSlot
 	{
@@ -476,249 +1211,26 @@ public sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 		public AudioBus Bus;
 		public int Priority;
 		public long Sequence;
-		public float Volume;
+		public Ramp Volume;
+		public Ramp Fade;
 		public float Pitch;
 		public bool Loop;
-		public DateTime? StopAfterUtc;
-		public DateTime? EndUtc;
+		public float FadeInSeconds;
+		public bool StopWhenFaded;
+		public PauseFlags Pause;
+		public bool PausesWithGame;
+		public AudioSpatialSettings? Spatial;
+		public Vector3 Position;
+		public Vector3 Velocity;
+		public float SpatialGain = 1.0f;
+		public float SpatialPan;
+		public float SpatialPitch = 1.0f;
+		public float Distance;
+		public float AppliedVolume;
+		public float AppliedPan;
+		public float AppliedPitch = 1.0f;
+		public double DurationSeconds;
+		public double PlayedSeconds;
 		public IAudioBackendVoice? Native;
 	}
-}
-
-internal sealed unsafe class MiniAudioEngine : IAudioBackend
-{
-	private ma_engine* _engine;
-	private ma_sound* _sfxGroup;
-	private ma_sound* _musicGroup;
-
-	public MiniAudioEngine()
-	{
-		_engine = (ma_engine*)NativeMemory.AllocZeroed((nuint)sizeof(ma_engine));
-		Ensure(ma.engine_init(null, _engine), "initialize audio engine");
-		try
-		{
-			_sfxGroup = CreateGroup();
-			_musicGroup = CreateGroup();
-		}
-		catch
-		{
-			Dispose();
-			throw;
-		}
-	}
-
-	public IAudioBackendVoice CreateVoice(AudioContentStream content, AudioBus bus, bool loop, float volume,
-		float pitch) => new MiniAudioVoice(_engine, bus == AudioBus.Sfx ? _sfxGroup : _musicGroup, content, loop,
-		volume, pitch);
-
-	public void SetBusVolume(AudioBus bus, float volume) =>
-		ma.sound_group_set_volume(bus == AudioBus.Sfx ? _sfxGroup : _musicGroup, volume);
-
-	public void SetMasterVolume(float volume) => Ensure(ma.engine_set_volume(_engine, volume), "set master volume");
-
-	private ma_sound* CreateGroup()
-	{
-		var group = (ma_sound*)NativeMemory.AllocZeroed((nuint)sizeof(ma_sound));
-		var result = ma.sound_group_init(_engine, 0, null, group);
-		if (result != ma_result.MA_SUCCESS)
-		{
-			NativeMemory.Free(group);
-			Ensure(result, "create audio bus");
-		}
-
-		return group;
-	}
-
-	public void Dispose()
-	{
-		if (_musicGroup is not null)
-		{
-			ma.sound_group_uninit(_musicGroup);
-			NativeMemory.Free(_musicGroup);
-			_musicGroup = null;
-		}
-
-		if (_sfxGroup is not null)
-		{
-			ma.sound_group_uninit(_sfxGroup);
-			NativeMemory.Free(_sfxGroup);
-			_sfxGroup = null;
-		}
-
-		if (_engine is not null)
-		{
-			ma.engine_uninit(_engine);
-			NativeMemory.Free(_engine);
-			_engine = null;
-		}
-	}
-
-	internal static void Ensure(ma_result result, string action)
-	{
-		if (result != ma_result.MA_SUCCESS)
-			throw new InvalidOperationException($"MiniAudio failed to {action} ({result}).");
-	}
-}
-
-internal sealed unsafe class MiniAudioVoice : IAudioBackendVoice
-{
-	private ma_sound* _sound;
-	private ma_decoder* _decoder;
-	private GCHandle _stateHandle;
-	private GCHandle _payloadHandle;
-	private byte[]? _payloadBytes;
-	private AudioContentStream? _content;
-
-	public MiniAudioVoice(ma_engine* engine, ma_sound* group, AudioContentStream content, bool loop, float volume,
-		float pitch)
-	{
-		_content = content;
-		_decoder = (ma_decoder*)NativeMemory.AllocZeroed((nuint)sizeof(ma_decoder));
-		_sound = (ma_sound*)NativeMemory.AllocZeroed((nuint)sizeof(ma_sound));
-		try
-		{
-			var config = ma.decoder_config_init_default();
-			if (content.Header.StorageMode == AudioStorageMode.Predecoded)
-			{
-				// Cooked SFX are PCM WAV. Give MiniAudio a stable buffer directly instead of
-				// using managed read callbacks on the real-time playback path.
-				_payloadBytes = ReadAllBytes(content.Payload);
-				_payloadHandle = GCHandle.Alloc(_payloadBytes, GCHandleType.Pinned);
-				MiniAudioEngine.Ensure(
-					ma.decoder_init_memory(_payloadHandle.AddrOfPinnedObject().ToPointer(), (nuint)_payloadBytes.Length,
-						&config, _decoder), "initialize SFX decoder");
-			}
-			else
-			{
-				// The artifact stream is positioned just past the WOLFAUD header; MiniAudio seeks are
-				// relative to the encoded payload, so remember where it starts.
-				_stateHandle = GCHandle.Alloc(new StreamDecoderState(content.Payload, content.Payload.Position));
-				MiniAudioEngine.Ensure(
-					ma.decoder_init(&Read, &Seek, (void*)GCHandle.ToIntPtr(_stateHandle), &config, _decoder),
-					"initialize stream decoder");
-			}
-			MiniAudioEngine.Ensure(
-				ma.sound_init_from_data_source(engine, _decoder, (uint)ma_sound_flags.MA_SOUND_FLAG_NO_SPATIALIZATION,
-					group, _sound), "create sound");
-			ma.sound_set_spatialization_enabled(_sound, 0);
-			ma.sound_set_looping(_sound, loop ? 1u : 0u);
-			SetVolume(volume);
-			SetPitch(pitch);
-		}
-		catch
-		{
-			Dispose();
-			throw;
-		}
-	}
-
-	public bool IsFinished => _sound is not null && ma.sound_at_end(_sound) != 0;
-
-	public void Start()
-	{
-		if (_sound is not null) MiniAudioEngine.Ensure(ma.sound_start(_sound), "start sound");
-	}
-
-	public void Pause()
-	{
-		if (_sound is not null) MiniAudioEngine.Ensure(ma.sound_stop(_sound), "pause sound");
-	}
-
-	public void SetVolume(float volume)
-	{
-		if (_sound is not null) ma.sound_set_volume(_sound, volume);
-	}
-
-	public void SetPitch(float pitch)
-	{
-		if (_sound is not null) ma.sound_set_pitch(_sound, pitch);
-	}
-
-	public void StopWithFade(float seconds)
-	{
-		if (_sound is not null)
-			MiniAudioEngine.Ensure(ma.sound_stop_with_fade_in_milliseconds(_sound, checked((ulong)(seconds * 1000))),
-				"fade sound");
-	}
-
-	public void Dispose()
-	{
-		if (_sound is not null)
-		{
-			ma.sound_uninit(_sound);
-			NativeMemory.Free(_sound);
-			_sound = null;
-		}
-
-		if (_decoder is not null)
-		{
-			if (_decoder->pBackend is not null) ma.decoder_uninit(_decoder);
-			NativeMemory.Free(_decoder);
-			_decoder = null;
-		}
-
-		if (_stateHandle.IsAllocated) _stateHandle.Free();
-		if (_payloadHandle.IsAllocated) _payloadHandle.Free();
-		_payloadBytes = null;
-		_content?.Dispose();
-		_content = null;
-	}
-
-	private static byte[] ReadAllBytes(Stream stream)
-	{
-		using var memory = new MemoryStream();
-		stream.CopyTo(memory);
-		return memory.ToArray();
-	}
-
-	[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-	private static ma_result Read(ma_decoder* decoder, void* output, nuint bytesToRead, nuint* bytesRead)
-	{
-		try
-		{
-			var state = (StreamDecoderState)GCHandle.FromIntPtr((nint)decoder->pUserData).Target!;
-			var total = 0;
-			var remaining = bytesToRead;
-			while (remaining > 0)
-			{
-				var amount = checked((int)Math.Min(remaining, (nuint)int.MaxValue));
-				var read = state.Stream.Read(new Span<byte>((byte*)output + total, amount));
-				if (read == 0) break;
-				total += read;
-				remaining -= (nuint)read;
-			}
-
-			*bytesRead = (nuint)total;
-			return total == 0 ? ma_result.MA_AT_END : ma_result.MA_SUCCESS;
-		}
-		catch
-		{
-			*bytesRead = 0;
-			return ma_result.MA_IO_ERROR;
-		}
-	}
-
-	[UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-	private static ma_result Seek(ma_decoder* decoder, long offset, ma_seek_origin origin)
-	{
-		try
-		{
-			var state = (StreamDecoderState)GCHandle.FromIntPtr((nint)decoder->pUserData).Target!;
-			var target = origin switch
-			{
-				ma_seek_origin.ma_seek_origin_start => state.PayloadStart + offset,
-				ma_seek_origin.ma_seek_origin_end => state.Stream.Length + offset,
-				_ => state.Stream.Position + offset
-			};
-			if (target < state.PayloadStart || target > state.Stream.Length) return ma_result.MA_BAD_SEEK;
-			state.Stream.Position = target;
-			return ma_result.MA_SUCCESS;
-		}
-		catch
-		{
-			return ma_result.MA_BAD_SEEK;
-		}
-	}
-
-	private sealed record StreamDecoderState(Stream Stream, long PayloadStart);
 }
