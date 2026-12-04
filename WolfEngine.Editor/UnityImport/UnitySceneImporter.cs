@@ -1070,7 +1070,13 @@ public sealed class UnitySceneImporter
 					blocks,
 					details.AsSpan(prototypeIndex * planeSize, planeSize),
 					GetDetailDensityPerValue(terrain, prototype, cellArea, coverage));
-				fit.Tiles++;
+				// A tile can list the same prefab more than once; it still counts as one tile painting it.
+				if (ReferenceEquals(fit.LastTerrain, terrain) == false)
+				{
+					fit.Tiles++;
+					fit.LastTerrain = terrain;
+				}
+
 				fit.Distance = MathF.Max(fit.Distance, terrain.DetailObjectDistance);
 			}
 		}
@@ -1151,6 +1157,9 @@ public sealed class UnitySceneImporter
 		public AssetDatabaseEntry Prefab { get; }
 		public UnityDetailFitAccumulator Accumulator { get; }
 		public int Tiles { get; set; }
+
+		/// <summary>The last tile that painted the prototype, so a tile listing it twice counts once.</summary>
+		public UnityTerrainExport? LastTerrain { get; set; }
 
 		/// <summary>The farthest any of its tiles draws detail.</summary>
 		public float Distance { get; set; }
