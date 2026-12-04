@@ -160,6 +160,9 @@ public static class Program
 		services.AddSingleton<TerrainToolSettingsOverlay>();
 		services.AddSingleton<TerrainBrushPreviewDecalController>();
 		services.AddSingleton<ISceneAuthoringService, SceneAuthoringService>();
+		services.AddSingleton<ISceneEntityTargetGuard, SceneEntityTargetGuard>();
+		services.AddSingleton<EditorSceneEntityTargetDirectory>(provider => new EditorSceneEntityTargetDirectory(provider.GetRequiredService<IEditorProjectService>(), () => provider.GetRequiredService<IEditorSceneWorkspace>().CurrentScene));
+		services.AddSingleton<Gameplay.ISceneEntityTargetDirectory>(provider => provider.GetRequiredService<EditorSceneEntityTargetDirectory>());
 		services.AddSingleton<ITerrainAuthoringService, TerrainAuthoringService>();
 		services.AddSingleton<TerrainTileAuthoringService>();
 		services.AddSingleton<FoliageAuthoringService>();

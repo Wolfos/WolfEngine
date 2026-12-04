@@ -141,6 +141,7 @@ public interface IEditorSceneReloadService
 
 		ApplyEntityState(scene, loadedCells, entitiesById, prefabInstanceMaps);
 		RestoreHierarchy(scene.World, loadedCells, entitiesById);
+		EditorSceneEntityTargets.Register(scene);
 
 		return scene;
 	}

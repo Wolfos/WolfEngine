@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace WolfEngine;
 
 /// <summary>
@@ -11,11 +13,29 @@ public sealed class SceneManifestDocument
 	public int Version { get; set; } = CurrentVersion;
 	public Guid GlobalCellId { get; set; }
 	public List<SceneSpatialCellDocument> SpatialCells { get; set; } = [];
+
+	/// <summary>
+	/// The scene's <see cref="ECS.SceneEntityTarget"/> entities. The build fills this in when it cooks the manifest;
+	/// authored manifests leave it empty. See <see cref="AssetPipeline.SceneEntityTargetTable"/>.
+	/// </summary>
+	public List<SceneEntityTargetDocument> Targets { get; set; } = [];
 }
 
 public sealed class SceneSpatialCellDocument
 {
+	public int X { get; set; }
+	public int Y { get; set; }
 	public Guid CellId { get; set; }
+}
+
+/// <summary>One row of a scene's cooked target table.</summary>
+public sealed class SceneEntityTargetDocument
+{
+	public Guid EntityId { get; set; }
+	public Guid CellId { get; set; }
+	public string Name { get; set; } = string.Empty;
+	public Vector3 Position { get; set; }
+	public Quaternion Rotation { get; set; } = Quaternion.Identity;
 }
 
 /// <summary>

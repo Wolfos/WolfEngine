@@ -137,7 +137,7 @@ public static class GameBuilder
 		var contentRoot = Path.Combine(staging, "Content");
 		Directory.CreateDirectory(contentRoot);
 		var groups = closure
-			.Select(id => CreateSource(database[id], graph.GetValueOrDefault(id) ?? [], cooker, target.TextureTarget))
+			.Select(id => CreateSource(database[id], graph.GetValueOrDefault(id) ?? [], cooker, target.TextureTarget, database))
 			.GroupBy(source => GetPackName(database[source.Id].Asset.Type))
 			.ToDictionary(group => group.Key, group => group.ToList());
 
@@ -236,12 +236,18 @@ public static class GameBuilder
 		MountedAsset mountedAsset,
 		IReadOnlyCollection<Guid> dependencies,
 		ContentCooker cooker,
-		string textureTarget)
+		string textureTarget,
+		IReadOnlyDictionary<Guid, MountedAsset> database)
 	{
 		var asset = mountedAsset.Asset;
 		if (asset.Type is AssetType.SceneCell or AssetType.Prefab or AssetType.DataAsset)
 		{
 			return new WolfPackSource(asset.Id, asset.Type.ToString(), CookAuthoredJson(mountedAsset, cooker), dependencies);
+		}
+
+		if (asset.Type == AssetType.Scene)
+		{
+			return new WolfPackSource(asset.Id, asset.Type.ToString(), CookSceneManifest(mountedAsset, database), dependencies);
 		}
 
 		if (asset.Type == AssetType.Terrain)
@@ -615,6 +621,54 @@ public static class GameBuilder
 		catch (Exception exception) when (exception is JsonException or InvalidDataException or InvalidOperationException)
 		{
 			throw new InvalidDataException($"Could not cook '{asset.RelativeAssetPath}' ({asset.Id}): {exception.Message}", exception);
+		}
+	}
+
+	/// <summary>
+	/// A scene manifest ships as JSON with its target table, built from the scene's cells, so a game can find any
+	/// <c>SceneEntityTarget</c> without loading its scene.
+	/// </summary>
+	private static byte[] CookSceneManifest(MountedAsset mountedAsset, IReadOnlyDictionary<Guid, MountedAsset> database)
+	{
+		var asset = mountedAsset.Asset;
+		var absolute = mountedAsset.Mount.GetAbsolutePath(asset.RelativeAssetPath);
+		if (File.Exists(absolute) == false)
+		{
+			throw new FileNotFoundException($"Cooked input for '{asset.Id}' is missing.", absolute);
+		}
+
+		try
+		{
+			var manifest = DeserializeDocument<SceneManifestDocument>(File.ReadAllBytes(absolute));
+			var cellIds = new List<Guid>
+			{
+				manifest.GlobalCellId
+			};
+			cellIds.AddRange(manifest.SpatialCells.Select(cell => cell.CellId));
+
+			var cells = new List<SceneCellEntities>(cellIds.Count);
+			foreach (var cellId in cellIds)
+			{
+				if (cellId == Guid.Empty)
+				{
+					continue;
+				}
+
+				if (database.TryGetValue(cellId, out var cellAsset) == false)
+				{
+					throw new InvalidDataException($"Scene cell '{cellId}' is not in the project.");
+				}
+
+				var cellPath = cellAsset.Mount.GetAbsolutePath(cellAsset.Asset.RelativeAssetPath);
+				var cell = DeserializeDocument<SceneCellDocument>(File.ReadAllBytes(cellPath));
+				cells.Add(new SceneCellEntities(cellId, cell.Entities));
+			}
+
+			return ContentCooker.CookSceneManifest(asset.Id, manifest, cells);
+		}
+		catch (Exception exception) when (exception is JsonException or InvalidDataException or IOException)
+		{
+			throw new InvalidDataException($"Could not cook scene '{asset.RelativeAssetPath}' ({asset.Id}): {exception.Message}", exception);
 		}
 	}
 

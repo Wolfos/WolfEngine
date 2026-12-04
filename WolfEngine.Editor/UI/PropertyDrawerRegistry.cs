@@ -75,11 +75,13 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 	private readonly IEditorProjectService _projectService;
 	private readonly IProjectTypeResolver _typeResolver;
 	private readonly Dictionary<uint, string> _assetLinkSearchTexts = new();
+	private readonly SceneEntityRefPropertyDrawer _sceneEntityRefs;
 
 	public PropertyDrawerRegistry(IEditorProjectService projectService, IProjectTypeResolver typeResolver)
 	{
 		_projectService = projectService ?? throw new ArgumentNullException(nameof(projectService));
 		_typeResolver = typeResolver ?? throw new ArgumentNullException(nameof(typeResolver));
+		_sceneEntityRefs = new SceneEntityRefPropertyDrawer(projectService);
 	}
 
 	public PropertyDrawerResult Draw(PropertyDrawerContext context)
@@ -90,6 +92,11 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		}
 		var valueType = context.ValueType;
 		var value = context.Value;
+
+		if (_sceneEntityRefs.TryDraw(context, out var sceneEntityRefResult))
+		{
+			return sceneEntityRefResult;
+		}
 
 		if (TryDrawEntityLink(context, out var entityLinkResult))
 		{

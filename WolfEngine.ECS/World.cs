@@ -15,6 +15,7 @@ public class World
 	private List<Entity>? _transformChanges;
 	private bool _transformChangesOverflowed;
 	private CoroutineScheduler? _coroutines;
+	private SceneEntityTargetIndex? _sceneTargets;
 
     public WorldTag Tag { get; }
 
@@ -22,6 +23,9 @@ public class World
 	public CoroutineScheduler Coroutines => _coroutines ??= new CoroutineScheduler(this);
 
 	internal CoroutineScheduler? CoroutinesIfCreated => _coroutines;
+
+	/// <summary>The loaded <see cref="SceneEntityTarget"/> entities by scene GUID. See <see cref="SceneEntityTargetIndex"/>.</summary>
+	public SceneEntityTargetIndex SceneTargets => _sceneTargets ??= new SceneEntityTargetIndex(this);
 
 	/// <summary>Set by the <see cref="WorldManager"/> that registers the world.</summary>
 	internal CoroutineExceptionRoute? CoroutineExceptionRoute { get; set; }

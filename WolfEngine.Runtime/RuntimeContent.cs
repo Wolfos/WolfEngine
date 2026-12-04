@@ -312,10 +312,10 @@ public sealed class RuntimeSceneLoader : IRuntimeSceneLoader
 			.Where(id => id != Guid.Empty);
 		var cells = new List<CookedSceneCell>();
 		foreach (var id in cellIds)
-			cells.Add(CookedSceneCell.Read(_catalog.Read(id)));
+			cells.Add(CookedSceneCell.Read(_catalog.Read(id), id));
 
 		var world = new World(WorldTag.Game);
-		CookedSceneCell.Instantiate(world, cells);
+		CookedSceneCell.Instantiate(world, cells, sceneId);
 		return world;
 	}
 }

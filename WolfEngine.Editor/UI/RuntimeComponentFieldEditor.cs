@@ -212,6 +212,7 @@ public static class RuntimeComponentFieldEditor
 		    valueType == typeof(sbyte) ||
 		    valueType == typeof(decimal) ||
 		    valueType == typeof(Entity) ||
+		    valueType == typeof(Gameplay.SceneEntityRef) ||
 		    valueType == typeof(Vector2) ||
 		    valueType == typeof(Vector3) ||
 		    valueType == typeof(Vector4) ||
