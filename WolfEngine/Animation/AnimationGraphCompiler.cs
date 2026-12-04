@@ -29,6 +29,12 @@ public sealed class CompiledAnimationGraph
 	internal readonly BoundAnimationClip?[] Clips;
 	internal readonly float[]?[] Masks;
 	internal readonly float[] MinimumMaskWeights;
+
+	/// <summary>
+	/// Per masked blend node, how much of its overlay's root motion it takes: the mask's weight on the root-motion bone,
+	/// the hips of a humanoid evaluation skeleton or else its first bone. Zero for other nodes.
+	/// </summary>
+	internal readonly float[] RootMotionMaskWeights;
 	internal readonly int[] RemapCurves;
 	internal readonly AnimationParameter[] ParameterDefinitions;
 	internal readonly int Output;
@@ -61,6 +67,9 @@ public sealed class CompiledAnimationGraph
 	/// when retargeting, otherwise 1. Curves are passed through unscaled.
 	/// </summary>
 	public float RootMotionScale => Retarget?.RootMotionScale ?? 1;
+
+	/// <summary>Whether any clip the program plays has root-motion curves (<see cref="RootMotionCurves"/>).</summary>
+	public bool HasRootMotion { get; }
 
 	public int NodeCount => Nodes.Length;
 	public IReadOnlyList<AnimationParameterInfo> ParameterSchema { get; }
@@ -156,6 +165,7 @@ public sealed class CompiledAnimationGraph
 		Clips = new BoundAnimationClip?[Nodes.Length];
 		Masks = new float[]?[Nodes.Length];
 		MinimumMaskWeights = new float[Nodes.Length];
+		RootMotionMaskWeights = new float[Nodes.Length];
 		RemapCurves = new int[Nodes.Length];
 
 		var curveNames = new List<string>();
@@ -199,6 +209,10 @@ public sealed class CompiledAnimationGraph
 				var clip = resolve(entry.Clip.NodeId, typeof(AnimationClip)) as AnimationClip
 					?? throw new InvalidOperationException($"Unresolved clip '{node.ClipSlot}'.");
 				Clips[i] = new BoundAnimationClip(clip, entry.PlaybackSpeed, EvaluationSkeleton, transforms, properties, curveNames);
+				if (Clips[i]!.RootMotion is not null)
+				{
+					HasRootMotion = true;
+				}
 			}
 
 			if (node.Kind == AnimationNodeKind.MaskedBlend)
@@ -208,6 +222,7 @@ public sealed class CompiledAnimationGraph
 				var maskSkeleton = ResolveMaskSkeleton(node, mask, resolve);
 				Masks[i] = mask.Compile(EvaluationSkeleton, maskSkeleton);
 				MinimumMaskWeights[i] = Masks[i]!.Length == 0 ? 1 : Masks[i]!.Min();
+				RootMotionMaskWeights[i] = GetRootMotionMaskWeight(Masks[i]!, EvaluationSkeleton);
 			}
 
 			if (node.Kind == AnimationNodeKind.CurveRemap && curveNames.Contains(node.Curve, StringComparer.Ordinal) == false)
@@ -492,6 +507,36 @@ public sealed class CompiledAnimationGraph
 	public AnimationCurveHandle GetCurve(string name) =>
 		new(CurveIndices.TryGetValue(name, out var index) ? index : throw new InvalidOperationException($"Unknown curve '{name}'."), Id);
 
+	/// <summary>Resolves a curve some clip of the program has; false when none has it, such as <see cref="RootMotionCurves.Enabled"/> on a rig without attacks.</summary>
+	public bool TryGetCurve(string name, out AnimationCurveHandle handle)
+	{
+		if (CurveIndices.TryGetValue(name, out var index) == false)
+		{
+			handle = default;
+			return false;
+		}
+
+		handle = new(index, Id);
+		return true;
+	}
+
+	/// <summary>The mask's weight on the bone root motion belongs to: a humanoid's hips, or else the skeleton's first bone.</summary>
+	private static float GetRootMotionMaskWeight(float[] mask, Skeleton skeleton)
+	{
+		if (mask.Length == 0)
+		{
+			return 1;
+		}
+
+		var bone = skeleton.Humanoid?.GetBoneIndex(HumanoidBone.Hips) ?? -1;
+		if (bone < 0 || bone >= mask.Length)
+		{
+			bone = 0;
+		}
+
+		return mask[bone];
+	}
+
 	public AnimationGraphInstance CreateInstance() => new(this);
 }
 
@@ -595,6 +640,9 @@ internal sealed class BoundAnimationClip
 	internal readonly float[]? SharedTransformTimes;
 	internal readonly AnimationMarker[] Markers;
 
+	/// <summary>The clip's root-motion curves, ready to integrate; null when it has none.</summary>
+	internal readonly RootMotionTrack? RootMotion;
+
 	private static Vector3? ConstantValue(Vector3Curve curve)
 	{
 		// Empty channels retain instance-captured defaults. Cubic curves may move even
@@ -681,6 +729,7 @@ internal sealed class BoundAnimationClip
 		Curves = clip.Curves.Select(curve => curve.Compile()).ToArray();
 		CurveSlots = clip.Curves.Select(curve => Slot(curveNames, curve.Name)).ToArray();
 		Markers = clip.Markers.OrderBy(marker => marker.Time).Select(marker => marker.Clone()).ToArray();
+		RootMotion = RootMotionTrack.Create(clip);
 	}
 
 	private static float[]? FindSharedTransformTimes(TransformTrack[] tracks)

@@ -25,6 +25,12 @@ public struct Animator : IEntityComponent, IJsonOnDeserialized
 	[JsonIgnore] internal bool BindPosePrepared;
 	[JsonIgnore] internal uint PoseGeneration;
 	[JsonIgnore] internal uint LastRenderedPoseGeneration;
+
+	/// <summary>
+	/// Set every frame by a <see cref="RootMotion"/> that reads this animator, and cleared by <see cref="AnimationSystem"/>
+	/// when it evaluates, so an animator whose root motion moves a character is not culled off screen.
+	/// </summary>
+	[JsonIgnore] internal bool RootMotionRequested;
 	[JsonIgnore] public string? Diagnostic { get; internal set; }
 
 	/// <summary>The diagnostic last written to the log, so each failure is reported once rather than every frame.</summary>
@@ -150,6 +156,7 @@ public struct Animator : IEntityComponent, IJsonOnDeserialized
 		BindPosePrepared = false;
 		PoseGeneration = 0;
 		LastRenderedPoseGeneration = 0;
+		RootMotionRequested = false;
 		Diagnostic = null;
 		ReportedDiagnostic = null;
 		_failedSkeleton = null;

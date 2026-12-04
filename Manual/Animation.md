@@ -71,11 +71,45 @@ A clip set for the animator's own skeleton takes the ordinary path, without reta
 
 A bone mask for the clip set's skeleton applies as authored. A mask for another humanoid skeleton, such as the animator's own, maps each bone through its role, or by name for a bone without one, and includes children along the clip set skeleton's hierarchy. Bones with no counterpart are left out.
 
-Root-motion curves are in the clip set skeleton's units and pass through unscaled. Multiply `RootMotion.VelocityX`, `VelocityY` and `VelocityZ` by `Program.RootMotionScale`, which is 1 without retargeting; `RootMotion.YawRate` needs no scaling:
+Root-motion curves are in the clip set skeleton's units and pass through unscaled. The root motion an instance integrates from them (see Root motion) is scaled by `Program.RootMotionScale`, which is 1 without retargeting; turning needs no scaling.
+
+## Root motion
+
+Clips carry root motion as four curves, named in `RootMotionCurves`: `RootMotion.VelocityX`, `VelocityY` and `VelocityZ` in metres per second in the character's frame (+Z is the way it faces), and `RootMotion.YawRate` in degrees per second about +Y, positive turning +Z towards +X. The Unity clip import writes them as step curves holding each baked frame's average velocity. Some clips also carry a 0/1 curve named `RootMotion` (`RootMotionCurves.Enabled`) that says when gameplay should follow the clip; the engine does not read it.
+
+After each evaluation `AnimationGraphInstance.RootMotion` holds how far the clips moved and turned the character: a `RootMotionDelta` with a translation in metres, in the character's frame as the evaluation started, and a yaw in radians. Each clip contributes the integral of its curves between the clip times it played, so the deltas summed over a clip equal its travel at any frame rate, a looping clip wraps, and a clip that does not loop stops moving at its end. Contributions are weighted by each clip's share of the output:
+
+- blends and locomotion nodes weight by their blend;
+- a state machine transition fades the new state's motion in as its pose fades in, since the pose it leaves is held still;
+- a masked blend takes its overlay's motion by the mask's weight on the hips (a rig that is not humanoid: its first bone), so an upper-body layer leaves root motion to the layer below.
+
+A `Seek` moves nothing, and `AdvanceClock` clears the delta. Retargeted programs scale the translation by `Program.RootMotionScale`.
+
+### Applying it
+
+Add a `RootMotion` component to the entity that should move, normally the character's root with its `CharacterController`. It reads the `Animator` on the same entity, or else the first one below it. Root motion is in that entity's frame, so it moves the way the entity faces and is scaled by the entity's scale. `RootMotionSystem` runs right after `AnimationSystem` in the editor's Play mode and in `RuntimeHost`. Each frame it:
+
+- stores the delta it took in `RootMotion.Delta`, once per evaluation;
+- with `Mode` `Apply` (the default), turns the entity by the yaw and then moves it by the translation, through `CharacterControllerSystem.Move` when the entity has a character controller, otherwise by its local position;
+- with `Mode` `Manual`, moves nothing, leaving it to gameplay.
+
+An animator a `RootMotion` reads keeps evaluating while it is off screen, so a character mid-attack behind the camera still moves. Root motion adds no gravity.
+
+### Mixing it with gameplay movement
+
+By Coin and Blade drives locomotion from gameplay and takes root motion only while an attack's `RootMotion` curve is 1. Use `Manual` mode and blend the two into one move. Gameplay systems run after `RootMotionSystem`, so `Delta` is this frame's:
 
 ```csharp
-var scale = instance.Program.RootMotionScale;
-var velocity = new Vector3(instance.GetCurve(velocityX), instance.GetCurve(velocityY), instance.GetCurve(velocityZ)) * scale;
+var program = animator.Instance!.Program;
+var hasFlag = program.TryGetCurve(RootMotionCurves.Enabled, out var rootMotionFlag);
+
+// Each frame:
+var rootMotion = world.GetComponent<RootMotion>(player);
+var follow = hasFlag ? animator.Instance!.GetCurve(rootMotionFlag) : 0.0f;
+var animated = RootMotion.ToWorld(world, player, rootMotion.Delta);
+var motion = Vector3.Lerp(ownVelocity * deltaTime, animated, follow) + Vector3.UnitY * verticalSpeed * deltaTime;
+characterControllers.Move(world, player, motion, deltaTime);
+// Turn by rootMotion.Delta.Yaw * follow as well, if the clip turns.
 ```
 
 ## Animate workspace: the clip editor
@@ -137,4 +171,4 @@ dotnet WolfEngine.Editor/bin/Debug/netcoreapp10.0/WolfEngine.Editor.dll --migrat
 
 It creates ordinary single-clip graph/set/wrapper assets under `Assets/Animation/Migrated`, preserves prior loop/speed/time/playback settings, and replaces legacy Animator fields. The conversion is idempotent. The POC runtime interface and public direct-clip playback path have been removed; a test-only sampler verifies equivalent single-clip output.
 
-Root-motion application, IK and additive poses are future work. Clip editing has no curve editor, tangents, mirroring, copy/paste between bones, multi-bone posing or onion skinning yet.
+IK and additive poses are future work. Clip editing has no curve editor, tangents, mirroring, copy/paste between bones, multi-bone posing or onion skinning yet.

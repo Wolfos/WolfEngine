@@ -96,8 +96,16 @@ public sealed class AnimationSystem : IUpdate, IWorldRemovedListener
 			}
 
 			prepareTicks += Stopwatch.GetTimestamp() - start;
-			if (ForceFullEvaluation == false && animator.HasPreviousPose && instance.Program.TransformBindings.Length == 0 &&
-				instance.Program.PropertyBindings.Length == 0 && _visibility.IsCulled(entry.Entity))
+
+			// Root motion moves a character wherever the camera looks, so its animator always evaluates.
+			var rootMotionRequested = animator.RootMotionRequested;
+			animator.RootMotionRequested = false;
+			if (ForceFullEvaluation == false &&
+				rootMotionRequested == false &&
+				animator.HasPreviousPose &&
+				instance.Program.TransformBindings.Length == 0 &&
+				instance.Program.PropertyBindings.Length == 0 &&
+				_visibility.IsCulled(entry.Entity))
 			{
 				instance.AdvanceClock(deltaTime);
 				animator.WasVisibilityCulled = true;

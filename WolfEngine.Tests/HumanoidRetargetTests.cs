@@ -254,6 +254,20 @@ public sealed class HumanoidRetargetTests
 	}
 
 	[Test]
+	public void Graph_ScalesRootMotionByTheRetarget()
+	{
+		var clip = new AnimationNode { Kind = AnimationNodeKind.Clip, ClipSlot = "Pose", Loop = true };
+		var retargeted = Compile(_target, Graph(clip), CreatePoseClip()).CreateInstance();
+		var own = Compile(_source, Graph(clip), CreatePoseClip()).CreateInstance();
+
+		retargeted.Evaluate(0.1f);
+		own.Evaluate(0.1f);
+
+		Assert.That(own.RootMotion.Translation.Z, Is.EqualTo(1.25f * 0.1f).Within(Tolerance), "in the source's units");
+		Assert.That(retargeted.RootMotion.Translation.Z, Is.EqualTo(1.25f * 0.1f * 1.7f).Within(Tolerance), "scaled to the target");
+	}
+
+	[Test]
 	public void Graph_OnTheClipSetsOwnSkeleton_TakesNoRetargetPath()
 	{
 		var clip = new AnimationNode { Kind = AnimationNodeKind.Clip, ClipSlot = "Pose", Loop = true };
