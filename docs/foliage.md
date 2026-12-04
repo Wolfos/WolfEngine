@@ -1,6 +1,6 @@
 # Foliage
 
-Status: phase 1 (placed foliage) and most of phase 2 (detail foliage) built; phases 3 to 6 are proposals.
+Status: phase 1 (placed foliage) and most of phase 2 (detail foliage) built, and collision from phase 5; the rest of phases 3 to 6 are proposals.
 
 WolfEngine draws foliage as ordinary entities with mesh renderers. This document proposes a foliage system for open worlds: how foliage is stored without entities, how it reaches the GPU-driven draws, shadows and the ray-tracing scene, how it is authored, and the order to build it in. It builds on mesh LOD (see `mesh-lod.md`), which was designed with this system in mind.
 
@@ -42,7 +42,7 @@ Foliage comes in two tiers. They differ in how instances come to exist, not in h
 | Stored as | An instance list per cell | Nothing per plant: biomes on terrain layers, plus painted overrides |
 | Instances created | When authored | On the GPU every frame, near the camera |
 | Ray tracing | Within a distance per type | Never |
-| Collision | Planned (phase 5) | Never |
+| Collision | Static bodies near physics observers (see [Collision](#collision)) | Never |
 
 ### Foliage type
 
@@ -54,7 +54,7 @@ A `FoliageType` is a data asset describing what a piece of foliage is, independe
 
 Where and how densely it grows (scale range, normal alignment, slope and height limits) belongs to the placement that uses it: a brush for placed foliage, a biome entry for detail. One type can therefore be both a placed tree and, in a sapling biome, detail.
 
-A type's prefab is flattened into a type record when loaded: its renderers, each with mesh, material and `LodGroupMember` range, and the group's thresholds and bounds. Renderers in the prefab must sit in its local space; anything else on the prefab (scripts, lights, colliders) is ignored for drawing.
+A type's prefab is flattened into a type record when loaded: its renderers, each with mesh, material and `LodGroupMember` range, and the group's thresholds and bounds. Renderers in the prefab must sit in its local space; anything else on the prefab (scripts, lights, colliders) is ignored for drawing. Its colliders give the type its collision; see [Collision](#collision).
 
 ### Terrain foliage
 
@@ -216,6 +216,39 @@ Detail candidates sit on a jittered grid in world space, one grid per type. Each
 - distance thinning and the quality setting lower the same cutoff, so the same plants disappear each time and nothing shuffles;
 - near the end of its distance a type also shrinks to nothing, so the last plants fade out rather than pop.
 
+## Collision
+
+Placed foliage collides; detail foliage never does. The code is in `WolfEngine.Physics/Foliage/` and `PhysicsObserver.cs`.
+
+### Shapes from the prefab
+
+A type takes its collision from the colliders on its prefab (`FoliageTypeCollision`), read once per prefab the way placing it in a scene resolves them: box, sphere, capsule and mesh colliders on enabled entities, sized by their entity's scale and placed in the type's space, the space its renderers are flattened into. Sensors are left out, since an instance has no entity for a sensor callback to name, and a rigidbody on the prefab is ignored: foliage is static. A type without a solid collider has no collision. Each collider keeps its entity's `CollisionFilter` layer.
+
+On an instance, each shape is placed by the instance's position, rotation and scale. Width scales a shape along the type's X and Z axes and height along Y, as drawing does, which is exact for a capsule standing up and a box turned about the vertical, the usual trunk. Other primitives scale each of their axes by how far the instance stretches it. Meshes are exact: one shape per type in type space, scaled per instance. The terrain's scale is taken as uniform, as the cull takes it.
+
+The Unity import needs nothing of its own: the scene and prefab exporter already writes a prefab's colliders and the importer converts them, so a tree prototype's foliage type points at a prefab with its trunk collider. In By Coin and Blade, 12 of the 17 tree and bush prefabs have colliders, all capsules. The three `P_Bush` prefabs have disabled ones and the two jungle trees use HDRP prefab variants without any, so those five get none, as in Unity. The `SM_Env_Sunflower_01` type has a trigger capsule, which is left out.
+
+### Bodies near observers
+
+Bodies exist only near `PhysicsObserver`s, a component for the player and active NPCs with a radius (48 m by default). Each physics step, before the step, `FoliageCollisionStreaming` (called from `RigidbodySystem.PhysicsUpdate`) works per foliage cell:
+
+- A cell gets bodies when an observer comes within its radius of the rectangle around the cell's instance roots, measured horizontally in the terrain's space, and keeps them until every observer is that radius plus 8 m away, so an observer on a cell's edge does not rebuild it every step.
+- A cell's bodies are one static body per collision layer: a compound with a sub-shape per collider of each instance, whose user data is the instance's index in the cell. A forest cell therefore costs one broad-phase entry, and Jolt's body limit is not reached by tree count.
+- Cells are immutable and replaced when edited, so a replaced cell rebuilds its bodies. A changed type list (`TerrainFoliageData.HeaderRevision`), tile layout or terrain transform rebuilds the terrain's. A disabled or removed terrain loses its bodies.
+- The bodies are tracked per terrain and per (tile, cell) key, and live in `PhysicsWorldState.BodiesByBodyId` under the terrain's entity, so raycasts, shape casts, overlaps and contacts report the terrain for a foliage hit, as Unity reports the terrain collider for a terrain tree. `FoliageCollision.GetShapesInRegion` around a hit point finds the instance.
+- A query far from every observer does not see foliage, and a body appears on the step after an observer arrives.
+
+`FoliageCollision.GetStats` and `GetActiveCells` report observers, active cells, bodies and shapes; the automation tool `get_foliage_collision_state` returns them.
+
+### Shapes for the navmesh
+
+`FoliageCollision.GetShapesInRegion(world, min, max, results)` lists, in world space, the shapes of every placed instance whose collision may reach into a box, whether or not bodies exist, with its terrain, its `FoliageInstanceId`, kind, pose, sizes, layer and, for a mesh, the mesh and its mesh-to-world matrix. An overload takes a terrain asset, layout and transform outside any world, for offline tools. It uses the same placement as the bodies, so a navmesh built from it matches what collides.
+
+### Validation
+
+- Tests (`FoliageCollisionTests`): bodies appear near an observer and go once it leaves, with the margin; a type without a collider gets none; trunks stand on their instances on both sides of a tile edge and on it; a capsule sweep stops at a trunk; width and height scale a trunk; an edited cell rebuilds; region shapes need no observer.
+- On the imported BCAB world terrain in Play mode, with the automation tools `set_physics_observer`, `raycast` and `cast_capsule`: with no observer, rays and sweeps pass through three birches; with an observer in the forest, a ray from the side meets the forest birch's trunk at its scaled radius, a ray from above meets the top of its capsule, and a 0.4 m capsule stops 0.4 m short of the trunk, all within a millimetre of the expected values, while the birches 500 m away stay open; with the observer on the tile edge at X = 1000, birches on tiles (0, 1) and (1, 1) do the same; removing the observer removes every body. The forest cells held 2 bodies and 21 shapes, the edge 3 bodies and 40.
+
 ## Rendering
 
 Both tiers produce compact instances, and one cull path draws them into GpuDraw's batches.
@@ -375,6 +408,8 @@ Terrain trees and detail are imported by the Unity scene import; see `unity-impo
    - **Not built:** authored per-vertex weights (vertex colour), bending normals and tangents, widening cull bounds by the wind's reach (a crown moves about a metre at strength 1), wind in the editor selection outline, and a wind clock tied to the game's pause.
 4. **Editor tools.** Placed paint and erase brushes, the detail override brush, the biome editor, and undo.
 5. **Ray-tracing levels and collision.** Levels by distance band for foliage in the TLAS, and Jolt static bodies for placed instances near physics observers.
+
+   As built: collision, as described in [Collision](#collision). Ray-tracing levels are not built.
 6. **Unity conversion,** with terrain import.
 
 ## Decisions taken without discussion
