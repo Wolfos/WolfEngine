@@ -57,6 +57,8 @@ public sealed class EditorApplication : IDisposable
 		worldManager.AddSystem(_services.GetRequiredService<RigidbodySystem>(), SystemExecutionGroup.Gameplay);
 		worldManager.AddSystem(_services.GetRequiredService<CharacterControllerSystem>(), SystemExecutionGroup.Gameplay);
 		worldManager.AddSystem(new BoneHitboxSystem(), SystemExecutionGroup.Gameplay);
+		worldManager.AddSystem(_services.GetRequiredService<Navigation.NavigationSystem>(), SystemExecutionGroup.Gameplay);
+		worldManager.AddSystem(_services.GetRequiredService<NavMeshGizmoDrawer>());
 		AssetDatabase.SetInstanceRegistry(_services.GetRequiredService<IAssetInstanceRegistry>());
 		_services.GetRequiredService<IUiFrameProvider>();
 		_services.GetRequiredService<IIconManager>();

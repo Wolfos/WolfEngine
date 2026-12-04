@@ -166,6 +166,11 @@ public sealed class RuntimeHost : IDisposable
 			Console.WriteLine("runtime physics disabled");
 		}
 
+		// After the character controllers, which navmesh agents walk through.
+		var navigation = new Navigation.NavigationSystem(
+			_rigidbodySystem is null ? null : services.GetRequiredService<CharacterControllerSystem>());
+		_worldManager.AddSystem(navigation, SystemExecutionGroup.Gameplay);
+
 		_worldManager.AddSystem<TransformSystem>();
 		// After transforms, so attached effects follow this frame's poses.
 		_worldManager.AddSystem(new VfxSystem(services.GetRequiredService<VfxService>()), SystemExecutionGroup.Gameplay);
