@@ -21,6 +21,7 @@ cbuffer WaterScreenParams : register(b0)
     float4 lookAbsorption[WATER_MAX_LOOKS];
     float4 lookScatter[WATER_MAX_LOOKS];
     WaterMapWindowParams waterMap;
+    WaterOceanParams waterOcean;
     uint lightingHandle;
     uint depthHandle;
     uint colorCopyHandle;
@@ -80,7 +81,7 @@ void CSUnderwater(uint3 id : SV_DispatchThreadID)
 
     float3 nearPoint = ReconstructCameraRelative(id.xy, 0.0f);
     float3 absoluteNear = nearPoint + cameraPosition.xyz;
-    WaterMapSample map = SampleWaterMap(waterMap, absoluteNear.xz);
+    WaterMapSample map = SampleWaterSurface(waterMap, waterOcean, absoluteNear);
     if (map.valid == false)
     {
         return;

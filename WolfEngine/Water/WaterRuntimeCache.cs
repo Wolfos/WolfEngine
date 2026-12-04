@@ -7,7 +7,9 @@ namespace WolfEngine;
 /// <summary>
 /// Turns the scene's <see cref="WaterBody"/> components into what the renderer draws and reads: each body's chunk meshes,
 /// built when its points change, and one <see cref="WaterMap"/> per world, built when any of that world's bodies change
-/// or move. Nothing is rebuilt on a frame where nothing changed. Game thread only. See docs/water.md.
+/// or move. An ocean is drawn with the <see cref="WaterOceanGrid"/> around each view's camera, and its waves are
+/// handed to the frame at the world's water clock. Nothing is rebuilt on a frame where nothing changed. Game thread
+/// only. See docs/water.md.
 /// </summary>
 internal sealed class WaterRuntimeCache
 {
@@ -39,8 +41,11 @@ internal sealed class WaterRuntimeCache
 		ChunkCount = 0;
 	}
 
-	/// <summary>Touches the draws of one world's water bodies, rebuilding the meshes of any whose points changed.</summary>
-	public void Gather(RenderGraph renderGraph, World world, GpuDrawDatabase database)
+	/// <summary>
+	/// Touches the draws of one world's water bodies, rebuilding the meshes of any whose points changed. The ocean's
+	/// grid is placed around <paramref name="cameraOrigin"/>.
+	/// </summary>
+	public void Gather(RenderGraph renderGraph, World world, GpuDrawDatabase database, Vector3 cameraOrigin)
 	{
 		ArgumentNullException.ThrowIfNull(renderGraph);
 		ArgumentNullException.ThrowIfNull(world);
@@ -53,10 +58,17 @@ internal sealed class WaterRuntimeCache
 		}
 
 		worldWater.LastSeen = _stamp;
+		worldWater.Ocean = null;
 		foreach (var entry in world.View<WorldTransform, WaterBody>())
 		{
 			ref var body = ref entry.Second;
 			if (world.IsEnabled(entry.Entity) == false || body.IsValid == false)
+			{
+				continue;
+			}
+
+			// One ocean per world: the first one met.
+			if (body.Kind == WaterBodyKind.Ocean && worldWater.Ocean is not null)
 			{
 				continue;
 			}
@@ -74,6 +86,29 @@ internal sealed class WaterRuntimeCache
 			{
 				runtime = new BodyRuntime();
 				_bodies.Add(key, runtime);
+			}
+
+			if (body.Kind == WaterBodyKind.Ocean)
+			{
+				// A body that was a river or lake leaves the map.
+				if (runtime.Shape is not null)
+				{
+					runtime.Shape = null;
+					worldWater.Dirty = true;
+				}
+
+				GatherOcean(
+					renderGraph,
+					database,
+					entry.Entity,
+					body,
+					runtime,
+					signature,
+					localToWorld,
+					material,
+					cameraOrigin);
+				worldWater.Ocean = runtime.Ocean;
+				continue;
 			}
 
 			if (runtime.Meshes is null || runtime.Signature != signature)
@@ -146,12 +181,20 @@ internal sealed class WaterRuntimeCache
 		}
 
 		var maps = new List<WaterMap>();
+		WaterFrameOcean? ocean = null;
 		for (var i = 0; i < (worlds?.Count ?? 0); i++)
 		{
 			var world = worlds![i];
 			if (world is null || _worlds.TryGetValue(world.Id, out var worldWater) == false || worldWater.LastSeen != _stamp)
 			{
 				continue;
+			}
+
+			if (ocean is null && worldWater.Ocean is not null)
+			{
+				var phases = new float[WaterOceanWaves.WaveCount];
+				worldWater.Ocean.Waves.GetPhases(WaterQuery.GetTimeSeconds(world), phases);
+				ocean = new WaterFrameOcean(worldWater.Ocean.SeaLevel, worldWater.Ocean.Waves, worldWater.Ocean.Look, phases);
 			}
 
 			if (worldWater.Dirty)
@@ -166,7 +209,7 @@ internal sealed class WaterRuntimeCache
 			}
 		}
 
-		if (maps.Count == 0)
+		if (maps.Count == 0 && ocean is null)
 		{
 			return null;
 		}
@@ -181,7 +224,55 @@ internal sealed class WaterRuntimeCache
 				new Vector3(material.Color.R, material.Color.G, material.Color.B));
 		}
 
-		return new WaterFrame(maps, looks);
+		return new WaterFrame(maps, looks, ocean);
+	}
+
+	/// <summary>
+	/// Touches the ocean grid's pieces around the camera, rebuilding them when the waves' height changed, and keeps the
+	/// ocean for this sync's frame.
+	/// </summary>
+	private void GatherOcean(
+		RenderGraph renderGraph,
+		GpuDrawDatabase database,
+		Entity entity,
+		in WaterBody body,
+		BodyRuntime runtime,
+		int signature,
+		in Matrix4x4 localToWorld,
+		Material material,
+		Vector3 cameraOrigin)
+	{
+		var look = GetLook(material);
+		if (runtime.OceanPieces is null || runtime.Signature != signature)
+		{
+			var waves = WaterOceanWaves.Build(body.Ocean);
+			runtime.OceanPieces = WaterOceanGrid.Build(waves.MaxHeight);
+			runtime.Ocean = new WaterOcean(localToWorld.Translation.Y, waves, look);
+			runtime.Signature = signature;
+		}
+
+		var seaLevel = localToWorld.Translation.Y;
+		if (runtime.Ocean is null || runtime.Ocean.SeaLevel != seaLevel || runtime.Ocean.Look != look)
+		{
+			runtime.Ocean = new WaterOcean(seaLevel, runtime.Ocean?.Waves ?? WaterOceanWaves.Build(body.Ocean), look);
+		}
+
+		if (ReferenceEquals(runtime.Material, material) == false)
+		{
+			renderGraph.EnsureMaterialResources(material);
+			runtime.Material = material;
+		}
+
+		runtime.LastSeen = _stamp;
+		for (var i = 0; i < runtime.OceanPieces.Count; i++)
+		{
+			var piece = runtime.OceanPieces[i];
+			var transform = WaterOceanGrid.GetPieceTransform(piece.Ring, cameraOrigin, seaLevel);
+			database.TouchWaterChunk(entity, i, piece.Mesh, material, transform);
+		}
+
+		BodyCount++;
+		ChunkCount += runtime.OceanPieces.Count;
 	}
 
 	private IEnumerable<WaterMapShape> CollectShapes(int worldId)
@@ -257,10 +348,21 @@ internal sealed class WaterRuntimeCache
 		return new WaterMapRiver(worldSamples, look);
 	}
 
-	private static int ComputeSignature(in WaterBody body)
+	internal static int ComputeSignature(in WaterBody body)
 	{
 		var hash = new HashCode();
 		hash.Add(body.Kind);
+		if (body.Kind == WaterBodyKind.Ocean)
+		{
+			hash.Add(body.Ocean.WaveHeight);
+			hash.Add(body.Ocean.Wavelength);
+			hash.Add(body.Ocean.DirectionDegrees);
+			hash.Add(body.Ocean.DirectionSpreadDegrees);
+			hash.Add(body.Ocean.Choppiness);
+
+			return hash.ToHashCode();
+		}
+
 		hash.Add(body.Points.Length);
 		for (var i = 0; i < body.Points.Length; i++)
 		{
@@ -289,6 +391,8 @@ internal sealed class WaterRuntimeCache
 		public Matrix4x4 LocalToWorld;
 		public Material? Material;
 		public int LastSeen;
+		public IReadOnlyList<WaterOceanGridPiece>? OceanPieces;
+		public WaterOcean? Ocean;
 	}
 
 	private sealed class WorldWater
@@ -296,5 +400,8 @@ internal sealed class WaterRuntimeCache
 		public WaterMap Map = WaterMap.Empty;
 		public bool Dirty = true;
 		public int LastSeen;
+
+		/// <summary>The ocean gathered in this sync, if the world has one.</summary>
+		public WaterOcean? Ocean;
 	}
 }

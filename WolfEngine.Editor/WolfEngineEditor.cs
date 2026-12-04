@@ -212,6 +212,9 @@ public class WolfEngineEditor
 			new VfxSystem(_serviceProvider.GetRequiredService<VfxService>()),
 			SystemExecutionGroup.Gameplay);
 		_worldManager.AddSystem(new SpatialAudioSystem(_serviceProvider.GetRequiredService<IAudioService>()), SystemExecutionGroup.Gameplay);
+		// The water clock: the authoring scene's waves move in Edit mode, and Play mode's stop with Play mode's pause.
+		_worldManager.AddSystem(new WaterSystem(WorldTag.Authoring), SystemExecutionGroup.Shared);
+		_worldManager.AddSystem(new WaterSystem(WorldTag.Game), SystemExecutionGroup.Gameplay);
 		_editorCameraSystem = _serviceProvider.GetRequiredService<EditorCameraSystem>();
 		_worldManager.AddSystem(_editorCameraSystem);
 		_worldManager.AddSystem(_boxColliderGizmoDrawer);
