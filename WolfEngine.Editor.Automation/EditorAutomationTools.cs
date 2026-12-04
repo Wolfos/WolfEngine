@@ -4,7 +4,7 @@ using ModelContextProtocol.Server;
 namespace WolfEngine.Editor.Automation;
 
 [McpServerToolType]
-public sealed class EditorAutomationTools
+public sealed partial class EditorAutomationTools
 {
 	private readonly EditorProcessController _controller;
 

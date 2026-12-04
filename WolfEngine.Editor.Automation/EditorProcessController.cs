@@ -6,7 +6,7 @@ public sealed record CreatedEntity(Guid EntityId, string Name);
 /// Coordinates an in-process editor. Its run loop stays on the Automation process's main thread,
 /// while MCP requests are served by the hosted server on background threads.
 /// </summary>
-public sealed class EditorProcessController : IAsyncDisposable
+public sealed partial class EditorProcessController : IAsyncDisposable
 {
 	private sealed record StartRequest(string ProjectPath, TaskCompletionSource Ready, global::WolfEngine.Mathematics.Int2? WindowSize);
 

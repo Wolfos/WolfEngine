@@ -135,12 +135,18 @@ internal sealed class FoliageCollisionWorldState
 		return new FoliageCollisionStats(_observers.Count, _terrains.Count, cellCount, bodyCount, shapeCount);
 	}
 
-	/// <summary>The cells of a terrain that have bodies, for tests and diagnostics.</summary>
-	internal IReadOnlyCollection<TerrainFoliageCellKey> GetActiveCells(Entity terrain)
+	public IReadOnlyList<(Entity Terrain, TerrainFoliageCellKey Cell)> GetActiveCells()
 	{
-		return _terrains.TryGetValue(terrain, out var bodies)
-			? bodies.Cells.Keys
-			: Array.Empty<TerrainFoliageCellKey>();
+		var cells = new List<(Entity Terrain, TerrainFoliageCellKey Cell)>();
+		foreach (var (terrain, bodies) in _terrains)
+		{
+			foreach (var key in bodies.Cells.Keys)
+			{
+				cells.Add((terrain, key));
+			}
+		}
+
+		return cells;
 	}
 
 	/// <summary>Removes every foliage body. Called while the physics system still exists.</summary>
