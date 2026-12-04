@@ -150,9 +150,17 @@ VSOutput vertexShader(VSInput input)
     return output;
 }
 
-// The baked surface lies at or behind the card, which keeps early depth rejection.
-float fragmentShader(VSOutput input) : SV_DepthGreaterEqual
+struct PSOutput
 {
+    // The baked surface lies at or behind the card, which keeps early depth rejection. A depth semantic on the
+    // function's return value instead compiles to no depth output on Metal, and the card's own depth, a disc on the
+    // sphere's light-facing side, shadowed everything behind it.
+    float depth : SV_DepthGreaterEqual;
+};
+
+PSOutput fragmentShader(VSOutput input)
+{
+    PSOutput output;
     if (input.instanceId == 0 || input.instanceId >= WOLF_MAX_INSTANCE_COUNT)
     {
         discard;
@@ -183,5 +191,6 @@ float fragmentShader(VSOutput input) : SV_DepthGreaterEqual
     float3 surfaceLocal = input.rayOrigin + input.rayDirection * rayParameter;
     float3 surfaceWorld = mul(float4(surfaceLocal, 1.0f), instanceData.world).xyz;
     float4 clip = mul(float4(surfaceWorld - cameraPosition, 1.0f), GetCascadeViewProjection());
-    return clamp(clip.z / clip.w, input.position.z, 1.0f);
+    output.depth = clamp(clip.z / clip.w, input.position.z, 1.0f);
+    return output;
 }

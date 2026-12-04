@@ -94,6 +94,33 @@ public sealed class ImpostorTests
 	}
 
 	[Test]
+	public void Baker_NormalsAgainstTheWinding_AreKeptOnTheFrontFace()
+	{
+		// Foliage cards often carry normals that disagree with their winding. The rasteriser still treats the
+		// clockwise side as the front and the G-buffer keeps that face's normal as it is, so the bake must too.
+		var box = CreateBox(new Vector3(1.0f, 0.5f, 1.0f), Vector4.One);
+		var inward = new ImpostorBakeMesh
+		{
+			Positions = box.Mesh.Positions,
+			Normals = box.Mesh.Normals.Select(normal => -normal).ToArray(),
+			Uvs = box.Mesh.Uvs,
+			Indices = box.Mesh.Indices
+		};
+
+		var result = ImpostorBaker.Bake([box with { Mesh = inward }], SmallSettings());
+
+		var frameResolution = result.AlbedoAlpha.Width * result.AtlasCoverage / result.FramesPerSide;
+		var centreFrame = (result.FramesPerSide - 1) / 2;
+		var texelX = (int)((centreFrame + 0.5f) * frameResolution);
+		var texelY = (int)((centreFrame + 0.5f) * frameResolution);
+		var normalDepth = result.NormalDepth[texelX, texelY];
+		var normal = new Vector3(normalDepth.R, normalDepth.G, normalDepth.B) / 255.0f * 2.0f - Vector3.One;
+
+		Assert.That(result.AlbedoAlpha[texelX, texelY].A, Is.EqualTo(255), "The top face winds toward the viewer above, so it is not culled.");
+		Assert.That(normal.Y, Is.LessThan(-0.98f));
+	}
+
+	[Test]
 	public void Baker_CoverageAndDilation_LeaveTheBackgroundTransparentButColoured()
 	{
 		var colour = new Vector4(0.2f, 0.6f, 0.1f, 1.0f);

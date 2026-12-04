@@ -31,7 +31,7 @@ Frame `(i, j)` looks along the direction decoded from `(i, j) / (N - 1)`. Its pl
 `ImpostorBaker` (WolfEngine.Editor.Tooling) bakes on the CPU, so imports and tests bake without a GPU:
 
 - Every renderer that draws at level 0 of the group is moved into the prefab root's space, and the bounding sphere of all of them, grown by 3%, becomes impostor space.
-- Each frame rasterises the object orthographically at twice its resolution per axis, keeping the nearest sample. Alpha-tested materials are tested at their cutoff, single-sided materials cull back faces, and back faces of double-sided ones flip their normal, as rasterisation does.
+- Each frame rasterises the object orthographically at twice its resolution per axis, keeping the nearest sample. Alpha-tested materials are tested at their cutoff, single-sided materials cull back faces, and double-sided ones negate a back face's normal, as `gbuffer.slang` does. Front and back are told apart by winding, as the rasteriser does (clockwise on screen is the front, reversed under a mirroring transform), not by the vertex normals: foliage cards often carry normals that disagree with their winding, and the mesh's G-buffer holds those normals negated.
 - Each sample evaluates the material the way `gbuffer.slang` does: base colour times albedo, the tangent-space normal map decoded as BC5, ORM times the factors, and the foliage normal mode. Textures are read from their sources, decoded the way the engine samples them (from sRGB only for semantics imported as sRGB), with a mip chosen per triangle from its texel and sample footprint.
 - Samples resolve to texels: coverage is the fraction of samples hit, the rest are averaged.
 - Every frame is dilated, giving uncovered texels their nearest covered texel's values with coverage zero, so filtering and mips near the silhouette do not fade to black and parallax lands on sensible depth.
@@ -71,7 +71,7 @@ The rays must fan out from the viewer as the camera's do. A card on the near sid
 
 The card is on the near side, so every baked surface lies at or behind it and depth only grows. The shaders declare `SV_DepthGreaterEqual` and clamp to the rasterised depth, which keeps early depth rejection; with a plain depth output a forest cost three times as much.
 
-Shadows face the card toward the light, whose direction comes from the cascade's view-projection and whose rays are parallel, use the strongest frame alone, and write the baked surface's depth, so a camera-facing impostor does not shadow itself where its surface is lit.
+Shadows face the card toward the light, whose direction comes from the cascade's view-projection and whose rays are parallel, use the strongest frame alone, and write the baked surface's depth, so a camera-facing impostor does not shadow itself where its surface is lit. The depth goes out as a member of the output struct: a depth semantic on the fragment function's return value compiles to no depth output on Metal, and the card's own depth, a disc on the sphere's light-facing side, then shadowed everything behind it.
 
 Impostors are lit by the deferred lighting pass from the G-buffer like any surface, so they agree with the mesh levels in sun, shadow, ambient occlusion, DDGI and fog.
 
@@ -119,6 +119,16 @@ Silhouettes, after the rays were made to fan out from the viewer: each prefab fl
 
 At half the switch distance the overlap is 0.88 to 0.99. The pine is lowest: its impostor is about 6% narrower across the needle tips.
 
+Brightness: each prefab was placed on a meadow of the world terrain and seen from its switch distance with ambient occlusion, DDGI, reflections and fog on, every mesh at level 0 and then every impostor forced. The mean colour is taken over the pixels whose G-buffer normal the prefab changed. Two faults made impostors darker or lighter than their meshes: the shadow pass wrote no depth on Metal, so the card shadowed the tree, and the bake flipped normals by vertex normal rather than by winding, so leaves the mesh shows facing away faced the viewer. Comparisons are in `ByCoinAndBlade/Artifacts/visual/wpal/brightness/`. Mean luminance, impostor against mesh, after the shadow fix:
+
+| Prefab | Normals flipped by vertex normal | By winding |
+| --- | --- | --- |
+| P_Bush_01 | +23% | 0% |
+| Tree_Birch_01 | -7% | -2% |
+| Tree_Birch_01 B | -0.5% | -3% |
+| TEM_Tree_06A | +4% | +5% |
+| SM_Env_Tree_Forest_02 | -13% | -8% |
+
 ## Not built
 
 - Foliage tint variation: the impostor writes the albedo it was baked with, without the per-instance tint.
@@ -126,4 +136,4 @@ At half the switch distance the overlap is 0.88 to 0.99. The pine is lowest: its
 - Rebaking when the prefab, its meshes or its materials change; bake again by hand or reimport.
 - Tighter cards: the card covers the bounding sphere, so a tall, thin tree leaves much of it empty, which the early discard pays for.
 - The D3D12 backend: the shaders were compiled and run on Metal only.
-- Matching brightness: in the same captures (SM_Env_Tree_Forest_02 at 46 m) an impostor reads about 9% darker than its mesh in direct sunlight with ambient occlusion, DDGI, reflections and fog off, and about 25% darker with them on; with the sun and those effects off they match. Ambient occlusion darkens the impostor by 15% and the mesh by 6%; DDGI, reflections and fog together by 22% and 12%. The cause is not found yet.
+- Matching SM_Env_Tree_Forest_02's brightness: its impostor still reads 8% darker than its mesh with every effect on, 3% with them off. Its screen-space ambient occlusion darkens the impostor's continuous baked surface more than the mesh's scattered leaves, and DDGI, reflections and fog add the rest.
