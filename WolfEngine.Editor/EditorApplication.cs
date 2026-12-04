@@ -55,6 +55,8 @@ public sealed class EditorApplication : IDisposable
 		var worldManager = _services.GetRequiredService<IWorldManager>();
 		worldManager.AddSystem(new VehicleSystem(), SystemExecutionGroup.Gameplay);
 		worldManager.AddSystem(_services.GetRequiredService<RigidbodySystem>(), SystemExecutionGroup.Gameplay);
+		worldManager.AddSystem(_services.GetRequiredService<CharacterControllerSystem>(), SystemExecutionGroup.Gameplay);
+		worldManager.AddSystem(new BoneHitboxSystem(), SystemExecutionGroup.Gameplay);
 		AssetDatabase.SetInstanceRegistry(_services.GetRequiredService<IAssetInstanceRegistry>());
 		_services.GetRequiredService<IUiFrameProvider>();
 		_services.GetRequiredService<IIconManager>();

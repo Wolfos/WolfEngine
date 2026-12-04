@@ -41,6 +41,7 @@ public static class Program
 	{
 		services.AddSingleton<WolfEngineEditor>();
 		services.AddSingleton<RigidbodySystem>();
+		services.AddSingleton<CharacterControllerSystem>();
 		services.AddSingleton<IEditorPlaySession, EditorPlaySession>();
 		services.AddSingleton<EditorCameraContext>();
 		services.AddSingleton<EditorRenderViews>();
