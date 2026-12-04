@@ -31,6 +31,7 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 			var state = PhysicsWorldRegistry.GetOrCreateWorldState(world);
 			state.ContactEvents.Clear();
 			SynchronizeBodies(world, state, fixedDeltaTime);
+			FoliageCollisionStreaming.Update(world, state);
 
 			using (FrameProfiler.Instance.Measure("Physics.Step"))
 			{

@@ -152,7 +152,13 @@ internal static class PhysicsWorldRegistry
 internal enum PhysicsBodyOwner
 {
 	Rigidbody,
-	Vehicle
+	Vehicle,
+
+	/// <summary>
+	/// A placed-foliage body streamed in around physics observers by <see cref="FoliageCollisionStreaming"/>. It is in
+	/// <see cref="PhysicsWorldState.BodiesByBodyId"/> only, under the terrain's entity, so queries report the terrain.
+	/// </summary>
+	Foliage
 }
 
 internal sealed class PhysicsWorldState : IDisposable
@@ -191,6 +197,9 @@ internal sealed class PhysicsWorldState : IDisposable
 	public List<PhysicsContactEvent> ContactEvents { get; } = new();
 	public PhysicsInterpolationClock InterpolationClock { get; } = new();
 
+	/// <summary>Placed-foliage bodies around physics observers, owned by <see cref="FoliageCollisionStreaming"/>.</summary>
+	public FoliageCollisionWorldState? FoliageCollision { get; set; }
+
 	/// <summary>Fixed steps simulated so far; the step about to run has this index.</summary>
 	public long StepCount { get; set; }
 
@@ -207,6 +216,9 @@ internal sealed class PhysicsWorldState : IDisposable
 
 	public void Dispose()
 	{
+		FoliageCollision?.Dispose(this);
+		FoliageCollision = null;
+
 		foreach (var vehicleState in VehiclesByEntity.Values)
 		{
 			vehicleState.Dispose(this);
