@@ -43,7 +43,7 @@ internal static class GeneratedTextureWriter
 		{
 			SourceId = Guid.NewGuid(),
 			ImporterId = AssetImporterIds.Texture,
-			ImporterVersion = 1,
+			ImporterVersion = AssetImporterVersions.Texture,
 			SubAssets =
 			[
 				new AssetSubAssetManifestEntry

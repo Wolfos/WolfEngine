@@ -9,7 +9,7 @@ An impostor replaces a distant object with one camera-facing card. The card show
 An impostor is three things, all ordinary assets:
 
 - **A material** of type `Impostor` (`MaterialAssetType.Impostor`). Its `ImpostorMaterialSettings` hold the frame count per side, the projection and the atlas coverage, and its texture slots hold three atlases:
-  - albedo: albedo, sRGB-encoded, and coverage in alpha;
+  - albedo: albedo, sRGB-encoded and imported as sRGB (`BaseColorTransparent`), and coverage in alpha;
   - normal: the object-space normal as `n * 0.5 + 0.5`, and the depth toward the viewer, `h * 0.5 + 0.5`, in alpha;
   - ORM: occlusion, roughness, metallic, and the foliage code in alpha: 0 for a standard surface, `(1 + 254 * translucency) / 255` for foliage. It is half the width of the others.
 - **The built-in impostor card** (`BuiltInEngineAssets.ImpostorCardMesh`, `Primitives/ImpostorCard.obj`): four corners told apart by their UVs. The shaders place the corners themselves; the mesh only gives culling bounds that enclose the unit sphere.
@@ -62,7 +62,7 @@ The vertex shader works in impostor space, which it reaches through the inverse 
 
 The fragment shader then, per frame, looks up depth where the ray crosses the plane, steps along the ray by it (one parallax step), and samples albedo there. If the blended coverage is under the cutoff it discards before the normal and ORM look-ups, since most of a card is empty. Otherwise it blends normal, ORM and the distance along the ray, weighted by coverage, and writes:
 
-- albedo, decoded from sRGB, times the material's base colour;
+- albedo, decoded from sRGB by the texture sampler, times the material's base colour;
 - the normal, turned to world space by the inverse transpose;
 - the foliage shading code of the strongest frame, so foliage impostors transmit sunlight as their leaves do;
 - motion vectors and depth from the reconstructed surface point.

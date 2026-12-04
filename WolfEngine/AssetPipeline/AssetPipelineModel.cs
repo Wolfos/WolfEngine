@@ -37,6 +37,19 @@ public static class AssetImporterIds
 	public const string YarnScript = "yarn-script";
 }
 
+/// <summary>
+/// Versions of importers whose output other code writes metadata for. Raising one re-imports every source of that
+/// importer the next time a project's library is refreshed.
+/// </summary>
+public static class AssetImporterVersions
+{
+	/// <summary>
+	/// Version 2 imports <see cref="WolfEngine.Importing.TextureSemantic.BaseColorTransparent"/> as sRGB, like opaque
+	/// base colour; version 1 sampled it as stored.
+	/// </summary>
+	public const int Texture = 2;
+}
+
 public sealed class AssetSourceMetaFile
 {
 	public const int CurrentVersion = 1;

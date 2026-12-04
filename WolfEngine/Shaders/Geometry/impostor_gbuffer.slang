@@ -250,7 +250,8 @@ PSOutput fragmentShader(VSOutput input)
     float translucency;
     bool isFoliage = DecodeImpostorFoliage(shadingCode, translucency);
 
-    output.albedo = float4(DecodeImpostorAlbedo(saturate(albedo.rgb)) * materialData.baseColor.rgb, 1.0f);
+    // The albedo atlas imports as sRGB, so sampling already decoded it to linear.
+    output.albedo = float4(saturate(albedo.rgb) * materialData.baseColor.rgb, 1.0f);
     output.normal = float4(
         normal * 0.5f + 0.5f,
         isFoliage ? GBUFFER_FOLIAGE_NORMAL_ALPHA_BASE + translucency : 1.0f);

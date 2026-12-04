@@ -63,6 +63,11 @@ public sealed class StbImageLoader : IImageLoader
 			Rendering.TextureFormat.Rgba16Float);
 	}
 
+	/// <summary>
+	/// Whether a semantic holds colour, which is stored sRGB-encoded and decoded to linear when sampled. Albedo is colour
+	/// whether or not it carries alpha, so <see cref="TextureSemantic.BaseColorTransparent"/> is sRGB too; its alpha
+	/// stays linear, as sRGB formats only encode RGB.
+	/// </summary>
 	public static bool IsSrgb(TextureSemantic semantic) =>
-		semantic is TextureSemantic.BaseColor or TextureSemantic.Emissive;
+		semantic is TextureSemantic.BaseColor or TextureSemantic.BaseColorTransparent or TextureSemantic.Emissive;
 }
