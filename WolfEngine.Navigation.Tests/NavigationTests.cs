@@ -1,0 +1,433 @@
+using System.Numerics;
+using WolfEngine.AssetPipeline;
+using WolfEngine.ECS;
+using WolfEngine.Physics;
+using static WolfEngine.Navigation.Tests.NavigationTestScene;
+
+namespace WolfEngine.Navigation.Tests;
+
+[TestFixture]
+public sealed class NavigationTests
+{
+	private const float FrameTime = 1.0f / 60.0f;
+
+	private NavigationTestAssetRegistry _registry = null!;
+	private World _world = null!;
+
+	[SetUp]
+	public void SetUp()
+	{
+		_registry = new NavigationTestAssetRegistry();
+		_world = new World(WorldTag.Game);
+	}
+
+	[TearDown]
+	public void TearDown()
+	{
+		Navigation.Unload(_world);
+		_registry.Dispose();
+	}
+
+	[Test]
+	public void Build_FloorMakesTilesOfWalkablePolygons()
+	{
+		CreateFloor(_world);
+
+		var data = BakeInto(_world, _registry);
+		var state = Navigation.GetState(_world);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(data.Layers, Is.Not.Empty);
+			Assert.That(data.TileCountX, Is.EqualTo((int)MathF.Ceiling(40.0f / (64 * 0.3f))));
+			Assert.That(state.IsLoaded, Is.True);
+			Assert.That(state.PolygonCount, Is.GreaterThan(0));
+			Assert.That(state.BuildId, Is.EqualTo(data.BuildId));
+		});
+	}
+
+	[Test]
+	public void Build_WithNothingToBakeThrows()
+	{
+		Assert.Throws<InvalidOperationException>(() => NavMeshBuilder.Build(_world, NavMeshBuildSettings.CreateDefault()));
+	}
+
+	[Test]
+	public void Build_LeavesOutDynamicBodiesAndBoundsTheBake()
+	{
+		CreateFloor(_world);
+		var crate = CreateBox(_world, "Crate", new Vector3(5.0f, 1.0f, 5.0f), new Vector3(1.0f));
+		var rigidbody = Rigidbody.CreateDefault();
+		rigidbody.BodyType = RigidbodyBodyType.Dynamic;
+		_world.AddComponent(crate, rigidbody);
+		var settings = NavMeshBuildSettings.CreateDefault();
+		settings.UseBounds = true;
+		settings.BoundsMin = new Vector3(-5.0f, -2.0f, -5.0f);
+		settings.BoundsMax = new Vector3(10.0f, 5.0f, 10.0f);
+
+		var input = NavMeshBuildInput.Collect(_world, settings);
+		var data = NavMeshBuilder.Build(input, null, CancellationToken.None, out var stats);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(input.ColliderCount, Is.EqualTo(1), "Only the static floor is baked.");
+			Assert.That(stats.TileCountX, Is.EqualTo((int)MathF.Ceiling(15.0f / (64 * 0.3f))));
+			Assert.That(data.Origin.X, Is.EqualTo(-5.0f).Within(0.001f));
+		});
+	}
+
+	[Test]
+	public void TryGetNearest_SnapsAPointAboveTheFloorOntoIt()
+	{
+		CreateFloor(_world);
+		BakeInto(_world, _registry);
+
+		Assert.That(Navigation.TryGetNearest(_world, new Vector3(3.0f, 1.5f, -2.0f), 2.0f, out var hit), Is.True);
+		Assert.Multiple(() =>
+		{
+			Assert.That(hit.Position.X, Is.EqualTo(3.0f).Within(0.01f));
+			Assert.That(hit.Position.Z, Is.EqualTo(-2.0f).Within(0.01f));
+			Assert.That(hit.Position.Y, Is.EqualTo(0.0f).Within(0.3f));
+			Assert.That(Navigation.TryGetNearest(_world, new Vector3(100.0f, 0.0f, 100.0f), 2.0f, out _), Is.False);
+		});
+	}
+
+	[Test]
+	public void TryGetNearest_KeepsAgentRadiusFromTheFloorEdge()
+	{
+		CreateFloor(_world);
+		BakeInto(_world, _registry);
+
+		Assert.That(Navigation.TryGetNearest(_world, new Vector3(25.0f, 0.0f, 0.0f), 10.0f, out var hit), Is.True);
+		Assert.That(hit.Position.X, Is.EqualTo(19.5f).Within(0.35f), "The edge is eroded by the agent's radius.");
+	}
+
+	[Test]
+	public void FindPath_GoesAroundAWall()
+	{
+		CreateFloor(_world);
+		CreateWall(_world, endZ: 10.0f);
+		BakeInto(_world, _registry);
+		var path = new NavMeshPath();
+
+		var status = Navigation.FindPath(_world, new Vector3(-5.0f, 0.0f, 0.0f), new Vector3(5.0f, 0.0f, 0.0f), path);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(status, Is.EqualTo(NavMeshPathStatus.Complete));
+			Assert.That(path.Corners.Count, Is.GreaterThanOrEqualTo(4), "The path turns at both ends of the wall.");
+			Assert.That(path.Corners.Max(corner => corner.Z), Is.GreaterThan(10.0f), "It goes past the wall's end.");
+			Assert.That(path.Length, Is.GreaterThan(20.0f));
+			Assert.That(path.Corners[^1].X, Is.EqualTo(5.0f).Within(0.01f));
+		});
+
+		for (var i = 1; i < path.Corners.Count; i++)
+		{
+			Assert.That(CrossesWall(path.Corners[i - 1], path.Corners[i], 10.0f), Is.False, $"Segment {i} goes through the wall.");
+		}
+	}
+
+	[Test]
+	public void FindPath_IsPartialWhenTheGoalIsWalledOff()
+	{
+		CreateFloor(_world);
+		CreateWall(_world, endZ: 20.0f);
+		BakeInto(_world, _registry);
+		var path = new NavMeshPath();
+
+		var status = Navigation.FindPath(_world, new Vector3(-5.0f, 0.0f, 0.0f), new Vector3(5.0f, 0.0f, 0.0f), path);
+
+		Assert.That(status, Is.EqualTo(NavMeshPathStatus.Partial));
+		Assert.That(path.Corners[^1].X, Is.LessThan(0.0f), "It ends on the start's side of the wall.");
+	}
+
+	[Test]
+	public void OffMeshLink_JoinsTwoPlatforms()
+	{
+		CreateBox(_world, "West", new Vector3(-6.0f, -0.5f, 0.0f), new Vector3(5.0f, 0.5f, 5.0f));
+		CreateBox(_world, "East", new Vector3(6.0f, -0.5f, 0.0f), new Vector3(5.0f, 0.5f, 5.0f));
+		BakeInto(_world, _registry);
+		var path = new NavMeshPath();
+
+		Assert.That(
+			Navigation.FindPath(_world, new Vector3(-8.0f, 0.0f, 0.0f), new Vector3(8.0f, 0.0f, 0.0f), path),
+			Is.EqualTo(NavMeshPathStatus.Partial),
+			"The gap between the platforms can't be walked.");
+
+		var link = _world.CreateEntity("Jump", new Vector3(-2.0f, 0.0f, 0.0f), Quaternion.Identity, Vector3.One);
+		var component = NavMeshOffMeshLink.CreateDefault();
+		component.EndOffset = new Vector3(4.0f, 0.0f, 0.0f);
+		_world.AddComponent(link, component);
+		Navigation.Synchronize(_world);
+
+		Assert.That(
+			Navigation.FindPath(_world, new Vector3(-8.0f, 0.0f, 0.0f), new Vector3(8.0f, 0.0f, 0.0f), path),
+			Is.EqualTo(NavMeshPathStatus.Complete));
+		Assert.That(Navigation.GetState(_world).LinkCount, Is.EqualTo(1));
+
+		_world.DestroyEntity(link);
+		Navigation.Synchronize(_world);
+
+		Assert.That(
+			Navigation.FindPath(_world, new Vector3(-8.0f, 0.0f, 0.0f), new Vector3(8.0f, 0.0f, 0.0f), path),
+			Is.EqualTo(NavMeshPathStatus.Partial),
+			"Removing the link removes the shortcut.");
+	}
+
+	[Test]
+	public void Obstacle_CutsTheNavmeshUntilItIsRemoved()
+	{
+		CreateFloor(_world);
+		BakeInto(_world, _registry);
+		var path = new NavMeshPath();
+		var start = new Vector3(-6.0f, 0.0f, 0.0f);
+		var end = new Vector3(6.0f, 0.0f, 0.0f);
+		Navigation.FindPath(_world, start, end, path);
+		Assert.That(path.Corners, Has.Count.EqualTo(2), "Straight across the open floor.");
+
+		var door = _world.CreateEntity("Door", Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f), Vector3.One);
+		var obstacle = NavMeshObstacle.CreateDefault();
+		obstacle.Center = new Vector3(0.0f, 1.0f, 0.0f);
+		obstacle.Size = new Vector3(1.0f, 2.0f, 8.0f);
+		_world.AddComponent(door, obstacle);
+		Navigation.Synchronize(_world);
+		Navigation.FindPath(_world, start, end, path);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(path.Corners.Count, Is.GreaterThan(2), "The path bends around the obstacle.");
+			Assert.That(Navigation.TryGetNearest(_world, Vector3.Zero, 0.2f, out _), Is.False, "The obstacle's middle is cut out.");
+			Assert.That(Navigation.GetState(_world).ObstacleCount, Is.EqualTo(1));
+		});
+
+		_world.RemoveComponent<NavMeshObstacle>(door);
+		Navigation.Synchronize(_world);
+		Navigation.FindPath(_world, start, end, path);
+
+		Assert.That(path.Corners, Has.Count.EqualTo(2), "Straight again once the obstacle is gone.");
+	}
+
+	[Test]
+	public void Obstacle_BoxTurnsWithItsEntity()
+	{
+		CreateFloor(_world);
+		BakeInto(_world, _registry);
+		var yaw = 30.0f * MathF.PI / 180.0f;
+		var door = _world.CreateEntity("Door", Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw), Vector3.One);
+		var obstacle = NavMeshObstacle.CreateDefault();
+		obstacle.Center = new Vector3(0.0f, 1.0f, 0.0f);
+		obstacle.Size = new Vector3(0.6f, 2.0f, 10.0f);
+		_world.AddComponent(door, obstacle);
+		Navigation.Synchronize(_world);
+
+		// Points along the turned slab's long axis are cut out; the same distance along the unturned axis is not.
+		var along = Vector3.Transform(new Vector3(0.0f, 0.0f, 4.0f), Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw));
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(Navigation.TryGetNearest(_world, along, 0.1f, out _), Is.False, "Cut along the turned slab.");
+			Assert.That(Navigation.TryGetNearest(_world, new Vector3(0.0f, 0.0f, 4.0f), 0.1f, out _), Is.True, "Not cut along the unturned axis.");
+		});
+	}
+
+	[Test]
+	public void Build_TerrainHeightfieldFollowsTheGround()
+	{
+		CreateTerrain(_world, _registry, (x, z) => 2.0f + x * 0.1f);
+		BakeInto(_world, _registry);
+
+		Assert.That(Navigation.TryGetNearest(_world, new Vector3(5.0f, 10.0f, 3.0f), 2.0f, out var hit), Is.False, "Too far above.");
+		Assert.That(Navigation.TryGetNearest(_world, new Vector3(5.0f, 3.0f, 3.0f), 2.0f, out hit), Is.True);
+		Assert.That(hit.Position.Y, Is.EqualTo(2.5f).Within(0.3f));
+	}
+
+	[Test]
+	public void Agent_WithoutControllerWalksAroundTheWallAndArrives()
+	{
+		CreateFloor(_world);
+		CreateWall(_world, endZ: 6.0f);
+		BakeInto(_world, _registry);
+		var system = new NavigationSystem(null);
+		var npc = _world.CreateEntity("Npc", new Vector3(-5.0f, 0.0f, 0.0f), Quaternion.Identity, Vector3.One);
+		_world.AddComponent(npc, NavMeshAgent.CreateDefault());
+		_world.GetComponent<NavMeshAgent>(npc).SetDestination(new Vector3(5.0f, 0.0f, 0.0f));
+
+		var maxZ = float.MinValue;
+		for (var frame = 0; frame < 60 * 20 && _world.GetComponent<NavMeshAgent>(npc).Status != NavMeshAgentStatus.Arrived; frame++)
+		{
+			system.Update(FrameTime, _world);
+			var position = GetWorldPosition(_world, npc);
+			maxZ = MathF.Max(maxZ, position.Z);
+			Assert.That(MathF.Abs(position.X) < 0.5f + 0.4f && position.Z < 6.0f, Is.False, $"Frame {frame}: inside the wall at {position}.");
+		}
+
+		var agent = _world.GetComponent<NavMeshAgent>(npc);
+		Assert.Multiple(() =>
+		{
+			Assert.That(agent.Status, Is.EqualTo(NavMeshAgentStatus.Arrived));
+			Assert.That(Vector3.Distance(GetWorldPosition(_world, npc), new Vector3(5.0f, 0.0f, 0.0f)), Is.LessThan(0.5f));
+			Assert.That(maxZ, Is.GreaterThan(6.0f), "It went round the end of the wall.");
+		});
+	}
+
+	[Test]
+	public void Agent_WithCharacterControllerArrivesOnTheGround()
+	{
+		CreateFloor(_world);
+		CreateWall(_world, endZ: 6.0f);
+		BakeInto(_world, _registry);
+		using var rigidbodies = new RigidbodySystem();
+		using var characters = new CharacterControllerSystem();
+		var system = new NavigationSystem(characters);
+		var npc = _world.CreateEntity("Npc", new Vector3(-5.0f, 0.2f, 0.0f), Quaternion.Identity, Vector3.One);
+		var controller = CharacterController.CreateDefault();
+		controller.Radius = 0.4f;
+		_world.AddComponent(npc, controller);
+
+		// Turning is off: CharacterControllerSystem currently pushes a character whose entity was turned about Y about a
+		// metre sideways on its next move, which would make this test about that instead of navigation.
+		var agent = NavMeshAgent.CreateDefault();
+		agent.AngularSpeed = 0.0f;
+		_world.AddComponent(npc, agent);
+		_world.GetComponent<NavMeshAgent>(npc).SetDestination(new Vector3(5.0f, 0.0f, 0.0f));
+
+		try
+		{
+			for (var frame = 0; frame < 60 * 20 && _world.GetComponent<NavMeshAgent>(npc).Status != NavMeshAgentStatus.Arrived; frame++)
+			{
+				rigidbodies.PhysicsUpdate(FrameTime, _world);
+				characters.PhysicsUpdate(FrameTime, _world);
+				system.Update(FrameTime, _world);
+			}
+
+			var position = GetWorldPosition(_world, npc);
+			Assert.Multiple(() =>
+			{
+				Assert.That(_world.GetComponent<NavMeshAgent>(npc).Status, Is.EqualTo(NavMeshAgentStatus.Arrived));
+				Assert.That(new Vector2(position.X - 5.0f, position.Z).Length(), Is.LessThan(0.5f));
+				Assert.That(position.Y, Is.EqualTo(0.0f).Within(0.1f), "It walked on the floor.");
+				Assert.That(_world.GetComponent<CharacterController>(npc).IsGrounded, Is.True);
+			});
+		}
+		finally
+		{
+			rigidbodies.OnWorldRemoved(_world);
+		}
+	}
+
+	[Test]
+	public void Agents_AvoidEachOtherHeadOn()
+	{
+		CreateFloor(_world);
+		BakeInto(_world, _registry);
+		var system = new NavigationSystem(null);
+		var west = _world.CreateEntity("West", new Vector3(-6.0f, 0.0f, 0.0f), Quaternion.Identity, Vector3.One);
+		var east = _world.CreateEntity("East", new Vector3(6.0f, 0.0f, 0.0f), Quaternion.Identity, Vector3.One);
+		_world.AddComponent(west, NavMeshAgent.CreateDefault());
+		_world.AddComponent(east, NavMeshAgent.CreateDefault());
+		_world.GetComponent<NavMeshAgent>(west).SetDestination(new Vector3(6.0f, 0.0f, 0.0f));
+		_world.GetComponent<NavMeshAgent>(east).SetDestination(new Vector3(-6.0f, 0.0f, 0.0f));
+
+		var closest = float.MaxValue;
+		for (var frame = 0; frame < 60 * 10; frame++)
+		{
+			system.Update(FrameTime, _world);
+			closest = MathF.Min(closest, Vector3.Distance(GetWorldPosition(_world, west), GetWorldPosition(_world, east)));
+		}
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(closest, Is.GreaterThan(0.8f), "Two agents of radius 0.5 kept apart.");
+			Assert.That(_world.GetComponent<NavMeshAgent>(west).Status, Is.EqualTo(NavMeshAgentStatus.Arrived));
+			Assert.That(_world.GetComponent<NavMeshAgent>(east).Status, Is.EqualTo(NavMeshAgentStatus.Arrived));
+			Assert.That(Navigation.GetState(_world).AgentCount, Is.EqualTo(2));
+		});
+	}
+
+	[Test]
+	public void Agent_StopsWhenStopped()
+	{
+		CreateFloor(_world);
+		BakeInto(_world, _registry);
+		var system = new NavigationSystem(null);
+		var npc = _world.CreateEntity("Npc", new Vector3(-6.0f, 0.0f, 0.0f), Quaternion.Identity, Vector3.One);
+		_world.AddComponent(npc, NavMeshAgent.CreateDefault());
+		_world.GetComponent<NavMeshAgent>(npc).SetDestination(new Vector3(6.0f, 0.0f, 0.0f));
+		for (var frame = 0; frame < 30; frame++)
+		{
+			system.Update(FrameTime, _world);
+		}
+
+		_world.GetComponent<NavMeshAgent>(npc).Stop();
+		for (var frame = 0; frame < 60; frame++)
+		{
+			system.Update(FrameTime, _world);
+		}
+
+		var stoppedAt = GetWorldPosition(_world, npc);
+		system.Update(FrameTime, _world);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(_world.GetComponent<NavMeshAgent>(npc).Status, Is.EqualTo(NavMeshAgentStatus.Idle));
+			Assert.That(Vector3.Distance(GetWorldPosition(_world, npc), stoppedAt), Is.LessThan(0.01f));
+			Assert.That(stoppedAt.X, Is.LessThan(2.0f));
+		});
+	}
+
+	[Test]
+	public void Agent_ReportsWhenTheWorldHasNoNavmesh()
+	{
+		CreateFloor(_world);
+		var system = new NavigationSystem(null);
+		var npc = _world.CreateEntity("Npc", Vector3.Zero, Quaternion.Identity, Vector3.One);
+		_world.AddComponent(npc, NavMeshAgent.CreateDefault());
+		_world.GetComponent<NavMeshAgent>(npc).SetDestination(new Vector3(5.0f, 0.0f, 0.0f));
+
+		system.Update(FrameTime, _world);
+
+		Assert.That(_world.GetComponent<NavMeshAgent>(npc).Status, Is.EqualTo(NavMeshAgentStatus.NotOnNavMesh));
+	}
+
+	[Test]
+	public void Rebake_ReloadsTheWorldsNavmesh()
+	{
+		CreateFloor(_world);
+		var first = BakeInto(_world, _registry);
+		Assert.That(Navigation.GetState(_world).BuildId, Is.EqualTo(first.BuildId));
+
+		var second = NavMeshBuilder.Build(_world, NavMeshBuildSettings.CreateDefault());
+		foreach (var entry in _world.View<NavMeshSurface>())
+		{
+			_registry.Register(entry.First.NavMesh.NodeId, second);
+		}
+
+		Assert.That(Navigation.GetState(_world).BuildId, Is.EqualTo(second.BuildId));
+	}
+
+	[Test]
+	public void Debug_CollectsBoundaryLinesNearAPoint()
+	{
+		CreateFloor(_world);
+		BakeInto(_world, _registry);
+		var lines = new List<NavMeshDebugLine>();
+
+		var count = NavMeshDebug.CollectLines(_world, Vector3.Zero, 100.0f, 100000, lines);
+
+		Assert.That(count, Is.GreaterThan(0));
+		Assert.That(lines.Any(line => line.Kind == NavMeshDebugLineKind.Boundary), Is.True);
+	}
+
+	private static bool CrossesWall(Vector3 a, Vector3 b, float wallEndZ)
+	{
+		if (MathF.Sign(a.X) == MathF.Sign(b.X) || MathF.Abs(a.X - b.X) < 1e-4f)
+		{
+			return false;
+		}
+
+		var t = -a.X / (b.X - a.X);
+		var z = a.Z + (b.Z - a.Z) * t;
+
+		return z < wallEndZ;
+	}
+}
