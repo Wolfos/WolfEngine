@@ -122,6 +122,7 @@ public static class Program
 		services.AddSingleton<SceneAssetEditor>();
 		services.AddSingleton<PrefabAssetEditor>();
 		services.AddSingleton<ModelAssetEditor>();
+		services.AddSingleton<SkeletonAssetEditor>();
         services.AddSingleton<AnimationWindow>();
 		services.AddSingleton<AnimationClipEditorSession>();
 		services.AddSingleton<IEditorDocumentEditor>(provider => provider.GetRequiredService<AnimationClipEditorSession>());
@@ -144,6 +145,7 @@ public static class Program
 		services.AddSingleton<IEditorAssetHandler, SceneEditorAssetHandler>();
 		services.AddSingleton<IEditorAssetHandler, PrefabEditorAssetHandler>();
 		services.AddSingleton<IEditorAssetHandler, ModelEditorAssetHandler>();
+		services.AddSingleton<IEditorAssetHandler, SkeletonEditorAssetHandler>();
 		services.AddSingleton<IEditorAssetHandlerRegistry, EditorAssetHandlerRegistry>();
 		services.AddSingleton<IEditorWorkspaceService, EditorWorkspaceService>();
 		services.AddSingleton<EditorWindowRegistry>();

@@ -1,8 +1,10 @@
 # Unity scene import
 
 Status:
-- **Imports:** a terrain with its layers and trees, the prefab instances a scene places, directional lights and the main camera.
-- **Converted from Unity's own data:** the prefabs, their meshes and their materials.
+- **Imports:** terrains with their layers and trees, Unity terrains on one grid joined as the tiles of one terrain, the prefab instances a scene places and its other objects in Unity's hierarchy, colliders, directional and local lights, HDRP local volumetric fog and the main camera.
+- **Converted from Unity's own data:** the prefabs, their meshes and their materials. A texture in a format the importer can't read (TIFF, EXR, 16-bit PSD) is left off its material and reported.
+- **Game components** (a game's own MonoBehaviours) convert through converters the game registers; see [Game components](#game-components).
+- **On StartingDungeon (By Coin and Blade):** all 1,618 prefab instances and 409 other objects; 44 point, 6 spot and 3 area lights in the scene itself, 1,509 box and 192 mesh colliders, and no reference between objects fails to resolve. A headless import takes 12 s.
 - **On the Forest demo:** 5,365 trees and 5,915 of 6,091 prop placements import. The rest are particle systems, wind zones and prefabs that draw nothing in Unity either.
 
 ## Why an exporter
@@ -34,14 +36,27 @@ It returns what was imported, skipped and approximated. Assets go under the targ
 
 ## The export folder
 
-`scene.json` holds format version 1:
+`scene.json` holds format version 2. The importer still reads format 1, which has no `sceneObjects`, node ids or node components, and places its instances flat under a `Props` entity.
 
 - **Terrains:** position, size, map resolutions, layers (textures, tiling, remaps), tree prototypes (prefab paths), and trees. Tree positions are 0 to 1 across the terrain; each tree has a rotation about Y and separate width and height scales.
-- **Prefab instances:** the outermost prefab instance roots, with their prefab path and world transform. Each one also records how many overrides it has beyond its root transform, and of what kind.
+- **Prefab instances:** every prefab instance, inactive ones included, with its prefab path, world transform, `id` and `parent` (the id of the object it hangs from, or null). Each one records how many overrides it has beyond its root transform, and of what kind. Its `nodes[]` are the instance's objects that come from its prefab, root first, each with:
+  - `id`, `prefabNode` (index into the prefab's nodes) and `parent` (index into `nodes`);
+  - its name, `active`, local transform and `transformOverridden`;
+  - its components with the instance's values (see below), each marked `overridden` or `added` where the instance changed or added it, and `removedComponents`.
+- **Scene objects:** every other GameObject, including those added under a prefab instance, with `id`, `parent` (an id or null), name, `active`, local transform, its renderer and its components.
 - **Prefabs:** every prefab the scene places, as terrain trees or as instances.
-  - Each prefab's hierarchy with local transforms, and its mesh renderers with their mesh and materials.
+  - Each prefab's hierarchy with local transforms, and its mesh renderers with their mesh and materials. Node ids are `<prefab GUID>:<index>`.
   - Its LOD group, with its reference point, size and per-level renderers.
-  - The other components on each node, named so the import can report them.
+  - The components on each node (see below), and the type names of the others, so the import can report them.
+- **Node components**, on prefab nodes, instance nodes and scene objects alike (`NodeComponentWriter`):
+  - `components[]`: every MonoBehaviour from an assembly not named `Unity*`, as `{type, enabled, overridden, added, fields}`. `fields` comes from `SerializedFieldWriter`: Unity's field names, enums as names, asset references as `{assetPath, key, type}` and references to an object in the same scene or prefab as `{sceneObject: id, type, componentIndex}`.
+  - `colliders[]`: Box, Sphere, Capsule and Mesh, with `isTrigger`, `center`, `layer` and their shape (`size`; `radius`; `height` and `direction`; `mesh` key, `convex` and `meshBounds`).
+  - `rigidbody`: mass, kinematic and gravity.
+  - `light`: type, colour, `intensity` in HDRP's native unit for the type (`intensityUnit`: candela, lux or nits) and the inspector's `lightUnit`, colour temperature, range, spot angles, area size, shadows and enabled.
+  - `fogVolume`: an HDRP `LocalVolumetricFog`'s size, albedo, mean free path, per-face fades, blending mode, distance fade and whether it has a mask.
+  - `tag` and `layer`.
+- **Physics:** Unity's layer names and, per layer, the mask of layers it collides with.
+- **Skipped:** inactive objects (exported, and imported disabled), reflection probes and missing scripts, counted.
 - **Materials:** every material those prefabs use, with each property its shader declares (floats, colours, vectors, textures with tiling), its shader name and keywords.
 - **Meshes:** every mesh, as glTF under `meshes/`, with one glTF mesh per submesh named `sub0`, `sub1` and so on.
 - **Loose mesh objects, lights and cameras,** with world transforms.
@@ -60,11 +75,14 @@ Beside it, per terrain:
   - Both engines are left-handed, +Y up, +Z forward, in metres, so positions, rotations and scales carry over unchanged.
   - That holds for models only because they come from the exporter's glTF rather than the source FBX files. The two engines mirror an FBX along different axes, which would leave a model turned a half turn about Y.
   - The exporter negates Z for glTF, which is right-handed, and reverses each triangle. Mirroring moves the viewer with the geometry, so Unity's clockwise front faces would otherwise become glTF back faces. WolfEngine's importer negates Z again and gets Unity's vertices back exactly.
-- **Terrain:**
-  - A Unity terrain spans from its position along +X and +Z. A WolfEngine terrain is centred on its entity, so the entity goes at the Unity terrain's centre.
-  - The heightmap carries over sample for sample, with the height scale set to the Unity height range.
-  - The nearest terrain level is drawn at the heightmap's spacing, 128 quads per 64 m chunk on the Forest demo, and ray tracing at half that. The component default of 32 quads smooths away most of a Unity heightmap's detail.
+- **Terrain** (`UnityTerrainGrouping`, `UnityTerrainConversion`):
+  - Unity terrains that share a size and heightmap resolution and sit on one grid become the tiles of one tiled terrain (see `terrain.md`); any other terrain, such as a large low-resolution background, becomes a terrain of its own. Both engines store heights at vertices with neighbours repeating their shared edge, so a Unity terrain's heightmap is a tile as it is.
+  - A Unity terrain spans from its position along +X and +Z, and tile (0, 0) is centred on the entity, so the entity goes half a tile in from the corner of the tile nearest the middle of the group. A single terrain is tile (0, 0), with its entity at its centre.
+  - Heights carry over sample for sample, with the height scale set to the Unity height range. Terrains of one group at different heights or with different height ranges are re-encoded into one range and reported. Where neighbouring terrains disagree on a shared edge sample, every tile holding it gets the mean, and the largest step is reported.
+  - The tiles' layers become one layer set, matched by Unity terrain layer asset, and each terrain's layer maps are written against it. A terrain whose alphamap is smaller than its group's largest is resampled to it and reported.
+  - Chunks divide a tile evenly and start on a height sample: a power-of-two number of sample spacings near 64 m, at least 32 (62.5 m on BCAB's 1 km tiles of 1025², 625 m on its 10 km background). The nearest level is drawn at the heightmap's spacing and ray tracing at half that; the component default of 32 quads per 64 m smooths away most of a Unity heightmap's detail.
   - Each layer map texel keeps its four heaviest Unity layers, the most a WolfEngine texel holds. The import reports the mean weight dropped; on the Forest demo it is zero.
+  - The report's `Terrains` lists each terrain made: its Unity terrains, tile range, resolutions, layers, trees and what was reconciled.
 - **Layers:**
   - Unity tile size becomes layer scale.
   - Diffuse becomes albedo, with the diffuse remap baked in.
@@ -84,19 +102,31 @@ Beside it, per terrain:
 - **Detail** (`UnityDetailConversion`): WolfEngine grows detail from layers rather than storing a map per plant type (see `foliage.md`), so the detail maps are fitted to the layers.
   - Each mesh detail prototype becomes a foliage type named `<prefab> Detail`: drawn out to Unity's detail distance, shadowed to 25 m, never ray traced, fading over the last quarter of its distance.
   - Its painted density is fitted as a weighted sum of the layer weights, by non-negative least squares over 2 m blocks. Each layer that grows anything gets a biome, `<terrain> <layer>`, with one entry per prototype it grows.
+  - On a tiled terrain, prototypes are matched across tiles by prefab and fitted over every tile that paints them, giving one density per layer. A biome grows wherever its layer is, so a plant painted on some tiles also grows on others with its layers; the report names how many tiles painted each.
   - The height range carries over, the width as a ratio of the height, and align to ground as normal alignment.
   - In instance count mode a map value is plants per cell. Coverage mode is approximated as the prototype's density in plants per square metre at full coverage; the Forest demo uses instance count mode.
   - Grass billboard prototypes (textures, not meshes) are skipped and listed.
   - The report gives each prototype's fitted density per layer, the plants painted and fitted, and the relative error per block. On the Forest demo the totals match within a few percent, but the error is 0.8 to 1.0: the demo's detail was painted independently of its layers, so the import keeps how much of each plant grows on each layer, not where Unity put it.
-- **Trees:** each prototype uses its converted prefab, through the project foliage type that already draws it or a new one with default distances. Width and height scale carry over separately.
-- **Prefab instances:**
-  - Each one is placed as a linked prefab instance with its world transform, under a `Props` entity.
-  - Prefabs that draw nothing are skipped and counted per reason.
-  - Overrides other than static flags are counted per kind, since a placement keeps only its transform.
+- **Trees:** each prototype uses its converted prefab, through the project foliage type that already draws it or a new one with default distances, matched across a tiled terrain's tiles by prefab. Width and height scale carry over separately.
+- **Hierarchy** (format 2):
+  - Every scene object becomes an entity, and every prefab instance a linked prefab instance, each under its Unity parent with its local transform.
+  - An instance takes Unity's names, and the transforms, components and active states it overrides; values equal to the prefab's are not saved as overrides. Prefab objects the instance removed are disabled, and components it removed are kept and reported, since a WolfEngine instance cannot drop them.
+  - Inactive objects import as disabled entities, enabled the way Unity's `activeInHierarchy` would be: an entity is enabled only when it and every object above it is active. Prefabs drawn as terrain trees or detail still leave inactive nodes out.
+- **Prefab instances** (format 1): placed as linked prefab instances with their world transform under a `Props` entity. Prefabs that draw nothing are skipped and counted per reason, and overrides are counted per kind.
+- **Colliders** (`UnityPhysicsConversion`):
+  - Box, sphere and capsule carry over. A capsule's height loses its caps; one along X or Z goes on a child entity turned onto that axis, since WolfEngine capsules stand along Y.
+  - A mesh collider keeps its mesh on a static body, a convex one included. On a moving body, which a WolfEngine mesh collider cannot be, it becomes the box of its mesh's bounds.
+  - WolfEngine holds one collider per entity: the node's first solid collider (else its first) goes on the node's entity and the others on child entities named `<node> <Type> Collider <n>`. A dynamic body keeps only its first solid collider.
+  - A trigger without a rigidbody becomes a kinematic sensor body, so it reports what moves through it; a trigger mesh, a static sensor. A rigidbody becomes a kinematic or dynamic body with its mass and gravity.
+  - The layer and its row of Unity's collision matrix become a `CollisionFilter`.
+  - Disabled colliders are left out.
 - **Lights:**
-  - Directional lights only.
-  - Colour temperature is folded into the colour.
-  - Intensity is multiplied by a request setting (default 2.5), since the two engines' units differ.
+  - Directional lights come from the scene's light list. Colour temperature is folded into the colour, and intensity is multiplied by `LightIntensityScale` (default 2.5), since the two engines' units differ.
+  - Point, spot and area lights on any node become point lights (`UnityLightConversion`), the only local light WolfEngine has. Each emits the flux of the Unity light: a spot's candela times its cone's share of the sphere, an area light's luminance times its area over four.
+  - WolfEngine's point light falls off as (1 − d/range)², with no inverse square, so the intensity matches Unity's illuminance, I/d², at a quarter of the range, times `LocalLightIntensityScale` (default 0.2) for the difference in exposure. The default is not yet matched against Unity's renders.
+  - Colours are converted from sRGB to linear. Shadows are reported: WolfEngine point lights cast none. A disabled light on a prefab is left out; an instance that disables one sets its intensity to zero.
+- **Fog** (`UnityFogConversion`): a `LocalVolumetricFog` becomes a box `FogVolume` with its size and albedo, extinction one over the mean free path, and the mean of its six face fades as the blend distance. A density mask, distance fade and non-additive blending are reported.
+- **Reflection probes** are counted and skipped: DDGI covers them.
 - **Camera:** the main camera becomes a camera entity, which drives the view in Play mode.
 
 - **Water:**
@@ -104,15 +134,47 @@ Beside it, per terrain:
   - Rivers are rebuilt from the surface's rows and lakes from their outlines, as water bodies with Water materials. See `water.md`.
   - The Forest demo has 4 rivers, two of them with waterfalls, and 8 lakes and swamps. Its other R.A.M. splines are roads, which are not imported: their meshes live inside the scene file and have no mesh asset.
 
+## Game components
+
+A game converts its own MonoBehaviours by registering an `IUnityComponentConverter` per Unity type name in `UnityComponentConverters` and passing it as `UnitySceneImportRequest.ComponentConverters` (or to `UnityPrefabImporter.Import`). `import_unity_scene` passes none: it converts the built-in components and counts every game component in the report.
+
+```csharp
+var converters = new UnityComponentConverters(new GameDataResolver(keysToAssets))
+	.Register("World.Door", context =>
+	{
+		context.TryGetField("id", out var id);
+		context.TryGetField("openRotation", out var open);
+		context.Set(new Door
+		{
+			SaveId = id.GetString() ?? string.Empty,
+			OpenRotation = open.GetSingle()
+		});
+	});
+var report = importer.Import(new UnitySceneImportRequest(exportFolder, "Assets/Imported", "StartingDungeon", unityProject, ComponentConverters: converters));
+```
+
+- **When it runs:** on each prefab's entity with the prefab's values (`UnityComponentSite.PrefabAsset`), so a prefab spawned at runtime has the result; again on a placed instance's entity when the instance overrides or adds the component (`PrefabInstance`); and on scene objects (`SceneObject`). It runs once every entity of the prefab or scene exists.
+- **The context** gives the component (`TypeName`, `Enabled`, `Fields` and `TryGetField`), its node (name, id, tag, layer, other components), the `World` and `Entity`, and:
+  - `TryResolveEntity` / `ResolveEntity` for a `{sceneObject}` reference: the referenced object's entity, or for a collider the entity it was put on.
+  - `TryResolveAsset` / `ResolveAsset<T>` for an `{assetPath, key, type}` reference: through the game's `IUnityAssetResolver` first (game data by its export key), then the prefabs and meshes this import converted.
+  - `Set<T>` adds a component or replaces the one there. On an instance the entity already holds what the prefab's conversion gave it, so set rather than assume absence.
+  - `Warn` adds a line to the report naming the component and node.
+- **The report** (`UnitySceneImportReport.Components`) counts converted and unconverted game components per type, lights, colliders and fog volumes, once per object in the scene. A converter that throws becomes a warning and the import goes on.
+- **Where the scene goes:** `UnitySceneImportRequest.ScenePath` puts the scene file at a project path of the game's choosing, for example following the Unity scene's folders (`Assets/Scenes/Dungeons/Crypt/Crypt.scene.json`). Cells are saved next to the scene file, so give each scene a folder of its own.
+- **Checking the result:** the `get_scene_component_counts` automation tool counts the entities holding each component type, gameplay components included, and `raycast` casts a ray against the scene's colliders, in Play mode or the authoring scene.
+- **Headless:** the importer takes only project services, so a console tool can run it. Instantiating prefabs deserialises their components, so set an `AssetDatabase` instance registry first; one that loads no instances will do, since materials need the GPU.
+
 ## Not built yet
 
-- Particle systems, wind zones and other non-mesh components.
+- Particle systems, audio sources, wind zones and other Unity components besides colliders, lights and fog.
+- Spot and area lights as such, and shadows from local lights.
+- Compound colliders on a dynamic body, and instance overrides to a node's second and later colliders.
+- Removing a prefab's components from an instance.
 - Material layers beyond the first, the dry colour variation, and texture tiling.
-- Instance overrides other than transforms.
 - Re-importing into an existing scene, except water (`import_unity_water`). Each import writes a new scene and new assets.
-- Meshes stored inside the Unity scene rather than as assets, such as R.A.M.'s roads.
+- Meshes stored inside the Unity scene rather than as assets, such as R.A.M.'s roads, except on loose objects in a format 2 export.
 - Terrain holes.
 - Detail placement that does not follow the layers. That needs override paint (see `foliage.md`), which has no importer yet.
 - Grass billboard detail prototypes.
-- Non-directional lights.
-- More than one terrain is imported, but its tiles are not joined.
+- Unity terrains of different sizes or resolutions joined as tiles; they import as separate terrains.
+- Flat-shaded terrain materials, such as By Coin and Blade's `HDRP/TerrainLit2`: WolfEngine terrains shade smoothly.

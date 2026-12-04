@@ -1242,7 +1242,7 @@ public sealed class FrameSnapshotGpuDrawTests
 
 	private static TerrainDrawSurface CreateTerrainSurface(float heightBlendSharpness = 4.0f, float autoMaterialBlendDegrees = 6.0f)
 	{
-		return new TerrainDrawSurface(
+		return TerrainDrawSurface.ForSingleTile(
 			heightmap: null,
 			layerIndexMap: null,
 			layerWeightMap: null,

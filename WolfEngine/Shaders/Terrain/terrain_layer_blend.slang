@@ -1,4 +1,6 @@
+import "../Common/common_bindless.slang";
 import "../Common/draw_data.slang";
+import "terrain_height_sampling.slang";
 
 // Terrain layer resolution shared by the g-buffer pass and the DDGI trace. Both turn layer-map
 // texels into the same four-slot blend and they have to agree: when they drift apart a slope is lit
@@ -193,40 +195,100 @@ void AccumulateTerrainLayerMapTexel(
     AddResolvedTerrainLayerContribution(blend, layerTable, texelIndices.w, weightSample.w, terrainNormal, terrainData);
 }
 
-TerrainLayerBlend SampleTerrainLayerBlend(
-    Texture2D<float4> indexMap,
-    Texture2D<float4> weightMap,
+// One texel of the terrain's virtual layer map, in the home tile's texel space, added to a blend. Layer maps are
+// texel-centred and not duplicated between tiles, so a texel past the home tile's edge is the neighbour's first or
+// last one. Without the neighbour it clamps to the home tile, as a single layer map did.
+void AccumulateTerrainLayerTexelTiled(
+    inout TerrainLayerBlend blend,
     StructuredBuffer<GpuTerrainLayerData> layerTable,
-    float2 uv,
-    float3 terrainNormal,
-    GpuTerrainMaterialData terrainData)
+    GpuTerrainMaterialData terrainData,
+    int2 homeTile,
+    TerrainTileEntry homeEntry,
+    int2 texel,
+    float bilinearWeight,
+    float3 terrainNormal)
+{
+    int2 size = int2(max(terrainData.layerMapWidth, 1u), max(terrainData.layerMapHeight, 1u));
+    int2 tileOffset = int2(
+        texel.x < 0 ? -1 : (texel.x >= size.x ? 1 : 0),
+        texel.y < 0 ? -1 : (texel.y >= size.y ? 1 : 0));
+    if (tileOffset.x != 0 && LoadTerrainTileEntry(layerTable, terrainData, homeTile + int2(tileOffset.x, 0)).present == false)
+    {
+        texel.x = clamp(texel.x, 0, size.x - 1);
+        tileOffset.x = 0;
+    }
+
+    if (tileOffset.y != 0 && LoadTerrainTileEntry(layerTable, terrainData, homeTile + int2(0, tileOffset.y)).present == false)
+    {
+        texel.y = clamp(texel.y, 0, size.y - 1);
+        tileOffset.y = 0;
+    }
+
+    TerrainTileEntry entry = homeEntry;
+    if (tileOffset.x != 0 || tileOffset.y != 0)
+    {
+        entry = LoadTerrainTileEntry(layerTable, terrainData, homeTile + tileOffset);
+        if (entry.present == false)
+        {
+            entry = homeEntry;
+            tileOffset = int2(0, 0);
+            texel = clamp(texel, int2(0, 0), size - 1);
+        }
+    }
+
+    int2 texelInTile = (texel - tileOffset * size) >> int(entry.residentMip);
+    AccumulateTerrainLayerMapTexel(
+        blend,
+        GetTexture(entry.layerIndexMapHandle),
+        GetTexture(entry.layerWeightMapHandle),
+        layerTable,
+        uint2(texelInTile),
+        bilinearWeight,
+        terrainNormal,
+        terrainData);
+}
+
+// The four-layer blend at a uv of the home tile, bilinear across tile edges through the indirection table. Matches
+// SampleTerrainLayerBlend on a terrain of one tile.
+TerrainLayerBlend SampleTerrainLayerBlendTiled(
+    StructuredBuffer<GpuTerrainLayerData> layerTable,
+    GpuTerrainMaterialData terrainData,
+    int2 homeTile,
+    float2 tileUv,
+    float3 terrainNormal)
 {
     TerrainLayerBlend blend;
     blend.indices = uint4(0, 0, 0, 0);
     blend.weights = float4(0.0f, 0.0f, 0.0f, 0.0f);
 
-    if (terrainData.hasLayerMaps == 0)
+    TerrainTileEntry homeEntry = LoadTerrainTileEntry(layerTable, terrainData, homeTile);
+    if (terrainData.hasLayerMaps == 0 || homeEntry.present == false)
     {
         AddTerrainAutoLayerContributions(blend, layerTable, 1.0f, terrainNormal, terrainData);
         return blend;
     }
 
-    uint indexWidth = 1;
-    uint indexHeight = 1;
-    indexMap.GetDimensions(indexWidth, indexHeight);
-    float2 samplePosition = saturate(uv) * float2(indexWidth, indexHeight) - 0.5f;
+    int2 size = int2(max(terrainData.layerMapWidth, 1u), max(terrainData.layerMapHeight, 1u));
+    float2 samplePosition = saturate(tileUv) * float2(size) - 0.5f;
     float2 basePosition = floor(samplePosition);
     float2 fraction = saturate(samplePosition - basePosition);
-    int2 maxTexel = int2(max(indexWidth, 1u) - 1u, max(indexHeight, 1u) - 1u);
-    int2 texel00 = clamp(int2(basePosition), int2(0, 0), maxTexel);
-    int2 texel10 = clamp(texel00 + int2(1, 0), int2(0, 0), maxTexel);
-    int2 texel01 = clamp(texel00 + int2(0, 1), int2(0, 0), maxTexel);
-    int2 texel11 = clamp(texel00 + int2(1, 1), int2(0, 0), maxTexel);
+    int2 baseTexel = int2(basePosition);
+    // A single layer map clamped the base texel before stepping to the next one; without a neighbour on that side,
+    // keep doing so, so a terrain of one tile blends exactly as before.
+    if (baseTexel.x < 0 && LoadTerrainTileEntry(layerTable, terrainData, homeTile + int2(-1, 0)).present == false)
+    {
+        baseTexel.x = 0;
+    }
 
-    AccumulateTerrainLayerMapTexel(blend, indexMap, weightMap, layerTable, uint2(texel00), (1.0f - fraction.x) * (1.0f - fraction.y), terrainNormal, terrainData);
-    AccumulateTerrainLayerMapTexel(blend, indexMap, weightMap, layerTable, uint2(texel10), fraction.x * (1.0f - fraction.y), terrainNormal, terrainData);
-    AccumulateTerrainLayerMapTexel(blend, indexMap, weightMap, layerTable, uint2(texel01), (1.0f - fraction.x) * fraction.y, terrainNormal, terrainData);
-    AccumulateTerrainLayerMapTexel(blend, indexMap, weightMap, layerTable, uint2(texel11), fraction.x * fraction.y, terrainNormal, terrainData);
+    if (baseTexel.y < 0 && LoadTerrainTileEntry(layerTable, terrainData, homeTile + int2(0, -1)).present == false)
+    {
+        baseTexel.y = 0;
+    }
+
+    AccumulateTerrainLayerTexelTiled(blend, layerTable, terrainData, homeTile, homeEntry, baseTexel, (1.0f - fraction.x) * (1.0f - fraction.y), terrainNormal);
+    AccumulateTerrainLayerTexelTiled(blend, layerTable, terrainData, homeTile, homeEntry, baseTexel + int2(1, 0), fraction.x * (1.0f - fraction.y), terrainNormal);
+    AccumulateTerrainLayerTexelTiled(blend, layerTable, terrainData, homeTile, homeEntry, baseTexel + int2(0, 1), (1.0f - fraction.x) * fraction.y, terrainNormal);
+    AccumulateTerrainLayerTexelTiled(blend, layerTable, terrainData, homeTile, homeEntry, baseTexel + int2(1, 1), fraction.x * fraction.y, terrainNormal);
     return blend;
 }
 

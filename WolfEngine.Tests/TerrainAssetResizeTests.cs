@@ -11,17 +11,17 @@ public sealed class TerrainAssetResizeTests
 
 		terrain.ResizeMaps(4, 2);
 
-		Assert.That(terrain.HeightmapWidth, Is.EqualTo(4));
-		Assert.That(ReadHeight(terrain.Heightmap, 1, 1), Is.EqualTo(7282).Within(1));
-		Assert.That(ReadHeight(terrain.Heightmap, 2, 2), Is.EqualTo(29127).Within(1));
+		Assert.That(Origin(terrain).HeightmapWidth, Is.EqualTo(4));
+		Assert.That(ReadHeight(Origin(terrain).Heightmap, 1, 1), Is.EqualTo(7282).Within(1));
+		Assert.That(ReadHeight(Origin(terrain).Heightmap, 2, 2), Is.EqualTo(29127).Within(1));
 	}
 
 	[Test]
 	public void ResizeMaps_BilinearlyBlendsSplatLayersAndRegeneratesMips()
 	{
 		var terrain = CreateTerrain(2, 2, new byte[8]);
-		var indices = terrain.LayerIndexMap.MipLevels[0].Data;
-		var weights = terrain.LayerWeightMap.MipLevels[0].Data;
+		var indices = Origin(terrain).LayerIndexMap.MipLevels[0].Data;
+		var weights = Origin(terrain).LayerWeightMap.MipLevels[0].Data;
 		SetLayer(indices, weights, 0, 0, 1);
 		SetLayer(indices, weights, 1, 0, 2);
 		SetLayer(indices, weights, 0, 1, 3);
@@ -30,11 +30,11 @@ public sealed class TerrainAssetResizeTests
 		terrain.ResizeMaps(2, 4);
 
 		var offset = ((1 * 4) + 1) * 4;
-		Assert.That(terrain.LayerIndexMap.MipCount, Is.EqualTo(3));
-		Assert.That(terrain.LayerWeightMap.MipCount, Is.EqualTo(3));
-		Assert.That(terrain.LayerWeightMap.MipLevels[0].Data.Skip(offset).Take(4).Sum(value => value), Is.EqualTo(255));
-		Assert.That(terrain.LayerIndexMap.MipLevels[0].Data.Skip(offset).Take(4), Is.EquivalentTo(new byte[] { 1, 2, 3, 4 }));
-		Assert.That(terrain.LayerWeightMap.MipLevels[0].Data.Skip(offset).Take(4).Any(value => value is > 0 and < 255), Is.True);
+		Assert.That(Origin(terrain).LayerIndexMap.MipCount, Is.EqualTo(3));
+		Assert.That(Origin(terrain).LayerWeightMap.MipCount, Is.EqualTo(3));
+		Assert.That(Origin(terrain).LayerWeightMap.MipLevels[0].Data.Skip(offset).Take(4).Sum(value => value), Is.EqualTo(255));
+		Assert.That(Origin(terrain).LayerIndexMap.MipLevels[0].Data.Skip(offset).Take(4), Is.EquivalentTo(new byte[] { 1, 2, 3, 4 }));
+		Assert.That(Origin(terrain).LayerWeightMap.MipLevels[0].Data.Skip(offset).Take(4).Any(value => value is > 0 and < 255), Is.True);
 	}
 
 	private static TerrainAsset CreateTerrain(int width, int height, byte[] heightData)
@@ -49,11 +49,13 @@ public sealed class TerrainAssetResizeTests
 		var indexMip = new TextureMipData(width, height, indexData);
 		var weightMip = new TextureMipData(width, height, weightData);
 		var mips = TerrainLayerMapUtility.GenerateLayerMipChain(indexMip, weightMip);
-		return new TerrainAsset("terrain",
+		return TerrainAsset.CreateSingleTile("terrain",
 			new Texture("height", width, height, false, TextureFormat.R16Unorm, [new TextureMipData(width, height, heightData)]),
 			new Texture("indices", width, height, false, TextureFormat.Rgba8Uint, mips.Indices),
 			new Texture("weights", width, height, false, TextureFormat.Rgba8Unorm, mips.Weights));
 	}
+
+	private static TerrainTile Origin(TerrainAsset terrain) => terrain.GetTile(TerrainTileCoordinate.Origin);
 
 	private static void SetLayer(byte[] indices, byte[] weights, int x, int y, byte layer)
 	{

@@ -862,25 +862,36 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 			}
 
 			var terrainScale = SanitizeTerrainScale(worldScale);
-			var halfWidth = runtime.ResolvedWorldSize.X * 0.5f * terrainScale.X;
-			var halfDepth = runtime.ResolvedWorldSize.Y * 0.5f * terrainScale.Z;
 			var sampleSpacing = new Vector3(
 				runtime.SampleSpacing.X * terrainScale.X,
 				runtime.ResolvedHeightScale * terrainScale.Y,
 				runtime.SampleSpacing.Y * terrainScale.Z);
-			var heightSamples = runtime.HeightSamples;
-			if (heightSamples.IsEmpty)
+			var tiles = new PhysicsHeightfieldTile[runtime.Tiles.Count];
+			for (var i = 0; i < tiles.Length; i++)
+			{
+				var tile = runtime.Tiles[i];
+				if (tile.HeightSamples.IsEmpty)
+				{
+					shapeDefinition = default;
+					return false;
+				}
+
+				var minCorner = runtime.TileLayout.GetTileMinCorner(tile.Coordinate);
+				tiles[i] = new PhysicsHeightfieldTile(
+					tile.HeightSamples.ToArray(),
+					new Vector3(minCorner.X * terrainScale.X, 0.0f, minCorner.Y * terrainScale.Z),
+					sampleSpacing,
+					(uint)tile.SampleWidth);
+			}
+
+			if (tiles.Length == 0)
 			{
 				shapeDefinition = default;
 				return false;
 			}
 
 			UpdateTerrainColliderCache(ref terrain, runtime.RuntimeVersion, collisionFilter);
-			shapeDefinition = PhysicsShapeDefinition.CreateTerrain(
-				heightSamples.ToArray(),
-				new Vector3(-halfWidth, 0.0f, -halfDepth),
-				sampleSpacing,
-				(uint)runtime.HeightSampleWidth);
+			shapeDefinition = PhysicsShapeDefinition.CreateTerrain(tiles);
 			return true;
 		}
 
@@ -1362,11 +1373,7 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 	{
 		Shape baseShape = definition.Kind switch
 		{
-			PhysicsColliderKind.Terrain => CreateHeightfieldShape(
-				definition.HeightSamples!,
-				definition.HeightfieldOffset,
-				definition.HeightfieldScale,
-				definition.HeightfieldSampleCount),
+			PhysicsColliderKind.Terrain => CreateTerrainShape(definition.TerrainTiles!),
 			PhysicsColliderKind.Box => new BoxShape(definition.BoxHalfExtents),
 			PhysicsColliderKind.Sphere => new SphereShape(definition.SphereRadius),
 			PhysicsColliderKind.Capsule => new CapsuleShape(definition.CapsuleHalfHeight, definition.CapsuleRadius),
@@ -1535,13 +1542,42 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 		return new MeshShape(settings);
 	}
 
-	private static Shape CreateHeightfieldShape(
-		float[] heightSamples,
-		Vector3 offset,
-		Vector3 scale,
-		uint sampleCount)
+	/// <summary>
+	/// One Jolt heightfield per terrain tile, each placed by its offset. A terrain of one tile is that heightfield alone;
+	/// more tiles are combined into a static compound, so the terrain stays one body however many tiles it has.
+	/// </summary>
+	private static Shape CreateTerrainShape(PhysicsHeightfieldTile[] tiles)
 	{
-		using var settings = new HeightFieldShapeSettings(heightSamples.AsSpan(), offset, scale, sampleCount);
+		if (tiles.Length == 1)
+		{
+			return CreateHeightfieldShape(tiles[0]);
+		}
+
+		using var compoundSettings = new StaticCompoundShapeSettings();
+		var tileSettings = new HeightFieldShapeSettings[tiles.Length];
+		try
+		{
+			for (var i = 0; i < tiles.Length; i++)
+			{
+				var tile = tiles[i];
+				tileSettings[i] = new HeightFieldShapeSettings(tile.HeightSamples.AsSpan(), tile.Offset, tile.Scale, tile.SampleCount);
+				compoundSettings.AddShape(Vector3.Zero, Quaternion.Identity, tileSettings[i]);
+			}
+
+			return new StaticCompoundShape(compoundSettings);
+		}
+		finally
+		{
+			for (var i = 0; i < tileSettings.Length; i++)
+			{
+				tileSettings[i]?.Dispose();
+			}
+		}
+	}
+
+	private static Shape CreateHeightfieldShape(PhysicsHeightfieldTile tile)
+	{
+		using var settings = new HeightFieldShapeSettings(tile.HeightSamples.AsSpan(), tile.Offset, tile.Scale, tile.SampleCount);
 		return new HeightFieldShape(settings);
 	}
 

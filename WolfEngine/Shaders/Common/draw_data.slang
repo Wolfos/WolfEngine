@@ -91,11 +91,15 @@ bool IsMaterialDoubleSided(GpuMaterialData material)
     return (material.materialFlags & GPU_MATERIAL_FLAG_DOUBLE_SIDED) != 0u;
 }
 
+// A terrain's entry in the terrain material table. Mirrors GpuTerrainMaterialData in GpuDrawData.cs. Its tiles are
+// found through its indirection table: tileGridWidth x tileGridHeight rows of the terrain layer table from
+// tileTableStart, one per cell of the grid's bounding rectangle from (tileGridMinX, tileGridMinY). Read them with the
+// helpers in Terrain/terrain_height_sampling.slang.
 struct GpuTerrainMaterialData
 {
-    uint heightmapHandle;
-    uint layerIndexMapHandle;
-    uint layerWeightMapHandle;
+    uint tileTableStart;
+    uint tileGridWidth;
+    uint tileGridHeight;
     uint hasLayerMaps;
     uint heightmapSamplerHandle;
     uint layerSamplerHandle;
@@ -105,10 +109,15 @@ struct GpuTerrainMaterialData
     float heightBlendSharpness;
     float heightScale;
     float autoMaterialBlendDegrees;
-    uint pad0;
-    uint pad1;
-    uint pad2;
-    uint pad3;
+    int tileGridMinX;
+    int tileGridMinY;
+    float tileSizeX;
+    float tileSizeZ;
+    // Height samples and layer-map texels per tile at the top level, edge samples included.
+    uint heightmapWidth;
+    uint heightmapHeight;
+    uint layerMapWidth;
+    uint layerMapHeight;
 };
 
 struct GpuTerrainLayerData
@@ -288,9 +297,9 @@ struct GpuDrawMaterialUpdateData
 struct GpuTerrainMaterialUpdateData
 {
     uint32_t materialHandle;
-    uint32_t heightmapHandle;
-    uint32_t layerIndexMapHandle;
-    uint32_t layerWeightMapHandle;
+    uint32_t tileTableStart;
+    uint32_t tileGridWidth;
+    uint32_t tileGridHeight;
     uint32_t hasLayerMaps;
     uint32_t heightmapSamplerHandle;
     uint32_t layerSamplerHandle;
@@ -300,6 +309,14 @@ struct GpuTerrainMaterialUpdateData
     float heightBlendSharpness;
     float heightScale;
     float autoMaterialBlendDegrees;
+    int tileGridMinX;
+    int tileGridMinY;
+    float tileSizeX;
+    float tileSizeZ;
+    uint32_t heightmapWidth;
+    uint32_t heightmapHeight;
+    uint32_t layerMapWidth;
+    uint32_t layerMapHeight;
     uint32_t pad0;
     uint32_t pad1;
     uint32_t pad2;

@@ -11,7 +11,7 @@ namespace WolfEngine.UnityExporter
 	/// Writes the export's JSON by hand, so floats round-trip exactly in the invariant culture. Commas between members and
 	/// array elements are tracked per nesting level.
 	/// </summary>
-	internal sealed class ExportJsonWriter
+	public sealed class ExportJsonWriter
 	{
 		private readonly StringBuilder _builder = new StringBuilder();
 		private readonly Stack<bool> _hasMembers = new Stack<bool>();

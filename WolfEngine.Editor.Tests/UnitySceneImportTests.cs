@@ -59,39 +59,218 @@ public sealed class UnitySceneImportTests
 	}
 
 	[Test]
-	public void TerrainEntity_SitsAtTheCentreOfTheUnityTerrain()
+	public void PackLayerMaps_StoresEachLayerAsItsLayerSetEntry()
 	{
-		var terrain = new UnityTerrainExport
-		{
-			Position = [10.0f, 2.0f, -20.0f],
-			Size = [256.0f, 80.0f, 128.0f]
-		};
+		// One texel, two Unity layers that are entries 5 and 2 of the terrain's layer set.
+		byte[] alphamaps = [200, 55];
 
-		Assert.That(UnityTerrainConversion.GetEntityPosition(terrain), Is.EqualTo(new Vector3(138.0f, 2.0f, 44.0f)));
+		var (indices, _) = UnityTerrainConversion.PackLayerMaps(alphamaps, 1, 2, [5, 2], out _);
+
+		Assert.That(indices[..2], Is.EqualTo(new byte[] { 6, 3 }));
 	}
 
 	[Test]
-	public void TerrainComponent_DrawsItsNearestLevelAtTheHeightmapsSpacing()
+	public void ResampleAlphamaps_KeepsAFlatPlaneFlatAndBlendsBetweenTexelCentres()
 	{
-		var terrain = new UnityTerrainExport
-		{
-			Size = [256.0f, 80.0f, 256.0f],
-			HeightmapResolution = 513
-		};
-		var component = new TerrainComponent();
-		component.ApplyDefaultValues(null!, default);
+		// Two by two texels, two layers: layer 0 everywhere, layer 1 a ramp from left to right.
+		byte[] alphamaps =
+		[
+			255, 255, 255, 255,
+			0, 200, 0, 200
+		];
 
-		UnityTerrainConversion.ApplyTo(ref component, terrain);
+		var resampled = UnityTerrainConversion.ResampleAlphamaps(alphamaps, 2, 2, 4);
 
 		Assert.Multiple(() =>
 		{
-			Assert.That(component.WorldSizeMeters, Is.EqualTo(new Vector2(256.0f, 256.0f)));
-			Assert.That(component.HeightScaleMeters, Is.EqualTo(80.0f));
+			Assert.That(resampled.Length, Is.EqualTo(32));
+			Assert.That(resampled[..16], Has.All.EqualTo(255));
 
-			// 0.5 m between samples over a 64 m chunk.
-			Assert.That(component.Lod0ResolutionInQuads, Is.EqualTo(128));
-			Assert.That(component.RayTracingResolutionInQuads, Is.EqualTo(64));
+			// Target texel centres 0.125, 0.375, 0.625 and 0.875 across fall at source positions clamped 0, 0.25, 0.75, 1.
+			Assert.That(resampled[16..20], Is.EqualTo(new byte[] { 0, 50, 150, 200 }));
 		});
+	}
+
+	[Test]
+	public void LayerUnion_MatchesLayersAcrossTerrainsByAsset()
+	{
+		var grass = new UnityTerrainLayerExport { Name = "Grass", Asset = "Assets/Grass.terrainlayer" };
+		var rock = new UnityTerrainLayerExport { Name = "Rock", Asset = "Assets/Rock.terrainlayer" };
+		var sand = new UnityTerrainLayerExport { Name = "Sand", Asset = "Assets/Sand.terrainlayer" };
+		var first = new UnityTerrainExport { Layers = [grass, rock] };
+		var second = new UnityTerrainExport { Layers = [sand, new UnityTerrainLayerExport { Name = "Grass", Asset = "Assets/Grass.terrainlayer" }] };
+
+		var union = UnityTerrainLayerUnion.Create([first, second]);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(union.Layers.Select(layer => layer.Name), Is.EqualTo(new[] { "Grass", "Rock", "Sand" }));
+			Assert.That(union.GetRemap(first), Is.EqualTo(new[] { 0, 1 }));
+			Assert.That(union.GetRemap(second), Is.EqualTo(new[] { 2, 0 }));
+		});
+	}
+
+	[Test]
+	public void Group_JoinsTerrainsOnOneGridAroundTheMiddleTile()
+	{
+		// A row of three 1000 m terrains, from -1000 to 2000 along X, off by a millimetre as Unity scenes are; one off the
+		// grid; and a large background.
+		UnityTerrainExport[] terrains =
+		[
+			CreateTerrain("Terrain_(0, 0)", 0.001f, 0.0f, 0.0f),
+			CreateTerrain("Terrain_(1000, 0)", 1000.0f, 0.0f, -0.001f),
+			CreateTerrain("Terrain_(-1000, 0)", -999.999f, 0.0f, 0.0f),
+			CreateTerrain("Loose", 4500.0f, 0.0f, 0.0f),
+			CreateTerrain("Background", -5000.0f, -20.0f, -5000.0f, size: 10000.0f, resolution: 513)
+		];
+
+		var groups = UnityTerrainGrouping.Group(terrains);
+
+		Assert.That(groups, Has.Count.EqualTo(3));
+		var row = groups[0];
+		Assert.Multiple(() =>
+		{
+			Assert.That(row.Name, Is.EqualTo("Terrain"));
+			Assert.That(row.Tiles.Select(tile => tile.Coordinate), Is.EqualTo(new[]
+			{
+				new TerrainTileCoordinate(0, 0),
+				new TerrainTileCoordinate(1, 0),
+				new TerrainTileCoordinate(-1, 0)
+			}));
+
+			// Tile (0, 0) is centred on the entity, half a tile in from the Unity terrain's corner.
+			Assert.That(Vector3.Distance(row.EntityPosition, new Vector3(500.0f, 0.0f, 500.0f)), Is.LessThan(0.01f));
+			Assert.That(row.ReencodesHeights, Is.False);
+			Assert.That(groups[1].Name, Is.EqualTo("Loose"));
+			Assert.That(groups[2].Tiles.Single().Coordinate, Is.EqualTo(TerrainTileCoordinate.Origin));
+			Assert.That(groups[2].EntityPosition, Is.EqualTo(new Vector3(0.0f, -20.0f, 0.0f)));
+		});
+	}
+
+	[Test]
+	public void Group_JoinsTerrainsWithSmallerAlphamapsAndResamplesToTheLargest()
+	{
+		var small = CreateTerrain("A", 0.0f, 0.0f, 0.0f);
+		small.AlphamapResolution = 512;
+		var large = CreateTerrain("B", 1000.0f, 0.0f, 0.0f);
+		large.AlphamapResolution = 2048;
+
+		var group = UnityTerrainGrouping.Group([small, large]).Single();
+
+		Assert.That(group.AlphamapResolution, Is.EqualTo(2048));
+	}
+
+	[Test]
+	public void ConvertHeights_ReencodesTerrainsAtDifferentHeightsIntoOneRange()
+	{
+		var low = CreateTerrain("Low", 0.0f, 0.0f, 0.0f, height: 100.0f, resolution: 2);
+		var high = CreateTerrain("High", 1000.0f, 100.0f, 0.0f, height: 100.0f, resolution: 2);
+		var group = UnityTerrainGrouping.Group([low, high]).Single();
+		byte[] top = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+
+		var lowHeights = UnityTerrainGrouping.ConvertHeights(group, low, top);
+		var highHeights = UnityTerrainGrouping.ConvertHeights(group, high, top);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(group.ReencodesHeights, Is.True);
+			Assert.That(group.BaseHeight, Is.Zero);
+			Assert.That(group.HeightScaleMeters, Is.EqualTo(200.0f));
+
+			// The low terrain's top is halfway up the group's range; the high one's is its top.
+			Assert.That(lowHeights[0], Is.EqualTo(32768));
+			Assert.That(highHeights[0], Is.EqualTo(65535));
+		});
+	}
+
+	[Test]
+	public void JoinSharedEdges_MakesEveryTileHoldingASampleAgree()
+	{
+		// Four 2 x 2 tiles meeting at one corner, each flat at its own height.
+		var heights = new Dictionary<TerrainTileCoordinate, ushort[]>
+		{
+			[new TerrainTileCoordinate(0, 0)] = [100, 100, 100, 100],
+			[new TerrainTileCoordinate(1, 0)] = [200, 200, 200, 200],
+			[new TerrainTileCoordinate(0, 1)] = [300, 300, 300, 300],
+			[new TerrainTileCoordinate(1, 1)] = [400, 400, 400, 400]
+		};
+
+		var largest = UnityTerrainGrouping.JoinSharedEdges(heights, 2);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(largest, Is.EqualTo(300));
+
+			// The shared corner is sample 3 of (0, 0), 2 of (1, 0), 1 of (0, 1) and 0 of (1, 1).
+			Assert.That(heights[new TerrainTileCoordinate(0, 0)][3], Is.EqualTo(250));
+			Assert.That(heights[new TerrainTileCoordinate(1, 1)][0], Is.EqualTo(250));
+
+			// The edge between (0, 0) and (1, 0), away from the corner, meets halfway.
+			Assert.That(heights[new TerrainTileCoordinate(0, 0)][1], Is.EqualTo(150));
+			Assert.That(heights[new TerrainTileCoordinate(1, 0)][0], Is.EqualTo(150));
+
+			// A sample only one tile holds is unchanged.
+			Assert.That(heights[new TerrainTileCoordinate(0, 0)][0], Is.EqualTo(100));
+		});
+	}
+
+	[Test]
+	public void TerrainComponent_ChunksDivideATileAndStartOnASample()
+	{
+		var foreground = UnityTerrainGrouping.Group([CreateTerrain("Tile", 0.0f, 0.0f, 0.0f)]).Single();
+		var background = UnityTerrainGrouping.Group([CreateTerrain("Background", 0.0f, 0.0f, 0.0f, size: 10000.0f, resolution: 513)]).Single();
+		var component = new TerrainComponent();
+		component.ApplyDefaultValues(null!, default);
+		var backgroundComponent = component;
+
+		UnityTerrainGrouping.ApplyTo(ref component, foreground);
+		UnityTerrainGrouping.ApplyTo(ref backgroundComponent, background);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(component.WorldSizeMeters, Is.EqualTo(new Vector2(1000.0f, 1000.0f)));
+			Assert.That(component.HeightScaleMeters, Is.EqualTo(600.0f));
+
+			// 1000 m over 1024 spacings: 64 spacings make a 62.5 m chunk, 16 to a tile.
+			Assert.That(component.ChunkSizeMeters, Is.EqualTo(62.5f));
+			Assert.That(component.Lod0ResolutionInQuads, Is.EqualTo(64));
+			Assert.That(component.RayTracingResolutionInQuads, Is.EqualTo(32));
+
+			// 10 km over 512 spacings is 19.5 m apart; a chunk still spans at least 32 of them.
+			Assert.That(backgroundComponent.ChunkSizeMeters, Is.EqualTo(625.0f));
+			Assert.That(backgroundComponent.Lod0ResolutionInQuads, Is.EqualTo(32));
+		});
+	}
+
+	[Test]
+	public void TreeInstance_IsPlacedInItsTileAboveTheGroupsBase()
+	{
+		var tile = CreateTerrain("East", 1000.0f, 0.0f, 0.0f);
+		var group = UnityTerrainGrouping.Group([CreateTerrain("Origin", 0.0f, 0.0f, 0.0f), tile]).Single();
+		var tree = new UnityTreeExport { Position = [0.5f, 0.25f, 0.5f] };
+
+		var instance = UnityTerrainGrouping.CreateTreeInstance(group, group.Tiles[1], tree, 0);
+
+		Assert.That(instance.Position, Is.EqualTo(new Vector3(1000.0f, 150.0f, 0.0f)));
+	}
+
+	private static UnityTerrainExport CreateTerrain(
+		string name,
+		float x,
+		float y,
+		float z,
+		float size = 1000.0f,
+		float height = 600.0f,
+		int resolution = 1025)
+	{
+		return new UnityTerrainExport
+		{
+			Name = name,
+			Position = [x, y, z],
+			Size = [size, height, size],
+			HeightmapResolution = resolution,
+			AlphamapResolution = 512
+		};
 	}
 
 	[Test]

@@ -104,6 +104,16 @@ public sealed class EngineAssetMountProvider : IEngineAssetMountProvider
 		{
 			CopyDirectory(_sourceRoot, Path.Combine(stagingRoot, "Assets"));
 			_assetPipelineService.RebuildProject(stagingRoot);
+
+			// The cache is keyed by its sources alone, so publishing it would leave deferred sources unimported for good.
+			var deferredSources = _assetPipelineService.GetDeferredSources(stagingRoot);
+			if (deferredSources.Count > 0)
+			{
+				throw new InvalidOperationException(
+					$"{deferredSources.Count} built-in asset sources need services this asset pipeline doesn't have, " +
+					$"such as '{deferredSources[0].RelativeSourcePath}': {deferredSources[0].Reason}");
+			}
+
 			var manifest = new AssetMountManifest
 			{
 				Id = MountId,

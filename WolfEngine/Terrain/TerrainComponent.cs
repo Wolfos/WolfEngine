@@ -9,12 +9,24 @@ namespace WolfEngine;
 public struct TerrainComponent : IEntityComponent
 {
 	public AssetRef<TerrainAsset> TerrainAsset;
+	/// <summary>
+	/// The layers of a terrain whose asset sets none. A terrain asset's own <see cref="WolfEngine.TerrainAsset.LayerSet"/>
+	/// wins; see <see cref="ResolveLayerSet"/>.
+	/// </summary>
 	public AssetRef<TerrainLayerSet> LayerSetAsset;
 	/// <summary>The terrain's placed foliage, in this entity's local space. See docs/foliage.md.</summary>
 	public AssetRef<TerrainFoliage> Foliage;
 	[JsonIgnore]
 	public Material? Material;
+	/// <summary>
+	/// The size of the terrain's tile for a terrain asset that sets no <see cref="WolfEngine.TerrainAsset.TileSizeMeters"/>,
+	/// which is every terrain migrated from the one-heightmap format. See <see cref="GetResolvedTileSize"/>.
+	/// </summary>
 	public Vector2 WorldSizeMeters;
+	/// <summary>
+	/// The height scale for a terrain asset that sets no <see cref="WolfEngine.TerrainAsset.HeightScaleMeters"/>. See
+	/// <see cref="GetResolvedHeightScale"/>.
+	/// </summary>
 	public float HeightScaleMeters;
 	public float ChunkSizeMeters;
 	public int LodCount;
@@ -39,6 +51,11 @@ public struct TerrainComponent : IEntityComponent
 	[NotSerialized]
 	[HideFromEditor]
 	internal int CachedHeightfieldFailureVersion;
+	/// <summary>The tile the authoring preview textures below stand in for.</summary>
+	[NotSerialized]
+	[JsonIgnore]
+	[HideFromEditor]
+	public TerrainTileCoordinate AuthoringPreviewTile;
 	[NotSerialized]
 	[JsonIgnore]
 	[HideFromEditor]
@@ -74,6 +91,7 @@ public struct TerrainComponent : IEntityComponent
 		ChunkSizeInQuads = 0;
 		PhysicsCacheValid = false;
 		CachedHeightfieldFailureVersion = -1;
+		AuthoringPreviewTile = TerrainTileCoordinate.Origin;
 		AuthoringPreviewHeightmap = null;
 		AuthoringPreviewLayerIndexMap = null;
 		AuthoringPreviewLayerWeightMap = null;
@@ -81,14 +99,59 @@ public struct TerrainComponent : IEntityComponent
 		AuthoringBrushPreviewLocalTransform = Matrix4x4.Identity;
 	}
 
-	public Vector2 GetResolvedWorldSize()
+	/// <summary>
+	/// The size of one terrain tile along local X and Z: the terrain asset's <see cref="WolfEngine.TerrainAsset.TileSizeMeters"/>
+	/// when it sets one, otherwise <see cref="WorldSizeMeters"/>, otherwise 512 m.
+	/// </summary>
+	public Vector2 GetResolvedTileSize()
 	{
+		if (TerrainAsset.Asset is { HasTileSize: true } asset)
+		{
+			return asset.TileSizeMeters;
+		}
+
 		var width = WorldSizeMeters.X > 1.0f ? WorldSizeMeters.X : 512.0f;
 		var height = WorldSizeMeters.Y > 1.0f ? WorldSizeMeters.Y : 512.0f;
 		return new Vector2(width, height);
 	}
 
-	public float GetResolvedHeightScale() => HeightScaleMeters > 0.01f ? HeightScaleMeters : 64.0f;
+	/// <summary>
+	/// The height a heightmap value of 65535 stands for: the terrain asset's <see cref="WolfEngine.TerrainAsset.HeightScaleMeters"/>
+	/// when it sets one, otherwise <see cref="HeightScaleMeters"/>, otherwise 64 m.
+	/// </summary>
+	public float GetResolvedHeightScale()
+	{
+		if (TerrainAsset.Asset is { HeightScaleMeters: > 0.01f } asset)
+		{
+			return asset.HeightScaleMeters;
+		}
+
+		return HeightScaleMeters > 0.01f ? HeightScaleMeters : 64.0f;
+	}
+
+	/// <summary>The terrain's layers: the terrain asset's <see cref="WolfEngine.TerrainAsset.LayerSet"/> when it sets one, otherwise <see cref="LayerSetAsset"/>.</summary>
+	public AssetRef<TerrainLayerSet> ResolveLayerSet()
+	{
+		if (TerrainAsset.Asset is { LayerSet.IsValid: true } asset)
+		{
+			return asset.LayerSet;
+		}
+
+		return LayerSetAsset;
+	}
+
+	/// <summary>Where the terrain's tiles and samples sit in the entity's local space, or false without a terrain asset.</summary>
+	public bool TryResolveTileLayout(out TerrainTileLayout layout)
+	{
+		if (TerrainAsset.Asset is not { } asset)
+		{
+			layout = default;
+			return false;
+		}
+
+		layout = asset.GetLayout(GetResolvedTileSize());
+		return true;
+	}
 
 	public float GetResolvedChunkSizeMeters()
 	{

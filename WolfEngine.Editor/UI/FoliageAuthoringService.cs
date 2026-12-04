@@ -166,6 +166,7 @@ public sealed class FoliageAuthoringService
 	internal IEditorUndoRedoEntry? FollowHeightmapEdit(
 		EditorScene scene,
 		Entity entity,
+		TerrainTileCoordinate tile,
 		Texture before,
 		Texture after,
 		in TerrainHeightmapDirtyRegion region)
@@ -184,15 +185,21 @@ public sealed class FoliageAuthoringService
 		}
 
 		ref var terrain = ref scene.World.GetComponent<TerrainComponent>(entity);
-		var worldSize = terrain.GetResolvedWorldSize();
+		if (terrain.TryResolveTileLayout(out var layout) == false)
+		{
+			return null;
+		}
+
+		var worldSize = layout.TileSizeMeters;
+		var tileCenter = layout.GetTileCenter(tile);
 		var heightScale = terrain.GetResolvedHeightScale();
 
 		// A heightmap pixel moves the surface up to one pixel past it, so widen the region by one.
 		var pixelSize = new Vector2(
 			worldSize.X / Math.Max(beforeTop.Width - 1, 1),
 			worldSize.Y / Math.Max(beforeTop.Height - 1, 1));
-		var regionMin = new Vector2(region.X - 1, region.Y - 1) * pixelSize - (worldSize * 0.5f);
-		var regionMax = new Vector2(region.X + region.Width, region.Y + region.Height) * pixelSize - (worldSize * 0.5f);
+		var regionMin = new Vector2(region.X - 1, region.Y - 1) * pixelSize - (worldSize * 0.5f) + tileCenter;
+		var regionMax = new Vector2(region.X + region.Width, region.Y + region.Height) * pixelSize - (worldSize * 0.5f) + tileCenter;
 
 		var beforeCells = MoveInstances(
 			foliage,
@@ -200,8 +207,8 @@ public sealed class FoliageAuthoringService
 			regionMax,
 			position =>
 			{
-				var beforeHeight = SampleNormalizedHeight(beforeTop, worldSize, position.X, position.Z);
-				var afterHeight = SampleNormalizedHeight(afterTop, worldSize, position.X, position.Z);
+				var beforeHeight = SampleNormalizedHeight(beforeTop, worldSize, position.X - tileCenter.X, position.Z - tileCenter.Y);
+				var afterHeight = SampleNormalizedHeight(afterTop, worldSize, position.X - tileCenter.X, position.Z - tileCenter.Y);
 
 				return position.Y + ((afterHeight - beforeHeight) * heightScale);
 			});

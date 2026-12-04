@@ -33,7 +33,7 @@ public sealed class TerrainAssetEditor
 
 		DrawResolutionCombo("Heightmap Resolution", terrainAsset.HeightmapWidth, resolution => Resize(asset.Id, terrainAsset, resolution, terrainAsset.LayerMapWidth));
 		DrawResolutionCombo("Splatmap Resolution", terrainAsset.LayerMapWidth, resolution => Resize(asset.Id, terrainAsset, terrainAsset.HeightmapWidth, resolution));
-		ImGui.TextDisabled("Changing a resolution resamples existing terrain data smoothly.");
+		ImGui.TextDisabled($"{terrainAsset.TileCount} {(terrainAsset.TileCount == 1 ? "tile" : "tiles")}. Changing a resolution resamples every tile smoothly.");
 	}
 
 	private static void DrawResolutionCombo(string label, int currentResolution, Action<int> onSelected)
@@ -60,12 +60,12 @@ public sealed class TerrainAssetEditor
 
 	private void Resize(Guid assetId, TerrainAsset terrainAsset, int heightmapResolution, int layerMapResolution)
 	{
-		var before = terrainAsset.CaptureSnapshot(assetId);
+		var before = terrainAsset.CaptureTileSnapshots(assetId);
 		terrainAsset.ResizeMaps(heightmapResolution, layerMapResolution);
-		var after = terrainAsset.CaptureSnapshot(assetId);
-		_terrainAssetPersistenceService.RecordPendingTerrainAssetState([after]);
+		var after = terrainAsset.CaptureTileSnapshots(assetId);
+		_terrainAssetPersistenceService.RecordPendingTerrainTileStates(after);
 		_undoRedoService.BeginCapture("Resize Terrain Textures");
-		_undoRedoService.CommitCapture(new TerrainAssetEditUndoRedoEntry("Resize Terrain Textures", [before], [after]));
+		_undoRedoService.CommitCapture(new TerrainAssetEditUndoRedoEntry("Resize Terrain Textures", before, after));
 		_interactionState.MarkSceneDirty();
 	}
 }

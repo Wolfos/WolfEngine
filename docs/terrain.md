@@ -1,0 +1,138 @@
+# Terrain
+
+A terrain entity has a `TerrainComponent` pointing at a `TerrainAsset`. The asset is a grid of tiles: in the editor
+the user sees one terrain, while on disk each tile is its own set of files, so people working on different tiles never
+edit the same file. One terrain can cover tens of kilometres this way; By Coin and Blade uses 27 tiles of 1 km for its
+foreground and a separate low-resolution terrain, sitting lower, for the background.
+
+## Model
+
+`TerrainAsset` holds what every tile shares, and the tiles:
+
+| Shared setting | Notes |
+| --- | --- |
+| `TileSizeMeters` | Size of one tile along local X and Z. |
+| `HeightScaleMeters` | The height a heightmap value of 65535 stands for. |
+| `LayerSet` | The `TerrainLayerSet` the layer maps index. |
+| `HeightmapWidth`, `HeightmapHeight` | Height samples per tile, edge samples included, such as 1025. |
+| `LayerMapWidth`, `LayerMapHeight` | Layer-map texels per tile, such as 2048. |
+
+Every tile has the same resolutions. A `TerrainTile` holds a heightmap (`R16Unorm`, top mip only) and two layer maps:
+four layer indices per texel (`Rgba8Uint`, stored as index plus one, so zero means "chosen by slope") and their
+weights (`Rgba8Unorm`, summing to 255).
+
+A tile is addressed by its terrain and its `TerrainTileCoordinate`. It has no asset id, meta file or asset-browser
+entry, so it cannot be orphaned.
+
+### Settings a migrated terrain leaves unset
+
+Terrains saved before tiles existed load as one tile at (0, 0) and leave `TileSizeMeters`, `HeightScaleMeters` and
+`LayerSet` unset. The component's `WorldSizeMeters`, `HeightScaleMeters` and `LayerSetAsset` then supply them, as they
+always did, and the terrain renders, collides and samples exactly as before. A setting stored in the asset wins over
+the component's: use `TerrainComponent.GetResolvedTileSize`, `GetResolvedHeightScale`, `ResolveLayerSet` and
+`TryResolveTileLayout` rather than reading either side directly. Component-only settings stay on the component: chunk
+size, levels of detail and ray-tracing resolution.
+
+## The grid
+
+Tile (0, 0) is centred on the entity's origin, and tile (x, y) covers local X from `(x - 0.5) * size` to
+`(x + 0.5) * size`, and local Z likewise with y. So a single-tile terrain is centred on its entity, as terrains always
+were. Coordinates may be negative, and the grid need not be contiguous: a missing neighbour is an open edge, with
+skirts like the outer edge of a single terrain.
+
+`TerrainTileLayout` holds this mapping: the tile at a local position, a tile's corner, sample positions, and the
+global numbering of samples described next.
+
+### Edges
+
+Heights are vertex-centred, and neighbouring tiles both store the samples of the edge they share, as Unity does
+(1025 samples over 1000 m). That keeps each tile self-contained for loading and physics. The *virtual heightfield*
+numbers samples across the grid: global sample `(gx, gy)` is sample `(gx - x * (W - 1), gy - y * (H - 1))` of tile
+(x, y), and a sample on an edge belongs to two tiles, on a corner to four.
+
+Edits work on the virtual heightfield. `TerrainAsset.WriteHeightRegion` writes every tile a sample belongs to, so a
+shared edge cannot drift apart; `ReadHeightRegion` reads across tiles. Layer maps are texel-centred and not duplicated;
+`WriteLayerRegion` writes the virtual layer map, where texel `(qx, qy)` belongs to tile `(floor(qx / L), floor(qy / L))`.
+
+## Files
+
+```
+Forest.terrain                 the header: shared settings and the tile list (JSON)
+Forest.tiles/x3_y-2.terraintile  one tile's heights and layer maps (binary, top mips)
+Forest.tiles/x3_y-2.foliage      one tile's placed foliage and detail paint (planned, see foliage.md)
+```
+
+The header lists tiles by file name, one per line, so adding a tile is a one-line diff. Heights and foliage are
+separate files so a sculptor and a foliage painter can work on the same tile at once.
+
+A `.terraintile` file is `WETT`, version 1, the tile coordinate, the heightmap's size and R16 samples, then the layer
+maps' size and their index and weight bytes. Lower layer mips are generated when a tile loads.
+
+`TerrainAssetSerializer` reads and writes both, and reads the one-heightmap format (`WETR`, version 1) as a single
+tile. The editor writes only the tiles an edit touched, then the header; saving a migrated terrain converts its file
+into a header and a tile file. The import hashes the header together with each tile file's name, size and write time,
+so editing only a tile still reimports the terrain.
+
+### Cooked format
+
+A game build cooks one file per terrain (`TerrainCookedSerializer`): the shared settings, a table of each tile's byte
+range, then per tile its height levels and its layer maps' full mip chains. Mips are generated at cook time; source
+files stay top-mip-only. Height levels are vertex-centred (each keeps every other sample, so 1025, 513, 257 and so on),
+so a shared edge stays identical at every level. Each tile's block can be read on its own, which is what streaming
+needs.
+
+## Rendering
+
+The terrain is drawn as chunks. Each tile has its own chunk grid, restarting at its corner, so no chunk straddles a
+tile edge, but chunk coordinates are global: chunk (cx, cy) of tile (x, y) is `(x * n + cx, y * n + cy)` with n chunks
+per tile side. `EnforceNeighborLodDelta` therefore stitches across tile edges exactly as within a tile. A tile size that
+is not a multiple of the chunk size gives a narrower last chunk per tile.
+
+Shaders reach tiles only through the terrain's **indirection table**. Each terrain's `GpuTerrainMaterialData` names the
+table's start, the grid's bounding rectangle and the tile size; the table has one row per cell of that rectangle, with
+the bindless handles of the tile's heightmap and layer maps, the mip the textures hold (`residentMip`) and whether the
+tile exists. The rows live in the terrain layer table after the terrain's layers, written by
+`GpuTerrainLayerUpdateData.ForTile`, so passes that already bind the layer table need no new buffer (a Metal slot
+each). Streaming will change what the table points at, not the shaders.
+
+`Shaders/Terrain/terrain_height_sampling.slang` holds the shared sampling: a chunk loads its tile's and its eight
+neighbours' heightmaps (`TerrainHeightNeighborhood`), and bicubic taps and the normals' central differences read
+across edges. A sample on a shared edge is read from whichever tile stores it, so chunks on both sides of an edge
+displace their edge vertices identically. Without a neighbour the edge clamps, as a single heightmap did.
+`SampleTerrainLayerBlendTiled` in `terrain_layer_blend.slang` blends layer texels across edges the same way. The
+g-buffer, shadow, ray-hit and detail-foliage shaders all use these, and the ray-tracing BLAS vertices are written from
+the same neighbourhood, passed in the dispatch's constants.
+
+`TerrainRuntimeData` hands the renderer a `TerrainDrawTileSet` per frame: every tile's textures, the authoring preview
+substituted for the tile a stroke previews. The set is reused until a texture changes, so the GPU draw database sees a
+change by reference.
+
+## Physics and queries
+
+Each tile is one Jolt heightfield. A terrain of one tile is that heightfield's body; more tiles are combined in a
+static compound, so the terrain stays one body. `TerrainRuntimeData.TrySampleSurface`, `TrySampleHeight`,
+`TrySampleNormal` and `TryRaycast` work across tiles: a point on an edge resolves to either tile, which store the same
+samples, and CPU normals at an edge sample the neighbour.
+
+## Memory
+
+GPU memory per tile is its heightmap and its two layer maps (plus mips), so it grows with resident tiles, not the grid:
+a 2048² layer map pair is 32 MB per tile before mips. Today every tile of a terrain is resident; tile streaming
+(MVP+) will follow distance and mip level through the indirection table, separately from scene-cell streaming.
+
+## API for tools
+
+| Need | API |
+| --- | --- |
+| Enumerate tiles | `TerrainAsset.Tiles`, `TileCount`, `TryGetTile`, `GetTile`, `ContainsTile`, `TryGetTileBounds` |
+| Add and remove tiles | `AddTile(coordinate)`, `AddTile(coordinate, heightmap, layerIndexMap, layerWeightMap)`, `RemoveTile` |
+| Read and write one tile | `TerrainTile.ReadHeight`, `ReadHeights`, `WriteHeights`, `ReadLayers`, `WriteLayers`, `ApplyMaps` |
+| Edit across tiles | `TerrainAsset.ReadHeightRegion`, `WriteHeightRegion`, `WriteLayerRegion` |
+| Map local space to tiles | `TerrainTileLayout` from `TerrainComponent.TryResolveTileLayout` or `TerrainAsset.GetLayout` |
+| Undo per tile | `TerrainTile.CaptureSnapshot`, `TerrainAsset.CaptureTileSnapshot`, `ApplyTileSnapshots`, `TerrainTileSnapshot.Absent` |
+| Save edited tiles | `ITerrainAssetPersistenceService.RecordPendingTerrainTileStates`, `ApplyTerrainTileStates` |
+| Files | `TerrainAssetSerializer.Write`, `WriteHeader`, `WriteTile`, `Read`, `ReadHeader`, `GetTilePath` |
+| Runtime | `TerrainRuntimeData.Tiles`, `TileLayout`, `MarkHeightmapEdited(tile, region)` |
+
+The editor's sculpt and paint brushes still edit one tile, the origin tile or else the first; brushes across tile
+edges, the tile tool and per-tile foliage come next.

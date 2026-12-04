@@ -9,7 +9,14 @@ public enum AnimationParameterType
 {
 	Float,
 	Bool,
-	Integer
+	Integer,
+
+	/// <summary>
+	/// A one-shot request. Gameplay sets it with <see cref="AnimationGraphInstance.SetTrigger"/>; it stays set until a
+	/// state machine transition whose conditions test it fires, which clears it. Triggers always start unset and can
+	/// only be tested by transition conditions.
+	/// </summary>
+	Trigger
 }
 
 public enum AnimationNodeKind
@@ -23,6 +30,23 @@ public enum AnimationNodeKind
 	MaskedBlend,
 	CurveRemap,
 	Output
+}
+
+/// <summary>How a <see cref="AnimationNodeKind.Locomotion1D"/> node advances the normalized phase its clips share.</summary>
+public enum AnimationSyncRate
+{
+	/// <summary>
+	/// Locomotion. Thresholds are movement speeds, and each clip plays at parameter / threshold of its own rate, so
+	/// steps keep pace with the measured speed. Thresholds must be nonnegative and every clip must loop.
+	/// </summary>
+	MatchSpeed,
+
+	/// <summary>
+	/// Unity blend tree timing. The phase advances over the blend-weighted average of the clips' lengths, whatever the
+	/// parameter's value. Thresholds are plain blend positions and may be negative. Clips need not loop; one that does
+	/// not holds its last pose.
+	/// </summary>
+	BlendedLength
 }
 
 public enum AnimationComparison
@@ -75,6 +99,10 @@ public sealed class AnimationNode
 	public string SequenceParameter { get; set; } = "";
 	public AssetRef<BoneMask> Mask { get; set; }
 	public List<float> Thresholds { get; set; } = [];
+
+	/// <summary>How a <see cref="AnimationNodeKind.Locomotion1D"/> node advances its clips' shared phase.</summary>
+	public AnimationSyncRate SyncRate { get; set; }
+
 	public List<AnimationTransition> Transitions { get; set; } = [];
 	public string Curve { get; set; } = "";
 	public float CurveScale { get; set; } = 1;
@@ -180,9 +208,31 @@ public sealed class BoneMask : IDataAsset
 	public AssetRef<Skeleton> Skeleton { get; set; }
 	public List<BoneMaskEntry> Bones { get; set; } = [];
 
+	/// <summary>A weight per bone of <paramref name="skeleton"/>, naming bones by name.</summary>
+	/// <exception cref="InvalidOperationException">A weight is out of range, or a bone is absent from the skeleton.</exception>
 	public float[] Compile(Skeleton skeleton)
 	{
+		return Compile(skeleton, null);
+	}
+
+	/// <summary>
+	/// A weight per bone of <paramref name="skeleton"/> for a mask authored for <paramref name="authoredFor"/>. When
+	/// that is another skeleton, each bone maps through its humanoid role, or by name for a bone without one (see
+	/// <see cref="HumanoidRig.MapBone"/>), and children are included along <paramref name="skeleton"/>'s hierarchy.
+	/// Bones with no counterpart are left out.
+	/// </summary>
+	/// <param name="authoredFor">The skeleton the mask names bones of; null or <paramref name="skeleton"/> itself to match by name.</param>
+	/// <exception cref="InvalidOperationException">
+	/// A weight is out of range, a bone is absent from the skeleton it is matched by name on, or no bone of another
+	/// skeleton's mask has a counterpart.
+	/// </exception>
+	public float[] Compile(Skeleton skeleton, Skeleton? authoredFor)
+	{
+		ArgumentNullException.ThrowIfNull(skeleton);
+
+		var mapped = authoredFor is not null && ReferenceEquals(authoredFor, skeleton) == false;
 		var weights = new float[skeleton.BoneCount];
+		var matched = 0;
 		foreach (var entry in Bones)
 		{
 			if (float.IsFinite(entry.Weight) == false || entry.Weight < 0 || entry.Weight > 1)
@@ -190,11 +240,21 @@ public sealed class BoneMask : IDataAsset
 				throw new InvalidOperationException($"Invalid weight for '{entry.Bone}'.");
 			}
 
-			if (skeleton.TryGetBoneIndex(entry.Bone, out var index) == false)
+			int index;
+			if (mapped)
+			{
+				index = MapBone(entry.Bone, authoredFor!, skeleton);
+				if (index < 0)
+				{
+					continue;
+				}
+			}
+			else if (skeleton.TryGetBoneIndex(entry.Bone, out index) == false)
 			{
 				throw new InvalidOperationException($"Mask bone '{entry.Bone}' is absent from '{skeleton.Name}'.");
 			}
 
+			matched++;
 			weights[index] = entry.Weight;
 			if (entry.IncludeChildren == false)
 			{
@@ -214,7 +274,24 @@ public sealed class BoneMask : IDataAsset
 			}
 		}
 
+		if (mapped && Bones.Count > 0 && matched == 0)
+		{
+			throw new InvalidOperationException(
+				$"No bone of a mask for '{authoredFor!.Name}' has a counterpart on '{skeleton.Name}'.");
+		}
+
 		return weights;
+	}
+
+	private static int MapBone(string bone, Skeleton authoredFor, Skeleton skeleton)
+	{
+		if (authoredFor.TryGetBoneIndex(bone, out var authoredIndex))
+		{
+			return HumanoidRig.MapBone(authoredFor, authoredIndex, skeleton);
+		}
+
+		// A bone the authored skeleton no longer has can still match by name.
+		return skeleton.TryGetBoneIndex(bone, out var namedIndex) ? namedIndex : -1;
 	}
 }
 

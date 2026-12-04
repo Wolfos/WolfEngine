@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Text.Json.Serialization;
 using WolfEngine.AssetPipeline;
 using WolfEngine.ECS;
+using WolfEngine.Mathematics;
 using WolfEngine.Rendering;
 
 namespace WolfEngine.Animation;
@@ -47,6 +48,17 @@ public struct SkinnedMeshRenderer : IEntityComponent, IJsonOnDeserialized
 	[JsonIgnore] private Matrix4x4? _capturedBindToRig;
 	[JsonIgnore] private bool _paletteInitialized;
 	[JsonIgnore] private Matrix4x4[]? _sourcePalette;
+	[JsonIgnore] private SkinBoneBounds? _boneBounds;
+	[JsonIgnore] private Mesh? _boneBoundsMesh;
+	[JsonIgnore] private BoundingSphere _poseBounds;
+	[JsonIgnore] private bool _hasPoseBounds;
+	[JsonIgnore] private uint _poseBoundsGeneration;
+
+	/// <summary>
+	/// Headroom on bounds fitted to a pose, so an animation refits them, and uploads them, only once its pose leaves
+	/// them.
+	/// </summary>
+	internal const float PoseBoundsMargin = 1.25f;
 
 	/// <summary>
 	/// Converts the animator's rig-space skinning palette into this mesh's own coordinates.
@@ -106,6 +118,65 @@ public struct SkinnedMeshRenderer : IEntityComponent, IJsonOnDeserialized
 		LocalPoseGeneration++;
 	}
 
+	/// <summary>
+	/// Fits culling bounds, in this entity's own space, to the pose <see cref="PrepareSkinningPalette"/> last converted,
+	/// from each bone's bind-space box (<see cref="SkinBoneBounds"/>). They are measured in the space the skin is drawn
+	/// in, so they hold whatever the units of the mesh and its rig and whatever <see cref="MeshBindToRig"/> is, where the
+	/// bind pose's own bounds would cull a character whose mesh is not in its rig's units. They keep
+	/// <see cref="PoseBoundsMargin"/> of headroom, and are refitted only when the pose leaves them or would fit in half
+	/// of them.
+	/// </summary>
+	/// <param name="mesh">The bind-pose mesh the palette deforms.</param>
+	/// <returns>False when the pose cannot be bounded, as for a mesh without weighted vertices.</returns>
+	internal bool UpdatePoseBounds(Mesh mesh)
+	{
+		ArgumentNullException.ThrowIfNull(mesh);
+
+		if (_hasPoseBounds && _poseBoundsGeneration == LocalPoseGeneration && ReferenceEquals(_boneBoundsMesh, mesh))
+		{
+			return true;
+		}
+
+		if (ReferenceEquals(_boneBoundsMesh, mesh) == false)
+		{
+			_boneBounds = SkinBoneBounds.Get(mesh);
+			_boneBoundsMesh = mesh;
+			_hasPoseBounds = false;
+		}
+
+		if (_boneBounds!.TryGetPoseBounds(LocalSkinningMatrices, out var min, out var max) == false)
+		{
+			_hasPoseBounds = false;
+			return false;
+		}
+
+		var center = (min + max) * 0.5f;
+		var radius = MathF.Max(Vector3.Distance(min, max) * 0.5f, 1e-4f);
+		_poseBoundsGeneration = LocalPoseGeneration;
+		if (_hasPoseBounds)
+		{
+			var inside = Vector3.Distance(center, _poseBounds.Center) + radius <= _poseBounds.Radius;
+			var shrunk = radius * PoseBoundsMargin * 2.0f < _poseBounds.Radius;
+			if (inside && shrunk == false)
+			{
+				return true;
+			}
+		}
+
+		_poseBounds = new BoundingSphere(center, radius * PoseBoundsMargin);
+		_hasPoseBounds = true;
+
+		return true;
+	}
+
+	/// <summary>The bounds <see cref="UpdatePoseBounds"/> last fitted, in this entity's own space.</summary>
+	internal bool TryGetPoseBounds(out BoundingSphere bounds)
+	{
+		bounds = _poseBounds;
+
+		return _hasPoseBounds;
+	}
+
 	private void ResetSkinningPalette()
 	{
 		LocalSkinningMatrices = [];
@@ -114,11 +185,16 @@ public struct SkinnedMeshRenderer : IEntityComponent, IJsonOnDeserialized
 		_sourcePalette = null;
 		_paletteInitialized = false;
 		LocalPoseGeneration = 0;
+		_boneBounds = null;
+		_boneBoundsMesh = null;
+		_hasPoseBounds = false;
+		_poseBoundsGeneration = 0;
 	}
 
 	/// <summary>
-	/// Multiplier on the bind-pose bounds used for culling. A deformed pose reaches outside the
-	/// bind pose, and exact bounds are not known until skinning has already run on the GPU.
+	/// Multiplier on the bind-pose bounds used for culling until a pose has been fitted (see
+	/// <see cref="UpdatePoseBounds"/>), and on the last fitted pose's bounds when deciding whether an offscreen
+	/// character needs animating.
 	/// </summary>
 	public float BoundsExpansion;
 

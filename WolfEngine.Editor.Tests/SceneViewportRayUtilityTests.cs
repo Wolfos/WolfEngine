@@ -244,7 +244,7 @@ public sealed class SceneViewportRayUtilityTests
 			new TextureMipData(topMip.Width, topMip.Height, weightData));
 		var layerIndexMap = new Texture($"{heightTexture.Name}_layers", topMip.Width, topMip.Height, false, TextureFormat.Rgba8Uint, layerMips.Indices);
 		var layerWeightMap = new Texture($"{heightTexture.Name}_weights", topMip.Width, topMip.Height, false, TextureFormat.Rgba8Unorm, layerMips.Weights);
-		return new TerrainAsset(heightTexture.Name, heightmap, layerIndexMap, layerWeightMap);
+		return TerrainAsset.CreateSingleTile(heightTexture.Name, heightmap, layerIndexMap, layerWeightMap);
 	}
 
 	private sealed class TestAssetRegistry : IAssetInstanceRegistry, IDisposable

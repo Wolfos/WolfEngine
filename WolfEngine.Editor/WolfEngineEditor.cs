@@ -195,7 +195,9 @@ public class WolfEngineEditor
         // Authoring renders skeletons at rest without advancing or compiling animation graphs.
         // Keep this before TransformSystem so newly added bind-pose sockets propagate immediately.
         _worldManager.AddSystem(new BindPoseAnimationSystem(), SystemExecutionGroup.Shared);
-        _worldManager.AddSystem(new AnimationSystem(WorldTag.Game), SystemExecutionGroup.Gameplay);
+		_worldManager.AddSystem(
+			new AnimationSystem(WorldTag.Game, _serviceProvider.GetRequiredService<ILogService>()),
+			SystemExecutionGroup.Gameplay);
 		_worldManager.AddSystem<TransformSystem>();
 		// After transforms, so attached effects follow this frame's poses; gameplay group, so they pause with Play.
 		_worldManager.AddSystem(

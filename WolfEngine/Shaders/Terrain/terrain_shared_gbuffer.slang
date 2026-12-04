@@ -89,6 +89,7 @@ float2 GetTerrainUv(float2 baseUv, GpuInstanceData instanceData)
     return instanceData.terrainHeightmapUvScaleOffset.zw + baseUv * instanceData.terrainHeightmapUvScaleOffset.xy;
 }
 
+// The size of the chunk's tile, from the chunk's extent and its share of the tile's uv.
 float2 GetTerrainWorldSize(GpuInstanceData instanceData)
 {
     float sizeX = abs(instanceData.terrainHeightmapUvScaleOffset.x) > 1e-5f
@@ -98,36 +99,6 @@ float2 GetTerrainWorldSize(GpuInstanceData instanceData)
         ? instanceData.terrainChunkOriginSize.w / instanceData.terrainHeightmapUvScaleOffset.y
         : instanceData.terrainChunkOriginSize.w;
     return float2(max(sizeX, 0.001f), max(sizeZ, 0.001f));
-}
-
-float SampleTerrainHeight(float2 uv, GpuTerrainMaterialData terrainData)
-{
-    Texture2D<float4> heightmap = GetTexture(terrainData.heightmapHandle);
-    uint width = 1;
-    uint height = 1;
-    heightmap.GetDimensions(width, height);
-    return SampleTerrainHeightBicubic(heightmap, width, height, uv, terrainData.heightScale);
-}
-
-float3 ComputeTerrainLocalNormal(float2 uv, GpuInstanceData instanceData, GpuTerrainMaterialData terrainData)
-{
-    Texture2D<float4> heightmap = GetTexture(terrainData.heightmapHandle);
-    uint width = 1;
-    uint height = 1;
-    heightmap.GetDimensions(width, height);
-    float2 texel = float2(
-        width > 1 ? 1.0f / (width - 1) : 0.0f,
-        height > 1 ? 1.0f / (height - 1) : 0.0f);
-    float left = SampleTerrainHeight(uv - float2(texel.x, 0.0f), terrainData);
-    float right = SampleTerrainHeight(uv + float2(texel.x, 0.0f), terrainData);
-    float down = SampleTerrainHeight(uv - float2(0.0f, texel.y), terrainData);
-    float up = SampleTerrainHeight(uv + float2(0.0f, texel.y), terrainData);
-    float2 terrainWorldSize = GetTerrainWorldSize(instanceData);
-    float spacingX = terrainWorldSize.x / max(width - 1, 1);
-    float spacingZ = terrainWorldSize.y / max(height - 1, 1);
-    float3 tangentX = float3(max(spacingX * 2.0f, 0.001f), right - left, 0.0f);
-    float3 tangentZ = float3(0.0f, up - down, max(spacingZ * 2.0f, 0.001f));
-    return normalize(cross(tangentZ, tangentX));
 }
 
 VSOutput vertexShader(VSInput input)
@@ -159,11 +130,13 @@ VSOutput vertexShader(VSInput input)
     uint materialIndex = ResolveMaterialIndex(instanceData.materialHandle);
     GpuTerrainMaterialData terrainData = g_TerrainMaterialTable[materialIndex];
     float2 terrainUv = GetTerrainUv(input.uv, instanceData);
+    int2 homeTile = GetTerrainChunkTile(terrainData, instanceData.terrainChunkOriginSize);
+    TerrainHeightNeighborhood heights = LoadTerrainHeightNeighborhood(g_TerrainLayerTable, terrainData, homeTile);
     float3 localPosition;
     localPosition.x = instanceData.terrainChunkOriginSize.x + input.position.x * instanceData.terrainChunkOriginSize.z;
-    localPosition.y = SampleTerrainHeight(terrainUv, terrainData) + input.position.y;
+    localPosition.y = SampleTerrainHeightTiled(heights, terrainUv) + input.position.y;
     localPosition.z = instanceData.terrainChunkOriginSize.y + input.position.z * instanceData.terrainChunkOriginSize.w;
-    float3 localNormal = ComputeTerrainLocalNormal(terrainUv, instanceData, terrainData);
+    float3 localNormal = ComputeTerrainNormalTiled(heights, terrainUv, GetTerrainWorldSize(instanceData));
     float3 localTangent = float3(1.0f, 0.0f, 0.0f);
     float4 absoluteWorldPosition = mul(float4(localPosition, 1.0f), instanceData.world);
     float4 worldPosition = absoluteWorldPosition;
@@ -323,13 +296,12 @@ PSOutput fragmentShader(VSOutput input)
     uint materialIndex = ResolveMaterialIndex(instanceData.materialHandle);
     GpuTerrainMaterialData terrainData = g_TerrainMaterialTable[materialIndex];
 
-    TerrainLayerBlend blend = SampleTerrainLayerBlend(
-        GetTexture(terrainData.layerIndexMapHandle),
-        GetTexture(terrainData.layerWeightMapHandle),
+    TerrainLayerBlend blend = SampleTerrainLayerBlendTiled(
         g_TerrainLayerTable,
+        terrainData,
+        GetTerrainChunkTile(terrainData, instanceData.terrainChunkOriginSize),
         input.uv,
-        input.normal,
-        terrainData);
+        input.normal);
     blend.weights = MaskInactiveTerrainLayers(blend.weights, terrainData.layerCount);
     LayerSample layerSamples[4];
     [unroll]

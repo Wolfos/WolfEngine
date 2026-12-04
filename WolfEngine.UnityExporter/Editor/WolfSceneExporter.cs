@@ -10,10 +10,22 @@ using UnityEngine.SceneManagement;
 namespace WolfEngine.UnityExporter
 {
 	/// <summary>
-	/// Exports the open scene's terrains, terrain trees, prefab placements, loose mesh objects, lights and cameras to a
-	/// folder the WolfEngine editor imports. Everything stays in Unity's own space (left-handed, Y up, metres) and is
-	/// referenced by Unity asset path and GUID; the importer converts the space and maps assets in one place.
+	/// Exports the open scene's terrains, terrain trees, prefab placements, loose objects, lights and cameras to a folder
+	/// the WolfEngine editor imports. Everything stays in Unity's own space (left-handed, Y up, metres) and is referenced
+	/// by Unity asset path and GUID; the importer converts the space and maps assets in one place.
 	/// </summary>
+	/// <remarks>
+	/// The whole hierarchy is written, inactive objects included, with each object once:
+	/// <list type="bullet">
+	/// <item><c>prefabInstances[]</c>: every prefab instance, with <c>nodes[]</c>, the instance's own objects with the values
+	/// it resolves to (the prefab's, with the instance's overrides applied) and which of them it overrides;</item>
+	/// <item><c>sceneObjects[]</c>: every other GameObject, including those added under a prefab instance;</item>
+	/// <item><c>prefabs[]</c>: the prefabs those instances place, once each.</item>
+	/// </list>
+	/// Each scene node has an <c>id</c>, <c>s</c> and a number, and names its parent by id, so a component's reference
+	/// to another object (written by <see cref="SerializedFieldWriter"/> as <c>{sceneObject: id}</c>) can be resolved.
+	/// See <see cref="NodeComponentWriter"/> for the components on each node.
+	/// </remarks>
 	/// <remarks>
 	/// Folder contents: <c>scene.json</c>, and per terrain <c>terrain_N_heights.r16</c> (heightmap resolution squared
 	/// little-endian 16-bit heights, row-major with rows along Unity Z) and <c>terrain_N_alphamaps.u8</c> (one plane per
@@ -24,7 +36,7 @@ namespace WolfEngine.UnityExporter
 	/// </remarks>
 	public static class WolfSceneExporter
 	{
-		public const int FormatVersion = 1;
+		public const int FormatVersion = 2;
 
 		private const string SceneArgument = "-wolfScene";
 		private const string OutputArgument = "-wolfOutput";
@@ -73,8 +85,11 @@ namespace WolfEngine.UnityExporter
 			var collector = new SceneCollector();
 			foreach (var root in scene.GetRootGameObjects())
 			{
-				collector.Visit(root);
+				collector.Visit(root, null);
 			}
+
+			var prefabs = new PrefabAssetExporter();
+			prefabs.Warnings.AddRange(collector.Warnings);
 
 			var json = new ExportJsonWriter();
 			json.BeginObject();
@@ -94,10 +109,19 @@ namespace WolfEngine.UnityExporter
 			json.BeginArray("prefabInstances");
 			foreach (var instance in collector.PrefabInstances)
 			{
-				WritePrefabInstance(json, instance);
+				WritePrefabInstance(json, instance, prefabs, collector);
 			}
 
 			json.EndArray();
+
+			json.BeginArray("sceneObjects");
+			foreach (var sceneObject in collector.SceneObjects)
+			{
+				WriteSceneObject(json, sceneObject, prefabs, collector);
+			}
+
+			json.EndArray();
+			WritePhysicsLayers(json);
 
 			json.BeginArray("meshObjects");
 			foreach (var meshObject in collector.MeshObjects)
@@ -132,7 +156,6 @@ namespace WolfEngine.UnityExporter
 			json.EndArray();
 
 			// The prefabs the scene places, as terrain trees or as instances, with their materials and meshes.
-			var prefabs = new PrefabAssetExporter();
 			var prefabPaths = collector.Terrains
 				.SelectMany(terrain => terrain.terrainData.treePrototypes)
 				.Where(prototype => prototype.prefab != null)
@@ -146,11 +169,13 @@ namespace WolfEngine.UnityExporter
 			prefabs.WritePrefabs(json, prefabPaths);
 			prefabs.WriteMaterials(json);
 			prefabs.WriteMeshes(json, outputFolder);
-			json.WriteStrings("warnings", prefabs.Warnings);
+			json.WriteStrings("warnings", prefabs.Warnings.Concat(prefabs.Components.Warnings).ToArray());
 
 			json.BeginObject("skipped");
 			json.Write("inactiveObjects", collector.InactiveObjectCount);
 			json.Write("prefabInstancesWithOverrides", collector.PrefabInstances.Count(instance => instance.OverrideCount > 0));
+			json.Write("reflectionProbes", collector.ReflectionProbeCount);
+			json.Write("missingScripts", prefabs.Components.MissingScriptCount);
 			json.EndObject();
 			json.EndObject();
 			json.Save(Path.Combine(outputFolder, "scene.json"));
@@ -158,10 +183,12 @@ namespace WolfEngine.UnityExporter
 			var treeCount = collector.Terrains.Sum(terrain => terrain.terrainData.treeInstanceCount);
 
 			return $"{collector.Terrains.Count} terrains, {treeCount} trees, {collector.PrefabInstances.Count} prefab instances, " +
-			       $"{prefabs.MeshCount} meshes, {prefabs.MaterialCount} materials, {prefabs.Warnings.Count} warnings, " +
+			       $"{collector.SceneObjects.Count} scene objects, {prefabs.Components.GameComponentCount} game components, " +
+			       $"{prefabs.MeshCount} meshes, {prefabs.MaterialCount} materials, " +
+			       $"{prefabs.Warnings.Count + prefabs.Components.Warnings.Count} warnings, " +
 			       $"{collector.MeshObjects.Count} mesh objects, {collector.WaterSurfaces.Count} water surfaces, " +
 			       $"{collector.Lights.Count} lights, {collector.Cameras.Count} cameras, " +
-			       $"{collector.InactiveObjectCount} inactive objects skipped, written to {outputFolder}";
+			       $"{collector.InactiveObjectCount} inactive objects, written to {outputFolder}";
 		}
 
 		private static void WriteTerrain(ExportJsonWriter json, Terrain terrain, int index, string outputFolder)
@@ -352,11 +379,24 @@ namespace WolfEngine.UnityExporter
 			json.EndObject();
 		}
 
-		private static void WritePrefabInstance(ExportJsonWriter json, PrefabPlacement placement)
+		/// <summary>
+		/// A prefab instance: its prefab, world transform and override summary as before, plus its id and parent, and
+		/// <c>nodes[]</c>, one per object of the instance that its prefab has. Each node names its prefab node by index,
+		/// its parent by index in <c>nodes</c>, carries the instance's local transform, whether the instance overrides that
+		/// transform, and its components with the instance's values.
+		/// </summary>
+		private static void WritePrefabInstance(
+			ExportJsonWriter json,
+			PrefabPlacement placement,
+			PrefabAssetExporter prefabs,
+			SceneCollector collector)
 		{
 			var transform = placement.Root.transform;
 			json.BeginObject();
+			json.Write("id", placement.Id);
+			json.Write("parent", placement.ParentId);
 			json.Write("name", placement.Root.name);
+			json.Write("active", placement.Root.activeSelf);
 			json.Write("prefabPath", placement.PrefabPath);
 			json.Write("prefabGuid", AssetDatabase.AssetPathToGUID(placement.PrefabPath));
 			WriteTransform(json, transform);
@@ -366,6 +406,78 @@ namespace WolfEngine.UnityExporter
 				json.WriteStrings("overrideKinds", placement.OverrideKinds);
 			}
 
+			json.BeginArray("nodes");
+			foreach (var node in placement.Nodes)
+			{
+				var gameObject = node.GameObject;
+				json.BeginObject();
+				json.Write("id", node.Id);
+				json.Write("prefabNode", node.PrefabNode);
+				json.Write("parent", node.Parent);
+				json.Write("name", gameObject.name);
+				json.Write("active", gameObject.activeSelf);
+				WriteLocalTransform(json, gameObject.transform);
+				json.Write("transformOverridden", placement.Overrides.Modified.Contains(gameObject.transform));
+				prefabs.Components.Write(json, gameObject, collector.GetId, placement.Overrides, PrefabAssetExporter.IsRendering);
+				json.EndObject();
+			}
+
+			json.EndArray();
+			json.EndObject();
+		}
+
+		/// <summary>
+		/// A GameObject that is not part of a prefab instance's prefab: loose in the scene, or added under an instance.
+		/// Its parent is a scene object, a prefab instance node or null at the scene root.
+		/// </summary>
+		private static void WriteSceneObject(
+			ExportJsonWriter json,
+			SceneObject sceneObject,
+			PrefabAssetExporter prefabs,
+			SceneCollector collector)
+		{
+			var gameObject = sceneObject.GameObject;
+			json.BeginObject();
+			json.Write("id", sceneObject.Id);
+			json.Write("parent", sceneObject.ParentId);
+			json.Write("name", gameObject.name);
+			json.Write("active", gameObject.activeSelf);
+			WriteLocalTransform(json, gameObject.transform);
+			if (gameObject.TryGetComponent<MeshRenderer>(out var renderer) && SceneCollector.IsWaterSurface(renderer) == false)
+			{
+				prefabs.WriteRenderer(json, gameObject);
+			}
+
+			prefabs.Components.Write(json, gameObject, collector.GetId, null, PrefabAssetExporter.IsRendering);
+			json.EndObject();
+		}
+
+		/// <summary>
+		/// Unity's physics layers: their names, and per layer the mask of layers it collides with, from the layer collision
+		/// matrix.
+		/// </summary>
+		private static void WritePhysicsLayers(ExportJsonWriter json)
+		{
+			var names = new string[32];
+			var masks = new int[32];
+			for (var layer = 0; layer < 32; layer++)
+			{
+				names[layer] = LayerMask.LayerToName(layer);
+				var mask = 0;
+				for (var other = 0; other < 32; other++)
+				{
+					if (Physics.GetIgnoreLayerCollision(layer, other) == false)
+					{
+						mask |= 1 << other;
+					}
+				}
+
+				masks[layer] = mask;
+			}
+
+			json.BeginObject("physics");
+			json.WriteStrings("layerNames", names);
+			json.WriteInts("layerCollisionMasks", masks);
 			json.EndObject();
 		}
 
@@ -504,6 +616,13 @@ namespace WolfEngine.UnityExporter
 			json.Write("scale", transform.lossyScale);
 		}
 
+		private static void WriteLocalTransform(ExportJsonWriter json, Transform transform)
+		{
+			json.Write("position", transform.localPosition);
+			json.Write("rotation", transform.localRotation);
+			json.Write("scale", transform.localScale);
+		}
+
 		private static void WriteAssetReference(ExportJsonWriter json, string name, UnityEngine.Object asset)
 		{
 			var path = asset != null ? AssetDatabase.GetAssetPath(asset) : null;
@@ -524,44 +643,191 @@ namespace WolfEngine.UnityExporter
 		private sealed class PrefabPlacement
 		{
 			public GameObject Root;
+			public string Id;
+			public string ParentId;
 			public string PrefabPath;
 			public int OverrideCount;
 			public List<string> OverrideKinds = new List<string>();
+			public readonly List<InstanceNode> Nodes = new List<InstanceNode>();
+			public readonly InstanceOverrides Overrides = new InstanceOverrides();
+		}
+
+		/// <summary>An object of a prefab instance that its prefab has, as node <see cref="PrefabNode"/> of the prefab.</summary>
+		private sealed class InstanceNode
+		{
+			public GameObject GameObject;
+			public string Id;
+			public int PrefabNode;
+
+			/// <summary>Index of the parent in the instance's nodes; -1 for the instance root.</summary>
+			public int Parent;
+		}
+
+		private sealed class SceneObject
+		{
+			public GameObject GameObject;
+			public string Id;
+			public string ParentId;
 		}
 
 		/// <summary>
-		/// Walks the hierarchy. An outermost prefab instance is exported as a placement and not walked further, since its
-		/// contents come from the prefab; overrides to it other than its root transform are counted and named so the
-		/// import can report what a placement alone loses.
+		/// Walks the hierarchy, inactive objects included, and gives every object an id. A prefab instance root becomes a
+		/// placement whose objects from its prefab become its nodes; anything else, including objects added under an
+		/// instance, becomes a scene object. Terrains, water, directional lights and cameras are collected from active
+		/// loose objects and instance roots, as before.
 		/// </summary>
 		private sealed class SceneCollector
 		{
 			public readonly List<Terrain> Terrains = new List<Terrain>();
 			public readonly List<PrefabPlacement> PrefabInstances = new List<PrefabPlacement>();
+			public readonly List<SceneObject> SceneObjects = new List<SceneObject>();
 			public readonly List<MeshRenderer> MeshObjects = new List<MeshRenderer>();
 			public readonly List<MeshRenderer> WaterSurfaces = new List<MeshRenderer>();
 			public readonly List<Light> Lights = new List<Light>();
 			public readonly List<Camera> Cameras = new List<Camera>();
+			public readonly List<string> Warnings = new List<string>();
 			public int InactiveObjectCount;
+			public int ReflectionProbeCount;
 
-			public void Visit(GameObject gameObject)
+			private readonly Dictionary<GameObject, string> _ids = new Dictionary<GameObject, string>();
+			private readonly Dictionary<string, Dictionary<Transform, int>> _prefabNodeIndices = new Dictionary<string, Dictionary<Transform, int>>();
+
+			/// <summary>The id of an exported scene object, or null for one outside the scene.</summary>
+			public string GetId(GameObject gameObject)
 			{
-				if (gameObject.activeInHierarchy == false)
+				return _ids.TryGetValue(gameObject, out var id) ? id : null;
+			}
+
+			public void Visit(GameObject gameObject, string parentId)
+			{
+				if (gameObject.activeSelf == false)
 				{
 					InactiveObjectCount++;
-					return;
 				}
 
-				CollectComponents(gameObject);
-				if (PrefabUtility.IsOutermostPrefabInstanceRoot(gameObject))
+				if (gameObject.activeInHierarchy)
 				{
-					PrefabInstances.Add(CreatePlacement(gameObject));
+					CollectComponents(gameObject);
+				}
+
+				CountReflectionProbes(gameObject);
+				var prefabPath = PrefabUtility.IsAnyPrefabInstanceRoot(gameObject)
+					? PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(gameObject)
+					: null;
+				if (string.IsNullOrEmpty(prefabPath) == false && TryGetPrefabNodeIndices(prefabPath, out var indices))
+				{
+					var placement = CreatePlacement(gameObject, prefabPath);
+					placement.Id = Assign(gameObject);
+					placement.ParentId = parentId;
+					PrefabInstances.Add(placement);
+					VisitInstance(placement, gameObject.transform, -1, indices);
 					return;
 				}
 
+				if (PrefabUtility.IsPrefabAssetMissing(gameObject))
+				{
+					Warnings.Add($"'{NodeComponentWriter.GetPath(gameObject)}' is an instance of a missing prefab; it is exported as a loose object.");
+				}
+
+				var id = Assign(gameObject);
+				SceneObjects.Add(new SceneObject
+				{
+					GameObject = gameObject,
+					Id = id,
+					ParentId = parentId
+				});
 				foreach (Transform child in gameObject.transform)
 				{
-					Visit(child.gameObject);
+					Visit(child.gameObject, id);
+				}
+			}
+
+			/// <summary>
+			/// Adds the instance's objects that come from its prefab as nodes. Anything else below it was added to the
+			/// instance, and is visited as an object of its own under the node it hangs from.
+			/// </summary>
+			private void VisitInstance(PrefabPlacement placement, Transform transform, int parent, Dictionary<Transform, int> indices)
+			{
+				var gameObject = transform.gameObject;
+				var source = PrefabUtility.GetCorrespondingObjectFromSource(transform);
+				var isAdded = parent >= 0 && PrefabUtility.IsAddedGameObjectOverride(gameObject);
+				if (parent >= 0 && (isAdded || source == null || indices.TryGetValue(source, out _) == false))
+				{
+					Visit(gameObject, placement.Nodes[parent].Id);
+					return;
+				}
+
+				if (parent >= 0)
+				{
+					if (gameObject.activeSelf == false)
+					{
+						InactiveObjectCount++;
+					}
+
+					CountReflectionProbes(gameObject);
+				}
+
+				var node = new InstanceNode
+				{
+					GameObject = gameObject,
+					Id = parent >= 0 ? Assign(gameObject) : placement.Id,
+					PrefabNode = source != null && indices.TryGetValue(source, out var index) ? index : 0,
+					Parent = parent
+				};
+				var nodeIndex = placement.Nodes.Count;
+				placement.Nodes.Add(node);
+				foreach (Transform child in transform)
+				{
+					VisitInstance(placement, child, nodeIndex, indices);
+				}
+			}
+
+			private string Assign(GameObject gameObject)
+			{
+				var id = "s" + _ids.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+				_ids.Add(gameObject, id);
+
+				return id;
+			}
+
+			/// <summary>The prefab's transforms by node index, in the order the prefab export writes its nodes.</summary>
+			private bool TryGetPrefabNodeIndices(string prefabPath, out Dictionary<Transform, int> indices)
+			{
+				if (_prefabNodeIndices.TryGetValue(prefabPath, out indices))
+				{
+					return indices != null;
+				}
+
+				var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+				if (prefab == null)
+				{
+					Warnings.Add($"Prefab '{prefabPath}' could not be loaded; its instances are exported as loose objects.");
+					_prefabNodeIndices.Add(prefabPath, null);
+					return false;
+				}
+
+				var transforms = new List<Transform>();
+				PrefabAssetExporter.Collect(prefab.transform, transforms);
+				indices = new Dictionary<Transform, int>();
+				for (var i = 0; i < transforms.Count; i++)
+				{
+					indices.Add(transforms[i], i);
+				}
+
+				_prefabNodeIndices.Add(prefabPath, indices);
+
+				return true;
+			}
+
+			private void CountReflectionProbes(GameObject gameObject)
+			{
+				foreach (var component in gameObject.GetComponents<Component>())
+				{
+					if (component is ReflectionProbe ||
+					    (component != null && component.GetType().FullName == "UnityEngine.Rendering.HighDefinition.PlanarReflectionProbe"))
+					{
+						ReflectionProbeCount++;
+					}
 				}
 			}
 
@@ -603,7 +869,7 @@ namespace WolfEngine.UnityExporter
 			}
 
 			/// <summary>A renderer drawn with a water shader, by the shader's name.</summary>
-			private static bool IsWaterSurface(MeshRenderer renderer)
+			public static bool IsWaterSurface(MeshRenderer renderer)
 			{
 				var material = renderer.sharedMaterial;
 
@@ -625,17 +891,27 @@ namespace WolfEngine.UnityExporter
 				return false;
 			}
 
-			private static PrefabPlacement CreatePlacement(GameObject root)
+			/// <summary>
+			/// Records the instance's overrides: the objects it modifies, the components it adds and removes, which the
+			/// export marks on its nodes, and a count per kind beyond its root transform for the import's report.
+			/// </summary>
+			private PrefabPlacement CreatePlacement(GameObject root, string prefabPath)
 			{
 				var placement = new PrefabPlacement
 				{
 					Root = root,
-					PrefabPath = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(root)
+					PrefabPath = prefabPath
 				};
 				var kinds = new HashSet<string>();
 				foreach (var objectOverride in PrefabUtility.GetObjectOverrides(root, false))
 				{
 					var instanceObject = objectOverride.instanceObject;
+					if (instanceObject == null)
+					{
+						continue;
+					}
+
+					placement.Overrides.Modified.Add(instanceObject);
 					if (instanceObject is Transform transform && transform.gameObject == root)
 					{
 						continue;
@@ -654,12 +930,26 @@ namespace WolfEngine.UnityExporter
 				{
 					placement.OverrideCount++;
 					kinds.Add("added " + added.instanceComponent.GetType().Name);
+					placement.Overrides.Added.Add(added.instanceComponent);
 				}
 
 				foreach (var removed in PrefabUtility.GetRemovedComponents(root))
 				{
 					placement.OverrideCount++;
-					kinds.Add("removed " + removed.assetComponent.GetType().Name);
+					var typeName = removed.assetComponent != null ? removed.assetComponent.GetType().Name : "missing component";
+					kinds.Add("removed " + typeName);
+					if (removed.containingInstanceGameObject == null)
+					{
+						continue;
+					}
+
+					if (placement.Overrides.Removed.TryGetValue(removed.containingInstanceGameObject, out var list) == false)
+					{
+						list = new List<string>();
+						placement.Overrides.Removed.Add(removed.containingInstanceGameObject, list);
+					}
+
+					list.Add(removed.assetComponent != null ? removed.assetComponent.GetType().FullName : typeName);
 				}
 
 				foreach (var added in PrefabUtility.GetAddedGameObjects(root))
@@ -668,7 +958,7 @@ namespace WolfEngine.UnityExporter
 					kinds.Add("added GameObject");
 				}
 
-				placement.OverrideKinds.AddRange(kinds.OrderBy(kind => kind));
+				placement.OverrideKinds.AddRange(kinds.OrderBy(kind => kind, StringComparer.Ordinal));
 
 				return placement;
 			}

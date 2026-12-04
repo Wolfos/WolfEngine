@@ -2,14 +2,16 @@ using WolfEngine.Editor.UI;
 
 namespace WolfEngine.Editor.Projects;
 
+/// <summary>A texture standing in for one terrain tile's map while an authoring stroke previews it.</summary>
 public readonly record struct TerrainTexturePreviewRegistration(
 	Guid AssetId,
+	TerrainTileCoordinate Tile,
 	TerrainAuthoringSurfaceTarget SurfaceTarget,
 	Texture PreviewTexture);
 
 public interface ITerrainTexturePreviewRegistry
 {
-	void RegisterPreview(Guid assetId, TerrainAuthoringSurfaceTarget surfaceTarget, Texture previewTexture);
+	void RegisterPreview(Guid assetId, TerrainTileCoordinate tile, TerrainAuthoringSurfaceTarget surfaceTarget, Texture previewTexture);
 	void UnregisterPreview(Guid assetId, TerrainAuthoringSurfaceTarget surfaceTarget, Texture previewTexture);
 	IReadOnlyList<TerrainTexturePreviewRegistration> GetPreviews(Guid assetId);
 }
@@ -19,7 +21,7 @@ public sealed class TerrainTexturePreviewRegistry : ITerrainTexturePreviewRegist
 	private readonly object _sync = new();
 	private readonly Dictionary<Guid, List<TerrainTexturePreviewRegistration>> _registrations = new();
 
-	public void RegisterPreview(Guid assetId, TerrainAuthoringSurfaceTarget surfaceTarget, Texture previewTexture)
+	public void RegisterPreview(Guid assetId, TerrainTileCoordinate tile, TerrainAuthoringSurfaceTarget surfaceTarget, Texture previewTexture)
 	{
 		ArgumentNullException.ThrowIfNull(previewTexture);
 		if (assetId == Guid.Empty)
@@ -45,7 +47,7 @@ public sealed class TerrainTexturePreviewRegistry : ITerrainTexturePreviewRegist
 				}
 			}
 
-			registrations.Add(new TerrainTexturePreviewRegistration(assetId, surfaceTarget, previewTexture));
+			registrations.Add(new TerrainTexturePreviewRegistration(assetId, tile, surfaceTarget, previewTexture));
 		}
 	}
 

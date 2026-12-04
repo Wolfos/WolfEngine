@@ -115,7 +115,7 @@ public sealed class RuntimeAssetStore : IRuntimeAssetStore, IAssetInstanceRegist
 					global::WolfEngine.Rendering.Shaders.ComputeShaderArtifactSerializer.Read(stream)),
 			nameof(AssetType.Mesh) when expectedType == typeof(Mesh) => CreateMesh(id, stream),
 			nameof(AssetType.Terrain) when expectedType == typeof(TerrainAsset) =>
-				TerrainAssetSerializer.Read(stream, id.ToString("D")),
+				TerrainCookedSerializer.Read(stream, id.ToString("D")),
 			nameof(AssetType.Material) when expectedType == typeof(Material) =>
 				CreateMaterial(JsonSerializer.Deserialize(bytes, EngineJsonContext.Default.MaterialAsset)!),
 			nameof(AssetType.Skeleton) when expectedType == typeof(Skeleton) => SkeletonSerializer.Read(stream).ToSkeleton(),

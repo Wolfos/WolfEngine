@@ -398,15 +398,19 @@ public sealed class DataAssetEditUndoRedoEntry : IEditorUndoRedoEntry
 	}
 }
 
+/// <summary>
+/// An edit of some tiles of terrain assets: the touched tiles before and after, each a snapshot of its maps or of its
+/// absence, so adding and removing tiles undo too. Only the tiles an edit touched are kept.
+/// </summary>
 public sealed class TerrainAssetEditUndoRedoEntry : IEditorUndoRedoEntry
 {
-	private readonly IReadOnlyList<TerrainAssetSnapshot> _before;
-	private readonly IReadOnlyList<TerrainAssetSnapshot> _after;
+	private readonly IReadOnlyList<TerrainTileSnapshot> _before;
+	private readonly IReadOnlyList<TerrainTileSnapshot> _after;
 
 	public TerrainAssetEditUndoRedoEntry(
 		string description,
-		IReadOnlyList<TerrainAssetSnapshot> before,
-		IReadOnlyList<TerrainAssetSnapshot> after)
+		IReadOnlyList<TerrainTileSnapshot> before,
+		IReadOnlyList<TerrainTileSnapshot> after)
 	{
 		Description = string.IsNullOrWhiteSpace(description) ? "Terrain Stroke" : description;
 		_before = before ?? throw new ArgumentNullException(nameof(before));
@@ -419,13 +423,13 @@ public sealed class TerrainAssetEditUndoRedoEntry : IEditorUndoRedoEntry
 
 	public void Undo(EditorUndoRedoContext context)
 	{
-		context.TerrainAssetPersistenceService.ApplyTerrainAssetStates(_before);
+		context.TerrainAssetPersistenceService.ApplyTerrainTileStates(_before);
 		context.InteractionState.MarkSceneDirty();
 	}
 
 	public void Redo(EditorUndoRedoContext context)
 	{
-		context.TerrainAssetPersistenceService.ApplyTerrainAssetStates(_after);
+		context.TerrainAssetPersistenceService.ApplyTerrainTileStates(_after);
 		context.InteractionState.MarkSceneDirty();
 	}
 }

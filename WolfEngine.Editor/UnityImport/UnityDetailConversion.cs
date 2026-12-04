@@ -48,106 +48,75 @@ public static class UnityDetailConversion
 			return new UnityDetailFit(new float[Math.Max(layerCount, 0)], 0.0, 0.0, 0.0f);
 		}
 
+		var identity = Enumerable.Range(0, layerCount).ToArray();
+		var blocks = MeasureBlocks(alphamaps, alphamapResolution, layerCount, identity, layerCount, detailResolution, terrainArea);
+		var accumulator = new UnityDetailFitAccumulator(layerCount);
+		accumulator.Add(blocks, details, densityPerValue);
+
+		return accumulator.Solve();
+	}
+
+	/// <summary>
+	/// Averages a terrain's layer weights over the fitting blocks of its detail grid. The result is the same for every
+	/// detail prototype of the terrain, so it is measured once and passed to <see cref="UnityDetailFitAccumulator.Add"/>
+	/// per prototype.
+	/// </summary>
+	/// <param name="alphamaps">One plane per terrain layer of <paramref name="alphamapResolution"/> squared bytes, rows along Z.</param>
+	/// <param name="terrainLayerCount">Layers the alphamaps hold.</param>
+	/// <param name="layerRemap">
+	/// For each terrain layer, the layer it counts towards among <paramref name="layerCount"/>, so terrains with different
+	/// layer lists fit one shared set of densities.
+	/// </param>
+	/// <param name="layerCount">Layers the fit solves for.</param>
+	public static UnityDetailBlocks MeasureBlocks(
+		ReadOnlySpan<byte> alphamaps,
+		int alphamapResolution,
+		int terrainLayerCount,
+		ReadOnlySpan<int> layerRemap,
+		int layerCount,
+		int detailResolution,
+		float terrainArea)
+	{
 		var planeSize = alphamapResolution * alphamapResolution;
-		if (alphamaps.Length < planeSize * layerCount || details.Length < detailResolution * detailResolution)
+		if (alphamaps.Length < planeSize * terrainLayerCount)
 		{
-			throw new ArgumentException("The alphamaps or detail map are smaller than their resolution says.");
+			throw new ArgumentException("The alphamaps are smaller than their resolution says.");
 		}
 
-		// Each block's mean density and mean layer weights, from every detail cell in it.
+		if (layerRemap.Length < terrainLayerCount)
+		{
+			throw new ArgumentException("The layer remap needs an entry per terrain layer.");
+		}
+
 		var cellSize = MathF.Sqrt(MathF.Max(terrainArea, 0.0f)) / detailResolution;
 		var blockCells = Math.Clamp((int)MathF.Round(BlockSizeMeters / MathF.Max(cellSize, 1e-6f)), 1, detailResolution);
 		var blocksPerSide = (detailResolution + blockCells - 1) / blockCells;
 		var blockCount = blocksPerSide * blocksPerSide;
-		var blockDensities = new double[blockCount];
 		var blockWeights = new double[blockCount * layerCount];
 		var blockCellCounts = new int[blockCount];
-		var weights = new double[layerCount];
-		var paintedSum = 0.0;
+		var weights = new double[terrainLayerCount];
 		for (var z = 0; z < detailResolution; z++)
 		{
 			for (var x = 0; x < detailResolution; x++)
 			{
 				var block = ((z / blockCells) * blocksPerSide) + (x / blockCells);
-				var density = details[(z * detailResolution) + x] * (double)densityPerValue;
-				SampleWeights(alphamaps, alphamapResolution, layerCount, (x + 0.5) / detailResolution, (z + 0.5) / detailResolution, weights);
-				blockDensities[block] += density;
+				SampleWeights(alphamaps, alphamapResolution, terrainLayerCount, (x + 0.5) / detailResolution, (z + 0.5) / detailResolution, weights);
 				blockCellCounts[block]++;
-				paintedSum += density;
-				for (var i = 0; i < layerCount; i++)
+				for (var i = 0; i < terrainLayerCount; i++)
 				{
-					blockWeights[(block * layerCount) + i] += weights[i];
+					blockWeights[(block * layerCount) + layerRemap[i]] += weights[i];
 				}
 			}
 		}
 
-		// Normal equations over blocks: gram = Σ w wᵀ and moment = Σ w d, with w a block's mean weights and d its density.
-		var gram = new double[layerCount, layerCount];
-		var moment = new double[layerCount];
-		var paintedSquares = 0.0;
-		for (var block = 0; block < blockCount; block++)
-		{
-			var cells = blockCellCounts[block];
-			if (cells == 0)
-			{
-				continue;
-			}
-
-			var density = blockDensities[block] / cells;
-			paintedSquares += density * density;
-			for (var i = 0; i < layerCount; i++)
-			{
-				weights[i] = blockWeights[(block * layerCount) + i] / cells;
-			}
-
-			for (var i = 0; i < layerCount; i++)
-			{
-				if (weights[i] == 0.0)
-				{
-					continue;
-				}
-
-				moment[i] += weights[i] * density;
-				for (var j = 0; j < layerCount; j++)
-				{
-					gram[i, j] += weights[i] * weights[j];
-				}
-			}
-		}
-
-		var solution = SolveNonNegative(gram, moment, layerCount);
-
-		// The residual follows from the normal equations: Σ (d - wᵀx)² = Σ d² - 2 xᵀm + xᵀGx.
-		var residual = paintedSquares;
-		for (var i = 0; i < layerCount; i++)
-		{
-			residual -= 2.0 * solution[i] * moment[i];
-			for (var j = 0; j < layerCount; j++)
-			{
-				residual += solution[i] * gram[i, j] * solution[j];
-			}
-		}
-
-		var cellArea = terrainArea / ((double)detailResolution * detailResolution);
-		var fittedSum = 0.0;
-		for (var block = 0; block < blockCount; block++)
-		{
-			for (var i = 0; i < layerCount; i++)
-			{
-				// The block's summed weights times its cell area is its mean weight times its area.
-				fittedSum += blockWeights[(block * layerCount) + i] * solution[i];
-			}
-		}
-
-		var relativeError = paintedSquares > 0.0
-			? (float)Math.Sqrt(Math.Max(residual, 0.0) / paintedSquares)
-			: 0.0f;
-
-		return new UnityDetailFit(
-			solution.Select(value => (float)value).ToArray(),
-			paintedSum * cellArea,
-			fittedSum * cellArea,
-			relativeError);
+		return new UnityDetailBlocks(
+			detailResolution,
+			blockCells,
+			blocksPerSide,
+			layerCount,
+			blockWeights,
+			blockCellCounts,
+			terrainArea / ((double)detailResolution * detailResolution));
 	}
 
 	/// <summary>
@@ -194,7 +163,7 @@ public static class UnityDetailConversion
 	/// Minimises xᵀGx - 2mᵀx subject to x ≥ 0 by cyclic coordinate descent, which converges for the positive
 	/// semi-definite gram matrices layer weights give. A layer no cell paints has a zero diagonal and stays zero.
 	/// </summary>
-	private static double[] SolveNonNegative(double[,] gram, double[] moment, int count)
+	internal static double[] SolveNonNegative(double[,] gram, double[] moment, int count)
 	{
 		var solution = new double[count];
 		for (var iteration = 0; iteration < SolverIterations; iteration++)
@@ -228,5 +197,162 @@ public static class UnityDetailConversion
 		}
 
 		return solution;
+	}
+}
+
+/// <summary>A terrain's layer weights summed over the fitting blocks of its detail grid; see <see cref="UnityDetailConversion.MeasureBlocks"/>.</summary>
+public sealed class UnityDetailBlocks
+{
+	internal UnityDetailBlocks(
+		int detailResolution,
+		int blockCells,
+		int blocksPerSide,
+		int layerCount,
+		double[] weightSums,
+		int[] cellCounts,
+		double cellArea)
+	{
+		DetailResolution = detailResolution;
+		BlockCells = blockCells;
+		BlocksPerSide = blocksPerSide;
+		LayerCount = layerCount;
+		WeightSums = weightSums;
+		CellCounts = cellCounts;
+		CellArea = cellArea;
+	}
+
+	public int DetailResolution { get; }
+
+	/// <summary>Detail cells along each side of a block.</summary>
+	public int BlockCells { get; }
+
+	public int BlocksPerSide { get; }
+
+	public int LayerCount { get; }
+
+	/// <summary>Per block and layer, the layer's weight summed over the block's cells.</summary>
+	internal double[] WeightSums { get; }
+
+	internal int[] CellCounts { get; }
+
+	/// <summary>The area of one detail cell, in square metres.</summary>
+	public double CellArea { get; }
+}
+
+/// <summary>
+/// Fits one detail prototype's density per layer over the blocks of one or more terrains, so terrains imported as tiles
+/// of one terrain share one set of densities. See <see cref="UnityDetailConversion"/>.
+/// </summary>
+public sealed class UnityDetailFitAccumulator
+{
+	private readonly int _layerCount;
+	private readonly double[,] _gram;
+	private readonly double[] _moment;
+	private readonly double[] _layerArea;
+	private double _paintedSquares;
+	private double _paintedPlants;
+
+	public UnityDetailFitAccumulator(int layerCount)
+	{
+		_layerCount = Math.Max(layerCount, 0);
+		_gram = new double[_layerCount, _layerCount];
+		_moment = new double[_layerCount];
+		_layerArea = new double[_layerCount];
+	}
+
+	/// <summary>Adds one terrain's painted density for the prototype.</summary>
+	/// <param name="details">The prototype's plane of detail resolution squared values, rows along Z.</param>
+	/// <param name="densityPerValue">Plants per square metre one unit of a detail map value stands for.</param>
+	public void Add(UnityDetailBlocks blocks, ReadOnlySpan<ushort> details, float densityPerValue)
+	{
+		ArgumentNullException.ThrowIfNull(blocks);
+
+		if (blocks.LayerCount != _layerCount)
+		{
+			throw new ArgumentException($"The blocks hold {blocks.LayerCount} layers; this fit is over {_layerCount}.");
+		}
+
+		var resolution = blocks.DetailResolution;
+		if (details.Length < resolution * resolution)
+		{
+			throw new ArgumentException("The detail map is smaller than its resolution says.");
+		}
+
+		var blockCount = blocks.BlocksPerSide * blocks.BlocksPerSide;
+		var blockDensities = new double[blockCount];
+		for (var z = 0; z < resolution; z++)
+		{
+			var blockRow = (z / blocks.BlockCells) * blocks.BlocksPerSide;
+			for (var x = 0; x < resolution; x++)
+			{
+				var density = details[(z * resolution) + x] * (double)densityPerValue;
+				blockDensities[blockRow + (x / blocks.BlockCells)] += density;
+				_paintedPlants += density * blocks.CellArea;
+			}
+		}
+
+		// Normal equations over blocks: gram = Σ w wᵀ and moment = Σ w d, with w a block's mean weights and d its density.
+		var weights = new double[_layerCount];
+		for (var block = 0; block < blockCount; block++)
+		{
+			var cells = blocks.CellCounts[block];
+			if (cells == 0)
+			{
+				continue;
+			}
+
+			var density = blockDensities[block] / cells;
+			_paintedSquares += density * density;
+			for (var i = 0; i < _layerCount; i++)
+			{
+				var weightSum = blocks.WeightSums[(block * _layerCount) + i];
+				weights[i] = weightSum / cells;
+
+				// The block's summed weights times the cell area is its mean weight times its area.
+				_layerArea[i] += weightSum * blocks.CellArea;
+			}
+
+			for (var i = 0; i < _layerCount; i++)
+			{
+				if (weights[i] == 0.0)
+				{
+					continue;
+				}
+
+				_moment[i] += weights[i] * density;
+				for (var j = 0; j < _layerCount; j++)
+				{
+					_gram[i, j] += weights[i] * weights[j];
+				}
+			}
+		}
+	}
+
+	public UnityDetailFit Solve()
+	{
+		var solution = UnityDetailConversion.SolveNonNegative(_gram, _moment, _layerCount);
+
+		// The residual follows from the normal equations: Σ (d - wᵀx)² = Σ d² - 2 xᵀm + xᵀGx.
+		var residual = _paintedSquares;
+		var fittedPlants = 0.0;
+		for (var i = 0; i < _layerCount; i++)
+		{
+			residual -= 2.0 * solution[i] * _moment[i];
+			fittedPlants += solution[i] * _layerArea[i];
+			for (var j = 0; j < _layerCount; j++)
+			{
+				residual += solution[i] * _gram[i, j] * solution[j];
+			}
+		}
+
+		var relativeError = _paintedSquares > 0.0
+			? (float)Math.Sqrt(Math.Max(residual, 0.0) / _paintedSquares)
+			: 0.0f;
+
+		return new UnityDetailFit(
+			solution.Select(value => (float)value).ToArray(),
+			_paintedPlants,
+			fittedPlants,
+			relativeError);
 	}
 }

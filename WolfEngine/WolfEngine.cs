@@ -105,13 +105,15 @@ public static class WolfEngine
 		
 		Ecs.ConfigureServices(services);
 		var provider = services.BuildServiceProvider();
-		AddDefaultSystems(provider.GetRequiredService<IWorldManager>());
+		AddDefaultSystems(provider.GetRequiredService<IWorldManager>(), provider.GetService<ILogService>());
 	}
-	public static void AddDefaultSystems(IWorldManager worldManager)
+
+	/// <param name="log">Where systems report problems with the content they run, such as an Animator that cannot play.</param>
+	public static void AddDefaultSystems(IWorldManager worldManager, ILogService? log = null)
 	{
 		worldManager.AddSystem<CameraResolutionUpdater>();
 		// Before TransformSystem, so exposed bone sockets propagate in the frame they are posed.
-		worldManager.AddSystem<AnimationSystem>();
+		worldManager.AddSystem(new AnimationSystem(WorldTag.All, log));
 		worldManager.AddSystem<TransformSystem>();
 	}
 }

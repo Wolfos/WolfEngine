@@ -4,24 +4,30 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine;
 
+/// <summary>
+/// A terrain entity's runtime state: CPU heights and normals for surface queries and physics, the chunk grid the
+/// renderer draws, and the textures each tile draws with. One instance covers every tile of the terrain; see
+/// docs/terrain.md.
+/// </summary>
+/// <remarks>
+/// Chunks are laid out per tile, so no chunk straddles a tile edge, but their coordinates are global to the terrain:
+/// chunk (cx, cy) of tile (x, y) is chunk <c>(x * n + cx, y * n + cy)</c>, with n chunks per tile side. Level-of-detail
+/// stitching therefore treats a tile edge like any other chunk edge.
+/// </remarks>
 public sealed class TerrainRuntimeData
 {
-	private const int MaxChunkTileCount = 10_000;
+	private const int MaxChunkCount = 10_000;
+	private readonly Dictionary<TerrainTileCoordinate, TerrainTileRuntime> _tiles = new();
 	private readonly List<TerrainChunkRuntime> _chunks = new();
 	private readonly List<TerrainRayTracingChunkRuntime> _rayTracingChunks = new();
 	private readonly List<Mesh> _pendingReleasedMeshes = new();
+	private readonly Dictionary<TerrainTileCoordinate, TerrainHeightmapDirtyRegion> _pendingRayTracingDirtyRegions = new();
+	private TerrainTileRuntime[] _orderedTiles = [];
 	private IRenderResourceScheduler? _resourceScheduler;
 	private Mesh[] _sharedLodMeshes = Array.Empty<Mesh>();
 	private TerrainAsset? _resolvedTerrainAsset;
-	private Texture? _resolvedHeightmap;
-	private Texture? _resolvedRenderHeightmap;
-	private Texture? _resolvedRenderLayerIndexMap;
-	private Texture? _resolvedRenderLayerWeightMap;
-	private Texture? _layerIndexSamplingSource;
-	private Texture? _layerIndexSamplingTexture;
-	private int _layerIndexSamplingSourceRevision = -1;
 	private TerrainLayerSet? _resolvedLayerSet;
-	private Vector2 _resolvedWorldSize;
+	private TerrainTileLayout _resolvedLayout;
 	private float _resolvedHeightScale;
 	private float _resolvedChunkSizeMeters;
 	private int _resolvedLodCount;
@@ -29,51 +35,81 @@ public sealed class TerrainRuntimeData
 	private int _resolvedRayTracingResolution;
 	private float[] _resolvedLodDistances = Array.Empty<float>();
 	private Guid _terrainAssetNodeId;
-	private Guid _layerSetNodeId;
-	private Vector2 _lastSampleWorldSize;
-	private float _lastSampleHeightScale;
-	private int _lastHeightResourceRevision = -1;
-	private int _lastHeightWidth;
-	private int _lastHeightHeight;
-	private TextureFormat _lastHeightFormat;
-	private byte[]? _lastHeightTopMipData;
+	private TerrainTileCoordinate _previewTile;
+	private Texture? _previewHeightmap;
+	private Texture? _previewLayerIndexMap;
+	private Texture? _previewLayerWeightMap;
+	private TerrainDrawTileSet? _drawTileSet;
 	private bool _hasSampleState;
-	private Vector2 _lastLayoutWorldSize;
-	private float _lastLayoutHeightScale;
-	private float _lastLayoutChunkSizeMeters;
-	private int _lastLayoutLodCount;
-	private int _lastLayoutLod0Resolution;
-	private int _lastLayoutRayTracingResolution;
-	private float[] _lastLayoutLodDistances = Array.Empty<float>();
-	private TerrainHeightmapDirtyRegion? _pendingRayTracingDirtyRegion;
+	private Guid _sampledAssetNodeId;
+	private TerrainAsset? _sampledAsset;
+	private int _sampledAssetRevision;
+	private TerrainTileLayout _sampledLayout;
+	private float _sampledHeightScale;
 	private bool _hasLayoutState;
+	private TerrainAsset? _layoutAsset;
+	private int _layoutAssetRevision;
+	private TerrainTileLayout _layoutLayout;
+	private float _layoutHeightScale;
+	private float _layoutChunkSizeMeters;
+	private int _layoutLodCount;
+	private int _layoutLod0Resolution;
+	private int _layoutRayTracingResolution;
+	private float[] _layoutLodDistances = Array.Empty<float>();
 	private bool _built;
-	private float[]? _heightSamples;
-	private Vector3[]? _normals;
 
 	public IReadOnlyList<TerrainChunkRuntime> Chunks => _chunks;
 	public IReadOnlyList<TerrainRayTracingChunkRuntime> RayTracingChunks => _rayTracingChunks;
 	public IReadOnlyList<Mesh> SharedLodMeshes => _sharedLodMeshes;
-	public int HeightSampleWidth { get; private set; }
-	public int HeightSampleHeight { get; private set; }
-	public ReadOnlyMemory<float> HeightSamples => _heightSamples ?? Array.Empty<float>();
-	public Vector2 ResolvedWorldSize => _resolvedWorldSize;
+
+	/// <summary>The tiles with sampled heights, row by row.</summary>
+	public IReadOnlyList<TerrainTileRuntime> Tiles => _orderedTiles;
+
+	/// <summary>Where the tiles and their samples sit in the entity's local space.</summary>
+	public TerrainTileLayout TileLayout => _resolvedLayout;
+
+	/// <summary>The size of one tile along local X and Z.</summary>
+	public Vector2 ResolvedTileSize => _resolvedLayout.TileSizeMeters;
 	public float ResolvedHeightScale => _resolvedHeightScale;
+
+	/// <summary>The layers the terrain's layer maps index, from its asset or its component.</summary>
+	public TerrainLayerSet? ResolvedLayerSet => _resolvedLayerSet;
+
+	/// <summary>Height samples per tile along X, edge samples included, or zero without tiles.</summary>
+	public int HeightSampleWidth => _orderedTiles.Length > 0 ? _resolvedLayout.HeightmapWidth : 0;
+
+	/// <summary>Height samples per tile along Z, edge samples included, or zero without tiles.</summary>
+	public int HeightSampleHeight => _orderedTiles.Length > 0 ? _resolvedLayout.HeightmapHeight : 0;
 	public Vector2 SampleSpacing { get; private set; }
+
+	/// <summary>The local bounds of every tile together, from the base to the height scale.</summary>
 	public Box LocalBounds { get; private set; }
+
+	/// <summary>The smallest local XZ position any tile covers.</summary>
+	public Vector2 LocalAreaMin { get; private set; }
+
+	/// <summary>The largest local XZ position any tile covers.</summary>
+	public Vector2 LocalAreaMax { get; private set; }
+
+	/// <summary>Changes whenever any tile's sampled heights do.</summary>
 	public int RuntimeVersion { get; private set; }
+
+	public bool TryGetTile(TerrainTileCoordinate coordinate, out TerrainTileRuntime tile)
+	{
+		return _tiles.TryGetValue(coordinate, out tile!);
+	}
 
 	/// <summary>Refreshes CPU surface queries without creating terrain render geometry.</summary>
 	public bool EnsureSampling(TerrainComponent component)
 	{
 		Resolve(component);
-		return EnsureSamplingState(component);
+		return EnsureSamplingState();
 	}
 
 	public bool EnsureBuilt(TerrainComponent component)
 	{
 		Resolve(component);
-		if (EnsureSamplingState(component) == false)
+		if (EnsureSamplingState() == false)
 		{
 			ClearRenderLayout();
 			_built = false;
@@ -85,28 +121,40 @@ public sealed class TerrainRuntimeData
 			RebuildRenderLayout();
 		}
 
-		ApplyPendingRayTracingDirtyRegion();
+		ApplyPendingRayTracingDirtyRegions();
 		_built = _sharedLodMeshes.Length > 0 && _chunks.Count > 0;
 		return _built;
 	}
 
-	public void MarkHeightmapEdited(in TerrainHeightmapDirtyRegion dirtyRegion)
+	/// <summary>
+	/// Records that a rectangle of one tile's heightmap changed, so the ray-tracing geometry of every chunk sampling it,
+	/// including chunks of neighbouring tiles whose edge samples reach into it, is rebuilt.
+	/// </summary>
+	public void MarkHeightmapEdited(TerrainTileCoordinate tile, in TerrainHeightmapDirtyRegion dirtyRegion)
 	{
 		if (dirtyRegion.IsEmpty)
 		{
 			return;
 		}
 
-		_pendingRayTracingDirtyRegion = _pendingRayTracingDirtyRegion.HasValue
-			? TerrainHeightmapDirtyRegion.Union(_pendingRayTracingDirtyRegion.Value, dirtyRegion)
+		_pendingRayTracingDirtyRegions[tile] = _pendingRayTracingDirtyRegions.TryGetValue(tile, out var pending)
+			? TerrainHeightmapDirtyRegion.Union(pending, dirtyRegion)
 			: dirtyRegion;
 	}
 
 	internal void ReleaseRenderResources()
 	{
 		ClearRenderLayout();
-		if (_resourceScheduler is { } scheduler) ReleasePendingMeshResources(scheduler);
-		else _pendingReleasedMeshes.Clear(); // A CPU-only terrain has never requested GPU geometry.
+		if (_resourceScheduler is { } scheduler)
+		{
+			ReleasePendingMeshResources(scheduler);
+		}
+		else
+		{
+			// A CPU-only terrain has never requested GPU geometry.
+			_pendingReleasedMeshes.Clear();
+		}
+
 		_resourceScheduler = null;
 		_built = false;
 	}
@@ -144,20 +192,22 @@ public sealed class TerrainRuntimeData
 			return;
 		}
 
-		EnsureTerrainResources(resourceScheduler);
-		var selectedLods = new int[_chunks.Count];
-		for (var i = 0; i < _chunks.Count; i++)
-		{
-			selectedLods[i] = SelectLod(_chunks[i], worldTransform, cameraOrigin);
-		}
-
-		EnforceNeighborLodDelta(selectedLods);
+		var tileSet = EnsureDrawTileSet();
+		EnsureTerrainResources(resourceScheduler, tileSet);
+		var selectedLods = SelectChunkLods(worldTransform, cameraOrigin);
 
 		var layerSet = _resolvedLayerSet;
 		var layerCount = layerSet?.ResolvedLayerCount ?? 1;
 		var heightBlendSharpness = layerSet?.HeightBlendSharpness ?? 4.0f;
 		var autoMaterialBlendDegrees = layerSet?.AutoMaterialBlendDegrees ?? 12.0f;
 		var layers = ResolveLayers(layerSet);
+		var surface = new TerrainDrawSurface(
+			tileSet,
+			_resolvedHeightScale,
+			layerCount,
+			heightBlendSharpness,
+			autoMaterialBlendDegrees,
+			layers);
 		for (var i = 0; i < _chunks.Count; i++)
 		{
 			var chunk = _chunks[i];
@@ -171,17 +221,26 @@ public sealed class TerrainRuntimeData
 				worldTransform,
 				chunk.LocalBounds,
 				chunk.InstanceData,
-				new TerrainDrawSurface(
-					_resolvedRenderHeightmap,
-					_resolvedRenderLayerIndexMap,
-					_resolvedRenderLayerWeightMap,
-					_resolvedHeightScale,
-					layerCount,
-					heightBlendSharpness,
-					autoMaterialBlendDegrees,
-					layers),
+				surface,
 				_rayTracingChunks[i].CreateData(i)));
 		}
+	}
+
+	/// <summary>
+	/// The level of detail each chunk draws at from a camera, by distance, with neighbours then limited to one level
+	/// apart, across tile edges as within a tile.
+	/// </summary>
+	internal int[] SelectChunkLods(Matrix4x4 worldTransform, Vector3 cameraOrigin)
+	{
+		var selectedLods = new int[_chunks.Count];
+		for (var i = 0; i < _chunks.Count; i++)
+		{
+			selectedLods[i] = SelectLod(_chunks[i], worldTransform, cameraOrigin);
+		}
+
+		EnforceNeighborLodDelta(_chunks, selectedLods);
+
+		return selectedLods;
 	}
 
 	public bool TrySampleHeight(Matrix4x4 localToWorld, Vector3 worldPosition, out float height)
@@ -230,9 +289,7 @@ public sealed class TerrainRuntimeData
 	public bool TryRaycast(Matrix4x4 localToWorld, Vector3 origin, Vector3 direction, out TerrainRaycastHit hit)
 	{
 		hit = default;
-		if (_heightSamples is null ||
-		    HeightSampleWidth < 2 ||
-		    HeightSampleHeight < 2 ||
+		if (_orderedTiles.Length == 0 ||
 		    direction.LengthSquared() <= 1e-8f ||
 		    TryGetInverseTransform(localToWorld, out var worldToLocal) == false)
 		{
@@ -251,17 +308,26 @@ public sealed class TerrainRuntimeData
 		var bestPoint = Vector3.Zero;
 		var bestNormal = Vector3.UnitY;
 		var foundHit = false;
-		for (var y = 0; y < HeightSampleHeight - 1; y++)
+		for (var tileIndex = 0; tileIndex < _orderedTiles.Length; tileIndex++)
 		{
-			for (var x = 0; x < HeightSampleWidth - 1; x++)
+			var tile = _orderedTiles[tileIndex];
+			if (SegmentIntersectsBox(localOrigin, localDirection, tile.LocalBoundsMin, tile.LocalBoundsMax, bestFraction) == false)
 			{
-				var p00 = GetLocalVertexPosition(x, y);
-				var p10 = GetLocalVertexPosition(x + 1, y);
-				var p01 = GetLocalVertexPosition(x, y + 1);
-				var p11 = GetLocalVertexPosition(x + 1, y + 1);
+				continue;
+			}
 
-				TryUpdateClosestHit(p00, p01, p10);
-				TryUpdateClosestHit(p10, p01, p11);
+			for (var y = 0; y < tile.SampleHeight - 1; y++)
+			{
+				for (var x = 0; x < tile.SampleWidth - 1; x++)
+				{
+					var p00 = GetLocalVertexPosition(tile, x, y);
+					var p10 = GetLocalVertexPosition(tile, x + 1, y);
+					var p01 = GetLocalVertexPosition(tile, x, y + 1);
+					var p11 = GetLocalVertexPosition(tile, x + 1, y + 1);
+
+					TryUpdateClosestHit(p00, p01, p10);
+					TryUpdateClosestHit(p10, p01, p11);
+				}
 			}
 		}
 
@@ -290,153 +356,355 @@ public sealed class TerrainRuntimeData
 		}
 	}
 
+	internal bool TrySampleLocalSurface(float localX, float localZ, out Vector3 surfacePoint, out Vector3 surfaceNormal)
+	{
+		surfacePoint = Vector3.Zero;
+		surfaceNormal = Vector3.UnitY;
+		if (TryFindTileAt(new Vector2(localX, localZ), out var tile) == false)
+		{
+			return false;
+		}
+
+		var samplePosition = _resolvedLayout.GetTileSamplePosition(tile.Coordinate, new Vector2(localX, localZ));
+		var sampleX = Math.Clamp(samplePosition.X, 0.0f, tile.SampleWidth - 1);
+		var sampleZ = Math.Clamp(samplePosition.Y, 0.0f, tile.SampleHeight - 1);
+		var cellX = Math.Min((int)MathF.Floor(sampleX), tile.SampleWidth - 2);
+		var cellZ = Math.Min((int)MathF.Floor(sampleZ), tile.SampleHeight - 2);
+		var tx = Math.Clamp(sampleX - cellX, 0.0f, 1.0f);
+		var tz = Math.Clamp(sampleZ - cellZ, 0.0f, 1.0f);
+		var heights = tile.Heights;
+		var normals = tile.Normals;
+		var width = tile.SampleWidth;
+
+		var h00 = heights[cellZ * width + cellX] * _resolvedHeightScale;
+		var h10 = heights[cellZ * width + cellX + 1] * _resolvedHeightScale;
+		var h01 = heights[(cellZ + 1) * width + cellX] * _resolvedHeightScale;
+		var h11 = heights[(cellZ + 1) * width + cellX + 1] * _resolvedHeightScale;
+		var n00 = normals[cellZ * width + cellX];
+		var n10 = normals[cellZ * width + cellX + 1];
+		var n01 = normals[(cellZ + 1) * width + cellX];
+		var n11 = normals[(cellZ + 1) * width + cellX + 1];
+
+		if (tx + tz <= 1.0f)
+		{
+			var w00 = 1.0f - tx - tz;
+			var w01 = tz;
+			var w10 = tx;
+			surfacePoint = new Vector3(localX, h00 * w00 + h01 * w01 + h10 * w10, localZ);
+			surfaceNormal = NormalizeDirection(n00 * w00 + n01 * w01 + n10 * w10);
+			return true;
+		}
+
+		var w10b = 1.0f - tz;
+		var w01b = 1.0f - tx;
+		var w11 = tx + tz - 1.0f;
+		surfacePoint = new Vector3(localX, h10 * w10b + h01 * w01b + h11 * w11, localZ);
+		surfaceNormal = NormalizeDirection(n10 * w10b + n01 * w01b + n11 * w11);
+		return true;
+	}
+
+	/// <summary>The tile whose area contains a local XZ position; on an edge between tiles, any tile on it.</summary>
+	internal bool TryFindTileAt(Vector2 localPosition, out TerrainTileRuntime tile)
+	{
+		tile = null!;
+		if (_orderedTiles.Length == 0)
+		{
+			return false;
+		}
+
+		Span<TerrainTileCoordinate> candidates = stackalloc TerrainTileCoordinate[4];
+		var count = _resolvedLayout.GetTileCandidatesAt(localPosition, candidates, 0.0f);
+		for (var i = 0; i < count; i++)
+		{
+			if (_tiles.TryGetValue(candidates[i], out tile!))
+			{
+				return true;
+			}
+		}
+
+		tile = null!;
+		return false;
+	}
+
 	private void Resolve(TerrainComponent component)
 	{
 		_terrainAssetNodeId = component.TerrainAsset.NodeId;
 		_resolvedTerrainAsset = component.TerrainAsset.Asset;
-		_layerSetNodeId = component.LayerSetAsset.NodeId;
-		_resolvedHeightmap = _resolvedTerrainAsset?.Heightmap;
-		_resolvedRenderHeightmap = component.AuthoringPreviewHeightmap ?? _resolvedHeightmap;
-		_resolvedRenderLayerIndexMap = ResolveLayerIndexSamplingTexture(component.AuthoringPreviewLayerIndexMap ?? _resolvedTerrainAsset?.LayerIndexMap);
-		_resolvedRenderLayerWeightMap = component.AuthoringPreviewLayerWeightMap ?? _resolvedTerrainAsset?.LayerWeightMap;
-		_resolvedLayerSet = component.LayerSetAsset.Asset;
-		_resolvedWorldSize = component.GetResolvedWorldSize();
+		_resolvedLayerSet = component.ResolveLayerSet().Asset;
+		_resolvedLayout = _resolvedTerrainAsset?.GetLayout(component.GetResolvedTileSize()) ?? default;
 		_resolvedHeightScale = component.GetResolvedHeightScale();
 		_resolvedLodCount = component.GetResolvedLodCount();
 		_resolvedLod0Resolution = component.GetResolvedLod0ResolutionInQuads();
 		_resolvedRayTracingResolution = component.GetResolvedRayTracingResolutionInQuads();
 		_resolvedLodDistances = component.GetResolvedLodDistancesMeters();
 		_resolvedChunkSizeMeters = ResolveChunkSizeMeters(component);
+		_previewTile = component.AuthoringPreviewTile;
+		_previewHeightmap = component.AuthoringPreviewHeightmap;
+		_previewLayerIndexMap = component.AuthoringPreviewLayerIndexMap;
+		_previewLayerWeightMap = component.AuthoringPreviewLayerWeightMap;
 	}
 
-	private Texture? ResolveLayerIndexSamplingTexture(Texture? source)
+	private bool EnsureSamplingState()
 	{
-		if (source is null || source.Format != TextureFormat.Rgba8Uint)
+		var asset = _resolvedTerrainAsset;
+		if (asset is null)
 		{
-			return source;
+			if (_hasSampleState == false ||
+			    _sampledAsset is not null ||
+			    _sampledAssetNodeId != _terrainAssetNodeId)
+			{
+				ClearTiles();
+				_hasSampleState = true;
+				_sampledAsset = null;
+				_sampledAssetNodeId = _terrainAssetNodeId;
+			}
+
+			return false;
 		}
 
-		var sourceRevision = source.ResourceRevision;
-		if (ReferenceEquals(_layerIndexSamplingSource, source) &&
-		    _layerIndexSamplingSourceRevision == sourceRevision &&
-		    _layerIndexSamplingTexture is not null)
+		var tileSetChanged = _hasSampleState == false ||
+		                     ReferenceEquals(_sampledAsset, asset) == false ||
+		                     _sampledAssetNodeId != _terrainAssetNodeId ||
+		                     _sampledAssetRevision != asset.Revision ||
+		                     _sampledLayout != _resolvedLayout ||
+		                     Math.Abs(_sampledHeightScale - _resolvedHeightScale) > 0.0001f;
+		if (tileSetChanged)
 		{
-			return _layerIndexSamplingTexture;
+			SynchronizeTiles(asset);
 		}
 
-		var mipLevels = new TextureMipData[source.MipLevels.Length];
-		for (var i = 0; i < source.MipLevels.Length; i++)
+		var changedTiles = new List<TerrainTileRuntime>();
+		for (var i = 0; i < _orderedTiles.Length; i++)
 		{
-			var mip = source.MipLevels[i];
-			mipLevels[i] = new TextureMipData(mip.Width, mip.Height, mip.Data.ToArray());
+			var tile = _orderedTiles[i];
+			if (tileSetChanged || tile.HasSourceChanged())
+			{
+				if (tile.DecodeHeights(_resolvedLayout, _resolvedHeightScale) == false)
+				{
+					tile.Clear();
+				}
+
+				changedTiles.Add(tile);
+			}
 		}
 
-		if (_layerIndexSamplingTexture is null)
+		if (changedTiles.Count > 0)
 		{
-			_layerIndexSamplingTexture = new Texture(
-				$"{source.Name}:sampling",
-				source.Width,
-				source.Height,
-				false,
-				TextureFormat.Rgba8Unorm,
-				mipLevels);
-		}
-		else
-		{
-			_layerIndexSamplingTexture.ApplyTextureData(source.Width, source.Height, false, TextureFormat.Rgba8Unorm, mipLevels);
+			RebuildNormals(changedTiles);
+			UpdateBounds();
+			RuntimeVersion++;
 		}
 
-		_layerIndexSamplingSource = source;
-		_layerIndexSamplingSourceRevision = sourceRevision;
-		return _layerIndexSamplingTexture;
+		_hasSampleState = true;
+		_sampledAsset = asset;
+		_sampledAssetNodeId = _terrainAssetNodeId;
+		_sampledAssetRevision = asset.Revision;
+		_sampledLayout = _resolvedLayout;
+		_sampledHeightScale = _resolvedHeightScale;
+
+		return _orderedTiles.Length > 0 && _orderedTiles[0].Heights.Length > 0;
 	}
 
-	private bool EnsureSamplingState(TerrainComponent component)
+	private void SynchronizeTiles(TerrainAsset asset)
 	{
-		if (NeedsSamplingRefresh(component) == false)
+		var keep = new HashSet<TerrainTileCoordinate>();
+		var ordered = new TerrainTileRuntime[asset.TileCount];
+		for (var i = 0; i < asset.TileCount; i++)
 		{
-			return _heightSamples is not null && _normals is not null && HeightSampleWidth >= 2 && HeightSampleHeight >= 2;
+			var source = asset.Tiles[i];
+			keep.Add(source.Coordinate);
+			if (_tiles.TryGetValue(source.Coordinate, out var tile) == false ||
+			    ReferenceEquals(tile.Source, source) == false)
+			{
+				tile = new TerrainTileRuntime(source);
+				_tiles[source.Coordinate] = tile;
+			}
+
+			ordered[i] = tile;
 		}
 
-		_heightSamples = null;
-		_normals = null;
-		HeightSampleWidth = 0;
-		HeightSampleHeight = 0;
+		foreach (var coordinate in _tiles.Keys.ToArray())
+		{
+			if (keep.Contains(coordinate) == false)
+			{
+				_tiles.Remove(coordinate);
+			}
+		}
+
+		_orderedTiles = ordered;
+		_drawTileSet = null;
+	}
+
+	private void ClearTiles()
+	{
+		_tiles.Clear();
+		_orderedTiles = [];
+		_drawTileSet = null;
 		SampleSpacing = Vector2.Zero;
 		LocalBounds = default;
-		if (_resolvedHeightmap is null)
+		LocalAreaMin = Vector2.Zero;
+		LocalAreaMax = Vector2.Zero;
+		RuntimeVersion++;
+	}
+
+	/// <summary>
+	/// Normals of the changed tiles, and of their neighbours, whose edge normals sample across the shared edge.
+	/// </summary>
+	private void RebuildNormals(List<TerrainTileRuntime> changedTiles)
+	{
+		var rebuild = new HashSet<TerrainTileRuntime>();
+		for (var i = 0; i < changedTiles.Count; i++)
 		{
-			CaptureSamplingState(component);
-			return false;
+			var coordinate = changedTiles[i].Coordinate;
+			for (var deltaY = -1; deltaY <= 1; deltaY++)
+			{
+				for (var deltaX = -1; deltaX <= 1; deltaX++)
+				{
+					if (_tiles.TryGetValue(coordinate.Offset(deltaX, deltaY), out var neighbour))
+					{
+						rebuild.Add(neighbour);
+					}
+				}
+			}
 		}
 
-		var heightSamples = DecodeHeightSamples(_resolvedHeightmap, out var sampleWidth, out var sampleHeight);
-		if (heightSamples is null || sampleWidth < 2 || sampleHeight < 2)
+		foreach (var tile in rebuild)
 		{
-			CaptureSamplingState(component);
-			return false;
+			if (tile.Heights.Length > 0)
+			{
+				BuildNormals(tile);
+			}
+		}
+	}
+
+	/// <summary>
+	/// Central differences of the heights, across tile edges where the neighbour exists. At an open edge the difference
+	/// is one-sided, as on the single heightmap terrains were before tiles.
+	/// </summary>
+	private void BuildNormals(TerrainTileRuntime tile)
+	{
+		var width = tile.SampleWidth;
+		var height = tile.SampleHeight;
+		var heights = tile.Heights;
+		var normals = tile.Normals;
+		var spacing = _resolvedLayout.SampleSpacing;
+		_tiles.TryGetValue(tile.Coordinate.Offset(-1, 0), out var left);
+		_tiles.TryGetValue(tile.Coordinate.Offset(1, 0), out var right);
+		_tiles.TryGetValue(tile.Coordinate.Offset(0, -1), out var down);
+		_tiles.TryGetValue(tile.Coordinate.Offset(0, 1), out var up);
+		for (var y = 0; y < height; y++)
+		{
+			for (var x = 0; x < width; x++)
+			{
+				var center = heights[y * width + x];
+				var leftSteps = 1;
+				var rightSteps = 1;
+				var downSteps = 1;
+				var upSteps = 1;
+				float leftHeight;
+				float rightHeight;
+				float downHeight;
+				float upHeight;
+				if (x > 0)
+				{
+					leftHeight = heights[y * width + x - 1];
+				}
+				else if (left is { Heights.Length: > 0 })
+				{
+					leftHeight = left.Heights[y * width + width - 2];
+				}
+				else
+				{
+					leftHeight = center;
+					leftSteps = 0;
+				}
+
+				if (x < width - 1)
+				{
+					rightHeight = heights[y * width + x + 1];
+				}
+				else if (right is { Heights.Length: > 0 })
+				{
+					rightHeight = right.Heights[y * width + 1];
+				}
+				else
+				{
+					rightHeight = center;
+					rightSteps = 0;
+				}
+
+				if (y > 0)
+				{
+					downHeight = heights[(y - 1) * width + x];
+				}
+				else if (down is { Heights.Length: > 0 })
+				{
+					downHeight = down.Heights[(height - 2) * width + x];
+				}
+				else
+				{
+					downHeight = center;
+					downSteps = 0;
+				}
+
+				if (y < height - 1)
+				{
+					upHeight = heights[(y + 1) * width + x];
+				}
+				else if (up is { Heights.Length: > 0 })
+				{
+					upHeight = up.Heights[width + x];
+				}
+				else
+				{
+					upHeight = center;
+					upSteps = 0;
+				}
+
+				var tangentX = new Vector3(
+					Math.Max(spacing.X * (leftSteps + rightSteps), 0.001f),
+					(rightHeight - leftHeight) * _resolvedHeightScale,
+					0.0f);
+				var tangentY = new Vector3(
+					0.0f,
+					(upHeight - downHeight) * _resolvedHeightScale,
+					Math.Max(spacing.Y * (downSteps + upSteps), 0.001f));
+				var normal = Vector3.Cross(tangentY, tangentX);
+				normals[y * width + x] = normal.LengthSquared() > 0.0f
+					? Vector3.Normalize(normal)
+					: Vector3.UnitY;
+			}
+		}
+	}
+
+	private void UpdateBounds()
+	{
+		SampleSpacing = _orderedTiles.Length > 0 ? _resolvedLayout.SampleSpacing : Vector2.Zero;
+		if (_orderedTiles.Length == 0)
+		{
+			LocalBounds = default;
+			LocalAreaMin = Vector2.Zero;
+			LocalAreaMax = Vector2.Zero;
+			return;
 		}
 
-		HeightSampleWidth = sampleWidth;
-		HeightSampleHeight = sampleHeight;
-		SampleSpacing = new Vector2(
-			_resolvedWorldSize.X / Math.Max(sampleWidth - 1, 1),
-			_resolvedWorldSize.Y / Math.Max(sampleHeight - 1, 1));
-		_heightSamples = heightSamples;
-		_normals = BuildNormals(heightSamples, sampleWidth, sampleHeight, _resolvedWorldSize, _resolvedHeightScale);
+		var min = new Vector2(float.MaxValue);
+		var max = new Vector2(float.MinValue);
+		for (var i = 0; i < _orderedTiles.Length; i++)
+		{
+			var tileMin = _resolvedLayout.GetTileMinCorner(_orderedTiles[i].Coordinate);
+			min = Vector2.Min(min, tileMin);
+			max = Vector2.Max(max, tileMin + _resolvedLayout.TileSizeMeters);
+		}
+
+		LocalAreaMin = min;
+		LocalAreaMax = max;
+		var centre = (min + max) * 0.5f;
 		LocalBounds = new Box
 		{
-			Center = new Vector3(0.0f, _resolvedHeightScale * 0.5f, 0.0f),
-			Size = new Vector3(_resolvedWorldSize.X, _resolvedHeightScale, _resolvedWorldSize.Y)
+			Center = new Vector3(centre.X, _resolvedHeightScale * 0.5f, centre.Y),
+			Size = new Vector3(max.X - min.X, _resolvedHeightScale, max.Y - min.Y)
 		};
-		_resolvedChunkSizeMeters = ResolveChunkSizeMeters(component);
-		CaptureSamplingState(component);
-		RuntimeVersion++;
-		return true;
-	}
-
-	private bool NeedsSamplingRefresh(TerrainComponent component)
-	{
-		if (_hasSampleState == false)
-		{
-			return true;
-		}
-
-		if (_terrainAssetNodeId != component.TerrainAsset.NodeId)
-		{
-			return true;
-		}
-
-		if (_lastSampleWorldSize != component.GetResolvedWorldSize() ||
-		    Math.Abs(_lastSampleHeightScale - component.GetResolvedHeightScale()) > 0.0001f)
-		{
-			return true;
-		}
-
-		var heightRevision = _resolvedHeightmap?.ResourceRevision ?? -1;
-		if (_lastHeightResourceRevision != heightRevision)
-		{
-			return true;
-		}
-
-		return HasTextureContentChanged(
-			_resolvedHeightmap,
-			_lastHeightWidth,
-			_lastHeightHeight,
-			_lastHeightFormat,
-			_lastHeightTopMipData);
-	}
-
-	private void CaptureSamplingState(TerrainComponent component)
-	{
-		_hasSampleState = true;
-		_lastSampleWorldSize = component.GetResolvedWorldSize();
-		_lastSampleHeightScale = component.GetResolvedHeightScale();
-		_lastHeightResourceRevision = _resolvedHeightmap?.ResourceRevision ?? -1;
-		_lastHeightWidth = _resolvedHeightmap?.Width ?? 0;
-		_lastHeightHeight = _resolvedHeightmap?.Height ?? 0;
-		_lastHeightFormat = _resolvedHeightmap?.Format ?? default;
-		_lastHeightTopMipData = GetTopMipData(_resolvedHeightmap);
 	}
 
 	private bool NeedsRenderLayoutRebuild()
@@ -446,24 +714,26 @@ public sealed class TerrainRuntimeData
 			return true;
 		}
 
-		if (_lastLayoutWorldSize != _resolvedWorldSize ||
-		    Math.Abs(_lastLayoutHeightScale - _resolvedHeightScale) > 0.0001f ||
-		    Math.Abs(_lastLayoutChunkSizeMeters - _resolvedChunkSizeMeters) > 0.0001f ||
-		    _lastLayoutLodCount != _resolvedLodCount ||
-		    _lastLayoutLod0Resolution != _resolvedLod0Resolution ||
-		    _lastLayoutRayTracingResolution != _resolvedRayTracingResolution)
+		if (ReferenceEquals(_layoutAsset, _resolvedTerrainAsset) == false ||
+		    _layoutAssetRevision != (_resolvedTerrainAsset?.Revision ?? -1) ||
+		    _layoutLayout != _resolvedLayout ||
+		    Math.Abs(_layoutHeightScale - _resolvedHeightScale) > 0.0001f ||
+		    Math.Abs(_layoutChunkSizeMeters - _resolvedChunkSizeMeters) > 0.0001f ||
+		    _layoutLodCount != _resolvedLodCount ||
+		    _layoutLod0Resolution != _resolvedLod0Resolution ||
+		    _layoutRayTracingResolution != _resolvedRayTracingResolution)
 		{
 			return true;
 		}
 
-		if (_lastLayoutLodDistances.Length != _resolvedLodDistances.Length)
+		if (_layoutLodDistances.Length != _resolvedLodDistances.Length)
 		{
 			return true;
 		}
 
 		for (var i = 0; i < _resolvedLodDistances.Length; i++)
 		{
-			if (Math.Abs(_lastLayoutLodDistances[i] - _resolvedLodDistances[i]) > 0.0001f)
+			if (Math.Abs(_layoutLodDistances[i] - _resolvedLodDistances[i]) > 0.0001f)
 			{
 				return true;
 			}
@@ -475,32 +745,55 @@ public sealed class TerrainRuntimeData
 	private void CaptureRenderLayoutState()
 	{
 		_hasLayoutState = true;
-		_lastLayoutWorldSize = _resolvedWorldSize;
-		_lastLayoutHeightScale = _resolvedHeightScale;
-		_lastLayoutChunkSizeMeters = _resolvedChunkSizeMeters;
-		_lastLayoutLodCount = _resolvedLodCount;
-		_lastLayoutLod0Resolution = _resolvedLod0Resolution;
-		_lastLayoutRayTracingResolution = _resolvedRayTracingResolution;
-		_lastLayoutLodDistances = (float[])_resolvedLodDistances.Clone();
+		_layoutAsset = _resolvedTerrainAsset;
+		_layoutAssetRevision = _resolvedTerrainAsset?.Revision ?? -1;
+		_layoutLayout = _resolvedLayout;
+		_layoutHeightScale = _resolvedHeightScale;
+		_layoutChunkSizeMeters = _resolvedChunkSizeMeters;
+		_layoutLodCount = _resolvedLodCount;
+		_layoutLod0Resolution = _resolvedLod0Resolution;
+		_layoutRayTracingResolution = _resolvedRayTracingResolution;
+		_layoutLodDistances = (float[])_resolvedLodDistances.Clone();
 	}
 
 	private void RebuildRenderLayout()
 	{
-		CaptureReleasedSharedMeshes();
+		// The shared chunk meshes depend only on the level-of-detail settings and the tile size, so a new tile set or
+		// heightmap resolution keeps them.
+		var meshesStale = _sharedLodMeshes.Length == 0 ||
+		                  _hasLayoutState == false ||
+		                  _layoutLayout.TileSizeMeters != _resolvedLayout.TileSizeMeters ||
+		                  Math.Abs(_layoutHeightScale - _resolvedHeightScale) > 0.0001f ||
+		                  Math.Abs(_layoutChunkSizeMeters - _resolvedChunkSizeMeters) > 0.0001f ||
+		                  _layoutLodCount != _resolvedLodCount ||
+		                  _layoutLod0Resolution != _resolvedLod0Resolution;
+		if (meshesStale)
+		{
+			CaptureReleasedSharedMeshes();
+			_sharedLodMeshes = Array.Empty<Mesh>();
+		}
+
 		_chunks.Clear();
 		_rayTracingChunks.Clear();
-		_sharedLodMeshes = Array.Empty<Mesh>();
-		if (ExceedsChunkTileLimit(_resolvedWorldSize, _resolvedChunkSizeMeters, out var chunkTileCount))
+		var chunksPerTile = GetChunksPerTile();
+		var chunkCount = (long)chunksPerTile.X * chunksPerTile.Y * _orderedTiles.Length;
+		if (chunkCount > MaxChunkCount)
 		{
 			Console.WriteLine(
-				$"Terrain mesh build refused: {chunkTileCount} terrain tiles exceeds the limit of {MaxChunkTileCount}. " +
-				$"WorldSize={_resolvedWorldSize.X}x{_resolvedWorldSize.Y}, ChunkSizeMeters={_resolvedChunkSizeMeters}.");
+				$"Terrain mesh build refused: {chunkCount} chunks exceeds the limit of {MaxChunkCount}. " +
+				$"Tiles={_orderedTiles.Length}, TileSize={_resolvedLayout.TileSizeMeters.X}x{_resolvedLayout.TileSizeMeters.Y}, ChunkSizeMeters={_resolvedChunkSizeMeters}.");
+			CaptureReleasedSharedMeshes();
+			_sharedLodMeshes = Array.Empty<Mesh>();
 			CaptureRenderLayoutState();
 			return;
 		}
 
-		_sharedLodMeshes = BuildSharedLodMeshes();
-		BuildChunks();
+		if (_sharedLodMeshes.Length == 0)
+		{
+			_sharedLodMeshes = BuildSharedLodMeshes();
+		}
+
+		BuildChunks(chunksPerTile);
 		CaptureRenderLayoutState();
 	}
 
@@ -513,21 +806,68 @@ public sealed class TerrainRuntimeData
 		_hasLayoutState = false;
 	}
 
-	private void EnsureTerrainResources(IRenderResourceScheduler resourceScheduler)
+	/// <summary>
+	/// The textures each tile draws with this frame: the asset's, except for the tile an authoring stroke is previewing.
+	/// The same set is returned until a texture or its revision changes.
+	/// </summary>
+	private TerrainDrawTileSet EnsureDrawTileSet()
 	{
-		if (_resolvedRenderHeightmap is not null)
+		var tiles = new TerrainDrawTile[_orderedTiles.Length];
+		var changed = _drawTileSet is null ||
+		              _drawTileSet.Layout != _resolvedLayout ||
+		              _drawTileSet.Tiles.Count != tiles.Length;
+		for (var i = 0; i < _orderedTiles.Length; i++)
 		{
-			resourceScheduler.EnsureTextureResources(_resolvedRenderHeightmap);
+			var tile = _orderedTiles[i];
+			var isPreviewTile = tile.Coordinate == _previewTile;
+			var heightmap = isPreviewTile && _previewHeightmap is not null
+				? _previewHeightmap
+				: tile.Source.Heightmap;
+			var layerIndexMap = isPreviewTile && _previewLayerIndexMap is not null
+				? _previewLayerIndexMap
+				: tile.Source.LayerIndexMap;
+			var layerWeightMap = isPreviewTile && _previewLayerWeightMap is not null
+				? _previewLayerWeightMap
+				: tile.Source.LayerWeightMap;
+			tiles[i] = new TerrainDrawTile(
+				tile.Coordinate,
+				heightmap,
+				tile.ResolveLayerIndexSamplingTexture(layerIndexMap),
+				layerWeightMap);
+			if (changed == false &&
+			    tiles[i].HasSameTextures(_drawTileSet!.Tiles[i]) == false)
+			{
+				changed = true;
+			}
 		}
 
-		if (_resolvedRenderLayerIndexMap is not null)
+		if (changed)
 		{
-			resourceScheduler.EnsureTextureResources(_resolvedRenderLayerIndexMap);
+			_drawTileSet = new TerrainDrawTileSet(_resolvedLayout, tiles);
 		}
 
-		if (_resolvedRenderLayerWeightMap is not null)
+		return _drawTileSet!;
+	}
+
+	private void EnsureTerrainResources(IRenderResourceScheduler resourceScheduler, TerrainDrawTileSet tileSet)
+	{
+		for (var i = 0; i < tileSet.Tiles.Count; i++)
 		{
-			resourceScheduler.EnsureTextureResources(_resolvedRenderLayerWeightMap);
+			var tile = tileSet.Tiles[i];
+			if (tile.Heightmap is not null)
+			{
+				resourceScheduler.EnsureTextureResources(tile.Heightmap);
+			}
+
+			if (tile.LayerIndexMap is not null)
+			{
+				resourceScheduler.EnsureTextureResources(tile.LayerIndexMap);
+			}
+
+			if (tile.LayerWeightMap is not null)
+			{
+				resourceScheduler.EnsureTextureResources(tile.LayerWeightMap);
+			}
 		}
 
 		if (_resolvedLayerSet is null)
@@ -542,14 +882,17 @@ public sealed class TerrainRuntimeData
 			{
 				resourceScheduler.EnsureTextureResources(albedo);
 			}
+
 			if (layer.Normal.Asset is { } normal)
 			{
 				resourceScheduler.EnsureTextureResources(normal);
 			}
+
 			if (layer.Orm.Asset is { } orm)
 			{
 				resourceScheduler.EnsureTextureResources(orm);
 			}
+
 			if (layer.Height.Asset is { } height)
 			{
 				resourceScheduler.EnsureTextureResources(height);
@@ -694,83 +1037,112 @@ public sealed class TerrainRuntimeData
 		}
 	}
 
-	private void BuildChunks()
+	/// <summary>
+	/// Chunks along each side of a tile. The last chunk of a row is narrower when the tile size is not a multiple of
+	/// the chunk size; the grid restarts at each tile, so no chunk straddles a tile edge.
+	/// </summary>
+	private (int X, int Y) GetChunksPerTile()
 	{
-		var chunkCountX = Math.Max(1, (int)MathF.Ceiling(_resolvedWorldSize.X / _resolvedChunkSizeMeters));
-		var chunkCountY = Math.Max(1, (int)MathF.Ceiling(_resolvedWorldSize.Y / _resolvedChunkSizeMeters));
-		var halfWidth = _resolvedWorldSize.X * 0.5f;
-		var halfDepth = _resolvedWorldSize.Y * 0.5f;
+		var tileSize = _resolvedLayout.TileSizeMeters;
+		var chunkSize = Math.Max(_resolvedChunkSizeMeters, 1.0f);
 
-		for (var chunkY = 0; chunkY < chunkCountY; chunkY++)
+		return (
+			Math.Max(1, (int)MathF.Ceiling(tileSize.X / chunkSize)),
+			Math.Max(1, (int)MathF.Ceiling(tileSize.Y / chunkSize)));
+	}
+
+	private void BuildChunks((int X, int Y) chunksPerTile)
+	{
+		var tileSize = _resolvedLayout.TileSizeMeters;
+		for (var tileIndex = 0; tileIndex < _orderedTiles.Length; tileIndex++)
 		{
-			for (var chunkX = 0; chunkX < chunkCountX; chunkX++)
+			var tile = _orderedTiles[tileIndex].Coordinate;
+			var tileMin = _resolvedLayout.GetTileMinCorner(tile);
+			var tileMaxX = (tile.X + 0.5f) * tileSize.X;
+			var tileMaxZ = (tile.Y + 0.5f) * tileSize.Y;
+			for (var chunkY = 0; chunkY < chunksPerTile.Y; chunkY++)
 			{
-				var originX = -halfWidth + chunkX * _resolvedChunkSizeMeters;
-				var originZ = -halfDepth + chunkY * _resolvedChunkSizeMeters;
-				var sizeX = MathF.Min(_resolvedChunkSizeMeters, halfWidth - originX);
-				var sizeZ = MathF.Min(_resolvedChunkSizeMeters, halfDepth - originZ);
-				sizeX = MathF.Max(sizeX, 0.001f);
-				sizeZ = MathF.Max(sizeZ, 0.001f);
-				var uvOffsetX = _resolvedWorldSize.X > 1e-6f ? (originX + halfWidth) / _resolvedWorldSize.X : 0.0f;
-				var uvOffsetZ = _resolvedWorldSize.Y > 1e-6f ? (originZ + halfDepth) / _resolvedWorldSize.Y : 0.0f;
-				var uvScaleX = _resolvedWorldSize.X > 1e-6f ? sizeX / _resolvedWorldSize.X : 1.0f;
-				var uvScaleZ = _resolvedWorldSize.Y > 1e-6f ? sizeZ / _resolvedWorldSize.Y : 1.0f;
-				var bounds = CreateChunkBounds(originX, originZ, sizeX, sizeZ, _resolvedHeightScale);
-				var instanceData = new TerrainChunkInstanceData(
-					new Vector4(originX, originZ, sizeX, sizeZ),
-					new Vector4(uvScaleX, uvScaleZ, uvOffsetX, uvOffsetZ));
-				_chunks.Add(new TerrainChunkRuntime(chunkX, chunkY, bounds, instanceData));
-				_rayTracingChunks.Add(new TerrainRayTracingChunkRuntime(
-					chunkX,
-					chunkY,
-					_resolvedRayTracingResolution,
-					instanceData,
-					geometryRevision: 1));
+				for (var chunkX = 0; chunkX < chunksPerTile.X; chunkX++)
+				{
+					var originX = tileMin.X + chunkX * _resolvedChunkSizeMeters;
+					var originZ = tileMin.Y + chunkY * _resolvedChunkSizeMeters;
+					var sizeX = MathF.Min(_resolvedChunkSizeMeters, tileMaxX - originX);
+					var sizeZ = MathF.Min(_resolvedChunkSizeMeters, tileMaxZ - originZ);
+					sizeX = MathF.Max(sizeX, 0.001f);
+					sizeZ = MathF.Max(sizeZ, 0.001f);
+					var uvOffsetX = (originX - tileMin.X) / tileSize.X;
+					var uvOffsetZ = (originZ - tileMin.Y) / tileSize.Y;
+					var uvScaleX = sizeX / tileSize.X;
+					var uvScaleZ = sizeZ / tileSize.Y;
+					var bounds = CreateChunkBounds(originX, originZ, sizeX, sizeZ, _resolvedHeightScale);
+					var instanceData = new TerrainChunkInstanceData(
+						new Vector4(originX, originZ, sizeX, sizeZ),
+						new Vector4(uvScaleX, uvScaleZ, uvOffsetX, uvOffsetZ));
+					var globalX = tile.X * chunksPerTile.X + chunkX;
+					var globalY = tile.Y * chunksPerTile.Y + chunkY;
+					_chunks.Add(new TerrainChunkRuntime(globalX, globalY, tile, bounds, instanceData));
+					_rayTracingChunks.Add(new TerrainRayTracingChunkRuntime(
+						globalX,
+						globalY,
+						tile,
+						_resolvedRayTracingResolution,
+						instanceData,
+						geometryRevision: 1));
+				}
 			}
 		}
 	}
 
-	private void ApplyPendingRayTracingDirtyRegion()
+	/// <summary>
+	/// Bumps the ray-tracing geometry of every chunk whose samples, widened by the two-sample reach of the bicubic
+	/// filter, touch an edited region; regions are mapped into the virtual heightfield, so chunks of neighbouring tiles
+	/// that read the edited samples across an edge are rebuilt too.
+	/// </summary>
+	private void ApplyPendingRayTracingDirtyRegions()
 	{
-		if (_pendingRayTracingDirtyRegion.HasValue == false || _rayTracingChunks.Count == 0)
+		if (_pendingRayTracingDirtyRegions.Count == 0)
 		{
 			return;
 		}
 
-		var dirtyRegion = _pendingRayTracingDirtyRegion.Value;
-		_pendingRayTracingDirtyRegion = null;
-		if (dirtyRegion.IsEmpty || dirtyRegion.TextureWidth <= 0 || dirtyRegion.TextureHeight <= 0)
+		if (_rayTracingChunks.Count == 0)
 		{
+			_pendingRayTracingDirtyRegions.Clear();
 			return;
 		}
 
-		for (var i = 0; i < _rayTracingChunks.Count; i++)
+		var spanX = _resolvedLayout.HeightmapWidth - 1;
+		var spanY = _resolvedLayout.HeightmapHeight - 1;
+		foreach (var (tile, dirtyRegion) in _pendingRayTracingDirtyRegions)
 		{
-			var chunk = _rayTracingChunks[i];
-			if (DirtyRegionIntersectsChunk(dirtyRegion, chunk.InstanceData))
+			if (dirtyRegion.IsEmpty)
 			{
-				chunk.IncrementGeometryRevision();
+				continue;
+			}
+
+			var dirtyMinX = tile.X * spanX + dirtyRegion.X - 2;
+			var dirtyMinY = tile.Y * spanY + dirtyRegion.Y - 2;
+			var dirtyMaxX = tile.X * spanX + dirtyRegion.X + dirtyRegion.Width + 1;
+			var dirtyMaxY = tile.Y * spanY + dirtyRegion.Y + dirtyRegion.Height + 1;
+			for (var i = 0; i < _rayTracingChunks.Count; i++)
+			{
+				var chunk = _rayTracingChunks[i];
+				var uv = chunk.InstanceData.HeightmapUvScaleOffset;
+				var chunkMinX = chunk.Tile.X * spanX + uv.Z * spanX;
+				var chunkMinY = chunk.Tile.Y * spanY + uv.W * spanY;
+				var chunkMaxX = chunk.Tile.X * spanX + (uv.Z + uv.X) * spanX;
+				var chunkMaxY = chunk.Tile.Y * spanY + (uv.W + uv.Y) * spanY;
+				if (dirtyMaxX >= chunkMinX &&
+				    dirtyMinX <= chunkMaxX &&
+				    dirtyMaxY >= chunkMinY &&
+				    dirtyMinY <= chunkMaxY)
+				{
+					chunk.IncrementGeometryRevision();
+				}
 			}
 		}
-	}
 
-	private static bool DirtyRegionIntersectsChunk(in TerrainHeightmapDirtyRegion dirtyRegion, in TerrainChunkInstanceData instanceData)
-	{
-		var textureMaxX = Math.Max(dirtyRegion.TextureWidth - 1, 1);
-		var textureMaxY = Math.Max(dirtyRegion.TextureHeight - 1, 1);
-		var dirtyMinU = dirtyRegion.X / (float)textureMaxX;
-		var dirtyMinV = dirtyRegion.Y / (float)textureMaxY;
-		var dirtyMaxU = (dirtyRegion.X + dirtyRegion.Width - 1) / (float)textureMaxX;
-		var dirtyMaxV = (dirtyRegion.Y + dirtyRegion.Height - 1) / (float)textureMaxY;
-		var uv = instanceData.HeightmapUvScaleOffset;
-		var chunkMinU = uv.Z;
-		var chunkMinV = uv.W;
-		var chunkMaxU = uv.Z + uv.X;
-		var chunkMaxV = uv.W + uv.Y;
-		return dirtyMaxU >= chunkMinU &&
-		       dirtyMinU <= chunkMaxU &&
-		       dirtyMaxV >= chunkMinV &&
-		       dirtyMinV <= chunkMaxV;
+		_pendingRayTracingDirtyRegions.Clear();
 	}
 
 	private static BoundingSphere CreateChunkBounds(float originX, float originZ, float sizeX, float sizeZ, float heightScale)
@@ -792,43 +1164,6 @@ public sealed class TerrainRuntimeData
 		}
 	}
 
-	private static bool ExceedsChunkTileLimit(Vector2 worldSize, float chunkSizeMeters, out int chunkTileCount)
-	{
-		var chunkCountX = Math.Max(1, (int)MathF.Ceiling(worldSize.X / Math.Max(chunkSizeMeters, 1.0f)));
-		var chunkCountY = Math.Max(1, (int)MathF.Ceiling(worldSize.Y / Math.Max(chunkSizeMeters, 1.0f)));
-		chunkTileCount = chunkCountX * chunkCountY;
-		return chunkTileCount > MaxChunkTileCount;
-	}
-
-	private static Vector3[] BuildNormals(float[] heights, int width, int height, Vector2 worldSize, float heightScale)
-	{
-		var normals = new Vector3[width * height];
-		var spacingX = worldSize.X / Math.Max(width - 1, 1);
-		var spacingY = worldSize.Y / Math.Max(height - 1, 1);
-		for (var y = 0; y < height; y++)
-		{
-			for (var x = 0; x < width; x++)
-			{
-				var x0 = Math.Max(0, x - 1);
-				var x1 = Math.Min(width - 1, x + 1);
-				var y0 = Math.Max(0, y - 1);
-				var y1 = Math.Min(height - 1, y + 1);
-				var left = heights[y * width + x0] * heightScale;
-				var right = heights[y * width + x1] * heightScale;
-				var down = heights[y0 * width + x] * heightScale;
-				var up = heights[y1 * width + x] * heightScale;
-				var tangentX = new Vector3(Math.Max(spacingX * (x1 - x0), 0.001f), right - left, 0.0f);
-				var tangentY = new Vector3(0.0f, up - down, Math.Max(spacingY * (y1 - y0), 0.001f));
-				var normal = Vector3.Cross(tangentY, tangentX);
-				normals[y * width + x] = normal.LengthSquared() > 0.0f
-					? Vector3.Normalize(normal)
-					: Vector3.UnitY;
-			}
-		}
-
-		return normals;
-	}
-
 	private float ResolveChunkSizeMeters(TerrainComponent component)
 	{
 		if (component.ChunkSizeMeters > 0.01f)
@@ -836,25 +1171,23 @@ public sealed class TerrainRuntimeData
 			return component.GetResolvedChunkSizeMeters();
 		}
 
-		if (_resolvedHeightmap is not null &&
-		    _resolvedHeightmap.Width > 1 &&
-		    _resolvedHeightmap.Height > 1 &&
+		if (_resolvedTerrainAsset is not null &&
 		    component.ChunkSizeInQuads > 0)
 		{
 			var legacyQuads = component.GetResolvedLegacyChunkSizeInQuads();
-			var quadsX = Math.Max(_resolvedHeightmap.Width - 1, 1);
-			var quadsY = Math.Max(_resolvedHeightmap.Height - 1, 1);
+			var quadsX = Math.Max(_resolvedLayout.HeightmapWidth - 1, 1);
+			var quadsY = Math.Max(_resolvedLayout.HeightmapHeight - 1, 1);
 			var chunkCountX = Math.Max(1, (quadsX + legacyQuads - 1) / legacyQuads);
 			var chunkCountY = Math.Max(1, (quadsY + legacyQuads - 1) / legacyQuads);
-			var sizeX = _resolvedWorldSize.X / chunkCountX;
-			var sizeY = _resolvedWorldSize.Y / chunkCountY;
+			var sizeX = _resolvedLayout.TileSizeMeters.X / chunkCountX;
+			var sizeY = _resolvedLayout.TileSizeMeters.Y / chunkCountY;
 			return Math.Max(1.0f, MathF.Min(sizeX, sizeY));
 		}
 
 		return component.GetResolvedChunkSizeMeters();
 	}
 
-	private static float[]? DecodeHeightSamples(Texture texture, out int width, out int height)
+	internal static float[]? DecodeHeightSamples(Texture texture, out int width, out int height)
 	{
 		width = 0;
 		height = 0;
@@ -880,7 +1213,6 @@ public sealed class TerrainRuntimeData
 			_ => null
 		};
 	}
-
 	private static float[] DecodeR16Height(byte[] data, int width, int height)
 	{
 		var result = new float[width * height];
@@ -1048,7 +1380,6 @@ public sealed class TerrainRuntimeData
 			a.B * aWeight + b.B * bWeight,
 			a.A * aWeight + b.A * bWeight);
 	}
-
 	private int SelectLod(TerrainChunkRuntime chunk, Matrix4x4 worldTransform, Vector3 cameraOrigin)
 	{
 		var center = Vector3.Transform(chunk.LocalBounds.Center, worldTransform);
@@ -1064,21 +1395,25 @@ public sealed class TerrainRuntimeData
 		return Math.Max(_resolvedLodCount - 1, 0);
 	}
 
-	private void EnforceNeighborLodDelta(int[] lods)
+	/// <summary>
+	/// Coarsens no chunk past one level above any edge neighbour, so the skirts only ever bridge a one-level step.
+	/// Chunk coordinates are global to the terrain, so a neighbour in the next tile counts like any other.
+	/// </summary>
+	internal static void EnforceNeighborLodDelta(IReadOnlyList<TerrainChunkRuntime> chunks, int[] lods)
 	{
-		var indexByCoordinate = new Dictionary<(int X, int Y), int>(_chunks.Count);
-		for (var i = 0; i < _chunks.Count; i++)
+		var indexByCoordinate = new Dictionary<(int X, int Y), int>(chunks.Count);
+		for (var i = 0; i < chunks.Count; i++)
 		{
-			indexByCoordinate[(_chunks[i].ChunkX, _chunks[i].ChunkY)] = i;
+			indexByCoordinate[(chunks[i].ChunkX, chunks[i].ChunkY)] = i;
 		}
 
 		var changed = true;
 		while (changed)
 		{
 			changed = false;
-			for (var i = 0; i < _chunks.Count; i++)
+			for (var i = 0; i < chunks.Count; i++)
 			{
-				var chunk = _chunks[i];
+				var chunk = chunks[i];
 				ClampNeighbor(chunk.ChunkX - 1, chunk.ChunkY, i);
 				ClampNeighbor(chunk.ChunkX + 1, chunk.ChunkY, i);
 				ClampNeighbor(chunk.ChunkX, chunk.ChunkY - 1, i);
@@ -1104,89 +1439,59 @@ public sealed class TerrainRuntimeData
 	private bool TryGetInverseTransform(Matrix4x4 localToWorld, out Matrix4x4 worldToLocal)
 	{
 		worldToLocal = Matrix4x4.Identity;
-		return _heightSamples is not null &&
-		       _normals is not null &&
+		return _orderedTiles.Length > 0 &&
+		       _orderedTiles[0].Heights.Length > 0 &&
 		       Matrix4x4.Invert(localToWorld, out worldToLocal);
 	}
 
-	internal bool TrySampleLocalSurface(float localX, float localZ, out Vector3 surfacePoint, out Vector3 surfaceNormal)
+	private Vector3 GetLocalVertexPosition(TerrainTileRuntime tile, int sampleX, int sampleY)
 	{
-		surfacePoint = Vector3.Zero;
-		surfaceNormal = Vector3.UnitY;
-		if (_heightSamples is null ||
-		    _normals is null ||
-		    HeightSampleWidth < 2 ||
-		    HeightSampleHeight < 2 ||
-		    _resolvedWorldSize.X <= 1e-6f ||
-		    _resolvedWorldSize.Y <= 1e-6f)
-		{
-			return false;
-		}
+		var position = _resolvedLayout.GetSampleLocalPosition(tile.Coordinate, sampleX, sampleY);
 
-		var halfWidth = _resolvedWorldSize.X * 0.5f;
-		var halfDepth = _resolvedWorldSize.Y * 0.5f;
-		if (localX < -halfWidth || localX > halfWidth || localZ < -halfDepth || localZ > halfDepth)
-		{
-			return false;
-		}
-
-		var sampleX = ((localX + halfWidth) / _resolvedWorldSize.X) * (HeightSampleWidth - 1);
-		var sampleZ = ((localZ + halfDepth) / _resolvedWorldSize.Y) * (HeightSampleHeight - 1);
-		sampleX = Math.Clamp(sampleX, 0.0f, HeightSampleWidth - 1);
-		sampleZ = Math.Clamp(sampleZ, 0.0f, HeightSampleHeight - 1);
-		var cellX = Math.Min((int)MathF.Floor(sampleX), HeightSampleWidth - 2);
-		var cellZ = Math.Min((int)MathF.Floor(sampleZ), HeightSampleHeight - 2);
-		var tx = Math.Clamp(sampleX - cellX, 0.0f, 1.0f);
-		var tz = Math.Clamp(sampleZ - cellZ, 0.0f, 1.0f);
-
-		var h00 = _heightSamples[cellZ * HeightSampleWidth + cellX] * _resolvedHeightScale;
-		var h10 = _heightSamples[cellZ * HeightSampleWidth + cellX + 1] * _resolvedHeightScale;
-		var h01 = _heightSamples[(cellZ + 1) * HeightSampleWidth + cellX] * _resolvedHeightScale;
-		var h11 = _heightSamples[(cellZ + 1) * HeightSampleWidth + cellX + 1] * _resolvedHeightScale;
-		var n00 = _normals[cellZ * HeightSampleWidth + cellX];
-		var n10 = _normals[cellZ * HeightSampleWidth + cellX + 1];
-		var n01 = _normals[(cellZ + 1) * HeightSampleWidth + cellX];
-		var n11 = _normals[(cellZ + 1) * HeightSampleWidth + cellX + 1];
-
-		if (tx + tz <= 1.0f)
-		{
-			var w00 = 1.0f - tx - tz;
-			var w01 = tz;
-			var w10 = tx;
-			surfacePoint = new Vector3(localX, h00 * w00 + h01 * w01 + h10 * w10, localZ);
-			surfaceNormal = NormalizeDirection(n00 * w00 + n01 * w01 + n10 * w10);
-			return true;
-		}
-
-		var w10b = 1.0f - tz;
-		var w01b = 1.0f - tx;
-		var w11 = tx + tz - 1.0f;
-		surfacePoint = new Vector3(localX, h10 * w10b + h01 * w01b + h11 * w11, localZ);
-		surfaceNormal = NormalizeDirection(n10 * w10b + n01 * w01b + n11 * w11);
-		return true;
-	}
-
-	private Vector3 GetLocalVertexPosition(int sampleX, int sampleY)
-	{
-		if (_heightSamples is null)
-		{
-			return Vector3.Zero;
-		}
-
-		var index = sampleY * HeightSampleWidth + sampleX;
-		return CreateLocalVertexPosition(sampleX, sampleY, _heightSamples[index]);
-	}
-
-	private Vector3 CreateLocalVertexPosition(int sampleX, int sampleY, float normalizedHeight)
-	{
-		var halfWidth = _resolvedWorldSize.X * 0.5f;
-		var halfDepth = _resolvedWorldSize.Y * 0.5f;
-		var spacingX = _resolvedWorldSize.X / Math.Max(HeightSampleWidth - 1, 1);
-		var spacingZ = _resolvedWorldSize.Y / Math.Max(HeightSampleHeight - 1, 1);
 		return new Vector3(
-			sampleX * spacingX - halfWidth,
-			normalizedHeight * _resolvedHeightScale,
-			sampleY * spacingZ - halfDepth);
+			position.X,
+			tile.Heights[sampleY * tile.SampleWidth + sampleX] * _resolvedHeightScale,
+			position.Y);
+	}
+
+	/// <summary>Whether a segment, up to a fraction of its length, passes through an axis-aligned box.</summary>
+	private static bool SegmentIntersectsBox(Vector3 origin, Vector3 direction, Vector3 boxMin, Vector3 boxMax, float maxFraction)
+	{
+		var entry = 0.0f;
+		var exit = MathF.Min(maxFraction, 1.0f);
+		for (var axis = 0; axis < 3; axis++)
+		{
+			var start = axis == 0 ? origin.X : (axis == 1 ? origin.Y : origin.Z);
+			var delta = axis == 0 ? direction.X : (axis == 1 ? direction.Y : direction.Z);
+			var min = axis == 0 ? boxMin.X : (axis == 1 ? boxMin.Y : boxMin.Z);
+			var max = axis == 0 ? boxMax.X : (axis == 1 ? boxMax.Y : boxMax.Z);
+			if (MathF.Abs(delta) < 1e-12f)
+			{
+				if (start < min ||
+				    start > max)
+				{
+					return false;
+				}
+
+				continue;
+			}
+
+			var near = (min - start) / delta;
+			var far = (max - start) / delta;
+			if (near > far)
+			{
+				(near, far) = (far, near);
+			}
+
+			entry = MathF.Max(entry, near);
+			exit = MathF.Min(exit, far);
+			if (entry > exit)
+			{
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	private static bool TryIntersectSegmentTriangle(
@@ -1280,20 +1585,172 @@ public sealed class TerrainRuntimeData
 	}
 }
 
+
 public readonly record struct TerrainRaycastHit(Vector3 Point, Vector3 Normal, float Fraction);
+
+/// <summary>
+/// One tile of a terrain's runtime: its heights decoded for CPU queries and physics, and their normals, which sample
+/// the neighbouring tiles across shared edges.
+/// </summary>
+public sealed class TerrainTileRuntime
+{
+	private float[] _heights = [];
+	private Vector3[] _normals = [];
+	private int _sourceRevision = -1;
+	private byte[]? _sourceTopMipData;
+	private int _sourceWidth;
+	private int _sourceHeight;
+	private Texture? _layerIndexSamplingSource;
+	private Texture? _layerIndexSamplingTexture;
+	private int _layerIndexSamplingSourceRevision = -1;
+
+	internal TerrainTileRuntime(TerrainTile source)
+	{
+		Source = source ?? throw new ArgumentNullException(nameof(source));
+	}
+
+	/// <summary>The asset tile this runtime samples.</summary>
+	public TerrainTile Source { get; }
+
+	public TerrainTileCoordinate Coordinate => Source.Coordinate;
+
+	/// <summary>Heights from 0 to 1, row by row; multiply by the terrain's height scale for metres.</summary>
+	public ReadOnlyMemory<float> HeightSamples => _heights;
+
+	public int SampleWidth { get; private set; }
+	public int SampleHeight { get; private set; }
+
+	/// <summary>The local bounds of the tile's surface, at its lowest and highest samples.</summary>
+	public Vector3 LocalBoundsMin { get; private set; }
+	public Vector3 LocalBoundsMax { get; private set; }
+
+	internal float[] Heights => _heights;
+	internal Vector3[] Normals => _normals;
+
+	internal bool HasSourceChanged()
+	{
+		var heightmap = Source.Heightmap;
+		var topMipData = heightmap.MipLevels.Length > 0 ? heightmap.MipLevels[0].Data : null;
+
+		return _sourceRevision != heightmap.ResourceRevision ||
+		       _sourceWidth != heightmap.Width ||
+		       _sourceHeight != heightmap.Height ||
+		       ReferenceEquals(_sourceTopMipData, topMipData) == false;
+	}
+
+	internal bool DecodeHeights(TerrainTileLayout layout, float heightScale)
+	{
+		var heightmap = Source.Heightmap;
+		_sourceRevision = heightmap.ResourceRevision;
+		_sourceWidth = heightmap.Width;
+		_sourceHeight = heightmap.Height;
+		_sourceTopMipData = heightmap.MipLevels.Length > 0 ? heightmap.MipLevels[0].Data : null;
+		var heights = TerrainRuntimeData.DecodeHeightSamples(heightmap, out var width, out var height);
+		if (heights is null ||
+		    width < 2 ||
+		    height < 2)
+		{
+			return false;
+		}
+
+		_heights = heights;
+		if (_normals.Length != heights.Length)
+		{
+			_normals = new Vector3[heights.Length];
+		}
+
+		SampleWidth = width;
+		SampleHeight = height;
+		var minHeight = float.MaxValue;
+		var maxHeight = float.MinValue;
+		for (var i = 0; i < heights.Length; i++)
+		{
+			minHeight = MathF.Min(minHeight, heights[i]);
+			maxHeight = MathF.Max(maxHeight, heights[i]);
+		}
+
+		var minCorner = layout.GetTileMinCorner(Coordinate);
+		LocalBoundsMin = new Vector3(minCorner.X, minHeight * heightScale, minCorner.Y);
+		LocalBoundsMax = new Vector3(minCorner.X + layout.TileSizeMeters.X, maxHeight * heightScale, minCorner.Y + layout.TileSizeMeters.Y);
+
+		return true;
+	}
+
+	internal void Clear()
+	{
+		_heights = [];
+		_normals = [];
+		SampleWidth = 0;
+		SampleHeight = 0;
+	}
+
+	/// <summary>
+	/// The layer index map as the GPU samples it. Bindless textures are read as floats, so the integer map is copied
+	/// into a normalised format; the copy is kept until the source changes.
+	/// </summary>
+	internal Texture? ResolveLayerIndexSamplingTexture(Texture? source)
+	{
+		if (source is null ||
+		    source.Format != TextureFormat.Rgba8Uint)
+		{
+			return source;
+		}
+
+		var sourceRevision = source.ResourceRevision;
+		if (ReferenceEquals(_layerIndexSamplingSource, source) &&
+		    _layerIndexSamplingSourceRevision == sourceRevision &&
+		    _layerIndexSamplingTexture is not null)
+		{
+			return _layerIndexSamplingTexture;
+		}
+
+		var mipLevels = new TextureMipData[source.MipLevels.Length];
+		for (var i = 0; i < source.MipLevels.Length; i++)
+		{
+			var mip = source.MipLevels[i];
+			mipLevels[i] = new TextureMipData(mip.Width, mip.Height, mip.Data.ToArray());
+		}
+
+		if (_layerIndexSamplingTexture is null)
+		{
+			_layerIndexSamplingTexture = new Texture(
+				$"{source.Name}:sampling",
+				source.Width,
+				source.Height,
+				false,
+				TextureFormat.Rgba8Unorm,
+				mipLevels);
+		}
+		else
+		{
+			_layerIndexSamplingTexture.ApplyTextureData(source.Width, source.Height, false, TextureFormat.Rgba8Unorm, mipLevels);
+		}
+
+		_layerIndexSamplingSource = source;
+		_layerIndexSamplingSourceRevision = sourceRevision;
+		return _layerIndexSamplingTexture;
+	}
+}
 
 public sealed class TerrainChunkRuntime
 {
-	public TerrainChunkRuntime(int chunkX, int chunkY, BoundingSphere localBounds, TerrainChunkInstanceData instanceData)
+	public TerrainChunkRuntime(int chunkX, int chunkY, TerrainTileCoordinate tile, BoundingSphere localBounds, TerrainChunkInstanceData instanceData)
 	{
 		ChunkX = chunkX;
 		ChunkY = chunkY;
+		Tile = tile;
 		LocalBounds = localBounds;
 		InstanceData = instanceData;
 	}
 
+	/// <summary>The chunk's column, global to the terrain: the same numbering continues across tile edges.</summary>
 	public int ChunkX { get; }
+
+	/// <summary>The chunk's row, global to the terrain.</summary>
 	public int ChunkY { get; }
+
+	/// <summary>The tile the chunk lies in. Its instance data's uv is in this tile's heightmap.</summary>
+	public TerrainTileCoordinate Tile { get; }
 	public BoundingSphere LocalBounds { get; }
 	public TerrainChunkInstanceData InstanceData { get; }
 }
@@ -1303,12 +1760,14 @@ public sealed class TerrainRayTracingChunkRuntime
 	public TerrainRayTracingChunkRuntime(
 		int chunkX,
 		int chunkY,
+		TerrainTileCoordinate tile,
 		int resolutionInQuads,
 		TerrainChunkInstanceData instanceData,
 		int geometryRevision)
 	{
 		ChunkX = chunkX;
 		ChunkY = chunkY;
+		Tile = tile;
 		ResolutionInQuads = resolutionInQuads;
 		InstanceData = instanceData;
 		GeometryRevision = Math.Max(geometryRevision, 1);
@@ -1316,6 +1775,7 @@ public sealed class TerrainRayTracingChunkRuntime
 
 	public int ChunkX { get; }
 	public int ChunkY { get; }
+	public TerrainTileCoordinate Tile { get; }
 	public int ResolutionInQuads { get; }
 	public TerrainChunkInstanceData InstanceData { get; }
 	public int GeometryRevision { get; private set; }
@@ -1332,7 +1792,8 @@ public sealed class TerrainRayTracingChunkRuntime
 			ResolutionInQuads,
 			GeometryRevision,
 			InstanceData.ChunkOriginSize,
-			InstanceData.HeightmapUvScaleOffset);
+			InstanceData.HeightmapUvScaleOffset,
+			Tile);
 	}
 }
 

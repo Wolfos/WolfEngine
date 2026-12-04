@@ -9,6 +9,7 @@ using WolfEngine.Audio;
 using WolfEngine.ECS;
 using WolfEngine.Gameplay;
 using WolfEngine.Input;
+using WolfEngine.Logging;
 using WolfEngine.Mathematics;
 using WolfEngine.Physics;
 using WolfEngine.Rendering;
@@ -146,7 +147,7 @@ public sealed class RuntimeHost : IDisposable
 		_worldManager.AddSystem(new AnimationRenderResourceLifecycle(services.GetRequiredService<RenderGraph>()));
 		// Before TransformSystem, so exposed bone sockets propagate in the frame they are posed.
 		// Tagged Game, not the default All, so animation holds its pose while the world is paused.
-		_worldManager.AddSystem(new AnimationSystem(WorldTag.Game));
+		_worldManager.AddSystem(new AnimationSystem(WorldTag.Game, services.GetService<ILogService>()));
 		if (_rigidbodySystem is not null)
 		{
 			// Register before TransformSystem so interpolated child poses propagate this frame.

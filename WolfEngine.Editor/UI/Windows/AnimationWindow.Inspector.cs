@@ -28,16 +28,22 @@ public sealed partial class AnimationWindow
 				DrawClipProperties(graph, node);
 			}
 
+			if (node.Kind == AnimationNodeKind.Locomotion1D)
+			{
+				DrawSyncRate(node);
+			}
+
 			if (node.Kind is AnimationNodeKind.Blend or AnimationNodeKind.MaskedBlend or AnimationNodeKind.Select or AnimationNodeKind.Locomotion1D)
 			{
+				var speedMatched = node.Kind == AnimationNodeKind.Locomotion1D && node.SyncRate == AnimationSyncRate.MatchSpeed;
 				var parameter = node.Parameter;
-				var label = node.Kind == AnimationNodeKind.Locomotion1D ? "Speed parameter" : "Control parameter";
+				var label = speedMatched ? "Speed parameter" : "Control parameter";
 				ParameterChoice(graph, label, ref parameter);
 				node.Parameter = parameter;
 				if (parameter.Length == 0)
 				{
 					var value = node.Value;
-					if (EditorUIUtility.InputFloat(node.Kind == AnimationNodeKind.Locomotion1D ? "Constant speed" : "Constant value", ref value))
+					if (EditorUIUtility.InputFloat(speedMatched ? "Constant speed" : "Constant value", ref value))
 					{
 						node.Value = value;
 					}
@@ -231,7 +237,8 @@ public sealed partial class AnimationWindow
 				if (node.Kind == AnimationNodeKind.Locomotion1D)
 				{
 					var threshold = index < node.Thresholds.Count ? node.Thresholds[index] : index;
-					if (EditorUIUtility.InputFloat("Speed threshold", ref threshold))
+					var thresholdLabel = node.SyncRate == AnimationSyncRate.MatchSpeed ? "Speed threshold" : "Threshold";
+					if (EditorUIUtility.InputFloat(thresholdLabel, ref threshold))
 					{
 						while (node.Thresholds.Count <= index)
 						{
@@ -247,6 +254,37 @@ public sealed partial class AnimationWindow
 				ImGui.PopID();
 			}
 		}
+	}
+
+	private static string SyncRateName(AnimationSyncRate rate)
+	{
+		return rate switch
+		{
+			AnimationSyncRate.MatchSpeed => "Match movement speed",
+			AnimationSyncRate.BlendedLength => "Blend clip lengths",
+			_ => rate.ToString()
+		};
+	}
+
+	private static void DrawSyncRate(AnimationNode node)
+	{
+		var current = node.SyncRate;
+		var next = current;
+		EditorUIUtility.Combo("Phase rate", SyncRateName(current), () =>
+		{
+			foreach (var rate in Enum.GetValues<AnimationSyncRate>())
+			{
+				if (ImGui.Selectable(SyncRateName(rate), rate == current))
+				{
+					next = rate;
+				}
+			}
+		});
+		node.SyncRate = next;
+
+		ImGui.TextDisabled(next == AnimationSyncRate.MatchSpeed
+			? "Thresholds are movement speeds; clips play faster or slower to match the parameter."
+			: "Clips keep their own rates, like a Unity blend tree; thresholds are blend positions.");
 	}
 
 	private static void ParameterChoice(AnimationGraph graph, string label, ref string name)
@@ -441,6 +479,10 @@ public sealed partial class AnimationWindow
 					{
 						parameter.Default = value;
 					}
+				}
+				else if (type == AnimationParameterType.Trigger)
+				{
+					ImGui.TextDisabled("Starts unset. Gameplay sets it; the transition that tests it clears it.");
 				}
 				else
 				{
