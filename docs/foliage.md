@@ -29,7 +29,7 @@ Entities stop scaling there, for three reasons:
 - **Streaming.** Data is laid out per tile and cell so it can be paged later, but a terrain's foliage loads with the terrain.
 - **Detail foliage on meshes.** Ground cover grows on terrain only. Moss on rocks and plants on mesh cliffs are placed foliage.
 - **Interaction**, such as grass bending around the player.
-- **Generated impostors.** The last level of a type is its authored billboard, as in mesh LOD.
+- **Generated impostors.** The last level of a type is its authored billboard, as in mesh LOD. Built since: a type's prefab can end in a baked octahedral impostor, which placed and detail foliage draw like any other renderer; see `impostors.md`.
 
 ## Model
 

@@ -1058,6 +1058,12 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			return false;
 		}
 
+		// An impostor's card only means something seen from the view it was built for.
+		if (material.Impostor is not null)
+		{
+			return false;
+		}
+
 		return true;
 	}
 

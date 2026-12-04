@@ -79,7 +79,8 @@ public sealed class MaterialRuntimeAssetResolver : IMaterialRuntimeAssetResolver
 			foliage: materialAsset.GetFoliageShading(),
 			wind: materialAsset.Wind,
 			water: materialAsset.GetWaterShading(),
-			tracedReflections: materialAsset.UsesTracedReflections());
+			tracedReflections: materialAsset.UsesTracedReflections(),
+			impostor: materialAsset.GetImpostorShading());
 	}
 
 	private static Texture? ResolveTexture(AssetRef<Texture> reference)

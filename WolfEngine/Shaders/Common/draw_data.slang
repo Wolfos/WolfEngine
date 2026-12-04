@@ -52,6 +52,7 @@ static const uint GPU_MATERIAL_FLAG_FOLIAGE = 1u << 1;
 // Bits 2 and 3 hold the foliage normal mode; see foliage_shading.slang.
 static const uint GPU_MATERIAL_FLAG_WATER = 1u << 4;
 static const uint GPU_MATERIAL_FLAG_TRACED_REFLECTIONS = 1u << 5;
+static const uint GPU_MATERIAL_FLAG_IMPOSTOR = 1u << 6;
 static const uint GPU_MATERIAL_FOLIAGE_NORMAL_MODE_SHIFT = 2u;
 static const uint GPU_MATERIAL_FOLIAGE_NORMAL_MODE_MASK = 0x3u;
 // Mirrors FoliageNormalMode.
@@ -75,6 +76,7 @@ struct GpuMaterialData
     uint materialFlags;
     // The shading model's parameters, zero for the standard surface model. Foliage: RGBA8 unorm healthy and dry tints,
     // and (translucency, normal blend, tint variation, 0); see foliage_shading.slang. Water: see water_surface.slang.
+    // Impostor: frames per side and projection; see impostor_common.slang.
     uint shadingWord0;
     uint shadingWord1;
     float4 shadingParams;

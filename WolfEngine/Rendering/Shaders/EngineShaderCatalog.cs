@@ -55,6 +55,8 @@ public static class EngineShaderPrograms
 	public static readonly ShaderProgramId TransparentForward = Id("transparent-forward");
 	public static readonly ShaderProgramId WaterScreen = Id("water-screen");
 	public static readonly ShaderProgramId ShadowMap = Id("shadow-map");
+	public static readonly ShaderProgramId ImpostorGBuffer = Id("impostor-gbuffer");
+	public static readonly ShaderProgramId ImpostorShadow = Id("impostor-shadow");
 	public static readonly ShaderProgramId AmbientOcclusionVbao = Id("ao-vbao");
 	public static readonly ShaderProgramId AmbientOcclusionRayTraced = Id("ao-rtao");
 	public static readonly ShaderProgramId ReflectionsScreenSpace = Id("reflections-ssr");
@@ -149,6 +151,8 @@ public sealed class EngineShaderCatalog
 			D(EngineShaderPrograms.TransparentForward, "Geometry/transparent_forward.slang"),
 			D(EngineShaderPrograms.WaterScreen, "Water/water_screen.compute.slang"),
 			D(EngineShaderPrograms.ShadowMap, "Geometry/shadow_map.slang"),
+			D(EngineShaderPrograms.ImpostorGBuffer, "Geometry/impostor_gbuffer.slang"),
+			D(EngineShaderPrograms.ImpostorShadow, "Geometry/impostor_shadow.slang"),
 			D(EngineShaderPrograms.AmbientOcclusionVbao, "AmbientOcclusion/ao_vbao.compute.slang"),
 			D(EngineShaderPrograms.AmbientOcclusionRayTraced, "AmbientOcclusion/ao_rtao.compute.slang"),
 			D(EngineShaderPrograms.ReflectionsScreenSpace, "Reflections/reflections_ssr.compute.slang"),
@@ -251,7 +255,11 @@ public sealed class EngineShaderCatalog
 			            request.ProgramId == EngineShaderPrograms.DdgiIntegrate ||
 			            request.ProgramId == EngineShaderPrograms.ShadowMap &&
 			            (define == "WOLF_SHADOW_TERRAIN" || define == "WOLF_SHADOW_CASCADE_INDEX=0" ||
-			             define == "WOLF_SHADOW_CASCADE_INDEX=1" || define == "WOLF_SHADOW_CASCADE_INDEX=2");
+			             define == "WOLF_SHADOW_CASCADE_INDEX=1" || define == "WOLF_SHADOW_CASCADE_INDEX=2") ||
+			            request.ProgramId == EngineShaderPrograms.ImpostorShadow &&
+			            (define == "WOLF_SHADOW_CASCADE_INDEX=0" ||
+			             define == "WOLF_SHADOW_CASCADE_INDEX=1" ||
+			             define == "WOLF_SHADOW_CASCADE_INDEX=2");
 			if (legal == false)
 				throw new InvalidOperationException($"Define variant '{define}' is not declared for '{request.ProgramId}'.");
 		}
@@ -313,6 +321,19 @@ public sealed class EngineShaderCatalog
                     requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_GBUFFER_SKINNED"));
                     requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_GBUFFER_SKINNED", "WOLF_ALPHA_CLIP"));
                 }
+				if (descriptor.Id == EngineShaderPrograms.ImpostorShadow)
+				{
+					for (var cascade = 0; cascade < 3; cascade++)
+					{
+						requests.Add(ShaderRequest.Graphics(
+							descriptor.Id,
+							"vertexShader",
+							"fragmentShader",
+							backendKind,
+							$"WOLF_SHADOW_CASCADE_INDEX={cascade}"));
+					}
+				}
+
 				if (descriptor.Id == EngineShaderPrograms.ShadowMap)
 					for (var cascade = 0; cascade < 3; cascade++)
 					{
@@ -361,7 +382,8 @@ public sealed class EngineShaderCatalog
 		id == EngineShaderPrograms.TerrainSharedGBuffer || id == EngineShaderPrograms.DebugPrimitiveForward ||
 		id == EngineShaderPrograms.DebugPrimitiveGBuffer || id == EngineShaderPrograms.ScreenSpaceDecal ||
 		id == EngineShaderPrograms.SelectionOutline || id == EngineShaderPrograms.VfxSprite ||
-		id == EngineShaderPrograms.VfxRibbon || id == EngineShaderPrograms.SplashScreen;
+		id == EngineShaderPrograms.VfxRibbon || id == EngineShaderPrograms.SplashScreen ||
+		id == EngineShaderPrograms.ImpostorGBuffer || id == EngineShaderPrograms.ImpostorShadow;
 
 	private static bool IsDeclaredGraphicsEntryPointCombination(ShaderRequest request) =>
 		request.VertexEntryPoint == "vertexShader" &&

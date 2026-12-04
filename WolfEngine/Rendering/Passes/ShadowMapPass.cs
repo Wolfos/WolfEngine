@@ -366,7 +366,7 @@ public sealed class ShadowMapPass
 			$"Shadow:{lane.ShaderVariant}:C{key.CascadeIndex}");
 		var shader = new GraphicsShader(
 			_shaderSource,
-			EngineShaderPrograms.ShadowMap,
+			lane.BucketId == GpuDrawBucketId.Impostor ? EngineShaderPrograms.ImpostorShadow : EngineShaderPrograms.ShadowMap,
 			"vertexShader",
 			"fragmentShader",
 			lane.PreprocessorDefine,

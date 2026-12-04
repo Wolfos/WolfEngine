@@ -35,7 +35,7 @@ Ray tracing behaves differently. Removing alpha-tested foliage beyond 30 m from 
 ## Non-goals for the first version
 
 - Generating LODs by simplification. meshoptimizer is already linked, but foliage simplifies badly, so authored LODs come first.
-- Generated impostors (octahedral or similar). An authored billboard mesh is the last level for now.
+- Generated impostors (octahedral or similar). An authored billboard mesh is the last level for now. Built since as their own project: see `impostors.md`.
 - Streaming LOD data in and out. All levels of a loaded mesh stay resident.
 - Hierarchical LOD (merging many objects into one far mesh).
 
@@ -194,7 +194,7 @@ The measurements above say distance-based levels recover only part of the ray-tr
 4. **Ray-tracing levels.** CPU band selection for the ray-tracing scene, with its own bias.
 5. **Cross-fade.** Dithered transitions.
 
-Generated LODs, impostors and RT cutout meshes follow as their own projects.
+Generated LODs, impostors and RT cutout meshes follow as their own projects. Impostors are built: an octahedral impostor is a renderer on the group's last level, drawn in its own lane, and needs nothing from level selection; see `impostors.md`.
 
 ## Questions to settle before phase 1
 
