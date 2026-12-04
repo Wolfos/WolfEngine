@@ -47,7 +47,10 @@ public enum MaterialAssetType
 	/// The surface of a river or lake, drawn by a <see cref="WolfEngine.WaterBody"/>. Transparent and two-sided, so it is
 	/// seen from under water too. See <see cref="WaterMaterialSettings"/>.
 	/// </summary>
-	Water
+	Water,
+
+	/// <summary>An octahedral impostor baked from a prefab. See <see cref="ImpostorMaterialSettings"/> and docs/impostors.md.</summary>
+	Impostor
 }
 
 public sealed class AssetDatabase
@@ -426,14 +429,22 @@ public sealed class MaterialAsset : MaterialSurfaceProperties
 	public WaterMaterialSettings Water { get; set; } = new();
 
 	/// <summary>
+	/// The impostor's frame layout, written by the impostor baker with the textures it describes. Null, and left out of
+	/// the file, for every other material type, so adding it did not rewrite existing materials.
+	/// </summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public ImpostorMaterialSettings? Impostor { get; set; }
+
+	/// <summary>
 	/// Whether the material renders both faces. Foliage always does, since it lights back faces, and so does water, which
-	/// is seen from below when the camera is under it.
+	/// is seen from below when the camera is under it. An impostor's card faces the view however it is wound.
 	/// </summary>
 	public bool RendersDoubleSided()
 	{
 		return DoubleSided ||
 		       MaterialType == MaterialAssetType.Foliage ||
-		       MaterialType == MaterialAssetType.Water;
+		       MaterialType == MaterialAssetType.Water ||
+		       MaterialType == MaterialAssetType.Impostor;
 	}
 
 	/// <summary>The runtime foliage shading model, or null when the material is not Foliage.</summary>
@@ -456,6 +467,17 @@ public sealed class MaterialAsset : MaterialSurfaceProperties
 		}
 
 		return Water.ToShading();
+	}
+
+	/// <summary>The runtime impostor shading model, or null when the material is not Impostor.</summary>
+	public ImpostorShading? GetImpostorShading()
+	{
+		if (MaterialType != MaterialAssetType.Impostor)
+		{
+			return null;
+		}
+
+		return (Impostor ?? new ImpostorMaterialSettings()).ToShading();
 	}
 
 	/// <summary>How the material moves in the scene's wind. Any material type can use it.</summary>
@@ -506,6 +528,21 @@ public sealed class WaterMaterialSettings
 			Math.Clamp(RefractionStrength, 0.0f, 0.25f),
 			Math.Max(0.001f, ShoreFadeMeters),
 			Math.Clamp(FlowNormalStrength, 0.0f, 1.0f));
+	}
+}
+
+/// <summary>An Impostor material's frame layout; see <see cref="ImpostorShading"/>.</summary>
+public sealed class ImpostorMaterialSettings
+{
+	public int FramesPerSide { get; set; } = 12;
+	public ImpostorProjection Projection { get; set; } = ImpostorProjection.Hemisphere;
+
+	/// <summary>See <see cref="ImpostorShading.AtlasCoverage"/>.</summary>
+	public float AtlasCoverage { get; set; } = 1.0f;
+
+	public ImpostorShading ToShading()
+	{
+		return new ImpostorShading(FramesPerSide, Projection, AtlasCoverage);
 	}
 }
 

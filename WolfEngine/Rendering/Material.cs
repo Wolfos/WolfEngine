@@ -25,6 +25,7 @@ public sealed class Material
     private bool _doubleSided;
 	private FoliageShading? _foliage;
 	private WaterShading? _water;
+	private ImpostorShading? _impostor;
 	private bool _tracedReflections;
 	private MaterialWind _wind = new();
     private IMaterialResources? _resources;
@@ -154,6 +155,16 @@ public sealed class Material
 	{
 		get => _water;
 		set => SetField(ref _water, value);
+	}
+
+	/// <summary>
+	/// The impostor shading model, or null for any other. An impostor material draws in the impostor lane, which builds a
+	/// camera-facing card from its frames; see docs/impostors.md.
+	/// </summary>
+	public ImpostorShading? Impostor
+	{
+		get => _impostor;
+		set => SetField(ref _impostor, value);
 	}
 
 	/// <summary>

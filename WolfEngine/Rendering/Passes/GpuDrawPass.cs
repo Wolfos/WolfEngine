@@ -1539,7 +1539,7 @@ public sealed partial class GpuDrawPass
 			$"GBuffer:{lane.ShaderVariant}");
 		var shader = new GraphicsShader(
 			_shaderSource,
-			GetGBufferShaderPath(lane.DrawKind),
+			lane.BucketId == GpuDrawBucketId.Impostor ? EngineShaderPrograms.ImpostorGBuffer : GetGBufferShaderPath(lane.DrawKind),
 			"vertexShader",
 			"fragmentShader",
 			lane.PreprocessorDefine,

@@ -141,6 +141,9 @@ public static class GpuMaterialFlags
 	/// <summary>A transparent material whose reflections are traced; see <see cref="Material.TracedReflections"/>.</summary>
 	public const uint TracedReflections = 1u << 5;
 
+	/// <summary>The material uses the impostor shading model; <see cref="GpuImpostorMaterial"/> holds its parameters.</summary>
+	public const uint Impostor = 1u << 6;
+
 	public static uint FromMaterial(Material material)
 	{
 		var flags = 0u;
@@ -160,6 +163,11 @@ public static class GpuMaterialFlags
 			flags |= Water;
 		}
 
+		if (material.Impostor is not null)
+		{
+			flags |= Impostor;
+		}
+
 		if (material.TracedReflections && material.AlphaMode == AlphaMode.AlphaBlend)
 		{
 			flags |= TracedReflections;
@@ -171,7 +179,7 @@ public static class GpuMaterialFlags
 
 /// <summary>
 /// The parameters of a material's shading model, in the material table's shading words. Each model reads them its own
-/// way: <see cref="GpuFoliageMaterial"/> and <see cref="GpuWaterMaterial"/>. All zero for the standard surface model.
+/// way: <see cref="GpuFoliageMaterial"/>, <see cref="GpuWaterMaterial"/> and <see cref="GpuImpostorMaterial"/>. All zero for the standard surface model.
 /// </summary>
 public readonly struct GpuShadingModelBlock
 {
@@ -198,6 +206,11 @@ public readonly struct GpuShadingModelBlock
 		if (material.Water is not null)
 		{
 			return GpuWaterMaterial.FromMaterial(material);
+		}
+
+		if (material.Impostor is not null)
+		{
+			return GpuImpostorMaterial.FromMaterial(material);
 		}
 
 		return default;
@@ -278,6 +291,26 @@ public static class GpuWaterMaterial
 		var highBits = BitConverter.HalfToUInt16Bits((Half)high);
 
 		return lowBits | ((uint)highBits << 16);
+	}
+}
+
+/// <summary>
+/// An impostor material's shading block: frames per side, the <see cref="ImpostorProjection"/>, and the atlas
+/// coverage followed by zeros. Mirrors impostor_common.slang.
+/// </summary>
+public static class GpuImpostorMaterial
+{
+	public static GpuShadingModelBlock FromMaterial(Material material)
+	{
+		if (material.Impostor is not { } impostor)
+		{
+			return default;
+		}
+
+		return new GpuShadingModelBlock(
+			(uint)impostor.FramesPerSide,
+			(uint)impostor.Projection,
+			new Vector4(impostor.AtlasCoverage, 0.0f, 0.0f, 0.0f));
 	}
 }
 

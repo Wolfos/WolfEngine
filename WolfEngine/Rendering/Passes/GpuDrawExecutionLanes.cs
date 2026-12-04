@@ -281,7 +281,17 @@ public static class GpuDrawExecutionLanes
 				"ForwardTransparent.ExecuteMeshWaterDoubleSided",
 				"MeshWaterDoubleSided",
 				"WOLF_WATER",
-				DrawPassParticipation.ForwardTransparent)
+				DrawPassParticipation.ForwardTransparent),
+			// Impostors build their own card facing the view, so only a lane without face culling is needed.
+			new GpuDrawExecutionLaneDefinition(
+				GpuDrawKind.Mesh,
+				GpuDrawBucketId.Impostor,
+				GpuDrawSidedness.DoubleSided,
+				executionIndex: 15,
+				"GBuffer.ExecuteMeshImpostor",
+				"MeshImpostor",
+				string.Empty,
+				DrawPassParticipation.GBuffer | DrawPassParticipation.ShadowCaster)
 		];
 		// Preserve existing indices and append a mirrored counterpart for every lane.
 		var mirrored = normal.Select(lane => new GpuDrawExecutionLaneDefinition(

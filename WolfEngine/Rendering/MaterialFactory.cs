@@ -25,7 +25,8 @@ public interface IMaterialFactory
 		FoliageShading? foliage = null,
 		MaterialWind? wind = null,
 		WaterShading? water = null,
-		bool tracedReflections = false);
+		bool tracedReflections = false,
+		ImpostorShading? impostor = null);
 }
 
 public class MaterialFactory : IMaterialFactory
@@ -58,7 +59,8 @@ public class MaterialFactory : IMaterialFactory
 		FoliageShading? foliage = null,
 		MaterialWind? wind = null,
 		WaterShading? water = null,
-		bool tracedReflections = false)
+		bool tracedReflections = false,
+		ImpostorShading? impostor = null)
 	{
 		if (string.IsNullOrWhiteSpace(shader))
 		{
@@ -83,6 +85,7 @@ public class MaterialFactory : IMaterialFactory
 			DoubleSided = doubleSided,
 			Foliage = foliage,
 			Water = water,
+			Impostor = impostor,
 			TracedReflections = tracedReflections,
 			Wind = wind ?? new MaterialWind()
 		};

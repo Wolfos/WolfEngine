@@ -264,6 +264,13 @@ public sealed class MaterialAssetEditor
 		{
 			DrawWaterEditor(asset, materialAsset.Water);
 		}
+
+		if (HasProperty(propertyDefinitions, MaterialPropertyKind.ImpostorFrames))
+		{
+			// The frames are laid out by the baker; rebake the prefab rather than edit them here.
+			var impostor = materialAsset.GetImpostorShading() ?? default;
+			ImGui.TextUnformatted($"Frames: {impostor.FramesPerSide} x {impostor.FramesPerSide}, {impostor.Projection}");
+		}
 		DrawWindEditor(asset, materialAsset);
 
 		ImGui.Separator();
@@ -304,6 +311,7 @@ public sealed class MaterialAssetEditor
 		              material.DoubleSided != asset.RendersDoubleSided() ||
 		              material.Foliage != asset.GetFoliageShading() ||
 		              material.Water != asset.GetWaterShading() ||
+		              material.Impostor != asset.GetImpostorShading() ||
 		              material.TracedReflections != asset.UsesTracedReflections() ||
 		              material.Wind != asset.Wind;
 		material.Color = properties.BaseColor;
@@ -322,6 +330,7 @@ public sealed class MaterialAssetEditor
 		material.DoubleSided = asset.RendersDoubleSided();
 		material.Foliage = asset.GetFoliageShading();
 		material.Water = asset.GetWaterShading();
+		material.Impostor = asset.GetImpostorShading();
 		material.TracedReflections = asset.UsesTracedReflections();
 		material.Wind = asset.Wind;
 		if (changed) _renderGraph.EnsureMaterialResources(material);

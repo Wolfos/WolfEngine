@@ -140,6 +140,7 @@ public sealed class UnityPrefabImporter
 			session.Role = groundCoverPrefabPaths?.Contains(path) == true ? UnityPrefabRole.GroundCover : UnityPrefabRole.Tree;
 			var isFoliage = foliagePrefabPaths?.Contains(path) == true;
 			var prefabResult = ImportPrefab(session, prefab, isFoliage);
+			UnityImpostorConversion.Convert(_projectService, session, prefab, prefabResult);
 			converted.Add(path, prefabResult);
 			session.ConvertedPrefabs[path] = prefabResult;
 		}
