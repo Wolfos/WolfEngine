@@ -277,18 +277,6 @@ float GetImpostorRayDepth(float encodedDepth, float planeDistance, float inverse
     return planeDistance - (encodedDepth * 2.0f - 1.0f) * inverseFacing;
 }
 
-/// The albedo atlas holds sRGB-encoded colour in a texture sampled as linear, which keeps dark foliage greens from
-/// banding in eight bits; this decodes it after filtering.
-float3 DecodeImpostorAlbedo(float3 encoded)
-{
-    float3 low = encoded / 12.92f;
-    float3 high = pow((encoded + 0.055f) / 1.055f, 2.4f);
-    return float3(
-        encoded.r <= 0.04045f ? low.r : high.r,
-        encoded.g <= 0.04045f ? low.g : high.g,
-        encoded.b <= 0.04045f ? low.b : high.b);
-}
-
 // The ORM texture's alpha: zero for a standard surface, otherwise (1 + 254 * translucency) / 255 for foliage.
 bool DecodeImpostorFoliage(float encoded, out float translucency)
 {

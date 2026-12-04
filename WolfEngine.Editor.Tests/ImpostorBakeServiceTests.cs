@@ -4,7 +4,9 @@ using NSubstitute;
 using WolfEngine.AssetPipeline;
 using WolfEngine.Editor.Impostors;
 using WolfEngine.Editor.Projects;
+using WolfEngine.Editor.Tooling.Imaging;
 using WolfEngine.Editor.UnityImport;
+using WolfEngine.Importing;
 using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.Tests;
@@ -147,6 +149,52 @@ public sealed class ImpostorBakeServiceTests
 			Assert.That(prefab.Entities, Has.Count.EqualTo(3));
 			Assert.That(ReadComponent<LodGroupMember>(billboard, "WolfEngine.LodGroupMember").FirstLevel, Is.EqualTo(1));
 			Assert.That(billboard.LocalTransform!.Value.Translation.Y, Is.EqualTo(report.Center[1]).Within(1e-4f));
+		});
+	}
+
+	[Test]
+	public void BakeWithATextureNotYetIndexed_ReadsItFromItsMetadata()
+	{
+		// A headless import writes textures it defers until an editor compresses them, then bakes in the same run.
+		var textureId = Guid.NewGuid();
+		var red = new RgbaImage(4, 4, new RgbaPixel(255, 0, 0));
+		red.SavePng(Path.Combine(_root, "Assets/Trees/Red.png"));
+		var metadata = new AssetSourceMetaFile
+		{
+			SourceId = Guid.NewGuid(),
+			ImporterId = AssetImporterIds.Texture,
+			ImporterVersion = AssetImporterVersions.Texture,
+			SubAssets =
+			[
+				new AssetSubAssetManifestEntry
+				{
+					Key = "main",
+					NodeId = textureId,
+					Type = AssetType.Texture2D,
+					Name = "Red"
+				}
+			]
+		};
+		metadata.SetImportSettings(new TextureImportSettings { TextureSemantic = TextureSemantic.BaseColorTransparent });
+		new AssetMetadataStore().Save(Path.Combine(_root, "Assets/Trees/Red.png.meta"), metadata);
+		var material = _materials.LoadAsset(Path.Combine(_root, "Assets/Trees/Crown.mat.json"));
+		material.BaseColor = new ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f);
+		material.Textures.Albedo = new AssetRef<Texture> { NodeId = textureId };
+		_materials.SaveAsset(Path.Combine(_root, "Assets/Trees/Crown.mat.json"), material);
+		WritePrefab(withBillboard: false);
+
+		var report = _service.BakePrefab(PrefabPath, SmallOptions());
+
+		var albedo = RgbaImage.Load(Path.Combine(_root, "Assets/Trees/Impostors/Tree_Impostor_Albedo.png"));
+		var covered = Enumerable.Range(0, albedo.Width * albedo.Height)
+			.Select(index => albedo[index % albedo.Width, index / albedo.Width])
+			.Where(pixel => pixel.A > 128)
+			.ToList();
+		Assert.Multiple(() =>
+		{
+			Assert.That(report.Warnings, Is.Empty);
+			Assert.That(covered, Is.Not.Empty);
+			Assert.That(covered.All(pixel => pixel.R > 200 && pixel.G < 40), Is.True, "The crown should bake red, not the default white.");
 		});
 	}
 

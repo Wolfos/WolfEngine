@@ -2744,7 +2744,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 					ImportPrefabSource(absoluteSourcePath, relativeSourcePath, relativeMetaPath, metadata)),
 			new AssetImporterDescriptor(
 				AssetImporterIds.Texture,
-				1,
+				AssetImporterVersions.Texture,
 				path =>
 				{
 					var extension = Path.GetExtension(path);

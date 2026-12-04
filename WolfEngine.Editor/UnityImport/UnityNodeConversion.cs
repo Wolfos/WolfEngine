@@ -29,6 +29,9 @@ internal sealed class UnityImportSession(
 	public Dictionary<string, List<Guid?>> Meshes { get; } = new(StringComparer.Ordinal);
 	public Dictionary<string, Guid> Materials { get; } = new(StringComparer.Ordinal);
 	public Dictionary<string, Guid> Textures { get; } = new(StringComparer.Ordinal);
+
+	/// <summary>The lowest alpha in each Unity texture read so far, by Unity path; null when it can't be read.</summary>
+	public Dictionary<string, byte?> TextureMinimumAlpha { get; } = new(StringComparer.Ordinal);
 	public Dictionary<string, IReadOnlyList<string>> MaterialApproximations { get; } = new(StringComparer.Ordinal);
 
 	/// <summary>Prefabs converted so far, by Unity path, which asset references to prefabs resolve to.</summary>

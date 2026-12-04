@@ -199,7 +199,8 @@ public sealed class ImpostorBakeSettings
 public sealed class ImpostorBakeResult
 {
 	/// <summary>
-	/// Albedo, sRGB-encoded in a texture imported as linear and decoded by the impostor shader, and coverage.
+	/// Albedo, sRGB-encoded, which keeps dark foliage greens from banding in eight bits, and coverage. It imports as
+	/// <see cref="WolfEngine.Importing.TextureSemantic.BaseColorTransparent"/>, which samples as sRGB.
 	/// </summary>
 	public required RgbaImage AlbedoAlpha { get; init; }
 

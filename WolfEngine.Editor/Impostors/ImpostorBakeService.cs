@@ -73,6 +73,12 @@ public sealed class ImpostorBakeService
 	private readonly IAssetMetadataStore _metadataStore;
 	private readonly IMaterialAssetStore _materialAssetStore;
 
+	/// <summary>
+	/// Texture sources by node id, read from their <c>.meta</c> files, for textures the asset index does not hold yet.
+	/// Built on the first such texture of a bake and dropped when the next bake starts.
+	/// </summary>
+	private Dictionary<Guid, (string RelativePath, TextureSemantic Semantic)>? _unindexedTextures;
+
 	public ImpostorBakeService(
 		IEditorProjectService projectService,
 		IAssetMetadataStore metadataStore,
@@ -90,6 +96,7 @@ public sealed class ImpostorBakeService
 
 		var stopwatch = Stopwatch.StartNew();
 		var warnings = new List<string>();
+		_unindexedTextures = null;
 		var relativePath = prefabRelativePath.Replace('\\', '/').TrimStart('/');
 		var absolutePath = _projectService.GetAbsolutePath(relativePath);
 		var prefab = PrefabAssetFile.Load(absolutePath);
@@ -555,7 +562,7 @@ public sealed class ImpostorBakeService
 
 	/// <summary>
 	/// Reads a texture's source, decoded as the engine samples the imported texture: from sRGB only when its semantic
-	/// imports as sRGB. Foliage albedo (BaseColorTransparent) is sampled as stored, so the bake reads it that way too.
+	/// imports as sRGB, which albedo does with or without alpha.
 	/// </summary>
 	private ImpostorBakeTexture? LoadTexture(
 		Guid textureId,
@@ -573,24 +580,36 @@ public sealed class ImpostorBakeService
 		}
 
 		ImpostorBakeTexture? texture = null;
+		string? source = null;
+		string? absolute = null;
+		var srgb = false;
 		if (_projectService.TryGetAsset(textureId, out var entry))
 		{
 			var hasSummary = entry.TryGetSummary<TextureAssetSummary>(out var summary);
-			var source = hasSummary && string.IsNullOrWhiteSpace(summary.RelativeSourceAssetPath) == false
+			source = hasSummary && string.IsNullOrWhiteSpace(summary.RelativeSourceAssetPath) == false
 				? summary.RelativeSourceAssetPath
 				: entry.RelativeSourcePath;
-			var srgb = hasSummary && StbImageLoader.IsSrgb(summary.Semantic);
-			var absolute = _projectService.GetAbsoluteAssetPath(textureId, source);
-			if (File.Exists(absolute))
+			srgb = hasSummary && StbImageLoader.IsSrgb(summary.Semantic);
+			absolute = _projectService.GetAbsoluteAssetPath(textureId, source);
+		}
+		else if (TryFindUnindexedTexture(textureId, out var unindexed))
+		{
+			// A headless import defers the textures it writes until an editor can compress them, so a bake in the same
+			// import finds them on disk but not in the index.
+			source = unindexed.RelativePath;
+			srgb = StbImageLoader.IsSrgb(unindexed.Semantic);
+			absolute = _projectService.GetAbsolutePath(source);
+		}
+
+		if (absolute is not null && File.Exists(absolute))
+		{
+			try
 			{
-				try
-				{
-					texture = new ImpostorBakeTexture(RgbaImage.Load(absolute), srgb);
-				}
-				catch (Exception exception) when (exception is InvalidOperationException or IOException or ArgumentException)
-				{
-					warnings.Add($"Texture '{source}' could not be read: {exception.Message}");
-				}
+				texture = new ImpostorBakeTexture(RgbaImage.Load(absolute), srgb);
+			}
+			catch (Exception exception) when (exception is InvalidOperationException or IOException or ArgumentException)
+			{
+				warnings.Add($"Texture '{source}' could not be read: {exception.Message}");
 			}
 		}
 
@@ -602,6 +621,54 @@ public sealed class ImpostorBakeService
 		textures[textureId] = texture;
 
 		return texture;
+	}
+
+	private bool TryFindUnindexedTexture(Guid textureId, out (string RelativePath, TextureSemantic Semantic) texture)
+	{
+		_unindexedTextures ??= ReadTextureMetadata();
+
+		return _unindexedTextures.TryGetValue(textureId, out texture);
+	}
+
+	/// <summary>Every texture source under the project's <c>Assets</c> folder, by node id, with its semantic.</summary>
+	private Dictionary<Guid, (string RelativePath, TextureSemantic Semantic)> ReadTextureMetadata()
+	{
+		var textures = new Dictionary<Guid, (string RelativePath, TextureSemantic Semantic)>();
+		var assetsFolder = _projectService.GetAbsolutePath("Assets");
+		if (Directory.Exists(assetsFolder) == false)
+		{
+			return textures;
+		}
+
+		var projectRoot = Path.GetDirectoryName(assetsFolder)!;
+		foreach (var metaPath in Directory.EnumerateFiles(assetsFolder, "*.meta", SearchOption.AllDirectories))
+		{
+			AssetSourceMetaFile metadata;
+			try
+			{
+				metadata = _metadataStore.Load(metaPath);
+			}
+			catch (Exception exception) when (exception is IOException or JsonException or InvalidOperationException)
+			{
+				continue;
+			}
+
+			if (string.Equals(metadata.ImporterId, AssetImporterIds.Texture, StringComparison.Ordinal) == false)
+			{
+				continue;
+			}
+
+			var semantic = metadata.TryGetImportSettings<TextureImportSettings>(out var settings)
+				? settings.TextureSemantic
+				: TextureSemantic.BaseColor;
+			var relativePath = Path.GetRelativePath(projectRoot, metaPath[..^".meta".Length]).Replace('\\', '/');
+			foreach (var subAsset in metadata.SubAssets)
+			{
+				textures[subAsset.NodeId] = (relativePath, semantic);
+			}
+		}
+
+		return textures;
 	}
 
 	/// <summary>Writes a texture source and its metadata, keeping the node id of one already there.</summary>

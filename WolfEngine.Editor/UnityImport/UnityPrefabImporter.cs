@@ -439,7 +439,10 @@ public sealed class UnityPrefabImporter
 			return Guid.Empty;
 		}
 
-		var plan = UnityMaterialConversion.Describe(exported, session.Role);
+		var plan = UnityMaterialConversion.Describe(
+			exported,
+			session.Role,
+			(unityPath, cutoff) => AlbedoCutsOut(session, unityPath, cutoff));
 		if (plan.Approximations.Count > 0)
 		{
 			session.MaterialApproximations[plan.Name] = plan.Approximations;
@@ -589,6 +592,37 @@ public sealed class UnityPrefabImporter
 		var hash = SHA256.HashData(Encoding.UTF8.GetBytes(ranges));
 
 		return $"_{Convert.ToHexString(hash, 0, 4).ToLowerInvariant()}";
+	}
+
+	/// <summary>
+	/// Whether a Unity texture has a texel whose alpha falls under <paramref name="cutoff"/>. One that is missing or can't
+	/// be read counts as cutting out, which keeps its material alpha-tested as Unity has it; writing the texture reports it.
+	/// </summary>
+	private static bool AlbedoCutsOut(UnityImportSession session, string unityPath, float cutoff)
+	{
+		if (session.TextureMinimumAlpha.TryGetValue(unityPath, out var minimum) == false)
+		{
+			minimum = ReadMinimumAlpha(session, unityPath);
+			session.TextureMinimumAlpha.Add(unityPath, minimum);
+		}
+
+		return minimum is null || minimum.Value / 255.0f < cutoff;
+	}
+
+	private static byte? ReadMinimumAlpha(UnityImportSession session, string unityPath)
+	{
+		var source = Path.Combine(session.UnityProjectPath, unityPath);
+		if (File.Exists(source) == false) return null;
+		if (UnityImageFiles.TryLoad(source, unityPath, new List<string>(), out var image) == false) return null;
+
+		var minimum = byte.MaxValue;
+		var pixels = image.Pixels;
+		for (var offset = 3; offset < pixels.Length; offset += 4)
+		{
+			minimum = Math.Min(minimum, pixels[offset]);
+		}
+
+		return minimum;
 	}
 
 	private AssetRef<Texture> WriteTexture(
