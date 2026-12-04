@@ -14,8 +14,17 @@ public class World
 	private const int MaxTransformChanges = 1 << 16;
 	private List<Entity>? _transformChanges;
 	private bool _transformChangesOverflowed;
+	private CoroutineScheduler? _coroutines;
 
     public WorldTag Tag { get; }
+
+	/// <summary>The world's coroutines. See <see cref="CoroutineScheduler"/>.</summary>
+	public CoroutineScheduler Coroutines => _coroutines ??= new CoroutineScheduler(this);
+
+	internal CoroutineScheduler? CoroutinesIfCreated => _coroutines;
+
+	/// <summary>Set by the <see cref="WorldManager"/> that registers the world.</summary>
+	internal CoroutineExceptionRoute? CoroutineExceptionRoute { get; set; }
 
 	public int Id { get; }
 

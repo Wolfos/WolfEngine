@@ -147,6 +147,7 @@ public class WolfEngineEditor
 		_audioRuntime = audioRuntime ?? throw new ArgumentNullException(nameof(audioRuntime));
 		_gameplayExceptionReporter = new GameplayExceptionReporter(logService);
 		_worldManager.SetExceptionHandler(SystemExecutionGroup.Gameplay, _gameplayExceptionReporter.ReportSystem);
+		_worldManager.SetCoroutineExceptionHandler(_gameplayExceptionReporter.ReportCoroutine);
 		ArgumentNullException.ThrowIfNull(serviceProvider);
 		_editorRenderViews = serviceProvider.GetService(typeof(EditorRenderViews)) as EditorRenderViews;
 		_renderFeatures = serviceProvider.GetService(typeof(IRenderFeatureRegistry)) as IRenderFeatureRegistry;
@@ -553,6 +554,7 @@ public class WolfEngineEditor
 		runtimeScene.World.ClearPauseReasons();
 
 		var gameplayServices = AcquireGameplayServices(loadResult);
+		_serviceProvider.GetService<CoroutineService>()?.Bind(runtimeScene.World);
 		_gameplayExceptionReporter.Run(
 			nameof(IGameplayModule.CreateSystems),
 			() => RegisterGameplaySystems(loadResult.Module?.CreateSystems(gameplayServices)));
@@ -809,6 +811,9 @@ public class WolfEngineEditor
 			return;
 		}
 
+		// Before OnUnloading, so coroutines' finally blocks run while the module and its systems are still there.
+		_gameplayExceptionReporter.Run("coroutine cancellation", _boundGameplayWorld.Coroutines.CancelAll);
+		_serviceProvider.GetService<CoroutineService>()?.Bind(null);
 		_gameplayExceptionReporter.Run(
 			nameof(IGameplayModule.OnUnloading),
 			() => _boundGameplayModule?.OnUnloading(_boundGameplayWorld));

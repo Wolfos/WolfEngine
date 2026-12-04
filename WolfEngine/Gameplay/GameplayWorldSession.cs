@@ -27,6 +27,7 @@ public sealed class GameplayWorldSession(
 		Stop();
 		World = next;
 		manager.RegisterWorld(next);
+		(services.GetService(typeof(CoroutineService)) as CoroutineService)?.Bind(next);
 		// Modules can keep system references in fields; unload must precede CreateSystems overwriting them.
 		foreach (var system in gameplay.CreateSystems(services))
 		{
@@ -46,6 +47,9 @@ public sealed class GameplayWorldSession(
 			try { action(); }
 			catch (Exception exception) { failures.Add(exception); }
 		}
+		// Cancelled first, so coroutines' finally blocks run before OnUnloading and never against a world being torn down.
+		Clean(old.Coroutines.CancelAll);
+		Clean(() => (services.GetService(typeof(CoroutineService)) as CoroutineService)?.Bind(null));
 		Clean(() => gameplay.OnUnloading(old));
 		// Features the module forgot to unregister must not keep running against a world that is gone.
 		Clean(() => (services.GetService(typeof(IRenderFeatureRegistry)) as IRenderFeatureRegistry)?.UnregisterWorld(old));
