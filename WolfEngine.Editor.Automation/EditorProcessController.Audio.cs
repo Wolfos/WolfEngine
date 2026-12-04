@@ -1,0 +1,40 @@
+using System.Numerics;
+
+namespace WolfEngine.Editor.Automation;
+
+public sealed partial class EditorProcessController
+{
+	public Task<AutomationAudioSourceResult> PlayAudioSourceAsync(
+		string clipPath,
+		Vector3 position,
+		Guid? entityId,
+		bool loop,
+		float volume,
+		float minDistance,
+		float maxDistance,
+		string rolloff,
+		float spatialBlend,
+		string bus,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().PlayAudioSourceAsync(
+			clipPath,
+			position,
+			entityId,
+			loop,
+			volume,
+			minDistance,
+			maxDistance,
+			rolloff,
+			spatialBlend,
+			bus,
+			cancellationToken);
+
+	public Task<AutomationAudioListenerResult> PlaceAudioListenerAsync(
+		Vector3 position,
+		Vector3 target,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().PlaceAudioListenerAsync(position, target, cancellationToken);
+
+	public Task<AutomationAudioStateResult> GetAudioStateAsync(CancellationToken cancellationToken) =>
+		GetRunningEditor().GetAudioStateAsync(cancellationToken);
+}

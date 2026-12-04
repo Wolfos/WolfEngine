@@ -252,6 +252,19 @@ public sealed class SpatialAudioTests
 	}
 
 	[Test]
+	public void Clock_StopAllEndsAHostPause()
+	{
+		var time = new ManualTimeProvider();
+		using var service = new AudioService(new TestContentProvider(), 8, () => new FakeBackend(), time);
+		service.PauseAll();
+		service.StopAll();
+		var before = service.Clock.Now;
+		time.Advance(TimeSpan.FromSeconds(2));
+
+		Assert.That(service.Clock.Now - before, Is.EqualTo(TimeSpan.FromSeconds(2)));
+	}
+
+	[Test]
 	public async Task Fades_RampInAndStopAfterFadingOut()
 	{
 		var time = new ManualTimeProvider();
