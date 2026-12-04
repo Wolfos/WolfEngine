@@ -1,5 +1,4 @@
 using WolfEngine.AssetPipeline;
-using WolfEngine.Editor.UI;
 
 namespace WolfEngine.Editor.Projects;
 
@@ -18,26 +17,27 @@ public interface ITerrainAssetPersistenceService
 	/// </summary>
 	void ApplyTerrainTileStates(IReadOnlyList<TerrainTileSnapshot> snapshots);
 
+	/// <summary>Records that a terrain's shared settings changed, so the next save writes its header.</summary>
+	void RecordPendingTerrainHeader(Guid assetId);
+
 	void SaveDirtyTerrainAssets();
 }
 
 public sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceService
 {
+	/// <summary>The extension of a tile's foliage file, next to its <c>.terraintile</c> file. See docs/foliage.md.</summary>
+	private const string TileFoliageFileExtension = ".foliage";
+
 	private readonly IEditorProjectService _projectService;
-	private readonly ITerrainTexturePreviewRegistry _texturePreviewRegistry;
-	private readonly ITerrainBrushGpuExecutor _brushGpuExecutor;
 	private readonly TerrainFoliageAssetService? _foliageAssets;
 	private readonly Dictionary<Guid, Dictionary<TerrainTileCoordinate, TerrainTileSnapshot>> _dirtyTiles = new();
+	private readonly HashSet<Guid> _dirtyHeaders = new();
 
 	public TerrainAssetPersistenceService(
 		IEditorProjectService projectService,
-		ITerrainTexturePreviewRegistry texturePreviewRegistry,
-		ITerrainBrushGpuExecutor brushGpuExecutor,
 		TerrainFoliageAssetService? foliageAssets = null)
 	{
 		_projectService = projectService ?? throw new ArgumentNullException(nameof(projectService));
-		_texturePreviewRegistry = texturePreviewRegistry ?? throw new ArgumentNullException(nameof(texturePreviewRegistry));
-		_brushGpuExecutor = brushGpuExecutor ?? throw new ArgumentNullException(nameof(brushGpuExecutor));
 		_foliageAssets = foliageAssets;
 	}
 
@@ -77,8 +77,17 @@ public sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceSer
 			}
 
 			terrainAsset.ApplyTileSnapshots(assetSnapshots);
-			SynchronizeRegisteredPreviews(assetId, terrainAsset);
 		}
+	}
+
+	public void RecordPendingTerrainHeader(Guid assetId)
+	{
+		if (assetId == Guid.Empty)
+		{
+			return;
+		}
+
+		_dirtyHeaders.Add(assetId);
 	}
 
 	private void MarkDirty(TerrainTileSnapshot snapshot)
@@ -97,29 +106,11 @@ public sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceSer
 		tiles[snapshot.Coordinate] = snapshot;
 	}
 
-	private void SynchronizeRegisteredPreviews(Guid assetId, TerrainAsset terrainAsset)
-	{
-		var previews = _texturePreviewRegistry.GetPreviews(assetId);
-		for (var i = 0; i < previews.Count; i++)
-		{
-			var preview = previews[i];
-			if (preview.SurfaceTarget != TerrainAuthoringSurfaceTarget.Heightmap ||
-			    terrainAsset.TryGetTile(preview.Tile, out var tile) == false)
-			{
-				continue;
-			}
-
-			_brushGpuExecutor.SynchronizePreviewTexture(
-				preview.PreviewTexture,
-				tile.Heightmap,
-				preview.SurfaceTarget);
-		}
-	}
-
 	public void SaveDirtyTerrainAssets()
 	{
 		_foliageAssets?.SaveDirtyAssets();
-		if (_dirtyTiles.Count == 0)
+		if (_dirtyTiles.Count == 0 &&
+		    _dirtyHeaders.Count == 0)
 		{
 			return;
 		}
@@ -127,14 +118,22 @@ public sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceSer
 		foreach (var (assetId, tiles) in _dirtyTiles.ToArray())
 		{
 			SaveTiles(assetId, tiles.Values.ToArray());
+			_dirtyHeaders.Remove(assetId);
+		}
+
+		foreach (var assetId in _dirtyHeaders.ToArray())
+		{
+			SaveTiles(assetId, []);
 		}
 
 		_dirtyTiles.Clear();
+		_dirtyHeaders.Clear();
 	}
 
 	/// <summary>
-	/// Writes the dirty tiles' files, deleting those of removed tiles, then the header with the terrain's current tile
-	/// list. A terrain still in the one-heightmap format becomes a header and tile files here.
+	/// Writes the dirty tiles' files, deleting those of removed tiles together with their foliage, then the header with
+	/// the terrain's current settings and tile list. A terrain still in the one-heightmap format becomes a header and tile
+	/// files here.
 	/// </summary>
 	private void SaveTiles(Guid assetId, IReadOnlyList<TerrainTileSnapshot> snapshots)
 	{
@@ -161,11 +160,30 @@ public sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceSer
 		for (var i = 0; i < snapshots.Count; i++)
 		{
 			TerrainAssetSerializer.WriteTile(path, snapshots[i]);
+			if (snapshots[i].Exists == false)
+			{
+				DeleteTileFoliage(path, snapshots[i].Coordinate);
+			}
 		}
 
 		if (terrainAsset is not null)
 		{
 			TerrainAssetSerializer.WriteHeader(path, terrainAsset);
+		}
+	}
+
+	/// <summary>
+	/// Deletes a removed tile's foliage file. Per-tile foliage files are planned (docs/foliage.md); until the foliage
+	/// code owns them, the tile's removal deletes the file by its name.
+	/// </summary>
+	private static void DeleteTileFoliage(string terrainPath, TerrainTileCoordinate coordinate)
+	{
+		var foliagePath = Path.Combine(
+			TerrainAssetSerializer.GetTilesDirectory(terrainPath),
+			coordinate.FileStem + TileFoliageFileExtension);
+		if (File.Exists(foliagePath))
+		{
+			File.Delete(foliagePath);
 		}
 	}
 }

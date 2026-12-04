@@ -241,7 +241,7 @@ public class SceneWindow: EditorWindow
                 world.IsAlive(EditorGui.SelectedEntity) &&
                 world.HasComponent<TerrainComponent>(EditorGui.SelectedEntity))
             {
-                layerSet = world.GetComponent<TerrainComponent>(EditorGui.SelectedEntity).LayerSetAsset.Asset;
+                layerSet = world.GetComponent<TerrainComponent>(EditorGui.SelectedEntity).ResolveLayerSet().Asset;
             }
 
 			_terrainToolSettingsOverlay.Draw(scene, _terrainTool, _terrainToolController, layerSet, imageMin, imageMax);
@@ -407,7 +407,39 @@ public class SceneWindow: EditorWindow
 		{
 			ImGui.PopStyleColor(3);
 		}
+
+		ImGui.SameLine();
+		DrawTerrainTextToolButton("Tiles", TerrainTool.Tiles);
     }
+
+	private void DrawTerrainTextToolButton(string label, TerrainTool tool)
+	{
+		var selected = _terrainTool == tool;
+		if (selected)
+		{
+			var selectedColor = ImGui.GetStyle().Colors[(int)ImGuiCol.ButtonActive];
+			ImGui.PushStyleColor(ImGuiCol.Button, selectedColor);
+			ImGui.PushStyleColor(ImGuiCol.ButtonHovered, selectedColor);
+			ImGui.PushStyleColor(ImGuiCol.ButtonActive, selectedColor);
+		}
+
+		if (ImGui.Button(label))
+		{
+			_terrainTool = tool;
+		}
+
+		if (selected)
+		{
+			ImGui.PopStyleColor(3);
+		}
+	}
+
+	/// <summary>Switches the scene view to the terrain tools with one tool chosen, as the toolbar does.</summary>
+	internal void SelectTerrainTool(TerrainTool tool)
+	{
+		_sceneToolMode = SceneToolMode.Terrain;
+		_terrainTool = tool;
+	}
 
     private bool DrawTerrainToolButton(string buttonId, string iconName, TerrainTool tool)
     {

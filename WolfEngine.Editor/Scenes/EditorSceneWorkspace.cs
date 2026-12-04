@@ -105,6 +105,10 @@ public sealed class EditorSceneWorkspace : IEditorSceneWorkspace
 		{
 		}
 
+		public void RecordPendingTerrainHeader(Guid assetId)
+		{
+		}
+
 		public void SaveDirtyTerrainAssets()
 		{
 		}

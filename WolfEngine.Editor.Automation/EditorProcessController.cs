@@ -396,6 +396,41 @@ public sealed class EditorProcessController : IAsyncDisposable
 			invert,
 			cancellationToken);
 
+	public Task<TerrainTilesStateResult> GetTerrainTilesAsync(string? terrainEntityId, CancellationToken cancellationToken) =>
+		GetRunningEditor().GetTerrainTilesAsync(terrainEntityId, cancellationToken);
+
+	public Task<TerrainTileEditResult> AddTerrainTileAsync(string? terrainEntityId, int x, int y, CancellationToken cancellationToken) =>
+		GetRunningEditor().AddTerrainTileAsync(terrainEntityId, x, y, cancellationToken);
+
+	public Task<TerrainTileEditResult> RemoveTerrainTileAsync(string? terrainEntityId, int x, int y, CancellationToken cancellationToken) =>
+		GetRunningEditor().RemoveTerrainTileAsync(terrainEntityId, x, y, cancellationToken);
+
+	public Task<TerrainStrokeResult> StrokeTerrainAsync(
+		string? terrainEntityId,
+		string tool,
+		System.Numerics.Vector2 start,
+		System.Numerics.Vector2 end,
+		float radiusMeters,
+		float strength,
+		float falloff,
+		int layerIndex,
+		float spacingMeters,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().StrokeTerrainAsync(
+			terrainEntityId,
+			tool,
+			start,
+			end,
+			radiusMeters,
+			strength,
+			falloff,
+			layerIndex,
+			spacingMeters,
+			cancellationToken);
+
+	public Task<string> SetTerrainToolAsync(string? terrainEntityId, string tool, CancellationToken cancellationToken) =>
+		GetRunningEditor().SetTerrainToolAsync(terrainEntityId, tool, cancellationToken);
+
 	public Task<FoliageSnapResult> SnapFoliageToTerrainAsync(string? terrainEntityId, CancellationToken cancellationToken) =>
 		GetRunningEditor().SnapFoliageToTerrainAsync(terrainEntityId, cancellationToken);
 

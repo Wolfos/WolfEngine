@@ -1,6 +1,7 @@
 using System.Numerics;
 using ImGuiNET;
 using WolfEngine.ECS;
+using WolfEngine.Mathematics;
 using WolfEngine.Physics;
 using WolfEngine.Rendering;
 using WolfEngine.Rendering.UI;
@@ -23,6 +24,7 @@ public sealed class TerrainToolController
 	private readonly FoliageAuthoringService _foliageAuthoringService;
 	private readonly RigidbodySystem _rigidbodySystem;
 	private readonly TerrainBrushPreviewDecalController _terrainBrushPreviewDecalController;
+	private readonly TerrainTileToolController _tileTool;
 	private EditorScene? _previewScene;
 	private Entity _previewTerrainEntity;
 	private Vector2? _lastFoliageStamp;
@@ -34,7 +36,8 @@ public sealed class TerrainToolController
 		ITerrainAuthoringService terrainAuthoringService,
 		FoliageAuthoringService foliageAuthoringService,
 		RigidbodySystem rigidbodySystem,
-		TerrainBrushPreviewDecalController terrainBrushPreviewDecalController)
+		TerrainBrushPreviewDecalController terrainBrushPreviewDecalController,
+		TerrainTileToolController tileTool)
 	{
 		_viewportStateBus = viewportStateBus ?? throw new ArgumentNullException(nameof(viewportStateBus));
 		_cameraContext = cameraContext ?? throw new ArgumentNullException(nameof(cameraContext));
@@ -42,12 +45,16 @@ public sealed class TerrainToolController
 		_foliageAuthoringService = foliageAuthoringService ?? throw new ArgumentNullException(nameof(foliageAuthoringService));
 		_rigidbodySystem = rigidbodySystem ?? throw new ArgumentNullException(nameof(rigidbodySystem));
 		_terrainBrushPreviewDecalController = terrainBrushPreviewDecalController ?? throw new ArgumentNullException(nameof(terrainBrushPreviewDecalController));
+		_tileTool = tileTool ?? throw new ArgumentNullException(nameof(tileTool));
 	}
 
 	public TerrainToolSettings Settings { get; } = new();
 	internal FoliageBrushSettings FoliageSettings { get; } = new();
 	internal List<FoliagePaletteEntry> FoliagePalette { get; } = [];
 	internal string? FoliageError { get; private set; }
+
+	/// <summary>The tile mode's state, for its settings panel.</summary>
+	public TerrainTileToolController TileTool => _tileTool;
 
 	internal void DrawAndHandle(EditorScene scene, TerrainTool terrainTool)
 	{
@@ -67,6 +74,14 @@ public sealed class TerrainToolController
 		{
 			ClearPreview();
 			HandleRelease();
+			return;
+		}
+
+		if (terrainTool == TerrainTool.Tiles)
+		{
+			ClearPreview();
+			HandleRelease();
+			DrawAndHandleTiles(scene, viewportState, MathF.Max(camera.FarPlane, 1000.0f));
 			return;
 		}
 
@@ -139,6 +154,28 @@ public sealed class TerrainToolController
 		{
 			HandleRelease();
 		}
+	}
+
+	/// <summary>
+	/// The tile mode: the grid is drawn whenever a terrain is selected; the square under the pointer is picked, and a
+	/// click edits it, only while the pointer is over the scene view.
+	/// </summary>
+	private void DrawAndHandleTiles(EditorScene scene, in SceneViewportUiState viewportState, float maxDistance)
+	{
+		Ray? pointerRay = null;
+		var clicked = false;
+		if (viewportState.PointerAvailable)
+		{
+			var renderState = _viewportStateBus.GetRenderState(RenderViewId.Primary);
+			if (SceneViewportRayUtility.TryBuildWorldRay(viewportState, ImGui.GetIO().MousePos, renderState.ViewProjection, out var ray))
+			{
+				pointerRay = ray;
+				clicked = ImGui.IsMouseClicked(ImGuiMouseButton.Left);
+			}
+		}
+
+		var removeModifier = ImGui.IsKeyDown(ImGuiKey.LeftShift) || ImGui.IsKeyDown(ImGuiKey.RightShift);
+		_tileTool.DrawAndHandle(scene, EditorGui.SelectedEntity, pointerRay, maxDistance, clicked, removeModifier);
 	}
 
 	internal void SnapFoliageToTerrain(EditorScene scene)

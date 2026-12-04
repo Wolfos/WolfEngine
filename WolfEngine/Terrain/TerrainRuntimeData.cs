@@ -35,10 +35,7 @@ public sealed class TerrainRuntimeData
 	private int _resolvedRayTracingResolution;
 	private float[] _resolvedLodDistances = Array.Empty<float>();
 	private Guid _terrainAssetNodeId;
-	private TerrainTileCoordinate _previewTile;
-	private Texture? _previewHeightmap;
-	private Texture? _previewLayerIndexMap;
-	private Texture? _previewLayerWeightMap;
+	private IReadOnlyDictionary<TerrainTileCoordinate, Texture>? _previewHeightmaps;
 	private TerrainDrawTileSet? _drawTileSet;
 	private bool _hasSampleState;
 	private Guid _sampledAssetNodeId;
@@ -438,10 +435,7 @@ public sealed class TerrainRuntimeData
 		_resolvedRayTracingResolution = component.GetResolvedRayTracingResolutionInQuads();
 		_resolvedLodDistances = component.GetResolvedLodDistancesMeters();
 		_resolvedChunkSizeMeters = ResolveChunkSizeMeters(component);
-		_previewTile = component.AuthoringPreviewTile;
-		_previewHeightmap = component.AuthoringPreviewHeightmap;
-		_previewLayerIndexMap = component.AuthoringPreviewLayerIndexMap;
-		_previewLayerWeightMap = component.AuthoringPreviewLayerWeightMap;
+		_previewHeightmaps = component.AuthoringPreviewHeightmaps;
 	}
 
 	private bool EnsureSamplingState()
@@ -807,8 +801,8 @@ public sealed class TerrainRuntimeData
 	}
 
 	/// <summary>
-	/// The textures each tile draws with this frame: the asset's, except for the tile an authoring stroke is previewing.
-	/// The same set is returned until a texture or its revision changes.
+	/// The textures each tile draws with this frame: the asset's, except for the heightmaps of tiles an authoring stroke is
+	/// previewing. The same set is returned until a texture or its revision changes.
 	/// </summary>
 	private TerrainDrawTileSet EnsureDrawTileSet()
 	{
@@ -819,21 +813,18 @@ public sealed class TerrainRuntimeData
 		for (var i = 0; i < _orderedTiles.Length; i++)
 		{
 			var tile = _orderedTiles[i];
-			var isPreviewTile = tile.Coordinate == _previewTile;
-			var heightmap = isPreviewTile && _previewHeightmap is not null
-				? _previewHeightmap
-				: tile.Source.Heightmap;
-			var layerIndexMap = isPreviewTile && _previewLayerIndexMap is not null
-				? _previewLayerIndexMap
-				: tile.Source.LayerIndexMap;
-			var layerWeightMap = isPreviewTile && _previewLayerWeightMap is not null
-				? _previewLayerWeightMap
-				: tile.Source.LayerWeightMap;
+			var heightmap = tile.Source.Heightmap;
+			if (_previewHeightmaps is not null &&
+			    _previewHeightmaps.TryGetValue(tile.Coordinate, out var previewHeightmap))
+			{
+				heightmap = previewHeightmap;
+			}
+
 			tiles[i] = new TerrainDrawTile(
 				tile.Coordinate,
 				heightmap,
-				tile.ResolveLayerIndexSamplingTexture(layerIndexMap),
-				layerWeightMap);
+				tile.ResolveLayerIndexSamplingTexture(tile.Source.LayerIndexMap),
+				tile.Source.LayerWeightMap);
 			if (changed == false &&
 			    tiles[i].HasSameTextures(_drawTileSet!.Tiles[i]) == false)
 			{

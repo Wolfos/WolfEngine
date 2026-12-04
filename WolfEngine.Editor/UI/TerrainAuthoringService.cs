@@ -42,13 +42,24 @@ public interface ITerrainAuthoringService
 	void CancelStroke();
 }
 
+/// <summary>
+/// Sculpt and layer-paint strokes on a terrain, across its tiles. A height stroke edits the terrain's virtual heightfield
+/// (<see cref="TerrainStrokeHeightfield"/>), so a brush crossing a tile edge changes both copies of the shared edge
+/// samples alike, and the terrain draws preview copies of the touched tiles until the stroke ends. A layer stroke paints
+/// the virtual layer map straight into the tiles. Ending a stroke records one undo step holding only the tiles it touched.
+/// See docs/terrain.md.
+/// </summary>
 public sealed class TerrainAuthoringService : ITerrainAuthoringService
 {
+	/// <summary>The height change of a full-strength raise stamp at the brush centre, as a fraction of the height scale.</summary>
+	private const float RaiseLowerStampHeight = 0.025f;
+
+	/// <summary>Stamps covering more samples than this are computed on several threads.</summary>
+	private const int ParallelSampleThreshold = 16384;
+
 	private readonly IEditorUndoRedoService _undoRedoService;
 	private readonly IEditorInteractionState _interactionState;
 	private readonly ITerrainAssetPersistenceService _terrainAssetPersistenceService;
-	private readonly ITerrainTexturePreviewRegistry _terrainTexturePreviewRegistry;
-	private readonly ITerrainBrushGpuExecutor _terrainBrushGpuExecutor;
 	private readonly FoliageAuthoringService? _foliageAuthoringService;
 	private StrokeState? _activeStroke;
 
@@ -56,15 +67,11 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 		IEditorUndoRedoService undoRedoService,
 		IEditorInteractionState interactionState,
 		ITerrainAssetPersistenceService terrainAssetPersistenceService,
-		ITerrainTexturePreviewRegistry terrainTexturePreviewRegistry,
-		ITerrainBrushGpuExecutor terrainBrushGpuExecutor,
 		FoliageAuthoringService? foliageAuthoringService = null)
 	{
 		_undoRedoService = undoRedoService ?? throw new ArgumentNullException(nameof(undoRedoService));
 		_interactionState = interactionState ?? throw new ArgumentNullException(nameof(interactionState));
 		_terrainAssetPersistenceService = terrainAssetPersistenceService ?? throw new ArgumentNullException(nameof(terrainAssetPersistenceService));
-		_terrainTexturePreviewRegistry = terrainTexturePreviewRegistry ?? throw new ArgumentNullException(nameof(terrainTexturePreviewRegistry));
-		_terrainBrushGpuExecutor = terrainBrushGpuExecutor ?? throw new ArgumentNullException(nameof(terrainBrushGpuExecutor));
 		_foliageAuthoringService = foliageAuthoringService;
 	}
 
@@ -84,66 +91,25 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 		ref var terrain = ref world.GetComponent<TerrainComponent>(terrainEntity);
 		var terrainAsset = terrain.TerrainAsset.Asset;
 		var terrainAssetId = terrain.TerrainAsset.NodeId;
-		if (terrainAsset is null || terrainAssetId == Guid.Empty)
+		if (terrainAsset is null ||
+		    terrainAssetId == Guid.Empty ||
+		    terrainAsset.TileCount == 0 ||
+		    terrain.TryResolveTileLayout(out var layout) == false)
 		{
 			return false;
 		}
 
-		if (TryResolveStrokeTile(terrainAsset, out var tile) == false)
+		var paintsLayers = request.SurfaceTarget == TerrainAuthoringSurfaceTarget.LayerMaps;
+		if (paintsLayers != (request.Operation == TerrainBrushOperation.PaintLayer))
 		{
 			return false;
 		}
 
 		request = NormalizeStrokeRequest(in terrain, request);
-		var beforeSnapshot = tile.CaptureSnapshot(terrainAssetId);
-		if (request.SurfaceTarget == TerrainAuthoringSurfaceTarget.Heightmap)
-		{
-			var currentPreview = terrain.AuthoringPreviewTile == tile.Coordinate
-				? terrain.AuthoringPreviewHeightmap
-				: null;
-			var previewSet = _terrainBrushGpuExecutor.CreateStrokeResources(currentPreview ?? tile.Heightmap, request.SurfaceTarget);
-			if (terrain.AuthoringPreviewHeightmap is not null)
-			{
-				_terrainTexturePreviewRegistry.UnregisterPreview(terrainAssetId, request.SurfaceTarget, terrain.AuthoringPreviewHeightmap);
-			}
+		terrain.AuthoringPreviewHeightmaps = null;
+		_activeStroke = new StrokeState(scene, terrainEntity, request, terrainAsset, terrainAssetId, layout);
 
-			terrain.AuthoringPreviewTile = tile.Coordinate;
-			terrain.AuthoringPreviewHeightmap = previewSet.CurrentPreviewTexture;
-			_terrainTexturePreviewRegistry.RegisterPreview(terrainAssetId, tile.Coordinate, request.SurfaceTarget, previewSet.CurrentPreviewTexture);
-			_activeStroke = StrokeState.ForHeight(scene, terrainEntity, request, terrainAsset, tile, terrainAssetId, beforeSnapshot, previewSet.CurrentPreviewTexture, previewSet.ScratchPreviewTexture);
-			return true;
-		}
-
-		if (request.Operation != TerrainBrushOperation.PaintLayer)
-		{
-			return false;
-		}
-
-		terrain.AuthoringPreviewLayerIndexMap = null;
-		terrain.AuthoringPreviewLayerWeightMap = null;
-		_activeStroke = StrokeState.ForLayerMaps(scene, terrainEntity, request, terrainAsset, tile, terrainAssetId, beforeSnapshot);
 		return true;
-	}
-
-	/// <summary>
-	/// The tile a stroke paints: a terrain's only tile, or the origin tile of a larger grid, or its first. Strokes stay
-	/// inside that tile; brushes that cross tile edges come with the tile tools.
-	/// </summary>
-	private static bool TryResolveStrokeTile(TerrainAsset terrainAsset, out TerrainTile tile)
-	{
-		if (terrainAsset.TryGetTile(TerrainTileCoordinate.Origin, out tile))
-		{
-			return true;
-		}
-
-		if (terrainAsset.TileCount > 0)
-		{
-			tile = terrainAsset.Tiles[0];
-			return true;
-		}
-
-		tile = null!;
-		return false;
 	}
 
 	private static TerrainBrushStrokeRequest NormalizeStrokeRequest(in TerrainComponent terrain, TerrainBrushStrokeRequest request)
@@ -180,53 +146,32 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 			return;
 		}
 
-		ref var terrain = ref world.GetComponent<TerrainComponent>(stroke.TerrainEntity);
-		var targetTexture = stroke.Request.SurfaceTarget == TerrainAuthoringSurfaceTarget.Heightmap
-			? stroke.CurrentPreviewTexture
-			: stroke.Tile.LayerWeightMap;
-		if (targetTexture is null)
-		{
-			return;
-		}
-
 		var radius = MathF.Max(stroke.Request.Settings.RadiusMeters, 0.1f);
 		var strength = Math.Clamp(stroke.Request.Settings.Strength, 0.0f, 1.0f) * Math.Clamp(pressure <= 0.0f ? 1.0f : pressure, 0.0f, 1.0f);
-		if (stroke.Request.Operation == TerrainBrushOperation.RaiseLower)
-		{
-			strength *= 0.1f;
-		}
-
-		if (strength <= 0.0f ||
-		    TryBuildBrushPlacement(in terrain, stroke.Tile.Coordinate, targetTexture.Width, targetTexture.Height, localPosition, radius, out var placement) == false)
+		if (strength <= 0.0f)
 		{
 			return;
 		}
 
+		var position = new Vector2(localPosition.X, localPosition.Z);
 		if (stroke.Request.Operation == TerrainBrushOperation.PaintLayer)
 		{
-			ApplyLayerStamp(stroke, placement, strength, modifiers);
+			ApplyLayerStamp(stroke, position, radius, strength, modifiers);
 			return;
 		}
 
-		if (stroke.Request.Operation == TerrainBrushOperation.Flatten && stroke.FlattenHeightNormalized.HasValue == false)
+		var previewCount = stroke.Heights!.Previews.Count;
+		if (ApplyHeightStamp(stroke, position, radius, strength, modifiers) == false)
 		{
-			stroke.FlattenHeightNormalized = SampleHeight(stroke.Tile.Heightmap, (int)MathF.Round(placement.CenterPixels.X), (int)MathF.Round(placement.CenterPixels.Y));
+			return;
 		}
 
-		stroke.AccumulateHeightDirtyRegion(CreateDirtyRegion(placement, targetTexture.Width, targetTexture.Height));
-		_terrainBrushGpuExecutor.ApplyStamp(new TerrainGpuBrushDispatch(
-			stroke.Request,
-			modifiers,
-			stroke.CurrentPreviewTexture!,
-			stroke.ScratchPreviewTexture!,
-			strength,
-			placement.CenterPixels,
-			placement.RadiusPixels,
-			stroke.FlattenHeightNormalized));
-		_terrainTexturePreviewRegistry.UnregisterPreview(stroke.TerrainAssetId, stroke.Request.SurfaceTarget, stroke.CurrentPreviewTexture!);
-		stroke.SwapHeightPreviewTextures();
-		terrain.AuthoringPreviewHeightmap = stroke.CurrentPreviewTexture;
-		_terrainTexturePreviewRegistry.RegisterPreview(stroke.TerrainAssetId, stroke.Tile.Coordinate, stroke.Request.SurfaceTarget, stroke.CurrentPreviewTexture!);
+		stroke.Heights.UploadChangedPreviews();
+		if (stroke.Heights.Previews.Count != previewCount)
+		{
+			ref var terrain = ref world.GetComponent<TerrainComponent>(stroke.TerrainEntity);
+			terrain.AuthoringPreviewHeightmaps = stroke.Heights.CreatePreviewTextureMap();
+		}
 	}
 
 	public bool EndStroke()
@@ -237,62 +182,43 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 			return false;
 		}
 
+		_activeStroke = null;
 		var world = stroke.Scene.World;
 		if (world.IsAlive(stroke.TerrainEntity) == false || world.HasComponent<TerrainComponent>(stroke.TerrainEntity) == false)
 		{
-			_activeStroke = null;
 			return false;
 		}
 
 		ref var terrain = ref world.GetComponent<TerrainComponent>(stroke.TerrainEntity);
-		IEditorUndoRedoEntry? foliageEdit = null;
-		if (stroke.Request.SurfaceTarget == TerrainAuthoringSurfaceTarget.Heightmap)
+		var before = new List<TerrainTileSnapshot>();
+		var after = new List<TerrainTileSnapshot>();
+		var foliageEdits = new List<IEditorUndoRedoEntry>();
+		if (stroke.Heights is { } heights)
 		{
-			var previewTexture = stroke.CurrentPreviewTexture!;
-			var topMip = new TextureMipData(
-				previewTexture.Width,
-				previewTexture.Height,
-				ConvertHeightReadbackToR16(_terrainBrushGpuExecutor.ReadTopMip(previewTexture), previewTexture.Format, previewTexture.Width, previewTexture.Height));
-			stroke.Tile.Heightmap.ApplyTextureData(previewTexture.Width, previewTexture.Height, false, TextureFormat.R16Unorm, [topMip]);
-			_terrainBrushGpuExecutor.SynchronizePreviewTexture(previewTexture, stroke.Tile.Heightmap, stroke.Request.SurfaceTarget);
-			terrain.AuthoringPreviewTile = stroke.Tile.Coordinate;
-			terrain.AuthoringPreviewHeightmap = previewTexture;
-			if (stroke.HeightDirtyRegion.HasValue)
-			{
-				TerrainRuntimeRegistry.MarkHeightmapEdited(world, stroke.TerrainEntity, stroke.Tile.Coordinate, stroke.HeightDirtyRegion.Value);
-				foliageEdit = _foliageAuthoringService?.FollowHeightmapEdit(
-					stroke.Scene,
-					stroke.TerrainEntity,
-					stroke.Tile.Coordinate,
-					stroke.BeforeSnapshot.Heightmap!,
-					stroke.Tile.Heightmap,
-					stroke.HeightDirtyRegion.Value);
-			}
+			CommitHeights(stroke, heights, before, after, foliageEdits);
+			terrain.AuthoringPreviewHeightmaps = null;
 		}
 		else
 		{
-			var baseIndices = stroke.Tile.LayerIndexMap.MipLevels[0];
-			var baseWeights = stroke.Tile.LayerWeightMap.MipLevels[0];
-			var mips = TerrainLayerMapUtility.GenerateLayerMipChain(baseIndices, baseWeights);
-			stroke.Tile.LayerIndexMap.ApplyTextureData(baseIndices.Width, baseIndices.Height, false, TextureFormat.Rgba8Uint, mips.Indices);
-			stroke.Tile.LayerWeightMap.ApplyTextureData(baseWeights.Width, baseWeights.Height, false, TextureFormat.Rgba8Unorm, mips.Weights);
-			terrain.AuthoringPreviewLayerIndexMap = null;
-			terrain.AuthoringPreviewLayerWeightMap = null;
+			CommitLayers(stroke, before, after);
 		}
 
-		var afterSnapshot = stroke.Tile.CaptureSnapshot(stroke.TerrainAssetId);
-		var snapshots = new[] { afterSnapshot };
-		_terrainAssetPersistenceService.RecordPendingTerrainTileStates(snapshots);
-		_undoRedoService.BeginCapture("Terrain Stroke");
-		IEditorUndoRedoEntry edit = new TerrainAssetEditUndoRedoEntry("Terrain Stroke", [stroke.BeforeSnapshot], snapshots);
-		if (foliageEdit is not null)
+		if (after.Count == 0)
 		{
-			edit = new CompositeUndoRedoEntry("Terrain Stroke", [edit, foliageEdit]);
+			return true;
+		}
+
+		_terrainAssetPersistenceService.RecordPendingTerrainTileStates(after);
+		_undoRedoService.BeginCapture("Terrain Stroke");
+		IEditorUndoRedoEntry edit = new TerrainAssetEditUndoRedoEntry("Terrain Stroke", before, after);
+		if (foliageEdits.Count > 0)
+		{
+			edit = new CompositeUndoRedoEntry("Terrain Stroke", [edit, .. foliageEdits]);
 		}
 
 		_undoRedoService.CommitCapture(edit);
 		_interactionState.MarkSceneDirty();
-		_activeStroke = null;
+
 		return true;
 	}
 
@@ -304,67 +230,280 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 			return;
 		}
 
+		_activeStroke = null;
 		var world = stroke.Scene.World;
 		if (world.IsAlive(stroke.TerrainEntity) && world.HasComponent<TerrainComponent>(stroke.TerrainEntity))
 		{
 			ref var terrain = ref world.GetComponent<TerrainComponent>(stroke.TerrainEntity);
-			if (stroke.Request.SurfaceTarget == TerrainAuthoringSurfaceTarget.Heightmap)
-			{
-				terrain.AuthoringPreviewHeightmap = null;
-			}
-			else
-			{
-				stroke.Tile.ApplyMaps(
-					stroke.BeforeSnapshot.Heightmap!,
-					stroke.BeforeSnapshot.LayerIndexMap!,
-					stroke.BeforeSnapshot.LayerWeightMap!);
-				terrain.AuthoringPreviewLayerIndexMap = null;
-				terrain.AuthoringPreviewLayerWeightMap = null;
-			}
+			terrain.AuthoringPreviewHeightmaps = null;
 		}
 
-		_activeStroke = null;
+		foreach (var (_, layerBefore) in stroke.LayerBefore)
+		{
+			stroke.LayerTiles[layerBefore.Coordinate].ApplyMaps(
+				layerBefore.Heightmap!,
+				layerBefore.LayerIndexMap!,
+				layerBefore.LayerWeightMap!);
+		}
 	}
 
-	private static void ApplyLayerStamp(StrokeState stroke, BrushPlacement placement, float strength, TerrainBrushModifierState modifiers)
+	/// <summary>
+	/// Writes the stroke's preview heights into the tiles it touched and records them for undo, ray tracing and the
+	/// foliage standing on them.
+	/// </summary>
+	private void CommitHeights(
+		StrokeState stroke,
+		TerrainStrokeHeightfield heights,
+		List<TerrainTileSnapshot> before,
+		List<TerrainTileSnapshot> after,
+		List<IEditorUndoRedoEntry> foliageEdits)
 	{
-		var indexMap = stroke.Tile.LayerIndexMap;
-		var weightMap = stroke.Tile.LayerWeightMap;
-		var indexMip = indexMap.MipLevels[0];
-		var weightMip = weightMap.MipLevels[0];
-		var targetLayer = (byte)Math.Clamp(stroke.Request.Settings.LayerIndex, 0, 255);
-		var minX = Math.Clamp((int)MathF.Floor(placement.CenterPixels.X - placement.RadiusPixels.X), 0, indexMip.Width - 1);
-		var maxX = Math.Clamp((int)MathF.Ceiling(placement.CenterPixels.X + placement.RadiusPixels.X), 0, indexMip.Width - 1);
-		var minY = Math.Clamp((int)MathF.Floor(placement.CenterPixels.Y - placement.RadiusPixels.Y), 0, indexMip.Height - 1);
-		var maxY = Math.Clamp((int)MathF.Ceiling(placement.CenterPixels.Y + placement.RadiusPixels.Y), 0, indexMip.Height - 1);
-
-		for (var y = minY; y <= maxY; y++)
+		var world = stroke.Scene.World;
+		for (var i = 0; i < heights.Previews.Count; i++)
 		{
-			for (var x = minX; x <= maxX; x++)
+			var preview = heights.Previews[i];
+			if (preview.DirtyRegion is not { } dirtyRegion)
 			{
-				var normalizedOffset = new Vector2(x, y) - placement.CenterPixels;
-				normalizedOffset.X /= MathF.Max(placement.RadiusPixels.X, 0.001f);
-				normalizedOffset.Y /= MathF.Max(placement.RadiusPixels.Y, 0.001f);
-				var distance = normalizedOffset.Length();
-				if (distance >= 1.0f)
+				continue;
+			}
+
+			var tile = preview.Tile;
+			var width = tile.HeightmapWidth;
+			var height = tile.HeightmapHeight;
+			tile.Heightmap.ApplyTextureData(width, height, false, TextureFormat.R16Unorm, [new TextureMipData(width, height, preview.Samples.ToArray())]);
+			TerrainRuntimeRegistry.MarkHeightmapEdited(world, stroke.TerrainEntity, tile.Coordinate, dirtyRegion);
+			var foliageEdit = _foliageAuthoringService?.FollowHeightmapEdit(
+				stroke.Scene,
+				stroke.TerrainEntity,
+				tile.Coordinate,
+				preview.Before.Heightmap!,
+				tile.Heightmap,
+				dirtyRegion);
+			if (foliageEdit is not null)
+			{
+				foliageEdits.Add(foliageEdit);
+			}
+
+			before.Add(preview.Before);
+			after.Add(tile.CaptureSnapshot(stroke.TerrainAssetId));
+		}
+	}
+
+	/// <summary>Regenerates the lower layer mips of the tiles the stroke painted and records them for undo.</summary>
+	private static void CommitLayers(StrokeState stroke, List<TerrainTileSnapshot> before, List<TerrainTileSnapshot> after)
+	{
+		foreach (var (coordinate, layerBefore) in stroke.LayerBefore)
+		{
+			var tile = stroke.LayerTiles[coordinate];
+			var baseIndices = tile.LayerIndexMap.MipLevels[0];
+			var baseWeights = tile.LayerWeightMap.MipLevels[0];
+			var mips = TerrainLayerMapUtility.GenerateLayerMipChain(baseIndices, baseWeights);
+			tile.LayerIndexMap.ApplyTextureData(baseIndices.Width, baseIndices.Height, false, TextureFormat.Rgba8Uint, mips.Indices);
+			tile.LayerWeightMap.ApplyTextureData(baseWeights.Width, baseWeights.Height, false, TextureFormat.Rgba8Unorm, mips.Weights);
+			before.Add(layerBefore);
+			after.Add(tile.CaptureSnapshot(stroke.TerrainAssetId));
+		}
+	}
+
+	/// <summary>
+	/// Applies one raise, flatten or smooth stamp to the virtual heightfield. Returns whether any sample changed.
+	/// </summary>
+	private static bool ApplyHeightStamp(
+		StrokeState stroke,
+		Vector2 localPosition,
+		float radiusMeters,
+		float strength,
+		TerrainBrushModifierState modifiers)
+	{
+		var heights = stroke.Heights!;
+		var layout = heights.Layout;
+		var spacing = layout.SampleSpacing;
+		var center = layout.GetTileSamplePosition(TerrainTileCoordinate.Origin, localPosition);
+		var radius = new Vector2(
+			MathF.Max(radiusMeters / spacing.X, 0.001f),
+			MathF.Max(radiusMeters / spacing.Y, 0.001f));
+		var minX = (int)MathF.Floor(center.X - radius.X);
+		var minY = (int)MathF.Floor(center.Y - radius.Y);
+		var width = (int)MathF.Ceiling(center.X + radius.X) - minX + 1;
+		var height = (int)MathF.Ceiling(center.Y + radius.Y) - minY + 1;
+		var operation = stroke.Request.Operation;
+		if (operation == TerrainBrushOperation.Flatten &&
+		    stroke.FlattenHeightNormalized.HasValue == false)
+		{
+			Span<int> centerSample = stackalloc int[1];
+			heights.Read((int)MathF.Round(center.X), (int)MathF.Round(center.Y), 1, 1, centerSample);
+			if (centerSample[0] == TerrainStrokeHeightfield.Missing)
+			{
+				return false;
+			}
+
+			stroke.FlattenHeightNormalized = centerSample[0] / 65535.0f;
+		}
+
+		// One sample of margin on every side, for the smoothing average.
+		var inputWidth = width + 2;
+		var inputHeight = height + 2;
+		var input = new int[inputWidth * inputHeight];
+		heights.Read(minX - 1, minY - 1, inputWidth, inputHeight, input);
+		var output = new int[width * height];
+		var settings = stroke.Request.Settings;
+		var invertSign = modifiers.Invert ? -1.0f : 1.0f;
+		var flattenHeight = Math.Clamp(stroke.FlattenHeightNormalized ?? 0.0f, 0.0f, 1.0f);
+
+		void ComputeRow(int row)
+		{
+			for (var column = 0; column < width; column++)
+			{
+				var inputIndex = ((row + 1) * inputWidth) + column + 1;
+				var current = input[inputIndex];
+				var weight = ComputeBrushWeight(new Vector2(minX + column, minY + row), center, radius, settings.Falloff);
+				if (current == TerrainStrokeHeightfield.Missing ||
+				    weight <= 0.0f)
 				{
+					output[row * width + column] = -1;
 					continue;
 				}
 
-				var brushWeight = MathF.Pow(1.0f - distance, MathF.Max(stroke.Request.Settings.Falloff, 0.1f));
-				var delta = (int)MathF.Round(strength * brushWeight * 255.0f) * (modifiers.Invert ? -1 : 1);
-				if (delta == 0)
+				var normalized = current / 65535.0f;
+				normalized = operation switch
 				{
-					continue;
-				}
-
-				var pixelIndex = (y * indexMip.Width) + x;
-				ApplyLayerDelta(indexMip.Data, weightMip.Data, pixelIndex, targetLayer, delta);
+					TerrainBrushOperation.RaiseLower => normalized + strength * weight * invertSign * RaiseLowerStampHeight,
+					TerrainBrushOperation.Flatten => float.Lerp(normalized, flattenHeight, strength * weight),
+					_ => float.Lerp(normalized, AverageNeighbourhood(input, inputWidth, inputIndex), strength * weight)
+				};
+				output[row * width + column] = (int)MathF.Round(Math.Clamp(normalized, 0.0f, 1.0f) * 65535.0f);
 			}
 		}
 
-		indexMap.ApplyTextureData(indexMap.Width, indexMap.Height, indexMap.IsSrgb, indexMap.Format, indexMap.MipLevels);
-		weightMap.ApplyTextureData(weightMap.Width, weightMap.Height, weightMap.IsSrgb, weightMap.Format, weightMap.MipLevels);
+		if (width * height >= ParallelSampleThreshold)
+		{
+			Parallel.For(0, height, ComputeRow);
+		}
+		else
+		{
+			for (var row = 0; row < height; row++)
+			{
+				ComputeRow(row);
+			}
+		}
+
+		return heights.Write(minX, minY, width, height, output);
+	}
+
+	/// <summary>The mean of a sample and its eight neighbours that some tile stores, from 0 to 1.</summary>
+	private static float AverageNeighbourhood(int[] input, int inputWidth, int centerIndex)
+	{
+		var total = 0.0f;
+		var count = 0;
+		for (var y = -1; y <= 1; y++)
+		{
+			for (var x = -1; x <= 1; x++)
+			{
+				var value = input[centerIndex + (y * inputWidth) + x];
+				if (value == TerrainStrokeHeightfield.Missing)
+				{
+					continue;
+				}
+
+				total += value;
+				count++;
+			}
+		}
+
+		return count == 0
+			? input[centerIndex] / 65535.0f
+			: total / count / 65535.0f;
+	}
+
+	/// <summary>
+	/// Paints one stamp into the virtual layer map (see <see cref="TerrainTileLayout"/>): each texel the brush reaches is
+	/// painted in the one tile that stores it. Lower mips are regenerated when the stroke ends.
+	/// </summary>
+	private static void ApplyLayerStamp(
+		StrokeState stroke,
+		Vector2 localPosition,
+		float radiusMeters,
+		float strength,
+		TerrainBrushModifierState modifiers)
+	{
+		var layout = stroke.Layout;
+		var texelSize = new Vector2(
+			layout.TileSizeMeters.X / layout.LayerMapWidth,
+			layout.TileSizeMeters.Y / layout.LayerMapHeight);
+		var origin = layout.GetTileMinCorner(TerrainTileCoordinate.Origin);
+
+		// Texel centres sit at whole numbers in this space.
+		var center = ((localPosition - origin) / texelSize) - new Vector2(0.5f, 0.5f);
+		var radius = new Vector2(
+			MathF.Max(radiusMeters / texelSize.X, 0.001f),
+			MathF.Max(radiusMeters / texelSize.Y, 0.001f));
+		var minX = (int)MathF.Floor(center.X - radius.X);
+		var minY = (int)MathF.Floor(center.Y - radius.Y);
+		var maxX = (int)MathF.Ceiling(center.X + radius.X);
+		var maxY = (int)MathF.Ceiling(center.Y + radius.Y);
+		var targetLayer = (byte)Math.Clamp(stroke.Request.Settings.LayerIndex, 0, 255);
+		var falloff = stroke.Request.Settings.Falloff;
+		var minTileX = TerrainStrokeHeightfield.FloorDivide(minX, layout.LayerMapWidth);
+		var minTileY = TerrainStrokeHeightfield.FloorDivide(minY, layout.LayerMapHeight);
+		var maxTileX = TerrainStrokeHeightfield.FloorDivide(maxX, layout.LayerMapWidth);
+		var maxTileY = TerrainStrokeHeightfield.FloorDivide(maxY, layout.LayerMapHeight);
+		for (var tileY = minTileY; tileY <= maxTileY; tileY++)
+		{
+			for (var tileX = minTileX; tileX <= maxTileX; tileX++)
+			{
+				var coordinate = new TerrainTileCoordinate(tileX, tileY);
+				if (stroke.TerrainAsset.TryGetTile(coordinate, out var tile) == false)
+				{
+					continue;
+				}
+
+				var tileMinX = tileX * layout.LayerMapWidth;
+				var tileMinY = tileY * layout.LayerMapHeight;
+				var painted = false;
+				for (var y = Math.Max(minY, tileMinY); y <= Math.Min(maxY, tileMinY + layout.LayerMapHeight - 1); y++)
+				{
+					for (var x = Math.Max(minX, tileMinX); x <= Math.Min(maxX, tileMinX + layout.LayerMapWidth - 1); x++)
+					{
+						var brushWeight = ComputeBrushWeight(new Vector2(x, y), center, radius, falloff);
+						var delta = (int)MathF.Round(strength * brushWeight * 255.0f) * (modifiers.Invert ? -1 : 1);
+						if (delta == 0)
+						{
+							continue;
+						}
+
+						if (painted == false)
+						{
+							stroke.CaptureLayerBefore(tile);
+							painted = true;
+						}
+
+						var pixelIndex = ((y - tileMinY) * layout.LayerMapWidth) + (x - tileMinX);
+						ApplyLayerDelta(tile.LayerIndexMap.MipLevels[0].Data, tile.LayerWeightMap.MipLevels[0].Data, pixelIndex, targetLayer, delta);
+					}
+				}
+
+				if (painted)
+				{
+					var indexMap = tile.LayerIndexMap;
+					var weightMap = tile.LayerWeightMap;
+					indexMap.ApplyTextureData(indexMap.Width, indexMap.Height, indexMap.IsSrgb, indexMap.Format, indexMap.MipLevels);
+					weightMap.ApplyTextureData(weightMap.Width, weightMap.Height, weightMap.IsSrgb, weightMap.Format, weightMap.MipLevels);
+				}
+			}
+		}
+	}
+
+	/// <summary>The brush's weight at a point, both in the same sample or texel space: 1 at the centre, 0 at the radius.</summary>
+	private static float ComputeBrushWeight(Vector2 point, Vector2 center, Vector2 radius, float falloff)
+	{
+		var normalizedOffset = (point - center) / radius;
+		var distance = normalizedOffset.Length();
+		if (distance >= 1.0f)
+		{
+			return 0.0f;
+		}
+
+		return MathF.Pow(1.0f - distance, MathF.Max(falloff, 0.1f));
 	}
 
 	private static void ApplyLayerDelta(byte[] indices, byte[] weights, int pixelIndex, byte targetLayer, int delta)
@@ -487,147 +626,53 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 		TerrainLayerMapUtility.NormalizePixel(indices, weights, pixelIndex);
 	}
 
-	/// <summary>Where a stamp lands in the stroke tile's texture, in texels, or false when it is off the tile.</summary>
-	private static bool TryBuildBrushPlacement(
-		in TerrainComponent terrain,
-		TerrainTileCoordinate tile,
-		int textureWidth,
-		int textureHeight,
-		Vector3 localPosition,
-		float radiusMeters,
-		out BrushPlacement placement)
-	{
-		if (terrain.TryResolveTileLayout(out var layout) == false)
-		{
-			placement = default;
-			return false;
-		}
-
-		var worldSize = layout.TileSizeMeters;
-		var tileMin = layout.GetTileMinCorner(tile);
-		var u = (localPosition.X - tileMin.X) / Math.Max(worldSize.X, 0.001f);
-		var v = (localPosition.Z - tileMin.Y) / Math.Max(worldSize.Y, 0.001f);
-		if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f)
-		{
-			placement = default;
-			return false;
-		}
-
-		placement = new BrushPlacement(
-			new Vector2(u * Math.Max(textureWidth - 1, 1), v * Math.Max(textureHeight - 1, 1)),
-			new Vector2(
-				MathF.Max(radiusMeters / Math.Max(worldSize.X, 0.001f) * Math.Max(textureWidth - 1, 1), 0.001f),
-				MathF.Max(radiusMeters / Math.Max(worldSize.Y, 0.001f) * Math.Max(textureHeight - 1, 1), 0.001f)));
-		return true;
-	}
-
-	private static float SampleHeight(Texture texture, int x, int y)
-	{
-		var mip = texture.MipLevels[0];
-		x = Math.Clamp(x, 0, mip.Width - 1);
-		y = Math.Clamp(y, 0, mip.Height - 1);
-		var offset = ((y * mip.Width) + x) * 2;
-		return (mip.Data[offset] | (mip.Data[offset + 1] << 8)) / 65535.0f;
-	}
-
-	private static TerrainHeightmapDirtyRegion CreateDirtyRegion(BrushPlacement placement, int textureWidth, int textureHeight)
-	{
-		var minX = (int)MathF.Floor(placement.CenterPixels.X - placement.RadiusPixels.X) - 1;
-		var minY = (int)MathF.Floor(placement.CenterPixels.Y - placement.RadiusPixels.Y) - 1;
-		var maxX = (int)MathF.Ceiling(placement.CenterPixels.X + placement.RadiusPixels.X) + 1;
-		var maxY = (int)MathF.Ceiling(placement.CenterPixels.Y + placement.RadiusPixels.Y) + 1;
-		return new TerrainHeightmapDirtyRegion(minX, minY, maxX - minX + 1, maxY - minY + 1, textureWidth, textureHeight);
-	}
-
-	private static byte[] ConvertHeightReadbackToR16(byte[] source, TextureFormat sourceFormat, int width, int height)
-	{
-		var expectedByteCount = TextureFormatUtilities.GetMipDataSize(sourceFormat, width, height);
-		if (source.Length < expectedByteCount)
-		{
-			throw new InvalidOperationException(
-				$"Terrain height readback for {sourceFormat} expected at least {expectedByteCount} bytes for {width}x{height}, but got {source.Length}.");
-		}
-
-		if (sourceFormat == TextureFormat.R16Unorm)
-		{
-			return source.ToArray();
-		}
-
-		var result = new byte[width * height * 2];
-		for (var pixelIndex = 0; pixelIndex < width * height; pixelIndex++)
-		{
-			float normalized = sourceFormat == TextureFormat.Rgba16Float
-				? (float)BitConverter.UInt16BitsToHalf((ushort)(source[pixelIndex * 8] | (source[pixelIndex * 8 + 1] << 8)))
-				: (sourceFormat == TextureFormat.Bgra8Unorm
-					? source[pixelIndex * 4 + 2]
-					: source[pixelIndex * 4]) / 255.0f;
-			var encoded = (ushort)Math.Clamp((int)MathF.Round(Math.Clamp(normalized, 0.0f, 1.0f) * 65535.0f), 0, 65535);
-			result[pixelIndex * 2] = (byte)(encoded & 0xff);
-			result[pixelIndex * 2 + 1] = (byte)(encoded >> 8);
-		}
-
-		return result;
-	}
-
 	private sealed class StrokeState
 	{
-		private StrokeState(EditorScene scene, Entity terrainEntity, TerrainBrushStrokeRequest request, TerrainAsset terrainAsset, TerrainTile tile, Guid terrainAssetId, TerrainTileSnapshot beforeSnapshot)
+		public StrokeState(
+			EditorScene scene,
+			Entity terrainEntity,
+			TerrainBrushStrokeRequest request,
+			TerrainAsset terrainAsset,
+			Guid terrainAssetId,
+			TerrainTileLayout layout)
 		{
 			Scene = scene;
 			TerrainEntity = terrainEntity;
 			Request = request;
 			TerrainAsset = terrainAsset;
-			Tile = tile;
 			TerrainAssetId = terrainAssetId;
-			BeforeSnapshot = beforeSnapshot;
+			Layout = layout;
 			FlattenHeightNormalized = request.Settings.FlattenHeightNormalized;
+			Heights = request.SurfaceTarget == TerrainAuthoringSurfaceTarget.Heightmap
+				? new TerrainStrokeHeightfield(terrainAsset, terrainAssetId, layout)
+				: null;
 		}
 
 		public EditorScene Scene { get; }
 		public Entity TerrainEntity { get; }
 		public TerrainBrushStrokeRequest Request { get; }
 		public TerrainAsset TerrainAsset { get; }
-
-		/// <summary>The tile the stroke paints.</summary>
-		public TerrainTile Tile { get; }
 		public Guid TerrainAssetId { get; }
-		public TerrainTileSnapshot BeforeSnapshot { get; }
-		public Texture? CurrentPreviewTexture { get; private set; }
-		public Texture? ScratchPreviewTexture { get; private set; }
+		public TerrainTileLayout Layout { get; }
 		public float? FlattenHeightNormalized { get; set; }
-		public TerrainHeightmapDirtyRegion? HeightDirtyRegion { get; private set; }
 
-		public static StrokeState ForHeight(EditorScene scene, Entity terrainEntity, TerrainBrushStrokeRequest request, TerrainAsset terrainAsset, TerrainTile tile, Guid terrainAssetId, TerrainTileSnapshot beforeSnapshot, Texture currentPreview, Texture scratchPreview)
-		{
-			return new StrokeState(scene, terrainEntity, request, terrainAsset, tile, terrainAssetId, beforeSnapshot)
-			{
-				CurrentPreviewTexture = currentPreview,
-				ScratchPreviewTexture = scratchPreview
-			};
-		}
+		/// <summary>The heights a sculpt stroke edits; null for a layer stroke.</summary>
+		public TerrainStrokeHeightfield? Heights { get; }
 
-		public static StrokeState ForLayerMaps(EditorScene scene, Entity terrainEntity, TerrainBrushStrokeRequest request, TerrainAsset terrainAsset, TerrainTile tile, Guid terrainAssetId, TerrainTileSnapshot beforeSnapshot)
-		{
-			return new StrokeState(scene, terrainEntity, request, terrainAsset, tile, terrainAssetId, beforeSnapshot);
-		}
+		/// <summary>The tiles a layer stroke has painted, as they were before it, in the order it first painted them.</summary>
+		public List<KeyValuePair<TerrainTileCoordinate, TerrainTileSnapshot>> LayerBefore { get; } = new();
 
-		public void SwapHeightPreviewTextures()
-		{
-			(CurrentPreviewTexture, ScratchPreviewTexture) = (ScratchPreviewTexture, CurrentPreviewTexture);
-		}
+		public Dictionary<TerrainTileCoordinate, TerrainTile> LayerTiles { get; } = new();
 
-		public void AccumulateHeightDirtyRegion(in TerrainHeightmapDirtyRegion dirtyRegion)
+		public void CaptureLayerBefore(TerrainTile tile)
 		{
-			if (dirtyRegion.IsEmpty)
+			if (LayerTiles.ContainsKey(tile.Coordinate))
 			{
 				return;
 			}
 
-			HeightDirtyRegion = HeightDirtyRegion.HasValue
-				? TerrainHeightmapDirtyRegion.Union(HeightDirtyRegion.Value, dirtyRegion)
-				: dirtyRegion;
+			LayerTiles.Add(tile.Coordinate, tile);
+			LayerBefore.Add(new KeyValuePair<TerrainTileCoordinate, TerrainTileSnapshot>(tile.Coordinate, tile.CaptureSnapshot(TerrainAssetId)));
 		}
 	}
-
-	private readonly record struct BrushPlacement(Vector2 CenterPixels, Vector2 RadiusPixels);
 }

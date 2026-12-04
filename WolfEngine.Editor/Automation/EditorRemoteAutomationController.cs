@@ -37,6 +37,7 @@ public sealed partial class EditorRemoteAutomationController
 	private readonly IEditorCommandService _commandService;
 	private readonly ISceneAuthoringService _sceneAuthoring;
 	private readonly ITerrainAuthoringService _terrainAuthoringService;
+	private readonly TerrainTileAuthoringService _terrainTileAuthoringService;
 	private readonly FoliageAuthoringService _foliageAuthoringService;
 	private readonly UnitySceneImporter _unitySceneImporter;
 	private readonly IProjectAssetPipelineService _assetPipelineService;
@@ -79,6 +80,7 @@ public sealed partial class EditorRemoteAutomationController
 		IEditorCommandService commandService,
 		ISceneAuthoringService sceneAuthoring,
 		ITerrainAuthoringService terrainAuthoringService,
+		TerrainTileAuthoringService terrainTileAuthoringService,
 		FoliageAuthoringService foliageAuthoringService,
 		UnitySceneImporter unitySceneImporter,
 		IProjectAssetPipelineService assetPipelineService,
@@ -132,6 +134,7 @@ public sealed partial class EditorRemoteAutomationController
 		_commandService = commandService;
 		_sceneAuthoring = sceneAuthoring;
 		_terrainAuthoringService = terrainAuthoringService;
+		_terrainTileAuthoringService = terrainTileAuthoringService;
 		_foliageAuthoringService = foliageAuthoringService;
 		_unitySceneImporter = unitySceneImporter ?? throw new ArgumentNullException(nameof(unitySceneImporter));
 		_assetPipelineService = assetPipelineService;

@@ -73,6 +73,10 @@ public sealed class TerrainToolSettingsOverlay
 			{
 				DrawFoliageSettings(scene, controller);
 			}
+			else if (terrainTool == TerrainTool.Tiles)
+			{
+				DrawTileSettings(scene, controller.TileTool);
+			}
 			else
 			{
 				var settings = controller.Settings;
@@ -92,6 +96,30 @@ public sealed class TerrainToolSettingsOverlay
 		ImGui.EndChild();
 		ImGui.PopStyleColor(2);
 		ImGui.PopStyleVar();
+	}
+
+	private static void DrawTileSettings(EditorScene scene, TerrainTileToolController tileTool)
+	{
+		ImGui.TextUnformatted("Terrain Tiles");
+		ImGui.Separator();
+		ImGui.TextWrapped("Click an empty square to add a tile. Shift-click a tile to remove it.");
+		if (EditorGui.HasSelectedEntity &&
+		    scene.World.IsAlive(EditorGui.SelectedEntity) &&
+		    scene.World.HasComponent<TerrainComponent>(EditorGui.SelectedEntity) &&
+		    scene.World.GetComponent<TerrainComponent>(EditorGui.SelectedEntity).TerrainAsset.Asset is { } terrainAsset)
+		{
+			ImGui.TextDisabled($"{terrainAsset.TileCount} {(terrainAsset.TileCount == 1 ? "tile" : "tiles")}");
+		}
+
+		if (tileTool.HoveredTile is { } hovered)
+		{
+			ImGui.TextUnformatted(tileTool.HoveredTileExists ? $"Tile {hovered}" : $"Empty square {hovered}");
+		}
+
+		if (tileTool.Message is { } message)
+		{
+			ImGui.TextWrapped(message);
+		}
 	}
 
 	private void DrawFoliageSettings(EditorScene scene, TerrainToolController controller)

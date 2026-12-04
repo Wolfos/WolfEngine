@@ -280,8 +280,6 @@ public sealed class FoliageAuthoringServiceTests
 			pendingAssets = new TerrainFoliageAssetService(Project, _creator, metadata, snapshots);
 			Persistence = new TerrainAssetPersistenceService(
 				Project,
-				TexturePreviews,
-				GpuExecutor,
 				pendingAssets);
 			var persistence = Persistence;
 			Workspace = new EditorSceneWorkspace(
@@ -323,8 +321,6 @@ public sealed class FoliageAuthoringServiceTests
 		public EditorUndoRedoService History { get; }
 		public FoliageAuthoringService Authoring { get; }
 		public TerrainAssetPersistenceService Persistence { get; }
-		public TerrainTexturePreviewRegistry TexturePreviews { get; } = new();
-		public TerrainAuthoringServiceTests.TestTerrainBrushGpuExecutor GpuExecutor { get; } = new();
 		public TerrainAsset TerrainAsset => Scene.World.GetComponent<TerrainComponent>(TerrainEntity).TerrainAsset.Asset!;
 
 		public TerrainAuthoringService CreateTerrainAuthoring()
@@ -333,8 +329,6 @@ public sealed class FoliageAuthoringServiceTests
 				History,
 				InteractionState,
 				Persistence,
-				TexturePreviews,
-				GpuExecutor,
 				Authoring);
 		}
 

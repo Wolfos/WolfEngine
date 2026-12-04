@@ -611,7 +611,15 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
             return;
         }
 
-        if (RuntimeComponentFieldEditor.ApplyPublicFields(componentType, propertyDrawerRegistry, ref stagedValue, scene, entity, CreateAssetLinkSelectionButton()))
+        var terrainAsset = currentComponent.TerrainAsset.Asset;
+        if (RuntimeComponentFieldEditor.ApplyPublicFields(
+                componentType,
+                propertyDrawerRegistry,
+                ref stagedValue,
+                scene,
+                entity,
+                CreateAssetLinkSelectionButton(),
+                readOnlyReason: field => GetTerrainFieldOverride(field, terrainAsset)))
         {
             stagedComponent = (TerrainComponent)stagedValue;
             _pendingTerrainEdits[key] = stagedComponent;
@@ -665,6 +673,29 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         }
 
         ImGui.PopID();
+    }
+
+    /// <summary>
+    /// Why a terrain component field has no effect: the terrain asset sets the value itself, and the asset's value wins.
+    /// See <see cref="TerrainComponent.GetResolvedTileSize"/>.
+    /// </summary>
+    private static string? GetTerrainFieldOverride(FieldInfo field, TerrainAsset? terrainAsset)
+    {
+        if (terrainAsset is null)
+        {
+            return null;
+        }
+
+        return field.Name switch
+        {
+            nameof(TerrainComponent.WorldSizeMeters) when terrainAsset.HasTileSize =>
+                $"The terrain asset sets its tile size: {terrainAsset.TileSizeMeters.X:0.##} x {terrainAsset.TileSizeMeters.Y:0.##} m.",
+            nameof(TerrainComponent.HeightScaleMeters) when terrainAsset.HeightScaleMeters > 0.01f =>
+                $"The terrain asset sets its height scale: {terrainAsset.HeightScaleMeters:0.##} m.",
+            nameof(TerrainComponent.LayerSetAsset) when terrainAsset.LayerSet.IsValid =>
+                "The terrain asset sets its layer set.",
+            _ => null
+        };
     }
 
     private bool TryGetComponentTargets(World world, Type componentType, out Entity sourceEntity)

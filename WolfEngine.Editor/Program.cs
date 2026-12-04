@@ -56,7 +56,6 @@ public static class Program
 		services.AddSingleton<IEditorAssetRefreshService, EditorAssetRefreshService>();
 		services.AddSingleton<IEditorSceneSnapshotService, EditorSceneSnapshotService>();
 		services.AddSingleton<IEditorAssetSnapshotService, EditorAssetSnapshotService>();
-		services.AddSingleton<ITerrainTexturePreviewRegistry, TerrainTexturePreviewRegistry>();
 		services.AddSingleton<ITerrainAssetPersistenceService, TerrainAssetPersistenceService>();
 		services.AddSingleton<TerrainFoliageAssetService>();
 		services.AddSingleton<IEditorUndoRedoService, EditorUndoRedoService>();
@@ -156,10 +155,11 @@ public static class Program
 		services.AddSingleton<IGizmoLineRenderer, GizmoLineRenderer>();
 		services.AddSingleton<TerrainToolSettingsOverlay>();
 		services.AddSingleton<TerrainBrushPreviewDecalController>();
-		services.AddSingleton<ITerrainBrushGpuExecutor, TerrainBrushGpuExecutor>();
 		services.AddSingleton<ISceneAuthoringService, SceneAuthoringService>();
 		services.AddSingleton<ITerrainAuthoringService, TerrainAuthoringService>();
+		services.AddSingleton<TerrainTileAuthoringService>();
 		services.AddSingleton<FoliageAuthoringService>();
+		services.AddSingleton<TerrainTileToolController>();
 		services.AddSingleton<TerrainToolController>();
 		services.AddSingleton<BoxColliderGizmoDrawer>();
 		services.AddSingleton<SphereColliderGizmoDrawer>();
