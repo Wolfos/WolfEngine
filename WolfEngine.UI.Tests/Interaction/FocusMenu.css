@@ -1,0 +1,5 @@
+.menu { flex-direction: row; gap: 10px; }
+.item { width: 100px; height: 40px; background-color: #202020; }
+.item:focus { background-color: #ff8800; }
+.grid { flex-direction: row; flex-wrap: wrap; width: 220px; gap: 0; }
+.cell { width: 100px; height: 40px; margin: 5px; }

@@ -55,8 +55,162 @@ Custom hosts must call `IInputSystem.ProcessPointerInput` with the registered
 viewport origin/size in window logical points. The editor and standalone runtime
 already do this, including DPI conversion.
 
-Keyboard activation, focus navigation, text entry, scrolling, double-click,
-context menus, and world-space picking remain deferred.
+Double-click, context menus, clipboard and world-space picking remain deferred.
+
+## Keyboard focus
+
+Keys and typed text reach gameplay UI through the same queue as the mouse. The
+UI only takes the keyboard while one of its elements has focus; otherwise every
+key goes to gameplay. Only the displayed screen surface takes keys.
+
+Focusable elements are buttons, text `<input>`s and elements with a `tabindex`.
+`tabindex="-1"` is focusable by click and code but skipped by Tab. Focus moves by:
+
+- Tab and Shift+Tab, in document order, wrapping around;
+- the arrow keys (except in a text field), to the nearest element in that direction;
+- a click on a text field or an element with a `tabindex`. A click on a plain button
+  does not take focus, so a clicked HUD button never keeps Space or Enter from gameplay;
+- `autofocus`, the first time an element with it renders while nothing has focus.
+  Give a menu's first button `autofocus` to make it keyboard-driven when it opens;
+- `IGameplayUiSurface.FocusElement(id)` and `ClearFocus()`, from gameplay code.
+
+Keyboard and code focus scroll the element into view in its scroll containers.
+Style it with `:focus`. Enter and Space click the focused element (Enter on a text
+field fires `onchange` instead). Escape drops focus, which returns the keyboard to
+gameplay. `@onfocus` and `@onblur` fire on the element; `@onkeydown` and `@onkeyup`
+fire on it and bubble, with the DOM `Key` and `Code`.
+
+While something has focus, gameplay does not see Tab, Enter, Space, Escape or the
+arrow keys, nor any key in a text field. Other keys still reach gameplay, unless a
+handler on the focused path declares `@onkeydown:preventDefault`, which also
+cancels the default action (for example Tab navigation). A key keeps its owner from
+press to release. `IGameplayUiSurface.HasKeyboardFocus` tells gameplay whether the
+UI has the keyboard. Directional moves and activation are input-agnostic, so
+gamepad navigation can drive the same model.
+
+## Text fields
+
+```razor
+<input class="name" placeholder="Character name" maxlength="24"
+       @bind="_name" @bind:event="oninput" @onchange="Commit" />
+```
+
+`<input>` with no `type`, or `text`, `search`, `email`, `url`, `tel`, `number` or
+`password`, is a single-line text field. It keeps its own value while it is edited,
+like a browser's DOM value; a render with a different `value` replaces it. It fires
+`oninput` after every edit and `onchange` on Enter or when focus leaves with a
+changed value, both with `ChangeEventArgs`, so `@bind` and `@bind:event="oninput"`
+work. `placeholder`, `maxlength`, `readonly`, `disabled` and `type="password"` are
+supported.
+
+Typing uses committed text from the platform, so IME compositions arrive whole.
+Backspace, Delete, the arrows, Home and End move over whole text elements (an emoji
+or accented letter is one step). Shift extends the selection, Option/Alt or Control
+moves by word, Command moves to the ends, and Command/Control+A selects all. Held
+editing and navigation keys repeat on the UI's own timer. A click places the caret and
+a drag selects. Clipboard, undo and multi-line `<textarea>` are not supported.
+
+A field is a row flex container that clips its text and scrolls it to keep the caret
+in view. Its default size is `width: 12em; min-height: 1.4em`. `caret-color` sets the
+caret; the selection is drawn in the caret colour at 35% opacity. The placeholder is
+drawn at half opacity.
+
+## Scrolling
+
+`overflow: auto | scroll`, or `overflow-x`/`overflow-y`, makes an element a scroll
+container that clips like `hidden`. Its content scrolls by mouse wheel (Shift turns
+vertical wheel into horizontal), by dragging the content or the scrollbar thumb, and
+by keyboard focus. Any scroll container under the pointer keeps the wheel from
+gameplay, even at its end; the innermost one that can still move takes it.
+A drag that moves more than 6 points scrolls, and the press no longer clicks.
+`@onwheel` fires first, and `@onwheel:preventDefault` stops the scroll.
+
+Scrolling never re-runs Razor or Yoga: only geometry is rebuilt, and hit testing
+follows the scrolled content. The scroll range comes from the container's direct
+children; content that overflows to the left or top is not reachable, as in CSS.
+Children of a scroll container do not shrink along its scroll axis.
+
+`scrollbar-width: auto | thin | none` and `scrollbar-color: <thumb> <track>` style
+the scrollbar, drawn over the content's edge while it overflows.
+
+## Nine-slice images
+
+`border-image` draws a texture cut into corners, edges and a centre over the
+element's box, above its background. There are no CSS borders, so it is drawn
+over the border box and does not change layout.
+
+```css
+.panel {
+    border-image: url("/Assets/UI/Panel.png") 24 fill / 12px round;
+}
+```
+
+- `border-image-source`: `url(...)` or `none`, packed like `background-image`.
+- `border-image-slice`: 1–4 unitless texture pixels or percentages, plus `fill`
+  to draw the centre (CSS leaves it empty without `fill`).
+- `border-image-width`: 1–4 lengths, or `auto`, the slice in CSS pixels. Sides that
+  would overlap are all scaled down together.
+- `border-image-repeat`: `stretch`, `repeat` (centred, with cut ends) or `round`
+  (whole tiles), one value or one per axis.
+
+The shorthand accepts `<source> <slice> [fill] [/ <width>] [<repeat>]`. An outset
+other than 0 and `space` are not supported.
+
+## Masks and clipping
+
+`overflow: hidden` with `border-radius` clips children to the rounded box, and a
+background image or `<img>` is cut to the element's own rounded corners.
+`border-radius` accepts pixels or a percentage of the box's smaller side, so
+`border-radius: 50%` with `overflow: hidden` makes a circular mask for a minimap or
+portrait. Rounded clips nest and intersect, and hit testing respects them. Clipping
+happens on the CPU (convex polygon clipping with interpolated texture coordinates),
+so it works on every backend. Image masks such as `mask-image` are not supported.
+
+## Opacity and fades
+
+`opacity` applies to an element and everything inside it. Children are multiplied
+per primitive rather than composited as one layer, so overlapping children of a
+half-transparent group show through each other.
+
+`transition: opacity <duration> [<easing>] [<delay>]` (or `all`) animates opacity
+changes on real time, so fades keep going while the game is paused or slowed:
+`linear`, `ease`, `ease-in`, `ease-out` and `ease-in-out`, in `s` or `ms`. An
+element does not animate when it first appears, as in a browser: keep it rendered
+and toggle a class to fade it in or out. A transition only rebuilds geometry. An
+element at opacity 0 still takes the pointer unless it sets `pointer-events: none`.
+
+## World-anchored elements
+
+Health bars and markers can follow world points without rendering Razor or running
+layout every frame:
+
+```razor
+@foreach (var enemy in Enemies)
+{
+    <div class="health" data-world-anchor="@enemy.Key" @key="enemy.Key">...</div>
+}
+```
+
+```css
+.health { position: absolute; left: -40px; top: -60px; width: 80px; }
+```
+
+```csharp
+surface.SetWorldAnchor(enemy.Key, enemyPosition);
+surface.SetWorldAnchor("quest", questPosition, new UiWorldAnchorOptions(ClampToScreen: true, ScreenMargin: 32));
+uiHost.SetWorldViewFromCamera(world);   // once per frame, after cameras and anchors moved
+```
+
+The anchor's projected point, in logical pixels, is added to the element's laid-out
+position, so an absolutely positioned element under the root with `left`/`top`
+offsets sits relative to the point. An element is hidden while its anchor is unset,
+there is no camera, or its point is behind the camera. With `ClampToScreen` it is
+pinned to the screen edge in the point's direction instead, as quest markers are.
+`SetWorldView` repaints at once, so anchors do not lag a frame behind the camera.
+`SetWorldViewFromCamera` uses the world's first enabled camera, as the renderer
+does. Only screen surfaces project anchors. A compass strip needs no world
+projection: position its markers by bearing in Razor, or anchor them with
+`ClampToScreen`.
 
 ```css
 :root { font-size: 20px; }
@@ -109,8 +263,8 @@ element's rectangular padding box (there are currently no borders). Nested clips
 intersect and restore correctly for siblings. Both screen and render-to-texture
 surfaces use the same physical-pixel scissors, including HiDPI scaling. Fully
 clipped quads are skipped, and adjacent geometry with identical clip/material
-state stays batched. Rounded-corner clipping, separate overflow axes and scrolling
-are not implemented yet.
+state stays batched. See Scrolling and Masks and clipping below for scroll
+containers and rounded clips.
 
 ## Images
 
@@ -147,8 +301,8 @@ Backgrounds follow the browser's initial values: `background-size: auto`,
 one- or two-value `background-position` keywords, percentages and lengths, and
 `background-repeat: repeat | no-repeat | repeat-x | repeat-y`. The background is
 drawn over the background colour and under the children. The `background`
-shorthand, `round`/`space`, edge offsets such as `right 10px`, gradients and
-rounded-corner clipping of images are not supported.
+shorthand, `round`/`space`, edge offsets such as `right 10px` and gradients are
+not supported.
 
 ## Diagnostics
 

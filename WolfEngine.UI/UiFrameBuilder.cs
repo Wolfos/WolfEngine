@@ -57,60 +57,264 @@ internal sealed class UiFrameBuilder
 
 	private void Append(UiGeometryBuilder geometry, UiNode node, float inheritedOpacity, float scale, Vector4 clip)
 	{
-		if (!node.Style.Display || clip.Z <= clip.X || clip.W <= clip.Y) return;
+		if (node.Style.Display == false || node.PaintHidden || clip.Z <= clip.X || clip.W <= clip.Y)
+		{
+			return;
+		}
+
+		var opacity = inheritedOpacity * node.PaintOpacity;
+		if (opacity <= 0.001f)
+		{
+			return;
+		}
+
 		geometry.SetClip(clip);
-		var opacity = inheritedOpacity * node.Style.Opacity;
-		if (!node.IsText && node.Width > 0 && node.Height > 0 && node.Style.Background.A * opacity > 0.001f)
+		var min = new Vector2(node.PaintLeft, node.PaintTop);
+		var max = min + new Vector2(node.Width, node.Height);
+		var radius = node.IsText ? 0.0f : ResolveRadius(node);
+		var hasBox = node.IsText == false && node.Width > 0 && node.Height > 0;
+
+		if (hasBox && node.Style.Background.A * opacity > 0.001f)
 		{
 			geometry.AddFilledRect(
-				new Vector2(node.Left, node.Top) * scale,
-				new Vector2(node.Left + node.Width, node.Top + node.Height) * scale,
+				min * scale,
+				max * scale,
 				Pack(WithOpacity(node.Style.Background, opacity)),
-				MathF.Max(0, node.Style.BorderRadius) * scale);
+				radius * scale);
 		}
-		if (node.Style.BackgroundImage is { } backgroundReference && node.Width > 0 && node.Height > 0 && opacity > 0.001f)
+
+		// Images inside a rounded box are cut to its corners, as CSS clips backgrounds and replaced content.
+		var roundImages = radius >= 0.5f && (node.Style.BackgroundImage is not null || node.Image is not null);
+		if (roundImages)
+		{
+			geometry.PushRoundClip(min * scale, max * scale, radius * scale);
+		}
+
+		if (node.Style.BackgroundImage is { } backgroundReference && hasBox)
 		{
 			AppendBackgroundImage(geometry, node, backgroundReference, opacity, scale);
 		}
-		if (node.Image is { } image && node.Width > 0 && node.Height > 0 && opacity > 0.001f)
+
+		if (node.Image is { } image && hasBox)
 		{
 			// The texture is stretched over the border box, which is CSS's default object-fit: fill. With
 			// intrinsic sizing that is the texture's own aspect ratio unless CSS sets both sides.
 			geometry.AddImage(
-				new Vector2(node.Left, node.Top) * scale,
-				new Vector2(node.Left + node.Width, node.Top + node.Height) * scale,
+				min * scale,
+				max * scale,
 				Vector2.Zero,
 				Vector2.One,
 				Pack(WithOpacity(new ColorRGBA(1, 1, 1, 1), opacity)),
 				image);
 		}
+
+		if (roundImages)
+		{
+			geometry.PopRoundClip();
+		}
+
+		if (node.Style.BorderImage.Source is { } borderReference && hasBox)
+		{
+			AppendBorderImage(geometry, node, borderReference, opacity, scale);
+		}
+
 		if (node.IsText && !string.IsNullOrEmpty(node.Text))
 		{
-			var text = node.TextLayout ?? _text.Layout(node.Text!, node.Style, node.Width);
-			if (text.Font is { } font)
-			{
-				var size = node.Style.FontSize;
-				var color = Pack(WithOpacity(node.Style.Color, opacity));
-				foreach (var placement in text.Glyphs)
-				{
-					var glyph = placement.Glyph;
-					var offset = text.LineOffset(placement.Line,
-						node.Width - node.ResolvedPadding.Left - node.ResolvedPadding.Right, node.Style.TextAlign);
-					var origin = new Vector2(node.Left + offset, node.Top) + placement.Origin;
-					geometry.AddGlyph((origin + new Vector2(glyph.Left, -glyph.Top) * size) * scale,
-						(origin + new Vector2(glyph.Right, -glyph.Bottom) * size) * scale,
-						new Vector2(glyph.AtlasX / (float)font.Atlas.Width, glyph.AtlasY / (float)font.Atlas.Height),
-						new Vector2((glyph.AtlasX + glyph.AtlasWidth) / (float)font.Atlas.Width, (glyph.AtlasY + glyph.AtlasHeight) / (float)font.Atlas.Height),
-						color, font.Atlas, font.Data.Metrics.DistanceRange);
-				}
-			}
+			AppendText(geometry, node, opacity, scale);
 		}
+
+		var childClip = clip;
+		var roundChildren = false;
 		if (node.Style.ClipOverflow)
 		{
-			clip = new Vector4(MathF.Max(clip.X, node.Left * scale), MathF.Max(clip.Y, node.Top * scale),
-				MathF.Min(clip.Z, (node.Left + node.Width) * scale), MathF.Min(clip.W, (node.Top + node.Height) * scale));
+			childClip = new Vector4(
+				MathF.Max(clip.X, min.X * scale),
+				MathF.Max(clip.Y, min.Y * scale),
+				MathF.Min(clip.Z, max.X * scale),
+				MathF.Min(clip.W, max.Y * scale));
+
+			if (radius >= 0.5f)
+			{
+				geometry.PushRoundClip(min * scale, max * scale, radius * scale);
+				roundChildren = true;
+			}
 		}
-		for (var i = 0; i < node.Children.Count; i++) Append(geometry, node.Children[i], opacity, scale, clip);
+
+		var field = node.Focused && node.TextEdit is not null && node.IsText == false ? node.TextEdit : null;
+		if (field is not null && field.HasSelection)
+		{
+			geometry.SetClip(childClip);
+			AppendSelection(geometry, node, field, opacity, scale);
+		}
+
+		for (var i = 0; i < node.Children.Count; i++)
+		{
+			Append(geometry, node.Children[i], opacity, scale, childClip);
+		}
+
+		if (field is not null && field.CaretVisible)
+		{
+			geometry.SetClip(childClip);
+			AppendCaret(geometry, node, field, opacity, scale);
+		}
+
+		if (roundChildren)
+		{
+			geometry.PopRoundClip();
+		}
+
+		if (UiScrollController.IsScrollContainer(node) && node.TextEdit is null)
+		{
+			geometry.SetClip(clip);
+			AppendScrollbar(geometry, node, vertical: true, opacity, scale);
+			AppendScrollbar(geometry, node, vertical: false, opacity, scale);
+		}
+	}
+
+	/// <summary><c>border-radius</c> in logical pixels, with a percentage resolved against the box's smaller side.</summary>
+	internal static float ResolveRadius(UiNode node)
+	{
+		var radius = node.Style.BorderRadius;
+		if (node.Style.BorderRadiusPercent)
+		{
+			radius = MathF.Min(node.Width, node.Height) * radius / 100.0f;
+		}
+
+		return MathF.Max(0, MathF.Min(radius, MathF.Min(node.Width, node.Height) * 0.5f));
+	}
+
+	private void AppendText(UiGeometryBuilder geometry, UiNode node, float opacity, float scale)
+	{
+		var text = node.TextLayout ?? _text.Layout(node.Text!, node.Style, node.Width);
+		if (text.Font is not { } font)
+		{
+			return;
+		}
+
+		var size = node.Style.FontSize;
+		var textOpacity = node.IsPlaceholder
+			? opacity * UiTextInputController.PlaceholderOpacity
+			: opacity;
+		var color = Pack(WithOpacity(node.Style.Color, textOpacity));
+		var left = node.PaintLeft;
+		var top = node.PaintTop;
+
+		foreach (var placement in text.Glyphs)
+		{
+			var glyph = placement.Glyph;
+			var offset = text.LineOffset(
+				placement.Line,
+				node.Width - node.ResolvedPadding.Left - node.ResolvedPadding.Right,
+				node.Style.TextAlign);
+			var origin = new Vector2(left + offset, top) + placement.Origin;
+			geometry.AddGlyph(
+				(origin + new Vector2(glyph.Left, -glyph.Top) * size) * scale,
+				(origin + new Vector2(glyph.Right, -glyph.Bottom) * size) * scale,
+				new Vector2(glyph.AtlasX / (float)font.Atlas.Width, glyph.AtlasY / (float)font.Atlas.Height),
+				new Vector2(
+					(glyph.AtlasX + glyph.AtlasWidth) / (float)font.Atlas.Width,
+					(glyph.AtlasY + glyph.AtlasHeight) / (float)font.Atlas.Height),
+				color,
+				font.Atlas,
+				font.Data.Metrics.DistanceRange);
+		}
+	}
+
+	private static void AppendSelection(UiGeometryBuilder geometry, UiNode input, UiTextEditState field, float opacity, float scale)
+	{
+		var stops = field.Stops;
+		var last = stops.Length - 1;
+		var origin = UiTextInputController.TextOriginX(input);
+		var startX = origin + stops[Math.Min(field.SelectionStart, last)];
+		var endX = origin + stops[Math.Min(field.SelectionEnd, last)];
+		var (top, bottom) = UiTextInputController.LineExtent(input);
+		var color = CaretColor(input);
+
+		geometry.AddFilledRect(
+			new Vector2(startX, top) * scale,
+			new Vector2(endX, bottom) * scale,
+			Pack(WithOpacity(color, opacity * 0.35f)));
+	}
+
+	private static void AppendCaret(UiGeometryBuilder geometry, UiNode input, UiTextEditState field, float opacity, float scale)
+	{
+		var stops = field.Stops;
+		var x = UiTextInputController.TextOriginX(input) + stops[Math.Min(field.Caret, stops.Length - 1)];
+		var (top, bottom) = UiTextInputController.LineExtent(input);
+		var width = MathF.Max(1.0f / scale, 1.5f);
+
+		geometry.AddFilledRect(
+			new Vector2(x, top) * scale,
+			new Vector2(x + width, bottom) * scale,
+			Pack(WithOpacity(CaretColor(input), opacity)));
+	}
+
+	private static ColorRGBA CaretColor(UiNode input)
+	{
+		var style = input.Children.Count > 0 ? input.Children[0].Style : input.Style;
+		return style.CaretColor ?? style.Color;
+	}
+
+	private static void AppendScrollbar(UiGeometryBuilder geometry, UiNode node, bool vertical, float opacity, float scale)
+	{
+		if (UiScrollController.TryGetScrollbar(node, vertical, out var scrollbar) == false)
+		{
+			return;
+		}
+
+		var style = node.Style;
+		var thickness = vertical
+			? scrollbar.TrackMax.X - scrollbar.TrackMin.X
+			: scrollbar.TrackMax.Y - scrollbar.TrackMin.Y;
+
+		if (style.ScrollbarTrack.A * opacity > 0.001f)
+		{
+			geometry.AddFilledRect(
+				scrollbar.TrackMin * scale,
+				scrollbar.TrackMax * scale,
+				Pack(WithOpacity(style.ScrollbarTrack, opacity)),
+				thickness * 0.5f * scale);
+		}
+
+		if (style.ScrollbarThumb.A * opacity > 0.001f)
+		{
+			geometry.AddFilledRect(
+				scrollbar.ThumbMin * scale,
+				scrollbar.ThumbMax * scale,
+				Pack(WithOpacity(style.ScrollbarThumb, opacity)),
+				thickness * 0.5f * scale);
+		}
+	}
+
+	/// <summary>Draws a <c>border-image</c> nine-slice over the element's box, above its background.</summary>
+	private void AppendBorderImage(UiGeometryBuilder geometry, UiNode node, string reference, float opacity, float scale)
+	{
+		var texture = _images.Resolve(reference);
+		if (texture is null)
+		{
+			return;
+		}
+
+		var min = new Vector2(node.PaintLeft, node.PaintTop);
+		var max = min + new Vector2(node.Width, node.Height);
+		_backgroundTiles.Clear();
+		UiBorderImages.Layout(
+			min,
+			max,
+			texture.Width,
+			texture.Height,
+			node.Style.BorderImage,
+			_viewportWidth,
+			_viewportHeight,
+			node.Style.FontSize,
+			node.Style.RootFontSize,
+			_backgroundTiles);
+
+		var color = Pack(WithOpacity(new ColorRGBA(1, 1, 1, 1), opacity));
+		foreach (var tile in _backgroundTiles)
+		{
+			geometry.AddImage(tile.Min * scale, tile.Max * scale, tile.UvMin, tile.UvMax, color, texture);
+		}
 	}
 
 	/// <summary>Draws a CSS background image over the element's box, above its background colour.</summary>
@@ -123,7 +327,7 @@ internal sealed class UiFrameBuilder
 		}
 
 		var style = node.Style;
-		var boxMin = new Vector2(node.Left, node.Top);
+		var boxMin = new Vector2(node.PaintLeft, node.PaintTop);
 		var boxMax = boxMin + new Vector2(node.Width, node.Height);
 		_backgroundTiles.Clear();
 
@@ -186,7 +390,76 @@ internal sealed class UiGeometryBuilder : IDisposable
 	private bool _transferred;
 	private readonly List<(Texture? Atlas, Texture? Image, float Range, Vector4? Clip, int Start)> _batches = [];
 	private Vector4? _clip;
+	private readonly List<Vector2> _roundClipPoints = [];
+	private readonly List<int> _roundClipStarts = [];
+	private readonly UiClipVertex[] _polygon = new UiClipVertex[UiClipping.MaxPolygonVertices];
+	private readonly UiClipVertex[] _polygonScratch = new UiClipVertex[UiClipping.MaxPolygonVertices];
+	private readonly Vector2[] _outline = new Vector2[UiClipping.MaxOutlinePoints];
 	public void SetClip(Vector4 clip) => _clip = clip;
+
+	/// <summary>
+	/// Clips everything added until <see cref="PopRoundClip"/> to a rounded rectangle, in physical pixels, on top of
+	/// the rectangular clip. Nested round clips intersect.
+	/// </summary>
+	public void PushRoundClip(Vector2 min, Vector2 max, float radius)
+	{
+		var count = UiClipping.RoundedRectOutline(min, max, radius, _outline);
+		_roundClipStarts.Add(_roundClipPoints.Count);
+		for (var i = 0; i < count; i++)
+		{
+			_roundClipPoints.Add(_outline[i]);
+		}
+	}
+
+	public void PopRoundClip()
+	{
+		var start = _roundClipStarts[^1];
+		_roundClipStarts.RemoveAt(_roundClipStarts.Count - 1);
+		_roundClipPoints.RemoveRange(start, _roundClipPoints.Count - start);
+	}
+
+	private bool RoundClipped => _roundClipStarts.Count > 0;
+
+	/// <summary>Cuts the polygon in <see cref="_polygon"/> by every round clip and adds what is left as a fan.</summary>
+	private void EmitClippedPolygon(int count, uint color)
+	{
+		var points = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_roundClipPoints);
+		for (var clip = 0; clip < _roundClipStarts.Count && count >= 3; clip++)
+		{
+			var start = _roundClipStarts[clip];
+			var end = clip + 1 < _roundClipStarts.Count ? _roundClipStarts[clip + 1] : points.Length;
+			count = UiClipping.Clip(_polygon, count, points[start..end], _polygonScratch);
+		}
+
+		if (count < 3)
+		{
+			return;
+		}
+
+		EnsureVertices(count);
+		EnsureIndices((count - 2) * 3);
+		var first = (uint)_vertexCount;
+		for (var i = 0; i < count; i++)
+		{
+			_vertices[_vertexCount++] = new UiVertex(_polygon[i].Position, _polygon[i].Uv, color);
+		}
+
+		for (var i = 1; i < count - 1; i++)
+		{
+			_indices[_indexCount++] = first;
+			_indices[_indexCount++] = first + (uint)i;
+			_indices[_indexCount++] = first + (uint)(i + 1);
+		}
+	}
+
+	private void EmitClippedQuad(Vector2 min, Vector2 max, Vector2 uvMin, Vector2 uvMax, uint color)
+	{
+		_polygon[0] = new UiClipVertex(min, uvMin);
+		_polygon[1] = new UiClipVertex(new Vector2(max.X, min.Y), new Vector2(uvMax.X, uvMin.Y));
+		_polygon[2] = new UiClipVertex(max, uvMax);
+		_polygon[3] = new UiClipVertex(new Vector2(min.X, max.Y), new Vector2(uvMin.X, uvMax.Y));
+		EmitClippedPolygon(4, color);
+	}
 
 	/// <summary>Starts another build after the previous buffers were transferred to a frame.</summary>
 	public void Prepare()
@@ -203,6 +476,8 @@ internal sealed class UiGeometryBuilder : IDisposable
 		_indexCount = 0;
 		_batches.Clear();
 		_clip = null;
+		_roundClipPoints.Clear();
+		_roundClipStarts.Clear();
 		_transferred = false;
 	}
 
@@ -210,6 +485,18 @@ internal sealed class UiGeometryBuilder : IDisposable
 	{
 		if (max.X <= min.X || max.Y <= min.Y || OutsideClip(min, max)) return;
 		BeginSolidBatch();
+		if (RoundClipped)
+		{
+			var outlineCount = UiClipping.RoundedRectOutline(min, max, radius, _outline);
+			for (var i = 0; i < outlineCount; i++)
+			{
+				_polygon[i] = new UiClipVertex(_outline[i], WhiteUv);
+			}
+
+			EmitClippedPolygon(outlineCount, color);
+			return;
+		}
+
 		var clampedRadius = MathF.Min(MathF.Max(radius, 0), MathF.Min(max.X - min.X, max.Y - min.Y) * 0.5f);
 		if (clampedRadius < 0.5f)
 		{
@@ -300,6 +587,12 @@ internal sealed class UiGeometryBuilder : IDisposable
 		}
 
 		BeginBatch(null, image, 0);
+		if (RoundClipped)
+		{
+			EmitClippedQuad(min, max, uvMin, uvMax, color);
+			return;
+		}
+
 		EnsureVertices(4);
 		EnsureIndices(6);
 
@@ -320,6 +613,12 @@ internal sealed class UiGeometryBuilder : IDisposable
 	{
 		if (OutsideClip(min, max)) return;
 		BeginBatch(atlas, null, range);
+		if (RoundClipped)
+		{
+			EmitClippedQuad(min, max, uvMin, uvMax, color);
+			return;
+		}
+
 		EnsureVertices(4); EnsureIndices(6);
 		var first = (uint)_vertexCount;
 		_vertices[_vertexCount++] = new UiVertex(min, uvMin, color);
