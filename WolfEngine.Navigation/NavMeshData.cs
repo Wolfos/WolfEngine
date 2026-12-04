@@ -10,6 +10,7 @@ namespace WolfEngine.Navigation;
 /// by a scene's <see cref="NavMeshSurface"/>. At run time the layers become a Detour navmesh, rebuilt per tile around
 /// <see cref="NavMeshObstacle"/>s and <see cref="NavMeshOffMeshLink"/>s.
 /// </summary>
+[RuntimeAsset(AssetType.DataAsset, typeof(NavMeshData), typeof(IDataAssetRuntimeResolver))]
 public sealed class NavMeshData : IDataAsset
 {
 	/// <summary>The layout version this code writes.</summary>
