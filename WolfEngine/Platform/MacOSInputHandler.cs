@@ -133,6 +133,7 @@ public class MacOsInputHandler: IMacOSInputHandler
 			}
 
 			var text = Encoding.UTF8.GetString(span);
+			_inputSystem.AddTextInput(text);
 			for (var i = 0; i < text.Length; i++)
 			{
 				_imguiInputSink.AddChar(text[i]);

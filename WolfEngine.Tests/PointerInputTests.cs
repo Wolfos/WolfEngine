@@ -134,4 +134,52 @@ public sealed class PointerInputTests
 		input.SetPointerFocus(false);
 		Assert.That(input.TryGetMouseViewportPosition(out _), Is.False);
 	}
+	[Test]
+	public void RoutedKeysKeepTheirReleaseAndTextNeverReachesGameplay()
+	{
+		var input = new InputSystem(new PointerInputQueue());
+		var router = new Router();
+		var gameplay = new List<string>();
+		input.RegisterButton(
+			new InputAction("Jump", InputActionType.Button, [InputActionBinding.KeySpace]),
+			callback => gameplay.Add(callback.Value ? "down" : "up"));
+
+		// Gameplay owns a key pressed while the router declines it, even if the router would take its release.
+		input.SetButton(InputActionBinding.KeySpace, true);
+		input.ProcessPointerInput(router, Context);
+		router.Consume = true;
+		input.SetButton(InputActionBinding.KeySpace, false);
+		input.ProcessPointerInput(router, Context);
+		Assert.That(gameplay, Is.EqualTo(new[] { "down", "up" }));
+
+		// A consumed press keeps its release from gameplay after the router stops consuming.
+		input.SetButton(InputActionBinding.KeySpace, true);
+		input.ProcessPointerInput(router, Context);
+		router.Consume = false;
+		input.SetButton(InputActionBinding.KeySpace, false);
+		input.AddTextInput(" ");
+		input.ProcessPointerInput(router, Context);
+		Assert.That(gameplay, Is.EqualTo(new[] { "down", "up" }));
+		Assert.That(router.Events.Last().Text, Is.EqualTo(" "));
+	}
+
+	[Test]
+	public void HeldKeysAreReleasedWhenTheWindowLosesFocus()
+	{
+		var input = new InputSystem(new PointerInputQueue());
+		var router = new Router();
+		var gameplay = new List<bool>();
+		input.RegisterButton(
+			new InputAction("Forward", InputActionType.Button, [InputActionBinding.KeyW]),
+			callback => gameplay.Add(callback.Value));
+
+		input.SetButton(InputActionBinding.KeyW, true);
+		input.SetButton(InputActionBinding.KeyW, true);
+		input.ProcessPointerInput(router, Context);
+		input.SetPointerFocus(false);
+		input.ProcessPointerInput(router, Context);
+
+		Assert.That(gameplay, Is.EqualTo(new[] { true, false }));
+		Assert.That(router.Events.Count(e => e.Binding == InputActionBinding.KeyW && e.Pressed), Is.EqualTo(1), "a repeated press is dropped");
+	}
 }

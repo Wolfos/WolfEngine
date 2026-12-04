@@ -582,6 +582,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 
 	private void HandleKeyChar(IKeyboard keyboard, char keyChar)
 	{
+		_inputSystem.AddTextInput(keyChar.ToString());
 		_imguiInputSink.AddChar(keyChar);
 	}
 

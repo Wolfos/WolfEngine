@@ -13,6 +13,12 @@ public interface IInputSystem
 	void SetAxis2D(InputActionBinding binding, Vector2 value);
 	void ProcessPointerInput(IPointerInputRouter router, PointerInputContext context) { }
 	void SetPointerFocus(bool focused) { }
+
+	/// <summary>
+	/// Adds committed text, such as a typed character or the result of an IME composition, for gameplay UI text
+	/// fields. Platform hosts call this alongside the key bindings.
+	/// </summary>
+	void AddTextInput(string text) { }
 	bool PointerFocused => true;
 	/// <summary>Gets the mouse position normalized to the current pointer viewport.</summary>
 	/// <remarks>Returns false until a position/context is known or while gameplay input is disabled or unfocused.</remarks>
@@ -35,9 +41,12 @@ public class InputSystem : IInputSystem
 	private Vector2 _localMousePosition;
 	private bool _hasLocalMousePosition;
 	private readonly Dictionary<InputActionBinding, bool> _pointerOwners = [];
+	private readonly HashSet<InputActionBinding> _routedKeys = [];
 	public InputSystem(PointerInputQueue? pointer = null) => _pointer = pointer;
 	public void SetPointerFocus(bool focused) => _pointer?.SetFocus(focused);
 	public bool PointerFocused => _pointer?.Focused ?? true;
+
+	public void AddTextInput(string text) => _pointer?.EnqueueText(text);
 
 	public void ProcessPointerInput(IPointerInputRouter router, PointerInputContext context)
 	{
@@ -67,6 +76,17 @@ public class InputSystem : IInputSystem
 						continue;
 					}
 					var consumed = router.Route(input);
+					if (input.IsText)
+					{
+						continue;
+					}
+
+					if (input.IsKey)
+					{
+						ApplyRoutedKey(input, consumed);
+						continue;
+					}
+
 					if (PointerInputQueue.Button(input.Binding) >= 0)
 					{
 						if (input.Pressed) _pointerOwners[input.Binding] = consumed;
@@ -80,6 +100,29 @@ public class InputSystem : IInputSystem
 		}
 		finally { router.EndFrame(); }
 	}
+	/// <summary>A key whose press the router consumed keeps its release away from gameplay too.</summary>
+	private void ApplyRoutedKey(PointerInputEvent input, bool consumed)
+	{
+		if (input.Pressed)
+		{
+			if (consumed)
+			{
+				_routedKeys.Add(input.Binding);
+				return;
+			}
+
+			ApplyButton(input.Binding, true);
+			return;
+		}
+
+		if (_routedKeys.Remove(input.Binding))
+		{
+			return;
+		}
+
+		ApplyButton(input.Binding, false);
+	}
+
 	private const float AxisButtonThreshold = 0.5f;
 	private const float Axis2DButtonThresholdSquared = AxisButtonThreshold * AxisButtonThreshold;
 
@@ -151,6 +194,7 @@ public class InputSystem : IInputSystem
 	{
 		_pointer?.SetModifier(binding, isPressed);
 		if (_pointer?.EnqueueButton(binding, isPressed) == true) return;
+		if (_pointer?.EnqueueKey(binding, isPressed) == true) return;
 		ApplyButton(binding, isPressed);
 	}
 
