@@ -187,6 +187,25 @@ public sealed class FoliageAuthoringServiceTests
 	}
 
 	[Test]
+	public void Stroke_AcrossTheEdgeOfAnAddedTileOnSlopedGroundPutsEveryInstanceOnTheSurface()
+	{
+		using var fixture = new Fixture(TerrainTileCoordinate.Origin);
+		fixture.SetSlopedHeightmaps();
+
+		// Paint once before the tile exists, so the surface was sampled before the tile tool added a neighbour to it.
+		fixture.Stamp(new Vector2(-20.0f, 0.0f), new FoliageBrushSettings { RadiusMeters = 2.0f, Density = 40.0f }, [new(fixture.Beech)]);
+		Assert.That(
+			fixture.CreateTileAuthoring().AddTile(fixture.Scene, fixture.TerrainEntity, new TerrainTileCoordinate(1, 0)),
+			Is.EqualTo(TerrainTileEditStatus.Done));
+		var settings = new FoliageBrushSettings { RadiusMeters = 8.0f, Density = 40.0f, MinimumSpacingMeters = 1.0f };
+
+		var result = fixture.Stamp(new Vector2(32.0f, 4.0f), settings, [new(fixture.Beech)]);
+
+		Assert.That(result.Added, Is.GreaterThan(20));
+		Assert.That(fixture.Authoring.SnapToTerrain(fixture.Scene, fixture.TerrainEntity), Is.Zero, "a painted instance stands on the surface");
+	}
+
+	[Test]
 	public void RemoveTileFoliage_RemovesOnlyThatTileAndUndoPutsItBack()
 	{
 		using var fixture = new Fixture(TerrainTileCoordinate.Origin, new TerrainTileCoordinate(1, 0));
