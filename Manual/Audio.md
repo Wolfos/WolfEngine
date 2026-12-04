@@ -1,9 +1,9 @@
 # Audio
 
 WolfEngine audio is provided by `IAudioService` from dependency injection. It plays
-non-spatial SFX and music clips authored as `AudioClip` assets. Positioning and 3D
-audio are deliberately not part of this first API, so use the same calls regardless
-of where gameplay code runs in the world.
+SFX, ambience and music clips authored as `AudioClip` assets, either in 2D or from a
+position in the world. Positional sounds are usually `AudioSource` components on
+entities, heard from an `AudioListener` on the camera.
 
 ## Importing clips
 
@@ -103,16 +103,142 @@ and outgoing tracks consume the two reserved music voices.
 
 ## Buses and master volume
 
-Use buses for user settings and broad gameplay changes:
+There are three buses, each with its own volume: `Sfx` (the default for
+`PlaySfx`), `Music` (used by `PlayMusic`) and `Ambient`, for environmental loops
+such as wind, rivers and crowds. Choose a sound's bus with
+`AudioPlaybackOptions.Bus` or `AudioSource.Bus`. Use buses for user settings and
+broad gameplay changes:
 
 ```csharp
 _audio.SetMasterVolume(0.9f);
 _audio.SetBusVolume(AudioBus.Sfx, 0.75f);
 _audio.SetBusVolume(AudioBus.Music, 0.5f);
+_audio.SetBusVolume(AudioBus.Ambient, 0.6f);
 
 // Immediately releases all voices on the selected bus.
 _audio.StopBus(AudioBus.Sfx);
 ```
+
+User-defined buses are not supported yet.
+
+## Positional audio
+
+Add an `AudioSource` component to an entity to play a clip from the entity's
+position, and an `AudioListener` to the entity that hears it, normally the camera.
+`SpatialAudioSystem`, which both the editor and the runtime register, plays the
+source while its `Playing` field is set and follows the entity as it moves. Set
+`Playing` in the scene to start a sound with the scene, or from gameplay:
+
+```csharp
+ref var torch = ref world.GetComponent<AudioSource>(entity);
+torch.Playing = true;
+```
+
+A source that doesn't loop clears `Playing` when the clip ends, so setting it again
+replays it. Clearing it, or disabling or destroying the entity, stops the sound,
+fading out over `FadeOutSeconds`. `FadeInSeconds` fades it in when it starts.
+Changes to `Volume`, `Pitch` and the distance settings take effect the next frame.
+Sources play only in Play mode and the built game, not in the authoring scene.
+
+With no `AudioListener`, sounds are heard from the first camera, and with no camera
+from the world origin. Only the first enabled listener is heard.
+
+How a source sounds with distance:
+
+- `MinDistance`: within this distance, in metres, it plays at full volume.
+- `MaxDistance`: where attenuation ends.
+- `Rolloff`:
+  - `Logarithmic` (the default) halves the volume every time the distance doubles
+    beyond `MinDistance`, the way real sound falls off. Beyond `MaxDistance` it
+    stays at that level rather than going silent.
+  - `Linear` falls in a straight line to silence at `MaxDistance`.
+  - `Custom` follows `CustomRolloff`, whose keys give a volume at a distance as a
+    fraction of `MaxDistance`: 0 is at the source and 1 at `MaxDistance`. This is
+    Unity's convention, so curves can be copied across.
+- `SpatialBlend` mixes from 0, a plain 2D sound, to 1, fully positional. In between,
+  part of the sound stays centred and at full volume at any distance.
+- `DopplerLevel` shifts the pitch while the source and listener close in or move
+  apart. It is 0, off, by default; 1 is physically correct.
+
+Panning is stereo: a source to the listener's right plays in the right channel.
+The listener's +X axis is its right and +Z its forward.
+
+For a one-off sound at a point, such as an impact, play it directly with spatial
+options instead of creating an entity:
+
+```csharp
+_audio.PlaySfx(HitSound, new AudioPlaybackOptions
+{
+    Spatial = AudioSpatialSettings.Default,
+    Position = hitPoint,
+    PausesWithGame = true
+});
+```
+
+Move such a sound later with `SetEmitter`, or change its settings with
+`SetSpatialSettings`.
+
+## Fades and ambience
+
+Any sound can fade in, change volume gradually and fade out:
+
+```csharp
+var wind = _audio.PlaySfx(Wind, new AudioPlaybackOptions
+{
+    Bus = AudioBus.Ambient,
+    Loop = true,
+    FadeIn = TimeSpan.FromSeconds(3)
+});
+
+_audio.SetVolume(wind, 0.3f, TimeSpan.FromSeconds(2));
+_audio.Stop(wind, TimeSpan.FromSeconds(4));
+```
+
+For ambience tied to an area, such as a river or a tavern, put a looping
+`AudioSource` on the `Ambient` bus with fade times, and set `Playing` as the player
+enters and leaves the area.
+
+## Pausing
+
+Sounds pause for three reasons, and play only when none applies:
+
+- Gameplay paused that one sound with `Pause`.
+- The game world is paused, such as by a menu. `SpatialAudioSystem` follows the
+  world's pause and pauses every sound played with `PausesWithGame`. `AudioSource`
+  sounds do this unless `IgnoreGamePause` is set; 2D sounds played with `PlaySfx`
+  don't unless asked, so menu sounds and music keep playing.
+- The host paused all audio: the editor does when it pauses Play mode.
+
+`Resume` and the end of a pause lift only their own reason, so a sound gameplay
+paused stays paused when Play mode resumes.
+
+## Timers that ignore the game pause
+
+`IAudioService.Clock` is real time that keeps running while the game is paused, so
+a music director can time the silence between tracks without a menu holding it up.
+It stops only while the host pauses all audio, so its timers stay in step with the
+music they time.
+
+```csharp
+var clip = Track.Asset;
+_audio.PlayMusic(Track, new AudioMusicOptions { Loop = false });
+_silenceEnds = _audio.Clock.StartTimer(
+    TimeSpan.FromSeconds(clip!.Summary!.DurationSeconds + _random.Next(10, 50)));
+
+// Later, in a system that runs while paused (WorldTag.AnyGame) or not:
+if (_audio.Clock.HasElapsed(_silenceEnds))
+{
+    PlayNextTrack();
+}
+```
+
+## Inspecting the mix
+
+`TryGetVoiceState` reports what the audio thread last did with a sound: its fade,
+distance, spatial gain, effective volume, pan and pitch, and whether it is playing
+or paused. An `AudioSource` keeps its sound's handle in `Handle`. In the editor,
+the automation tools `play_audio_source`, `place_audio_listener` and
+`get_audio_state` expose the same values.
 
 ## Preloading SFX
 
@@ -139,12 +265,5 @@ directly. The native output callback is owned by MiniAudio separately.
 
 The editor pauses active voices when Play mode pauses, resumes them when Play mode
 resumes, and releases session voices when Play mode stops, the gameplay world reloads,
-or the application shuts down. Gameplay systems should still stop state-specific
+a scene is loaded, or the application shuts down. Gameplay systems should still stop state-specific
 loops explicitly rather than relying on session cleanup.
-
-## Future spatial audio
-
-The current API intentionally takes only clip references and playback options. It
-does not serialize source positions or listener state. This keeps existing asset and
-handle usage stable when listener/emitter components and 3D spatialization are added
-later.

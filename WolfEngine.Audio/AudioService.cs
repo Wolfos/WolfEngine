@@ -185,6 +185,7 @@ public interface IAudioRuntime
 	/// <summary>Undoes <see cref="PauseAll"/>. Voices paused for another reason stay paused.</summary>
 	void ResumeAll();
 
+	/// <summary>Releases every voice and ends a <see cref="PauseAll"/>.</summary>
 	void StopAll();
 }
 
@@ -565,6 +566,9 @@ public sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 
 	public void StopAll()
 	{
+		// Nothing is left to be paused, so a host pause ends here too. The editor stops Play mode from paused with
+		// StopAll alone, and a clock left paused would freeze fades and one-shot lifetimes in the next session.
+		_clock.Resume();
 		Enqueue(() =>
 		{
 			foreach (var slot in _voices)
