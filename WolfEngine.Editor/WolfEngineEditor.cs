@@ -64,6 +64,7 @@ public class WolfEngineEditor
 	private readonly RigidbodySystem _rigidbodySystem;
 	private readonly IAudioRuntime _audioRuntime;
 	private readonly GameplayExceptionReporter _gameplayExceptionReporter;
+	private readonly EditorGameplayServices _gameplayServices;
 	private EditorPlayState _lastAudioPlayState = EditorPlayState.Edit;
 	private readonly ViewportFrameLimiter _viewportFrameLimiter = new();
 	// Time the editor has advanced since it last published a scene snapshot, which is what preview views advance by.
@@ -151,6 +152,9 @@ public class WolfEngineEditor
 		_renderFeatures = serviceProvider.GetService(typeof(IRenderFeatureRegistry)) as IRenderFeatureRegistry;
 		_serviceProvider = serviceProvider;
 		_rigidbodySystem = serviceProvider.GetRequiredService<RigidbodySystem>();
+		_gameplayServices = new EditorGameplayServices(serviceProvider);
+		// After RuntimeSceneUnloading has detached the gameplay systems, so none still uses a disposed service.
+		_playSession.Stopped += ReleaseGameplayServices;
 	}
 
 	public void Run()
@@ -160,6 +164,7 @@ public class WolfEngineEditor
 		_automationController?.Initialize();
 		_remoteAutomationController?.Initialize();
 		EditorLoop();
+		ReleaseGameplayServices();
 	}
 
 	public void SetAutomationController(EditorAutomationController automationController)
@@ -544,15 +549,44 @@ public class WolfEngineEditor
 		// record of them, so nothing could resume the world.
 		runtimeScene.World.ClearPauseReasons();
 
+		var gameplayServices = AcquireGameplayServices(loadResult);
 		_gameplayExceptionReporter.Run(
 			nameof(IGameplayModule.CreateSystems),
-			() => RegisterGameplaySystems(loadResult.Module?.CreateSystems(_serviceProvider)));
+			() => RegisterGameplaySystems(loadResult.Module?.CreateSystems(gameplayServices)));
 		_gameplayExceptionReporter.Run(
 			nameof(IGameplayModule.OnLoaded),
 			() => loadResult.Module?.OnLoaded(runtimeScene.World));
 		_boundGameplayGeneration = loadResult.Generation;
 		_boundGameplayWorld = runtimeScene.World;
 		_boundGameplayModule = loadResult.Module;
+	}
+
+	/// <summary>
+	/// The module's services for this Play session, kept across scene loads. The engine's alone when there is no module
+	/// or its <see cref="IGameplayModule.ConfigureServices"/> failed; the systems that needed gameplay services then
+	/// report the failure as they are created.
+	/// </summary>
+	private IServiceProvider AcquireGameplayServices(GameplayLoadResult loadResult)
+	{
+		if (loadResult.Module is not { } module)
+		{
+			return _serviceProvider;
+		}
+
+		if (_gameplayExceptionReporter.TryRun(
+			    nameof(IGameplayModule.ConfigureServices),
+			    () => _gameplayServices.Acquire(module, loadResult.Generation),
+			    out IServiceProvider services))
+		{
+			return services;
+		}
+
+		return _serviceProvider;
+	}
+
+	private void ReleaseGameplayServices()
+	{
+		_gameplayExceptionReporter.Run("gameplay service disposal", _gameplayServices.Release);
 	}
 
 	private void HandleGameplayBuildAndReload()
@@ -589,6 +623,8 @@ public class WolfEngineEditor
 
 		UnbindGameplayModule();
 		_playSession.Stop();
+		// Stopping Play released them, but they must not keep the old gameplay assembly loaded in any case.
+		ReleaseGameplayServices();
 		_editorGui.PrepareForGameplayReload();
 
 		_assetInstanceRegistry.ClearCachedInstances();

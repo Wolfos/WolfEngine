@@ -24,7 +24,9 @@ notifies world-removal listeners before detaching gameplay systems. Physics and
 animation state are cleared, private skinning geometry and the old RT scene are
 retired through the GPU submission fences, and the render view drops scene history.
 Immutable asset caches remain shared across scene loads. Gameplay systems are
-recreated through `CreateSystems` and `OnLoaded` receives the new world. Cleanup
+recreated through `CreateSystems` and `OnLoaded` receives the new world. Services the
+module registered in `ConfigureServices` are kept across the replacement; see
+`Manual/Gameplay.md`. Cleanup
 continues if a removal listener throws; the standalone runtime treats lifecycle
 failures as fatal rather than continuing with partially torn-down state.
 
