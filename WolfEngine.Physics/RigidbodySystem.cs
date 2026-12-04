@@ -5,7 +5,7 @@ using WolfEngine.Profiling;
 
 namespace WolfEngine.Physics;
 
-public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedListener, IDisposable
+public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedListener, IDisposable
 {
 	private const int CollisionSteps = 1;
 	private static readonly Vector3 QueryShapeScale = Vector3.One;
@@ -216,7 +216,7 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 			var bodyShape = state.BodyInterface.GetTransformedShape(state.PhysicsSystem.BodyLockInterfaceNoLock, rayHit.BodyID);
 			var subShapeId = new SubShapeID(rayHit.subShapeID2);
 			var normal = NormalizeDirection(bodyShape.GetWorldSpaceSurfaceNormal(subShapeId, point));
-			hit = new PhysicsRaycastHit(entity, point, normal, rayHit.Fraction, isSensor, layer);
+			hit = new PhysicsRaycastHit(entity, point, normal, rayHit.Fraction, isSensor, layer, rayHit.Fraction * direction.Length(), rayHit.subShapeID2);
 			return true;
 		}
 	}
@@ -287,7 +287,9 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 					Math.Clamp(shapeHit.Fraction, 0.0f, 1.0f),
 					shapeHit.PenetrationDepth,
 					isSensor,
-					layer);
+					layer,
+					Math.Clamp(shapeHit.Fraction, 0.0f, 1.0f) * direction.Length(),
+					shapeHit.SubShapeID2.Value);
 				return true;
 			}
 			finally
@@ -355,7 +357,8 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 						-NormalizeDirection(overlapHit.PenetrationAxis),
 						overlapHit.PenetrationDepth,
 						isSensor,
-						layer));
+						layer,
+						overlapHit.SubShapeID2.Value));
 				}
 
 				return hits.Count;
@@ -455,6 +458,7 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 			return;
 		}
 
+		DisposeQueries();
 		_broadPhaseLayerFilter.Dispose();
 		_shapeFilter.Dispose();
 		lock (_sensorCallbacksLock)
@@ -1201,10 +1205,19 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 
 	private static BodyID GetIgnoredBodyId(PhysicsWorldState state, Entity ignoredEntity)
 	{
-		if (ignoredEntity.IsValid &&
-		    state.BodiesByEntity.TryGetValue(ignoredEntity, out var ignoredBodyState))
+		if (ignoredEntity.IsValid == false)
+		{
+			return BodyID.Invalid;
+		}
+
+		if (state.BodiesByEntity.TryGetValue(ignoredEntity, out var ignoredBodyState))
 		{
 			return ignoredBodyState.BodyId;
+		}
+
+		if (state.CharactersByEntity.TryGetValue(ignoredEntity, out var ignoredCharacter))
+		{
+			return ignoredCharacter.Character.InnerBodyID;
 		}
 
 		return BodyID.Invalid;

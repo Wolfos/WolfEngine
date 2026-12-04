@@ -158,7 +158,13 @@ internal enum PhysicsBodyOwner
 	/// A placed-foliage body streamed in around physics observers by <see cref="FoliageCollisionStreaming"/>. It is in
 	/// <see cref="PhysicsWorldState.BodiesByBodyId"/> only, under the terrain's entity, so queries report the terrain.
 	/// </summary>
-	Foliage
+	Foliage,
+
+	/// <summary>
+	/// The inner body of a <see cref="CharacterController"/>, owned by <see cref="CharacterControllerSystem"/>. It is in
+	/// <see cref="PhysicsWorldState.BodiesByBodyId"/> only, under the character's entity, so queries report the character.
+	/// </summary>
+	CharacterController
 }
 
 internal sealed class PhysicsWorldState : IDisposable
@@ -194,6 +200,9 @@ internal sealed class PhysicsWorldState : IDisposable
 	public Dictionary<Entity, PhysicsBodyState> BodiesByEntity { get; } = new();
 	public Dictionary<BodyID, PhysicsBodyState> BodiesByBodyId { get; } = new();
 	public Dictionary<Entity, PhysicsVehicleState> VehiclesByEntity { get; } = new();
+
+	/// <summary>Jolt virtual characters for <see cref="CharacterController"/> components, owned by <see cref="CharacterControllerSystem"/>.</summary>
+	public Dictionary<Entity, PhysicsCharacterState> CharactersByEntity { get; } = new();
 	public List<PhysicsContactEvent> ContactEvents { get; } = new();
 	public PhysicsInterpolationClock InterpolationClock { get; } = new();
 
@@ -218,6 +227,13 @@ internal sealed class PhysicsWorldState : IDisposable
 	{
 		FoliageCollision?.Dispose(this);
 		FoliageCollision = null;
+
+		foreach (var characterState in CharactersByEntity.Values)
+		{
+			characterState.Dispose(this);
+		}
+
+		CharactersByEntity.Clear();
 
 		foreach (var vehicleState in VehiclesByEntity.Values)
 		{
@@ -253,6 +269,14 @@ internal sealed class PhysicsWorldState : IDisposable
 		    BodiesByBodyId.TryGetValue(bodyB.ID, out var bodyStateB) == false)
 		{
 			return ValidateResult.AcceptContact;
+		}
+
+		// A character's inner body is there for queries and other characters. The character itself pushes simulated
+		// bodies and is pushed by them, so the simulation leaves its inner body alone.
+		if (bodyStateA.Owner == PhysicsBodyOwner.CharacterController ||
+		    bodyStateB.Owner == PhysicsBodyOwner.CharacterController)
+		{
+			return ValidateResult.RejectContact;
 		}
 
 		return CanBodiesCollide(bodyStateA.Definition, bodyStateB.Definition)

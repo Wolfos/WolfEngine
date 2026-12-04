@@ -1,0 +1,147 @@
+# Physics: character controllers, queries and hitboxes
+
+WolfEngine's physics runs on Jolt through JoltPhysicsSharp 2.20.1. `RigidbodySystem` owns the simulation step and the
+queries. This page covers the parts gameplay builds characters from:
+
+- the character controller
+- the scene queries
+- bone hitboxes
+
+The XML comments on each type have the API details. Placed-foliage collision is in [foliage.md](foliage.md).
+
+## Character controller
+
+`CharacterController` is a component and `CharacterControllerSystem` moves it. Together they wrap Jolt's
+`CharacterVirtual` with an API shaped like Unity's `CharacterController`, so By Coin and Blade's player and NPC movement
+ports line for line.
+
+```csharp
+var flags = characterControllers.Move(world, entity, motion, deltaTime);
+var grounded = world.GetComponent<CharacterController>(entity).IsGrounded;
+```
+
+### How it behaves
+
+- **Moves act at once.** `Move` and `SimpleMove` update the entity's transform and the component's `IsGrounded`,
+  `GroundState`, `GroundNormal`, `GroundEntity`, `CollisionFlags` and `Velocity` before they return, like Unity's.
+- **No gravity of its own.** Gameplay adds gravity to the motion it passes to `Move`. `SimpleMove` adds the physics
+  world's gravity itself.
+- **Steps and slopes.**
+  - `StepOffset` drives Jolt's stair walking. With `SnapToGround`, it also drives Jolt's stick-to-floor, which keeps a
+    character on the ground walking down steps and slopes without gravity in its motion.
+  - Slopes steeper than `SlopeLimit` behave like walls going up and slide the character down under gravity.
+  - The capsule's rounded bottom rides over edges a little taller than `StepOffset`, up to about
+    `StepOffset + Radius × (1 − cos SlopeLimit)`. The StartingDungeon's 0.36 m bridge curb is climbable at
+    `StepOffset` 0.3.
+- **Ground.** `IsGrounded` means Jolt's ground state is `OnGround`, worked out from contacts within the predictive
+  distance. This differs from Unity, where `isGrounded` is only true after a move that pushed down into the ground.
+- **Collision flags.** `CollisionFlags` sorts the contacts a move collided with by where they touch the capsule: below
+  the lower cap's center, above the upper cap's center, or in between. Standing on ground counts as below.
+- **Teleports.** Setting the entity's transform teleports the character on its next move. A Unity-style "disable,
+  set position, enable" isn't needed.
+- **Layers.** The entity's `CollisionFilter` picks the character's layer and what it collides with. Characters ignore
+  sensors, so triggers and hitboxes don't block them.
+
+### Its body in the physics world
+
+Each character has a kinematic inner body, on its layer, in the physics world.
+
+- **Queries hit the inner body** and report the character's entity. Pass the character as `ignoredEntity` to skip
+  it.
+- **Characters block each other** through each other's inner bodies.
+- **The simulation ignores inner bodies.** `PhysicsWorldState` rejects contacts with them, so a crate doesn't hit an
+  immovable wall.
+
+Jolt's character pushes dynamic bodies itself, with at most `PushStrength`. Bodies that move into a character push it
+back.
+
+### Physics steps
+
+Each step, after the simulation, `CharacterControllerSystem` does three things:
+
+- creates characters for new controllers
+- removes characters whose component went away or whose entity was disabled
+- updates every character that gameplay didn't move since the previous step
+
+That update has no motion of its own. It's what lets a crate shoved into an idle NPC push the NPC aside. Register the
+system after `RigidbodySystem`. The editor and `RuntimeHost` already do.
+
+An idle character costs one Jolt character update per step. That's fine for the player and the NPCs near them, but
+far-away NPCs shouldn't keep their controllers enabled.
+
+### Placed foliage
+
+Foliage has collision only near a `PhysicsObserver`. Give the player and active NPCs one, or they walk through trees.
+
+## Queries
+
+`RigidbodySystem` has these queries:
+
+| Shape | One hit | Every hit, into a collection | Every hit, into a span |
+| --- | --- | --- | --- |
+| Ray | `TryRaycast` | `RaycastAll` | `RaycastNonAlloc` |
+| Sphere cast | `TrySphereCast` | `SphereCastAll` | `SphereCastNonAlloc` |
+| Box cast | `TryBoxCast` | `BoxCastAll` | `BoxCastNonAlloc` |
+| Capsule cast | `TryCastCapsule` | | |
+| Sphere overlap | | `OverlapSphere` | `OverlapSphereNonAlloc` |
+| Box overlap | | `OverlapBox` | `OverlapBoxNonAlloc` |
+| Capsule overlap | | `OverlapCapsule` | `OverlapCapsuleNonAlloc` |
+
+All of them take a layer mask and an entity to ignore.
+
+Each hit reports:
+
+- the entity
+- the point and normal
+- the distance, for rays and casts
+- the penetration depth, for overlaps
+- whether the collider is a sensor
+- its layer
+- Jolt's sub-shape id
+
+### Allocation and threads
+
+The `NonAlloc` variants write into a span. When it's full they keep the closest hits, or the deepest overlaps.
+
+The newer queries reuse cached shapes, filters and buffers. They serialize on a lock, so several threads can call
+them, but only one runs at a time. Once warm, each call allocates about 100 bytes inside JoltPhysicsSharp's
+collectors, however many hits it finds.
+
+### One hit per collider
+
+A collider made of parts, such as a mesh or a terrain, is reported once, by its closest or deepest part.
+
+Placed foliage is the exception. One foliage body holds a whole cell of trees, so each part hit is reported under
+the terrain's entity, with its `SubShapeId`.
+
+JoltPhysicsSharp 2.20.1 doesn't expose a compound's sub-shape user data, which is where the foliage instance index
+is stored. Turning a `SubShapeId` into a tree needs either a native call or foliage bodies whose child order is known.
+
+## Bone hitboxes
+
+A hitbox is an entity with three things:
+
+- a box, sphere or capsule collider
+- `BoneHitbox`, naming the character it belongs to
+- an `ExposedBone`, on the entity itself or on its parent, which also lets the collider be offset and turned to fit a
+  limb
+
+`BoneHitboxSystem` runs after animation. It gives a hitbox without a `Rigidbody` a kinematic sensor one, then places
+each kinematic hitbox body at its bone's pose. Queries later in the frame then hit the pose being rendered.
+
+The bodies are placed, not swept.
+
+Being sensors, hitboxes neither push bodies nor block characters. Put them on their own layer and query that layer.
+`BoneHitbox.TryGetCharacter` turns a hit into its character.
+
+An animator culled for being off screen doesn't move its exposed bones, so its hitboxes keep their last pose.
+
+## Validating
+
+The editor automation host has two tools for walking a character in Play mode:
+
+- `place_character` makes a character, or turns an existing entity into one, and gives it a physics observer.
+- `walk_character` runs one `Move` per 1/60 s step with gravity. It reports the distance covered against the intended
+  distance, the height range, side hits, the share of moves on the ground, and samples along the way.
+
+These run against static geometry: simulated bodies don't move during a walk. For a capsule sweep, use `cast_capsule`.

@@ -153,6 +153,10 @@ public sealed class RuntimeHost : IDisposable
 			// Register before TransformSystem so interpolated child poses propagate this frame.
 			_worldManager.AddSystem(new VehicleSystem(), SystemExecutionGroup.Gameplay);
 			_worldManager.AddSystem(_rigidbodySystem, SystemExecutionGroup.Gameplay);
+			// After the simulation step, so idle characters are pushed by the bodies that just moved; and after
+			// animation, so hitboxes take this frame's bone poses.
+			_worldManager.AddSystem(services.GetRequiredService<CharacterControllerSystem>(), SystemExecutionGroup.Gameplay);
+			_worldManager.AddSystem(new BoneHitboxSystem(), SystemExecutionGroup.Gameplay);
 		}
 		else
 		{
@@ -454,6 +458,7 @@ public sealed class RuntimeHost : IDisposable
 		services.AddSingleton<IAssetInstanceRegistry>(provider => provider.GetRequiredService<RuntimeAssetStore>());
 		services.AddSingleton<IRuntimeSceneLoader, RuntimeSceneLoader>();
 		services.AddSingleton<RigidbodySystem>();
+		services.AddSingleton<CharacterControllerSystem>();
 	}
 
 	private void ProcessSceneLoadRequest()
