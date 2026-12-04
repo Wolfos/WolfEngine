@@ -284,25 +284,31 @@ public sealed class NavigationTests
 		controller.Radius = 0.4f;
 		_world.AddComponent(npc, controller);
 
-		// Turning is off: CharacterControllerSystem currently pushes a character whose entity was turned about Y about a
-		// metre sideways on its next move, which would make this test about that instead of navigation.
-		var agent = NavMeshAgent.CreateDefault();
-		agent.AngularSpeed = 0.0f;
-		_world.AddComponent(npc, agent);
+		_world.AddComponent(npc, NavMeshAgent.CreateDefault());
 		_world.GetComponent<NavMeshAgent>(npc).SetDestination(new Vector3(5.0f, 0.0f, 0.0f));
 
 		try
 		{
+			// The agent starts facing +Z. The path rounds the wall's end at z = 6 and comes back down the far side, so it
+			// has to turn more than 90 degrees to face -Z there.
+			var turnedAround = false;
 			for (var frame = 0; frame < 60 * 20 && _world.GetComponent<NavMeshAgent>(npc).Status != NavMeshAgentStatus.Arrived; frame++)
 			{
 				rigidbodies.PhysicsUpdate(FrameTime, _world);
 				characters.PhysicsUpdate(FrameTime, _world);
 				system.Update(FrameTime, _world);
+
+				_world.TryGetCurrentWorldMatrix(npc, out var matrix);
+				if (Vector3.TransformNormal(Vector3.UnitZ, matrix).Z < -0.5f)
+				{
+					turnedAround = true;
+				}
 			}
 
 			var position = GetWorldPosition(_world, npc);
 			Assert.Multiple(() =>
 			{
+				Assert.That(turnedAround, Is.True, "It turned to face the way it walked.");
 				Assert.That(_world.GetComponent<NavMeshAgent>(npc).Status, Is.EqualTo(NavMeshAgentStatus.Arrived));
 				Assert.That(new Vector2(position.X - 5.0f, position.Z).Length(), Is.LessThan(0.5f));
 				Assert.That(position.Y, Is.EqualTo(0.0f).Within(0.1f), "It walked on the floor.");

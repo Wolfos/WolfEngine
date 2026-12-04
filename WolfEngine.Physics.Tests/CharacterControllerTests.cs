@@ -347,6 +347,111 @@ public sealed class CharacterControllerTests
 
 		Assert.That(GetWorldPosition(_world, character).X, Is.GreaterThan(5.0f));
 	}
+	[TestCase(30.0f, 0.0f)]
+	[TestCase(90.0f, 0.0f)]
+	[TestCase(-135.0f, 0.0f)]
+	[TestCase(180.0f, 0.0f)]
+	[TestCase(-60.0f, 0.05f)]
+	[TestCase(-135.0f, 0.05f)]
+	[TestCase(225.0f, 0.05f)]
+	public void Move_AfterTurningAboutYKeepsItsPosition(float yawDegrees, float step)
+	{
+		CreateFloor(_world);
+		var character = CreateCharacter(_world, new Vector3(1.0f, 0.0f, 2.0f));
+		Walk(character, Vector3.Zero, seconds: 0.25f);
+		var start = GetWorldPosition(_world, character);
+		var motion = new Vector3(step, 0.0f, -step);
+		_characters.TryGetInnerBodyId(_world, character, out var innerBodyId);
+
+		_world.SetWorldRotation(character, CreateYaw(yawDegrees));
+		_characters.Move(_world, character, motion, FixedDeltaTime);
+		var afterMove = GetWorldPosition(_world, character);
+		StepPhysics();
+		_characters.Move(_world, character, Vector3.Zero, FixedDeltaTime);
+		var afterNextMove = GetWorldPosition(_world, character);
+
+		var expected = start + motion;
+		Assert.Multiple(() =>
+		{
+			Assert.That(Vector3.Distance(afterMove, expected), Is.LessThan(0.001f), "The move after turning goes only as far as asked.");
+			Assert.That(Vector3.Distance(afterNextMove, expected), Is.LessThan(0.001f), "The next move doesn't push it either.");
+			Assert.That(_characters.TryGetInnerBodyId(_world, character, out var current) && current == innerBodyId, Is.True, "Turning doesn't rebuild the capsule.");
+		});
+	}
+
+	[Test]
+	public void Move_TurningToFaceItsWalkDirectionEveryStepFollowsTheMotion()
+	{
+		CreateFloor(_world);
+		var character = CreateCharacter(_world, Vector3.Zero);
+		Walk(character, Vector3.Zero, seconds: 0.25f);
+		var expected = GetWorldPosition(_world, character);
+
+		// A quarter circle of radius 3 m over 2 seconds, turning to face the way it walks each step, as a navigation agent does.
+		const int steps = 120;
+		const float radius = 3.0f;
+		for (var step = 0; step < steps; step++)
+		{
+			var angle = MathF.PI * 0.5f * step / steps;
+			var nextAngle = MathF.PI * 0.5f * (step + 1) / steps;
+			var motion = new Vector3(
+				radius * (MathF.Sin(nextAngle) - MathF.Sin(angle)),
+				0.0f,
+				radius * (MathF.Cos(angle) - MathF.Cos(nextAngle)));
+			var yaw = MathF.Atan2(motion.X, motion.Z);
+
+			_world.SetWorldRotation(character, CreateYaw(yaw * 180.0f / MathF.PI));
+			_characters.Move(_world, character, motion, FixedDeltaTime);
+			StepPhysics();
+			expected += motion;
+		}
+
+		var position = GetWorldPosition(_world, character);
+		Assert.Multiple(() =>
+		{
+			Assert.That(Vector3.Distance(position, expected), Is.LessThan(0.01f));
+			Assert.That(position.X, Is.EqualTo(radius).Within(0.01f));
+			Assert.That(position.Z, Is.EqualTo(radius).Within(0.01f));
+			Assert.That(_world.GetComponent<CharacterController>(character).IsGrounded, Is.True);
+		});
+	}
+
+	[Test]
+	public void Move_RebuildingTheCapsuleInPlaceDoesNotPushTheCharacter()
+	{
+		CreateFloor(_world);
+		var character = CreateCharacter(_world, new Vector3(1.0f, 0.0f, 2.0f));
+		Walk(character, Vector3.Zero, seconds: 0.25f);
+		var start = GetWorldPosition(_world, character);
+		_characters.TryGetInnerBodyId(_world, character, out var oldInnerBodyId);
+
+		_world.GetComponent<CharacterController>(character).Radius = 0.45f;
+		_characters.Move(_world, character, Vector3.Zero, FixedDeltaTime);
+
+		_characters.TryGetInnerBodyId(_world, character, out var newInnerBodyId);
+		var bodies = PhysicsWorldRegistry.GetOrCreateWorldState(_world).BodyInterface;
+		Assert.Multiple(() =>
+		{
+			Assert.That(newInnerBodyId, Is.Not.EqualTo(oldInnerBodyId), "The capsule was rebuilt.");
+			Assert.That(bodies.IsAdded(oldInnerBodyId), Is.False, "The old character's inner body left the physics system.");
+			Assert.That(Vector3.Distance(GetWorldPosition(_world, character), start), Is.LessThan(0.001f));
+		});
+	}
+
+	[Test]
+	public void PhysicsUpdate_RemovingACharacterRemovesItsInnerBody()
+	{
+		var character = CreateCharacter(_world, Vector3.Zero);
+		StepPhysics();
+		_characters.TryGetInnerBodyId(_world, character, out var innerBodyId);
+		var bodies = PhysicsWorldRegistry.GetOrCreateWorldState(_world).BodyInterface;
+		Assert.That(bodies.IsAdded(innerBodyId), Is.True);
+
+		_world.RemoveComponent<CharacterController>(character);
+		StepPhysics();
+
+		Assert.That(bodies.IsAdded(innerBodyId), Is.False);
+	}
 
 	[Test]
 	public void Move_StartsFromATeleportedTransform()
@@ -479,6 +584,11 @@ public sealed class CharacterControllerTests
 		}
 
 		return flags;
+	}
+
+	private static Quaternion CreateYaw(float degrees)
+	{
+		return Quaternion.CreateFromAxisAngle(Vector3.UnitY, degrees * MathF.PI / 180.0f);
 	}
 
 	private void StepPhysics(int steps = 1)

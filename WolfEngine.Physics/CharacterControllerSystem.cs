@@ -561,15 +561,44 @@ internal readonly record struct PhysicsCharacterDefinition(
 	uint Layer,
 	uint CollidesWith)
 {
+	/// <summary>
+	/// How far, in meters, a dimension may differ from the built capsule before the character is rebuilt. The world scale
+	/// read back from a rotated transform carries float noise of about 1e-7, and rebuilding for it would drop the
+	/// character's contacts every time its entity turns.
+	/// </summary>
+	private const float ShapeTolerance = 1e-4f;
+
 	/// <summary>Whether going from this definition to <paramref name="next"/> changes the shape or the layers, which Jolt fixes when the character is made.</summary>
 	public bool RequiresRebuild(PhysicsCharacterDefinition next)
 	{
-		return Radius != next.Radius ||
-		       CylinderHalfHeight != next.CylinderHalfHeight ||
-		       Center != next.Center ||
-		       SkinWidth != next.SkinWidth ||
+		return IsNearlyEqual(Radius, next.Radius) == false ||
+		       IsNearlyEqual(CylinderHalfHeight, next.CylinderHalfHeight) == false ||
+		       IsNearlyEqual(Center.X, next.Center.X) == false ||
+		       IsNearlyEqual(Center.Y, next.Center.Y) == false ||
+		       IsNearlyEqual(Center.Z, next.Center.Z) == false ||
+		       IsNearlyEqual(SkinWidth, next.SkinWidth) == false ||
 		       Layer != next.Layer ||
 		       CollidesWith != next.CollidesWith;
+	}
+
+	/// <summary>
+	/// <paramref name="next"/> with this definition's shape, for a character that keeps its capsule. Keeping the built
+	/// dimensions means changes too small to rebuild for can't add up unnoticed.
+	/// </summary>
+	public PhysicsCharacterDefinition WithShapeOf(PhysicsCharacterDefinition next)
+	{
+		return next with
+		{
+			Radius = Radius,
+			CylinderHalfHeight = CylinderHalfHeight,
+			Center = Center,
+			SkinWidth = SkinWidth
+		};
+	}
+
+	private static bool IsNearlyEqual(float a, float b)
+	{
+		return MathF.Abs(a - b) <= ShapeTolerance;
 	}
 }
 
@@ -682,14 +711,26 @@ internal sealed class PhysicsCharacterState
 			Character.MaxStrength = definition.PushStrength;
 		}
 
-		Definition = definition;
+		Definition = Definition.WithShapeOf(definition);
 	}
 
 	/// <summary>Removes the character and its inner body. The physics system must still exist.</summary>
 	public void Dispose(PhysicsWorldState state)
 	{
-		state.BodiesByBodyId.Remove(Character.InnerBodyID);
+		var innerBodyId = Character.InnerBodyID;
+		state.BodiesByBodyId.Remove(innerBodyId);
 		Character.Dispose();
+
+		// Destroying the character through JoltPhysicsSharp leaves its inner body in the physics system. Left there, it
+		// is an invisible capsule that the next character built in the same place, as when its size changes, is pushed
+		// out of. A destroyed body's ID goes stale, so this is safe even if Jolt removes the body itself later.
+		var bodies = state.BodyInterface;
+		if (innerBodyId.IsInvalid == false &&
+		    bodies.IsAdded(innerBodyId))
+		{
+			bodies.RemoveAndDestroyBody(innerBodyId);
+		}
+
 		OffsetShape?.Dispose();
 		BaseShape.Dispose();
 	}
