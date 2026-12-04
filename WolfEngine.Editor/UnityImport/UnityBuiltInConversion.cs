@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using WolfEngine.Physics;
 using WolfEngine.Rendering;
@@ -236,9 +237,16 @@ public sealed record UnityLocalLightPlan(Light Light, float LuminousIntensity, I
 /// luminance times its area over four (its flux, π·L·A, spread over 4π).
 /// </para>
 /// <para>
-/// WolfEngine's point lights fall off as (1 − d/range)², with no inverse square, so no intensity matches Unity at every
-/// distance. The conversion matches Unity's illuminance, I/d², at a quarter of the range, scaled by
-/// <c>intensityScale</c> for the difference in exposure between the two engines.
+/// WolfEngine lights are in photometric units, like HDRP's: a light's intensity times its falloff is the illuminance, in
+/// lux, it gives a surface facing it, and auto exposure meters the result in HDRP's EV100 (see docs/auto-exposure.md).
+/// A directional light's intensity is its illuminance, so HDRP's lux carry over unchanged.
+/// </para>
+/// <para>
+/// A point light falls off as (1 − d/range)², with no inverse square, so no intensity matches Unity's I/d² at every
+/// distance. The conversion matches it at a quarter of the range, which is also where a least-squares fit in stops
+/// over the range puts the match: from 15% of the range out the light is within about a stop of Unity's, a stop
+/// brighter around half the range and darker close in, four stops at 5%. Rooms lit by such lights fall off more gently
+/// than in Unity. <c>intensityScale</c> multiplies the result; one keeps it matched.
 /// </para>
 /// </remarks>
 public static class UnityLightConversion
@@ -350,14 +358,50 @@ public static class UnityLightConversion
 public static class UnityFogConversion
 {
 	/// <summary>
+	/// Whether HDRP blends the volume by multiplying the fog already there (<c>Multiply</c>, <c>Min</c>) rather than
+	/// adding its own. Such a volume's "mean free path" gives a factor, not a density: one over it multiplies the global
+	/// fog's extinction inside the box, so a mean free path of 5 thins it to a fifth.
+	/// </summary>
+	public static bool ScalesExistingFog(UnityFogVolumeExport fog)
+	{
+		ArgumentNullException.ThrowIfNull(fog);
+
+		return string.Equals(fog.BlendingMode, "Multiply", StringComparison.Ordinal) ||
+		       string.Equals(fog.BlendingMode, "Min", StringComparison.Ordinal);
+	}
+
+	/// <summary>
+	/// The factor a <see cref="ScalesExistingFog"/> volume multiplies the fog's extinction by: one over its mean free path.
+	/// </summary>
+	public static float GetDensityFactor(UnityFogVolumeExport fog)
+	{
+		ArgumentNullException.ThrowIfNull(fog);
+
+		return 1.0f / MathF.Max(fog.MeanFreePath, 0.01f);
+	}
+
+	/// <summary>
 	/// The box and albedo carry over and the extinction is one over HDRP's mean free path. HDRP fades each face by its
 	/// own fraction of the size; WolfEngine fades every face by one distance, the mean of those. A density mask, a
-	/// distance fade and a blending mode other than additive are reported, not converted.
+	/// distance fade and an <c>Overwrite</c> or <c>Max</c> blending mode are reported, not converted.
 	/// </summary>
-	public static FogVolume Convert(UnityFogVolumeExport fog, ICollection<string> approximations)
+	/// <returns>
+	/// Null for a volume that scales the fog already there (<see cref="ScalesExistingFog"/>): WolfEngine fog volumes only
+	/// add fog, and adding one over the mean free path would fill the box with fog instead of thinning it. The reason is
+	/// added to <paramref name="approximations"/>.
+	/// </returns>
+	public static FogVolume? Convert(UnityFogVolumeExport fog, ICollection<string> approximations)
 	{
 		ArgumentNullException.ThrowIfNull(fog);
 		ArgumentNullException.ThrowIfNull(approximations);
+
+		if (ScalesExistingFog(fog))
+		{
+			var factor = GetDensityFactor(fog).ToString("0.###", CultureInfo.InvariantCulture);
+			approximations.Add($"it blends as {fog.BlendingMode}, multiplying the fog inside it by {factor}; " +
+				"WolfEngine fog volumes only add fog, so it is left out");
+			return null;
+		}
 
 		var size = Vector3.Abs(new Vector3(At(fog.Size, 0, 1.0f), At(fog.Size, 1, 1.0f), At(fog.Size, 2, 1.0f)));
 		var fades = new float[6];
@@ -386,7 +430,7 @@ public static class UnityFogConversion
 
 		if (fog.BlendingMode is not null && string.Equals(fog.BlendingMode, "Additive", StringComparison.Ordinal) == false)
 		{
-			approximations.Add($"it blends as {fog.BlendingMode}; WolfEngine fog volumes add up");
+			approximations.Add($"it blends as {fog.BlendingMode}; it adds its fog, as WolfEngine fog volumes do");
 		}
 
 		return new FogVolume

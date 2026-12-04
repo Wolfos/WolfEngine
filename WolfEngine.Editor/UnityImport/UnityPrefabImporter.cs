@@ -1,4 +1,7 @@
+using System.Globalization;
 using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Serialization;
 using WolfEngine.AssetPipeline;
 using WolfEngine.ECS;
@@ -230,7 +233,17 @@ public sealed class UnityPrefabImporter
 		UnityNodeComponentConversion.CollectSubtree(world, entities[0], subtree);
 		UnityNodeComponentConversion.ApplyActiveStates(world, nodeActive, subtree);
 
-		var result = _prefabAssetCreator.SaveEntityAsPrefab(scene, entities[0], $"{session.TargetFolder}/Prefabs");
+		var fileName = session.ReserveName("prefab", SanitizeFileName(Path.GetFileNameWithoutExtension(prefab.Path)));
+		var relativePath = $"{session.TargetFolder}/Prefabs/{fileName}{PrefabAssetFile.FileExtension}";
+		UnityImportIds.AssignEntityIds(scene, relativePath, map.GetNodeKeys());
+		var metadata = UnityImportIds.CreateMetadata(
+			_projectService,
+			_metadataStore,
+			relativePath,
+			AssetImporterIds.EditorPrefab,
+			AssetType.Prefab,
+			fileName);
+		var result = _prefabAssetCreator.SaveEntityAsPrefab(scene, entities[0], relativePath, metadata);
 		if (result.Success == false || result.AssetId is not { } id)
 		{
 			throw new InvalidOperationException($"Could not save prefab '{prefab.Path}': {result.ErrorMessage}");
@@ -462,9 +475,16 @@ public sealed class UnityPrefabImporter
 		var relativePath = $"{session.TargetFolder}/Materials/{fileName}{MaterialAsset.FileExtension}";
 		var absolutePath = _projectService.GetAbsolutePath(relativePath);
 		Directory.CreateDirectory(Path.GetDirectoryName(absolutePath)!);
-		var nodeId = Guid.NewGuid();
+		var metadata = UnityImportIds.CreateMetadata(
+			_projectService,
+			_metadataStore,
+			relativePath,
+			AssetImporterIds.Material,
+			AssetType.Material,
+			fileName);
+		var nodeId = metadata.SubAssets[0].NodeId;
 		_materialAssetStore.SaveAsset(absolutePath, material);
-		_metadataStore.Save(AssetFileExtensions.GetMetaPath(absolutePath), CreateMaterialMetadata(fileName, nodeId));
+		_metadataStore.Save(AssetFileExtensions.GetMetaPath(absolutePath), metadata);
 		_projectService.RefreshAssetSource(relativePath);
 		session.Materials.Add(cacheKey, nodeId);
 
@@ -549,7 +569,10 @@ public sealed class UnityPrefabImporter
 		return (byte)Math.Clamp((int)MathF.Round(remapped * 255.0f), 0, 255);
 	}
 
-	/// <summary>Materials sharing a mask with different ranges need different ORM maps, so the ranges name the file.</summary>
+	/// <summary>
+	/// Materials sharing a mask with different ranges need different ORM maps, so the ranges name the file, through a hash
+	/// that is the same on every import.
+	/// </summary>
 	private static string RangeTag(UnityMaskConversion mask)
 	{
 		var identity = mask.MetallicRange == new Vector2(0.0f, 1.0f) &&
@@ -557,9 +580,14 @@ public sealed class UnityPrefabImporter
 		               mask.SmoothnessRange == new Vector2(0.0f, 1.0f);
 		if (identity) return string.Empty;
 
-		var hash = HashCode.Combine(mask.MetallicRange, mask.OcclusionRange, mask.SmoothnessRange);
+		var ranges = string.Join(
+			",",
+			new[] { mask.MetallicRange, mask.OcclusionRange, mask.SmoothnessRange }
+				.SelectMany(range => new[] { range.X, range.Y })
+				.Select(value => value.ToString("R", CultureInfo.InvariantCulture)));
+		var hash = SHA256.HashData(Encoding.UTF8.GetBytes(ranges));
 
-		return $"_{(uint)hash:x8}";
+		return $"_{Convert.ToHexString(hash, 0, 4).ToLowerInvariant()}";
 	}
 
 	private AssetRef<Texture> WriteTexture(
@@ -594,13 +622,15 @@ public sealed class UnityPrefabImporter
 
 		var fileName = session.ReserveName("texture", $"{SanitizeFileName(Path.GetFileNameWithoutExtension(unityPath))}_{kind}");
 		var relativePath = $"{session.TargetFolder}/Textures/{fileName}.png";
-		var nodeId = GeneratedTextureWriter.Write(
+		var ids = UnityImportIds.GetAssetIds(_projectService, _metadataStore, relativePath);
+		GeneratedTextureWriter.Write(
 			_projectService,
 			_metadataStore,
 			convert(image),
 			relativePath,
 			semantic,
 			alphaCoverageCutoff);
+		var nodeId = UnityImportIds.Restamp(_projectService, _metadataStore, relativePath, ids);
 		_projectService.RefreshAssetSource(relativePath);
 		session.Textures.Add(key, nodeId);
 

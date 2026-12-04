@@ -10,6 +10,13 @@ public interface IDataAssetCreator
 	/// <summary>Creates a data asset with the given content instead of the type's defaults, under the next free name.</summary>
 	EditorAssetCreationResult CreateDataAsset(Type dataAssetType, string targetRelativeFolderPath, string baseName, IDataAsset content);
 	EditorAssetCreationResult RestoreDataAsset(Type dataAssetType, string relativeAssetPath, AssetSourceMetaFile metadata);
+
+	/// <summary>
+	/// Writes <paramref name="content"/> as the data asset at <paramref name="relativeAssetPath"/> with
+	/// <paramref name="metadata"/>, replacing one already there. An importer uses it to keep an asset's ids when it writes
+	/// the asset again.
+	/// </summary>
+	EditorAssetCreationResult ReplaceDataAsset(Type dataAssetType, string relativeAssetPath, IDataAsset content, AssetSourceMetaFile metadata);
 }
 
 public sealed class DataAssetCreator : IDataAssetCreator
@@ -74,19 +81,33 @@ public sealed class DataAssetCreator : IDataAssetCreator
 			]
 		};
 
-		return WriteDataAsset(dataAssetType, relativeAssetPath, metadata, content);
+		return WriteDataAsset(dataAssetType, relativeAssetPath, metadata, content, replace: false);
 	}
 
 	public EditorAssetCreationResult RestoreDataAsset(Type dataAssetType, string relativeAssetPath, AssetSourceMetaFile metadata)
 	{
-		return WriteDataAsset(dataAssetType, relativeAssetPath, metadata, content: null);
+		return WriteDataAsset(dataAssetType, relativeAssetPath, metadata, content: null, replace: false);
+	}
+
+	public EditorAssetCreationResult ReplaceDataAsset(Type dataAssetType, string relativeAssetPath, IDataAsset content, AssetSourceMetaFile metadata)
+	{
+		ArgumentNullException.ThrowIfNull(content);
+		ArgumentNullException.ThrowIfNull(metadata);
+
+		if (_projectService.HasOpenProject == false)
+		{
+			return EditorAssetCreationResult.Failed("Open or create a project before creating data assets.");
+		}
+
+		return WriteDataAsset(dataAssetType, relativeAssetPath, metadata, content, replace: true);
 	}
 
 	private EditorAssetCreationResult WriteDataAsset(
 		Type dataAssetType,
 		string relativeAssetPath,
 		AssetSourceMetaFile metadata,
-		IDataAsset? content)
+		IDataAsset? content,
+		bool replace)
 	{
 		if (content is not null && dataAssetType.IsInstanceOfType(content) == false)
 		{
@@ -95,7 +116,7 @@ public sealed class DataAssetCreator : IDataAssetCreator
 
 		var absoluteAssetPath = _projectService.GetAbsolutePath(relativeAssetPath);
 		var absoluteMetaPath = AssetFileExtensions.GetMetaPath(absoluteAssetPath);
-		if (File.Exists(absoluteAssetPath) || File.Exists(absoluteMetaPath))
+		if (replace == false && (File.Exists(absoluteAssetPath) || File.Exists(absoluteMetaPath)))
 		{
 			return EditorAssetCreationResult.Failed($"An asset or its metadata already exists at '{relativeAssetPath}'.");
 		}
@@ -103,6 +124,7 @@ public sealed class DataAssetCreator : IDataAssetCreator
 		try
 		{
 			var asset = content ?? _dataAssetStore.CreateDefault(dataAssetType);
+			Directory.CreateDirectory(Path.GetDirectoryName(absoluteAssetPath)!);
 			_dataAssetStore.SaveAsset(absoluteAssetPath, dataAssetType, asset);
 			_metadataStore.Save(absoluteMetaPath, metadata);
 			_projectService.RefreshAssetSource(relativeAssetPath);
@@ -115,7 +137,7 @@ public sealed class DataAssetCreator : IDataAssetCreator
 		}
 		catch (Exception ex)
 		{
-			if (File.Exists(absoluteAssetPath) || File.Exists(absoluteMetaPath))
+			if (replace == false && (File.Exists(absoluteAssetPath) || File.Exists(absoluteMetaPath)))
 			{
 				_projectService.DeleteAssetSource(relativeAssetPath);
 			}

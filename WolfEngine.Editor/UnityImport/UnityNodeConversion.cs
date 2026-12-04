@@ -76,6 +76,18 @@ internal sealed class UnityNodeEntityMap
 
 	public IReadOnlyDictionary<UnityComponentSlot, Entity> ComponentEntities => _components;
 
+	/// <summary>Each mapped entity's node id, which <see cref="UnityImportIds.AssignEntityIds"/> derives its id from.</summary>
+	public Dictionary<Entity, string> GetNodeKeys()
+	{
+		var keys = new Dictionary<Entity, string>();
+		foreach (var (nodeId, entity) in _nodes)
+		{
+			keys.TryAdd(entity, nodeId);
+		}
+
+		return keys;
+	}
+
 	public void AddNode(string? nodeId, Entity entity)
 	{
 		if (string.IsNullOrEmpty(nodeId)) return;
@@ -503,7 +515,11 @@ internal sealed class UnityNodeComponentConversion(Func<UnityImportSession, stri
 	private static void AddFogVolume(UnityImportSession session, World world, Entity entity, UnityFogVolumeExport fog)
 	{
 		var approximations = new List<string>();
-		world.AddComponent(entity, UnityFogConversion.Convert(fog, approximations));
+		if (UnityFogConversion.Convert(fog, approximations) is { } volume)
+		{
+			world.AddComponent(entity, volume);
+		}
+
 		foreach (var approximation in approximations)
 		{
 			session.Approximate($"fog volume: {approximation}");
