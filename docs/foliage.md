@@ -62,7 +62,7 @@ A terrain's placed foliage lives in its terrain asset, `TerrainAsset.Foliage` (`
 
 It holds:
 
-- the foliage types its instances use, as asset references in one list the tiles share, so instances store a small type index;
+- the foliage types its instances use, as asset references in one list the tiles share, so instances store a small type index. Everything else shared by the tiles is reached through the terrain asset rather than copied per tile: biomes through its layer set (`TerrainAsset.LayerSet`, a biome per layer), and cull, shadow, ray-tracing and footprint settings through the types in the list. Wind is global (`RenderConfig.Wind`) with a mode per material;
 - per tile, a grid of cells starting at the tile's corner, so no cell straddles a tile edge (`CellSizeMeters`, 64 m by default);
 - per cell, its placed instances;
 - per cell, the detail override paint, stored sparsely: only cells and types that were painted (not built; the file reserves its place).
@@ -141,13 +141,35 @@ For importers (the Unity import) and tools. Edit the in-memory `TerrainAsset` be
 | --- | --- |
 | Types | `Types`, `AddType(AssetRef<FoliageType>)` (returns the index, or the existing one), `IndexOfType(Guid)`, `SetTypes(list)`, `RemoveType(index)` |
 | Cell size | `CellSizeMeters`, settable while the terrain has no instances |
-| Place instances by position | `AddInstances(layout, instances)`, `SetInstances(layout, instances)`; both return the tiles they changed |
+| Place instances by position | `AddInstances(layout, instances)` in the terrain's local space, `AddWorldInstances(layout, terrainLocalToWorld, instances)` in world space, `SetInstances(layout, instances)`; all return the tiles they changed |
 | Where an instance goes | `ResolveTile(layout, localXZ)`, `ResolveCell(layout, localXZ)`, `GetCellCoordinates(layout, tile, localXZ)` |
 | Read | `Tiles` (row by row), `TryGetTile`, `TerrainTileFoliage.Cells`, `GetCell(key)`, `GetInstance(FoliageInstanceId)`, `GetCellsInRegion(layout, min, max)` across tiles, `InstanceCount` |
 | Edit cells | `ReplaceCell(key, instances)`, `RestoreCell(key, cell)`, then `MarkChanged()` |
 | Tiles | `CaptureTile(tile)`, `ApplyTile(snapshot)`, `RemoveTile(tile)` (returns the snapshot) |
 | Files | `TerrainFoliageSerializer.GetFoliagePath`, `WriteTile`, `WriteAll`, `ReadAll`, `Write`, `Read` |
 | Migrate | `TerrainFoliageMigration.TryMigrate(component)`, `Migrate(terrainAsset, legacyAsset, layout)` |
+| Biomes | Not on `Foliage`: set `TerrainLayerDefinition.Biome` on the layers of the terrain's layer set (`TerrainAsset.LayerSet`) |
+| Footprints | `FoliageType.FootprintRadius`; masks from `TerrainFoliageOccupancy.Build(terrainAsset, layout)` |
+
+#### Importing
+
+An importer such as the Unity scene import builds the terrain in memory and creates it once:
+
+```csharp
+var terrain = new TerrainAsset(name, heightSamples, heightSamples, layerTexels, layerTexels)
+{
+	TileSizeMeters = tileSize,
+	HeightScaleMeters = heightScale,
+	LayerSet = layerSet // whose layers name their biomes
+};
+// ... AddTile(coordinate, heightmap, layerIndices, layerWeights) per tile ...
+var beech = terrain.Foliage.AddType(beechType);        // returns the type index instances use
+var layout = terrain.GetLayout(tileSize);
+terrain.Foliage.AddWorldInstances(layout, entityLocalToWorld, trees); // FoliageInstance in world space
+creator.CreateTerrainAsset(folder, terrain);           // writes the header, the tiles and every .foliage file
+```
+
+The terrain component then needs no foliage reference: the foliage is the terrain asset's. `SetTypes(types)` replaces the list when the importer has it whole; an instance's `TypeIndex` is its type's index in the list.
 
 Editor (`FoliageAuthoringService`): brush strokes (`BeginStroke`, `AppendStamp`, `EndStroke`), `SnapToTerrain`, `FollowHeightmapEdit(scene, entity, edits)` (one call per sculpt stroke with every tile it changed, as `TerrainHeightmapTileEdit`s; each instance is visited once and reads its height change from an edited tile containing it, so an instance on a shared edge moves once) and `RemoveTileFoliage(terrainAssetId, tile)`, which returns an undo entry for the caller to commit. `TerrainTileAuthoringService.RemoveTile` commits it with the tile's removal, so one undo brings both back. `TerrainFoliageAssetService` keeps the edited tiles until the scene is saved and writes only their `.foliage` files, plus the header when the type list changed.
 
@@ -172,6 +194,13 @@ Override paint is 8-bit density per type at 0.5 m per texel, about 16 KB per typ
 ### Placed foliage exclusion
 
 Each placed type has a footprint radius, so grass does not grow through rocks or trunks. The footprints are rasterised into an occupancy mask per cell when the cell loads and whenever its placed instances change. The mask is derived data and is not stored.
+
+As built (`TerrainFoliageOccupancy`):
+
+- `FoliageType.FootprintRadius` is the radius at a width scale of 1, in metres; an instance covers it times its width scale. Zero, the default, masks nothing, so existing content grows detail as before.
+- Masks follow the placed cells: one per cell of a tile's grid that a footprint reaches, at about 0.5 m per texel (128 by 128 bits, 2 KB, for a 64 m cell). A footprint near a cell or tile edge is rasterised into every cell it reaches, on whichever tile, so a cell's mask holds its neighbours' instances, across tile edges too. Once streaming exists, a tile's masks must be rebuilt when a neighbour loads.
+- One `uint` buffer per terrain holds a table with an entry per cell of every tile in the terrain's tile rectangle, then the masks. Detail generation reads it after finding the candidate's tile, before any height or layer sampling, and drops a covered candidate. Terrains without footprints bind a one-word buffer and skip the test.
+- It is rebuilt whole when the terrain's foliage, tiles, tile size or a type's footprint changes (`TerrainFoliageOccupancyCache`), so a brush stroke rebuilds it once per stamp. That is a CPU pass over every placed instance with a footprint; per-cell rebuilding is the next step if large terrains make strokes slow.
 
 ### Stable generation
 
@@ -315,7 +344,7 @@ Terrain trees and detail are imported by the Unity scene import; see `unity-impo
 
    As built:
    - **Assets.** `FoliageBiome` holds entries with a type, density, height scale range, width as a ratio of height, clumping size and strength, steepest slope, height limits and normal alignment. Tint ranges wait for a grass material. `TerrainLayerDefinition.Biome` assigns one per layer. `FoliageType.DetailFadeDistance` is how far before its cull distance a detail type thins out.
-   - **Runtime.** `TerrainDetailRuntime` flattens a layer set's biomes into the types they grow and an entry table indexed by layer and type, and is rebuilt when a layer's biome, an entry or a type changes. Each type gets a candidate grid at the spacing of its densest entry, in tiles of 8 by 8 candidates, and a square window of tiles around the camera that reaches its cull distance. Past a million candidates per terrain, every type's distance shrinks by one factor, reported by `get_foliage_state`.
+   - **Runtime.** `TerrainDetailRuntime` flattens a layer set's biomes into the types they grow and an entry table indexed by layer and type, and is rebuilt when a layer's biome, an entry or a type changes. Each type gets a candidate grid at the spacing of its densest entry, in tiles of 8 by 8 candidates, and a square window of tiles around the camera that reaches its cull distance. Past a million candidates per view, across every terrain the view draws (By Coin and Blade's foreground and background terrains share it), every type's distance on every terrain shrinks by one factor, reported by `get_foliage_state`. The render pipeline resolves each terrain's `TerrainDetailContent` first, adds up what they request, and then builds each `TerrainDetailRuntime` at that view's `TerrainDetailRuntime.GetViewDistanceScale`; a content keeps a runtime for each of a few scales, so views with different terrains do not rebuild each other's.
    - **Generation.** `foliage_detail_generate.compute.slang` runs once per frame after the table updates, one dispatch per type and one thread group per tile. Candidates are jittered in their grid cell and take their random values from the cell, so density changes add or remove plants without moving any. Density blends by the layer weights from `SampleTerrainLayerBlend`, the terrain shader's own resolution of automatic layers. The rest of the entry comes from the strongest contributing layer. Heights use the terrain's bicubic sampling, so plants sit on the rendered surface.
    - **Generated chunks are culled like placed ones.** Generation writes the same 16-byte instances and chunk records placed foliage uploads, so the foliage cull, LOD selection, batch reservations and expansion run unchanged over both, through `IFoliageCullSource`. Tiles map to chunks modulo the window, so a tile keeps its chunk, and its plants their level state, while it stays in the window. Empty slots name type `0xFFFF`, which the cull skips. Each type reserves batch slots for all of its candidates.
    - **Distance.** Over the fade distance, the cutoff falls to zero, and a plant shrinks to nothing as the cutoff reaches its random value, so the edge fades instead of popping.
@@ -323,7 +352,8 @@ Terrain trees and detail are imported by the Unity scene import; see `unity-impo
    - **Expansion region.** Its cap rose from 262,144 to 524,288 slots, about 117 MB at most, sized from placed and detail foliage together.
    - **Unity import.** Detail maps are fitted to the layers rather than imported as override paint; see `unity-import.md`. On the Forest demo, 15 prototypes and 65,000 painted plants become eight biomes, and 43,000 candidates are generated per frame.
    - **Measured** on the Forest demo from the gameplay camera: the draw update, which now includes 15 generation dispatches, takes 0.33 ms of GPU time; the foliage cull is 0.09 ms for the camera and 0.22 ms for the shadow cascades.
-   - **Not built:** placed foliage exclusion, override paint, the quality settings' density scale (generation takes a scale, always 1), reading back the dropped-instance counter, terrains with a non-uniform or non-unit scale (the window is sized in local metres), and the D3D12 backend, which compiles but was not run.
+   - **Placed foliage exclusion** came with foliage per tile; see [Placed foliage exclusion](#placed-foliage-exclusion).
+   - **Not built:** override paint, the quality settings' density scale (generation takes a scale, always 1), reading back the dropped-instance counter, terrains with a non-uniform or non-unit scale (the window is sized in local metres), and the D3D12 backend, which compiles but was not run.
 3. **Wind.** Wind state, the vertex function, material wind modes, and previous-frame wind for motion vectors.
 
    As built:

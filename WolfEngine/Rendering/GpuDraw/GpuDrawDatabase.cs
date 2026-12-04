@@ -204,7 +204,8 @@ public sealed class GpuDrawDatabase
 		Material terrainMaterial,
 		Vector2 terrainSize,
 		float heightScale,
-		Vector3 localCamera)
+		Vector3 localCamera,
+		TerrainFoliageOccupancy? occupancy = null)
 	{
 		ArgumentNullException.ThrowIfNull(detail);
 		ArgumentNullException.ThrowIfNull(terrainMaterial);
@@ -217,7 +218,8 @@ public sealed class GpuDrawDatabase
 			terrainMaterial,
 			terrainSize,
 			heightScale,
-			localCamera));
+			localCamera,
+			occupancy));
 	}
 
 	/// <summary>The detail foliage touched in the last sync.</summary>

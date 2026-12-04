@@ -263,6 +263,139 @@ public sealed class TerrainFoliageTileTests
 		}
 	}
 
+	[Test]
+	public void Import_WorldPositionedInstancesLandInTheirTilesAndSurviveAWrite()
+	{
+		// As an importer builds a terrain before creating it: types first, then trees by world position.
+		var terrain = CreateTerrain((0, 0), (1, 0), (0, -1));
+		var layout = terrain.GetLayout(default);
+		var entityPosition = new Vector3(1000.0f, 20.0f, -500.0f);
+		var entityRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI * 0.5f);
+		var localToWorld = Matrix4x4.CreateFromQuaternion(entityRotation) * Matrix4x4.CreateTranslation(entityPosition);
+		Assert.That(terrain.Foliage.AddType(Beech), Is.EqualTo(0));
+		Assert.That(terrain.Foliage.AddType(Fern), Is.EqualTo(1));
+		Assert.That(terrain.Foliage.AddType(Beech), Is.EqualTo(0), "adding a listed type finds it");
+
+		var treeRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.3f);
+		var trees = new[]
+		{
+			new FoliageInstance(
+				Vector3.Transform(new Vector3(40.0f, 3.0f, 0.0f), localToWorld),
+				Quaternion.Concatenate(treeRotation, entityRotation),
+				1.5f,
+				0,
+				0.75f),
+			new FoliageInstance(
+				Vector3.Transform(new Vector3(0.0f, 1.0f, -40.0f), localToWorld),
+				entityRotation,
+				1.0f,
+				1)
+		};
+		var touched = terrain.Foliage.AddWorldInstances(layout, localToWorld, trees);
+
+		Assert.That(touched, Is.EqualTo(new[] { new TerrainTileCoordinate(0, -1), new TerrainTileCoordinate(1, 0) }));
+		var tree = AllInstances(terrain.Foliage).Single(instance => instance.TypeIndex == 0);
+		Assert.That(Vector3.Distance(tree.Position, new Vector3(40.0f, 3.0f, 0.0f)), Is.LessThan(0.001f));
+		Assert.That(Quaternion.Dot(tree.Rotation, treeRotation), Is.GreaterThan(0.9999f).Or.LessThan(-0.9999f));
+		Assert.That(tree.HeightScale, Is.EqualTo(1.5f));
+		Assert.That(tree.WidthScale, Is.EqualTo(0.75f));
+
+		var path = Path.Combine(_directory, "Imported.terrain");
+		TerrainAssetSerializer.Write(path, terrain);
+		var loaded = TerrainAssetSerializer.Read(path, "Imported");
+		Assert.That(loaded.Foliage.Types, Is.EqualTo(new[] { Beech, Fern }));
+		AssertSameIds(terrain.Foliage, loaded.Foliage);
+	}
+
+	[Test]
+	public void Occupancy_AFootprintNearATileEdgeMasksTheNeighbourTilesCells()
+	{
+		var terrain = CreateTerrain((0, 0), (1, 0), (0, 1));
+		var layout = terrain.GetLayout(default);
+		terrain.Foliage.CellSizeMeters = 16.0f;
+		var registry = new TestRegistry();
+		var rock = new AssetRef<FoliageType> { NodeId = registry.Add(new FoliageType { FootprintRadius = 1.5f }) };
+		var grass = new AssetRef<FoliageType> { NodeId = registry.Add(new FoliageType()) };
+		AssetDatabase.SetInstanceRegistry(registry);
+		try
+		{
+			terrain.Foliage.AddType(rock);
+			terrain.Foliage.AddType(grass);
+
+			// Tile (0, 0) stores the rock at X = 31; its footprint reaches past the edge at X = 32 into tile (1, 0). The
+			// rock at the corner is stored in (1, 1), which does not exist, so the nearest tile keeps it.
+			terrain.Foliage.AddInstances(layout, [
+				Placed(31.0f, 0.0f, type: 0),
+				Placed(-10.0f, 0.0f, type: 1),
+				new FoliageInstance(new Vector3(0.0f, 0.0f, -20.0f), Quaternion.Identity, 1.0f, 0, 2.0f),
+				Placed(31.5f, 31.5f, type: 0)
+			]);
+			var occupancy = TerrainFoliageOccupancy.Build(terrain, layout);
+
+			Assert.That(occupancy, Is.Not.Null);
+			Assert.Multiple(() =>
+			{
+				Assert.That(occupancy!.IsOccupied(new Vector2(31.0f, 0.0f)), Is.True);
+				Assert.That(occupancy.IsOccupied(new Vector2(32.25f, 0.25f)), Is.True, "the neighbour tile's cell holds the footprint");
+				Assert.That(occupancy.IsOccupied(new Vector2(33.0f, 0.0f)), Is.False);
+				Assert.That(occupancy.IsOccupied(new Vector2(-10.0f, 0.0f)), Is.False, "a type without a footprint masks nothing");
+
+				// A width scale of 2 doubles the 1.5 m footprint.
+				Assert.That(occupancy.IsOccupied(new Vector2(2.6f, -20.0f)), Is.True);
+				Assert.That(occupancy.IsOccupied(new Vector2(3.6f, -20.0f)), Is.False);
+
+				// Across a corner: the footprint reaches the tile above.
+				Assert.That(occupancy.IsOccupied(new Vector2(31.25f, 32.25f)), Is.True);
+			});
+
+			var cellTexels = occupancy!.MaskResolution;
+			Assert.That(occupancy.TexelSizeMeters, Is.EqualTo(16.0f / cellTexels));
+			// The edge rock straddles a cell row, so two cells on each side of the edge; the wide rock two cells; the corner
+			// rock one cell in each of the three tiles that exist.
+			Assert.That(occupancy.MaskCount, Is.EqualTo(9));
+
+			terrain.Foliage.SetTypes([grass, grass]);
+			Assert.That(TerrainFoliageOccupancy.Build(terrain, layout), Is.Null, "no footprints, no masks");
+		}
+		finally
+		{
+			AssetDatabase.ClearInstanceRegistry();
+		}
+	}
+
+	[Test]
+	public void DetailBudget_IsSharedByEveryTerrainAViewDraws()
+	{
+		var layerSet = new TerrainLayerSet();
+		var grass = new FoliageTypeRuntime(
+			new FoliageType { CullDistance = 100.0f },
+			prefab: null!,
+			renderers: [],
+			screenSizes: [],
+			bounds: new Mathematics.BoundingSphere(Vector3.Zero, 0.5f));
+		var entries = new GpuDetailEntry[] { new() { DensityScale = new Vector4(16.0f, 1.0f, 1.0f, 0.0f) } };
+		var content = new TerrainDetailContent(layerSet, [grass], [Guid.NewGuid()], entries, layerCount: 1);
+
+		// 16 plants per square metre over 200 m by 200 m.
+		Assert.That(content.RequestedCandidateCount, Is.EqualTo(640_000.0));
+		Assert.That(TerrainDetailRuntime.GetViewDistanceScale(content.RequestedCandidateCount), Is.EqualTo(1.0f));
+
+		// Two terrains in one view share the budget, so both shrink by the same factor.
+		var shared = TerrainDetailRuntime.GetViewDistanceScale(content.RequestedCandidateCount * 2.0);
+		Assert.That(shared, Is.EqualTo(MathF.Sqrt(TerrainDetailRuntime.MaxCandidateCount / 1_280_000.0f)).Within(1e-6f));
+
+		var alone = TerrainDetailRuntimeCache.GetRuntime(content, 1.0f);
+		var sharing = TerrainDetailRuntimeCache.GetRuntime(content, shared);
+		Assert.That(TerrainDetailRuntimeCache.GetRuntime(content, 1.0f), Is.SameAs(alone), "a view keeps its runtime");
+		Assert.That(sharing.DistanceScale, Is.EqualTo(shared));
+		Assert.That(sharing.DetailTypes[0].Distance, Is.EqualTo(100.0f * shared).Within(1e-4f));
+		Assert.That(sharing.CandidateCount * 2, Is.LessThan(alone.CandidateCount * 2), "the shared view generates fewer");
+		Assert.That(
+			sharing.CandidateCount * 2.0,
+			Is.LessThanOrEqualTo(TerrainDetailRuntime.MaxCandidateCount * 1.2),
+			"the candidate grids round up to whole tiles, so the budget holds to within that rounding");
+	}
+
 	private static void AssertSameIds(TerrainFoliageData expected, TerrainFoliageData actual)
 	{
 		Assert.That(actual.Tiles.Select(tile => tile.Coordinate), Is.EqualTo(expected.Tiles.Select(tile => tile.Coordinate)));

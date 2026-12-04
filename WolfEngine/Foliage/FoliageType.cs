@@ -29,6 +29,12 @@ public sealed class FoliageType : IDataAsset
 	public float RayTracingDistance { get; set; } = 100.0f;
 
 	/// <summary>
+	/// Placed as a tree, bush or rock, the radius in metres of the ground it covers at a width scale of 1, where detail
+	/// foliage does not grow, so grass does not come through trunks and rocks. Zero lets detail grow under it.
+	/// </summary>
+	public float FootprintRadius { get; set; }
+
+	/// <summary>
 	/// Grown as detail foliage, the distance in metres before <see cref="CullDistance"/> over which plants thin out and
 	/// shrink away, so the edge of the generated area does not show. Detail is never ray traced.
 	/// </summary>

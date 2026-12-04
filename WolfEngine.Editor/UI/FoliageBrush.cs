@@ -95,7 +95,7 @@ internal sealed class FoliageBrush
 		var extent = new Vector2(radius);
 		var minOffset = Vector2.Max(surface.LocalAreaMin - center, -extent);
 		var maxOffset = Vector2.Min(surface.LocalAreaMax - center, extent);
-		var expectedCount = GetBrushArea(radius, minOffset, maxOffset) * _settings.Density / 100.0;
+		var expectedCount = GetBrushArea(center, radius, minOffset, maxOffset) * _settings.Density / 100.0;
 		var target = (int)Math.Floor(expectedCount);
 		if (_random.NextDouble() < expectedCount - target)
 		{
@@ -188,27 +188,80 @@ internal sealed class FoliageBrush
 		return new FoliageStampResult(added, 0);
 	}
 
-	private static double GetBrushArea(float radius, Vector2 minOffset, Vector2 maxOffset)
+	/// <summary>
+	/// The area of the brush that lies on the terrain's tiles. A brush inside one tile, or over tiles that all exist, is
+	/// its circle clipped to the terrain's bounding rectangle; one over a missing tile of a grid with gaps leaves the
+	/// missing tile's part out, so density stays the same next to a gap.
+	/// </summary>
+	private double GetBrushArea(Vector2 center, float radius, Vector2 minOffset, Vector2 maxOffset)
 	{
 		var radiusSquared = (double)radius * radius;
-		if (minOffset == new Vector2(-radius) && maxOffset == new Vector2(radius))
+		var circleArea = Math.PI * radiusSquared;
+		// Pulled in by a millimetre, so a brush clipped to the grid's outer edge does not count the tile past it.
+		if (CoversOnlyExistingTiles(center + minOffset, center + maxOffset - new Vector2(0.001f)))
 		{
-			return Math.PI * radiusSquared;
+			if (minOffset == new Vector2(-radius) && maxOffset == new Vector2(radius))
+			{
+				return circleArea;
+			}
+
+			// Integrate clipped vertical slices only when the circle crosses a terrain edge.
+			const int sliceCount = 32;
+			var width = ((double)maxOffset.X - minOffset.X) / sliceCount;
+			var area = 0.0;
+			for (var i = 0; i < sliceCount; i++)
+			{
+				var x = minOffset.X + (i + 0.5) * width;
+				var extent = Math.Sqrt(Math.Max(0.0, radiusSquared - x * x));
+				var depth = Math.Min(maxOffset.Y, extent) - Math.Max(minOffset.Y, -extent);
+				area += Math.Max(0.0, depth) * width;
+			}
+
+			return Math.Min(area, circleArea);
 		}
 
-		// Integrate clipped vertical slices only when the circle crosses a terrain edge.
-		const int sliceCount = 32;
-		var width = ((double)maxOffset.X - minOffset.X) / sliceCount;
-		var area = 0.0;
-		for (var i = 0; i < sliceCount; i++)
+		// Count a grid of points over the circle that land on an existing tile.
+		const int samplesPerAxis = 48;
+		var step = (maxOffset - minOffset) / samplesPerAxis;
+		var inside = 0;
+		for (var y = 0; y < samplesPerAxis; y++)
 		{
-			var x = minOffset.X + (i + 0.5) * width;
-			var extent = Math.Sqrt(Math.Max(0.0, radiusSquared - x * x));
-			var depth = Math.Min(maxOffset.Y, extent) - Math.Max(minOffset.Y, -extent);
-			area += Math.Max(0.0, depth) * width;
+			for (var x = 0; x < samplesPerAxis; x++)
+			{
+				var offset = minOffset + new Vector2(x + 0.5f, y + 0.5f) * step;
+				if (offset.LengthSquared() > radiusSquared)
+				{
+					continue;
+				}
+
+				var point = center + offset;
+				if (_foliage.Terrain.ContainsTile(_layout.GetTileAt(point)))
+				{
+					inside++;
+				}
+			}
 		}
 
-		return Math.Min(area, Math.PI * radiusSquared);
+		return Math.Min(inside * (double)step.X * step.Y, circleArea);
+	}
+
+	/// <summary>Whether every tile a local XZ rectangle overlaps exists.</summary>
+	private bool CoversOnlyExistingTiles(Vector2 min, Vector2 max)
+	{
+		var first = _layout.GetTileAt(min);
+		var last = _layout.GetTileAt(max);
+		for (var y = first.Y; y <= last.Y; y++)
+		{
+			for (var x = first.X; x <= last.X; x++)
+			{
+				if (_foliage.Terrain.ContainsTile(new TerrainTileCoordinate(x, y)) == false)
+				{
+					return false;
+				}
+			}
+		}
+
+		return true;
 	}
 
 	public FoliageStampResult Erase(Vector2 center)
