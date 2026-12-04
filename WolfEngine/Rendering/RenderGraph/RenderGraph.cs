@@ -26,6 +26,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 
 	private readonly RenderGraphResourceRegistry _resourceRegistry;
 	private readonly RenderGraphFrameBuilder _frameBuilder;
+	private readonly AutoExposurePass _autoExposurePass;
 	private readonly IRenderer _renderer;
 	private readonly IArenaAllocator _arenaAllocator;
 	private readonly List<RenderGraphPass> _passes = new();
@@ -126,6 +127,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 			hardeningStats,
 			drawRecordEncoder,
 			gpuDrawDiagnosticsSampler);
+		_autoExposurePass = passSet.AutoExposurePass;
 		_frameBuilder = new(
 			resourceRegistry,
 			renderer,
@@ -1260,6 +1262,15 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 
 	/// <summary>Returns the most recent renderer-thread RTAS snapshot without synchronizing the GPU.</summary>
 	public RayTracingSceneState GetRayTracingSceneState() => Volatile.Read(ref _latestRayTracingSceneState);
+
+	/// <summary>
+	/// Asks the next frame to copy the primary view's exposure back to the CPU, for diagnostics. The frame after it
+	/// waits for the GPU once. See docs/auto-exposure.md.
+	/// </summary>
+	public void RequestExposureReadback() => _autoExposurePass.RequestReadback();
+
+	/// <summary>The primary view's exposure from the last completed readback, or null before one completed.</summary>
+	public ExposureReadback? GetExposureReadback() => _autoExposurePass.LatestReadback;
 
 	/// <summary>Returns the placed foliage in the most recent frame's draw tables. See docs/foliage.md.</summary>
 	public FoliageDrawStats GetFoliageStats() => Volatile.Read(ref _latestFoliageStats).Stats;

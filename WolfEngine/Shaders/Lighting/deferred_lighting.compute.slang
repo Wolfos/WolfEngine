@@ -211,8 +211,8 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         if (atmosphereEnabled != 0u)
         {
             AtmosphereLuts atmosphereLuts = MakeAtmosphereLuts(atmosphereTransmittanceLutHandle, 0u, samplerHandle);
-            skyColor = SampleSkyViewLut(atmosphere, skyViewLutHandle, samplerHandle, skyDir) +
-                GetSunDiscLuminance(atmosphere, atmosphereLuts, skyDir);
+            skyColor = (SampleSkyViewLut(atmosphere, skyViewLutHandle, samplerHandle, skyDir) +
+                GetSunDiscLuminance(atmosphere, atmosphereLuts, skyDir)) * SkyTint(skyEnvironment);
         }
         else
         {

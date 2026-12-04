@@ -22,6 +22,12 @@ public struct SkyConfig
 	/// reflections.
 	/// </summary>
 	public SkyLightingQuality LightingQuality { get; set; } = SkyLightingQuality.Low;
+
+	/// <summary>
+	/// Multiplies the sky's radiance in every mode: the sky seen behind the scene and the light it casts. White
+	/// leaves the sky as its mode draws it. Render volumes blend it, for example to grey the sky in a storm.
+	/// </summary>
+	public ColorRGBA Tint { get; set; } = ColorRGBA.White;
 	public ProceduralSkyConfig Procedural { get; set; } = new();
 	public HdriSkyConfig Hdri { get; set; } = new();
 	public GradientSkyConfig Gradient { get; set; } = new();

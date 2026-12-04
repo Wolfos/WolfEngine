@@ -6,9 +6,11 @@ namespace WolfEngine.Rendering.Passes;
 
 /// <summary>
 /// FSR3 temporal upscaling: reconstructs the display-size scene colour from this frame's jittered lighting and
-/// FSR3's history. Adds every FSR3 graph node, owns the intermediates only those nodes use, and drives the
-/// kernels behind them. The history, the frame info and the transparency mask are view resources, because the
-/// view's history bookkeeping and the transparent pass use them too.
+/// FSR3's history. Adds every FSR3 graph node, owns the intermediates only those nodes use, and drives the kernels
+/// behind them. The history, the frame info and the transparency mask are view resources, because the view's history
+/// bookkeeping and the transparent pass use them too. FSR3 normalises its inputs by the engine's exposure
+/// (<see cref="RenderViewResources.Exposure"/>), the multiplier tonemapping applies, rather than by the estimate its
+/// luma pyramid writes into the frame info.
 /// </summary>
 internal sealed class Fsr3Pass
 {
@@ -155,7 +157,7 @@ internal sealed class Fsr3Pass
 			.ReadTexture(history.CurrentLumaWrite, ResourceState.ShaderResource)
 			.ReadTexture(history.CurrentLumaRead, ResourceState.ShaderResource)
 			.ReadTexture(fsr.DilatedMotionVectors, ResourceState.ShaderResource)
-			.ReadTexture(history.FrameInfo, ResourceState.ShaderResource)
+			.ReadTexture(resources.Exposure, ResourceState.ShaderResource)
 			.WriteTexture(fsr.ShadingSpdAtomic, ResourceState.UnorderedAccess);
 		foreach (var mip in fsr.ShadingSpdMips)
 		{
@@ -192,14 +194,14 @@ internal sealed class Fsr3Pass
 			.ReadTexture(history.AccumulationRead, ResourceState.ShaderResource)
 			.ReadTexture(fsr.ShadingChange, ResourceState.ShaderResource)
 			.ReadTexture(history.CurrentLumaWrite, ResourceState.ShaderResource)
-			.ReadTexture(history.FrameInfo, ResourceState.ShaderResource)
+			.ReadTexture(resources.Exposure, ResourceState.ShaderResource)
 			.WriteTexture(history.AccumulationWrite, ResourceState.UnorderedAccess)
 			.WriteTexture(fsr.DilatedReactiveMasks, ResourceState.UnorderedAccess)
 			.WriteTexture(fsr.NewLocks, ResourceState.UnorderedAccess)
 			.SetExecute(_prepareReactivityExecute);
 
 		graph.AddPass("FSR3 Luma Instability", PassKind.Compute)
-			.ReadTexture(history.FrameInfo, ResourceState.ShaderResource)
+			.ReadTexture(resources.Exposure, ResourceState.ShaderResource)
 			.ReadTexture(fsr.DilatedReactiveMasks, ResourceState.ShaderResource)
 			.ReadTexture(fsr.DilatedMotionVectors, ResourceState.ShaderResource)
 			.ReadTexture(history.LumaHistoryRead, ResourceState.ShaderResource)
@@ -210,7 +212,7 @@ internal sealed class Fsr3Pass
 			.SetExecute(_lumaInstabilityExecute);
 
 		graph.AddPass("FSR3 Accumulate", PassKind.Compute)
-			.ReadTexture(history.FrameInfo, ResourceState.ShaderResource)
+			.ReadTexture(resources.Exposure, ResourceState.ShaderResource)
 			.ReadTexture(resources.LightingBuffer, ResourceState.ShaderResource)
 			.ReadTexture(fsr.DilatedMotionVectors, ResourceState.ShaderResource)
 			.ReadTexture(fsr.DilatedReactiveMasks, ResourceState.ShaderResource)
@@ -223,7 +225,7 @@ internal sealed class Fsr3Pass
 
 		graph.AddPass("FSR3 RCAS", PassKind.Compute)
 			.ReadTexture(history.InternalHistoryWrite, ResourceState.ShaderResource)
-			.ReadTexture(history.FrameInfo, ResourceState.ShaderResource)
+			.ReadTexture(resources.Exposure, ResourceState.ShaderResource)
 			.WriteTexture(resources.ResolvedSceneColor, ResourceState.UnorderedAccess)
 			.SetExecute(_rcasExecute);
 
@@ -236,7 +238,7 @@ internal sealed class Fsr3Pass
 				.ReadTexture(history.InternalHistoryWrite, ResourceState.ShaderResource)
 				.ReadTexture(history.CurrentLumaWrite, ResourceState.ShaderResource)
 				.ReadTexture(history.CurrentLumaRead, ResourceState.ShaderResource)
-				.ReadTexture(history.FrameInfo, ResourceState.ShaderResource)
+				.ReadTexture(resources.Exposure, ResourceState.ShaderResource)
 				.WriteTexture(resources.ResolvedSceneColor, ResourceState.UnorderedAccess)
 				.SetExecute(_debugViewExecute);
 		}
@@ -345,11 +347,12 @@ internal sealed class Fsr3Pass
 
 	private void ExecuteShadingChangePyramid(RenderGraphContext context)
 	{
-		var history = context.ViewState.FrameResources.Fsr3;
+		var resources = context.ViewState.FrameResources;
+		var history = resources.Fsr3;
 		var fsr = context.ViewState.GetPassState<ViewHandles>();
 		var constants = BuildConstants(context);
 		var config = _shadingChangePyramidPass.BuildConfig(context, context.Device,
-			history.CurrentLumaWrite, history.CurrentLumaRead, fsr.DilatedMotionVectors, history.FrameInfo,
+			history.CurrentLumaWrite, history.CurrentLumaRead, fsr.DilatedMotionVectors, resources.Exposure,
 			fsr.ShadingSpdAtomic, fsr.ShadingSpdMips, in constants);
 		_shadingChangePyramidPass.Record(context, in config);
 	}
@@ -375,7 +378,7 @@ internal sealed class Fsr3Pass
 			resources.GBufferDepth,
 			resources.GBufferVelocity,
 			resources.GBufferMaterial, history.TransparencyMask, history.AccumulationRead, history.AccumulationWrite,
-			fsr.ShadingChange, history.CurrentLumaWrite, history.FrameInfo, fsr.DilatedReactiveMasks,
+			fsr.ShadingChange, history.CurrentLumaWrite, resources.Exposure, fsr.DilatedReactiveMasks,
 			fsr.NewLocks, in constants,
 			settings.AlphaTestReactiveScale,
 			settings.TransparencyAndCompositionMaskScale);
@@ -384,11 +387,12 @@ internal sealed class Fsr3Pass
 
 	private void ExecuteLumaInstability(RenderGraphContext context)
 	{
-		var history = context.ViewState.FrameResources.Fsr3;
+		var resources = context.ViewState.FrameResources;
+		var history = resources.Fsr3;
 		var fsr = context.ViewState.GetPassState<ViewHandles>();
 		var constants = BuildConstants(context);
 		var config = _lumaInstabilityPass.BuildConfig(context, context.Device,
-			history.FrameInfo, fsr.DilatedReactiveMasks, fsr.DilatedMotionVectors, history.LumaHistoryRead,
+			resources.Exposure, fsr.DilatedReactiveMasks, fsr.DilatedMotionVectors, history.LumaHistoryRead,
 			history.LumaHistoryWrite, fsr.FarthestDepthMip1, history.CurrentLumaWrite, fsr.LumaInstability,
 			in constants);
 		_lumaInstabilityPass.Record(context, in config);
@@ -401,7 +405,7 @@ internal sealed class Fsr3Pass
 		var fsr = context.ViewState.GetPassState<ViewHandles>();
 		var constants = BuildConstants(context);
 		var config = _accumulatePass.BuildConfig(context, context.Device,
-			history.FrameInfo, resources.LightingBuffer, fsr.DilatedMotionVectors,
+			resources.Exposure, resources.LightingBuffer, fsr.DilatedMotionVectors,
 			fsr.DilatedReactiveMasks, fsr.FarthestDepthMip1, fsr.LumaInstability, fsr.NewLocks,
 			history.InternalHistoryRead, history.InternalHistoryWrite, in constants);
 		_accumulatePass.Record(context, in config);
@@ -414,7 +418,7 @@ internal sealed class Fsr3Pass
 		var constants = BuildConstants(context);
 		var settings = resources.Config.AntiAliasing;
 		var config = _rcasPass.BuildConfig(context, context.Device,
-			history.InternalHistoryWrite, resources.ResolvedSceneColor, history.FrameInfo,
+			history.InternalHistoryWrite, resources.ResolvedSceneColor, resources.Exposure,
 			in constants, settings.Sharpness, settings.EnableSharpening);
 		_rcasPass.Record(context, in config);
 	}
@@ -428,7 +432,7 @@ internal sealed class Fsr3Pass
 		var config = _debugViewPass.BuildConfig(context, context.Device,
 			fsr.DilatedReactiveMasks, fsr.DilatedMotionVectors, fsr.DilatedDepth,
 			history.InternalHistoryWrite, history.CurrentLumaWrite, history.CurrentLumaRead,
-			resources.ResolvedSceneColor, history.FrameInfo, in constants);
+			resources.ResolvedSceneColor, resources.Exposure, in constants);
 		_debugViewPass.Record(context, in config);
 	}
 

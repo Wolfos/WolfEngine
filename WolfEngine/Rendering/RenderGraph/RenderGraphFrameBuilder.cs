@@ -118,6 +118,16 @@ public readonly struct RenderViewResources
 	public RenderGraphResourceHandle FogHistoryWrite { get; init; }
 	public RenderGraphResourceHandle FogIntegrated { get; init; }
 	public bool FogHistoryValid { get; init; }
+
+	/// <summary>
+	/// This frame's exposure, 1x1: the linear multiplier in x and the adapted EV100 in y. Tonemapping, the bloom
+	/// threshold and FSR3 read it. See docs/auto-exposure.md.
+	/// </summary>
+	public RenderGraphResourceHandle Exposure { get; init; }
+
+	/// <summary>Last frame's <see cref="Exposure"/>, which auto exposure adapts from. Unwritten unless history is valid.</summary>
+	public RenderGraphResourceHandle PreviousExposure { get; init; }
+	public bool ExposureHistoryValid { get; init; }
 	public RenderGraphResourceHandle ReflectionsTrace { get; init; }
 	public RenderGraphResourceHandle ReflectionsRadiance { get; init; }
 	public RenderGraphResourceHandle ResolvedSceneColor { get; init; }
@@ -559,6 +569,9 @@ internal sealed class RenderGraphFrameBuilder
 		var fogHistoryWriteHandle = default(RenderGraphResourceHandle);
 		var fogIntegratedHandle = default(RenderGraphResourceHandle);
 		var fogHistoryValid = false;
+		var exposureHandle = default(RenderGraphResourceHandle);
+		var previousExposureHandle = default(RenderGraphResourceHandle);
+		var exposureHistoryValid = false;
 		var fsr3Resources = default(Fsr3FrameResources);
 		var resolvedSceneColorSize = GetResolvedSceneColorSize(config.AntiAliasing, framebufferSize, sceneFramebufferSize);
 		if (sceneEnabled)
@@ -743,6 +756,12 @@ internal sealed class RenderGraphFrameBuilder
 			{
 				_view.ReleaseFogHistoryResources();
 			}
+
+			_view.ExposureHistory.Ensure(device, new AutoExposurePass.HistoryShape(1));
+			_view.ExposureHistory.Import(_resources);
+			exposureHandle = _view.ExposureHistory.Current();
+			previousExposureHandle = _view.ExposureHistory.Previous();
+			exposureHistoryValid = _view.ExposureHistory.IsValid;
 
 			fsr3Resources = new Fsr3FrameResources { TransparencyMask = transparencyMaskHandle };
 			if (taaEnabled)
@@ -1084,6 +1103,9 @@ internal sealed class RenderGraphFrameBuilder
 			FogHistoryWrite = fogHistoryWriteHandle,
 			FogIntegrated = fogIntegratedHandle,
 			FogHistoryValid = fogHistoryValid,
+			Exposure = exposureHandle,
+			PreviousExposure = previousExposureHandle,
+			ExposureHistoryValid = exposureHistoryValid,
 			ReflectionsTrace = reflectionsTraceHandle,
 			ReflectionsRadiance = reflectionsRadianceHandle,
 			ResolvedSceneColor = resolvedSceneColorHandle,
@@ -1574,6 +1596,9 @@ internal sealed class RenderGraphFrameBuilder
 			_view.View,
 			_view.FrameResources.LightingBuffer,
 			_view.FrameResources.GBufferDepth);
+
+		// Before temporal resolve, because FSR3 reads this frame's exposure.
+		_passSet.AutoExposurePass.AddNodes(graph, _view);
 
 		if (_view.FrameResources.Config.AntiAliasing.UsesFsr3 && _view.FrameResources.Fsr3.InternalHistoryWrite.IsValid)
 		{
