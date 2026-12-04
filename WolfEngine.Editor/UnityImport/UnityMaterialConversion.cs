@@ -76,8 +76,7 @@ public static class UnityMaterialConversion
 		var normal = FindTexture(material, layer.Name("NormalMap"), "_NormalMap", "_MainNormalTex", "_BumpMap");
 		var mask = FindTexture(material, layer.Name("MaskMap"), "_MaskMap");
 
-		var color = FindColor(material, layer.Name("BaseColor"), "_HealthyColor", "_BaseColor", "_MainColor", "_Color") ?? Vector4.One;
-		var linearColor = new Vector4(SrgbToLinear(color.X), SrgbToLinear(color.Y), SrgbToLinear(color.Z), color.W);
+		var linearColor = FindBaseColor(material, layer, visualEngine);
 
 		var alphaTest = visualEngine
 			? material.Keywords.Contains("TVE_ALPHA_CLIP") || FindFloat(material, "_RenderClip") > 0.5f
@@ -139,7 +138,7 @@ public static class UnityMaterialConversion
 		if (isFoliage)
 		{
 			type = MaterialAssetType.Foliage;
-			foliage = DescribeFoliage(material, role, color);
+			foliage = DescribeFoliage(material, role, linearColor);
 		}
 		else if (visualEngine && type == MaterialAssetType.AlphaTest && doubleSided)
 		{
@@ -180,7 +179,7 @@ public static class UnityMaterialConversion
 	/// lowers translucency. The base colour is already the healthy colour, so the tints are white and the dry colour
 	/// relative to it, varied fully per instance as Unity does.
 	/// </summary>
-	private static FoliageMaterialSettings DescribeFoliage(UnityMaterialExport material, UnityPrefabRole role, Vector4 healthy)
+	private static FoliageMaterialSettings DescribeFoliage(UnityMaterialExport material, UnityPrefabRole role, Vector4 linearHealthy)
 	{
 		var thickness = Math.Clamp(FindFloat(material, "_Thickness") ?? 0.5f, 0.0f, 1.0f);
 		var settings = new FoliageMaterialSettings
@@ -195,9 +194,9 @@ public static class UnityMaterialConversion
 			settings.TintVariation = 1.0f;
 			settings.HealthyTint = ColorRGBA.White;
 			settings.DryTint = new ColorRGBA(
-				Ratio(SrgbToLinear(dry.X), SrgbToLinear(healthy.X)),
-				Ratio(SrgbToLinear(dry.Y), SrgbToLinear(healthy.Y)),
-				Ratio(SrgbToLinear(dry.Z), SrgbToLinear(healthy.Z)),
+				Ratio(SrgbToLinear(dry.X), linearHealthy.X),
+				Ratio(SrgbToLinear(dry.Y), linearHealthy.Y),
+				Ratio(SrgbToLinear(dry.Z), linearHealthy.Z),
 				1.0f);
 		}
 
@@ -282,6 +281,21 @@ public static class UnityMaterialConversion
 		{
 			Mode = role == UnityPrefabRole.GroundCover ? WindMode.Grass : WindMode.Tree
 		};
+	}
+
+	/// <summary>
+	/// The base colour in linear RGB. Unity stores a colour property in sRGB and linearises it for the shader, except one
+	/// the shader declares <c>[HDR]</c>, which it stores and passes on linear. The Visual Engine's geometry shaders
+	/// declare <c>_MainColor</c> HDR, so it is used as it is; linearising it again darkened a mid-tone tint about fivefold,
+	/// turning By Coin and Blade's golden dune grass dark olive.
+	/// </summary>
+	private static Vector4 FindBaseColor(UnityMaterialExport material, LayerNaming layer, bool visualEngine)
+	{
+		if (visualEngine && FindColor(material, "_MainColor") is { } hdrColor) return hdrColor;
+
+		var color = FindColor(material, layer.Name("BaseColor"), "_HealthyColor", "_BaseColor", "_MainColor", "_Color") ?? Vector4.One;
+
+		return new Vector4(SrgbToLinear(color.X), SrgbToLinear(color.Y), SrgbToLinear(color.Z), color.W);
 	}
 
 	public static float SrgbToLinear(float value)

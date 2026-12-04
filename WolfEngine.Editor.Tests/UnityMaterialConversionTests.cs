@@ -99,9 +99,42 @@ public sealed class UnityMaterialConversionTests
 
 		Assert.Multiple(() =>
 		{
-			Assert.That(plan.BaseColor.X, Is.EqualTo(UnityMaterialConversion.SrgbToLinear(0.5f)).Within(1e-5f));
+			Assert.That(plan.BaseColor.X, Is.EqualTo(0.5f).Within(1e-5f));
 			Assert.That(plan.BaseColor.Y, Is.EqualTo(1.0f).Within(1e-5f));
 			Assert.That(plan.RoughnessFactor, Is.EqualTo(0.8f).Within(1e-5f));
+		});
+	}
+
+	[Test]
+	public void VisualEngineMainColor_IsHdrAndAlreadyLinear()
+	{
+		// By Coin and Blade's Grass_Dunes: Unity renders this tint golden. Linearised a second time it read dark olive.
+		var grass = VisualEngineMaterial(StandardShader, LeafTexture, clip: true, cull: 0.0f);
+		grass.Colors["_MainColor"] = [0.253f, 0.273f, 0.079f, 1.0f];
+		grass.Colors["_Color"] = [0.253f, 0.273f, 0.079f, 1.0f];
+
+		var plan = UnityMaterialConversion.Describe(grass, UnityPrefabRole.GroundCover, (_, _) => true);
+
+		Assert.That(plan.BaseColor, Is.EqualTo(new System.Numerics.Vector4(0.253f, 0.273f, 0.079f, 1.0f)));
+	}
+
+	[Test]
+	public void HdrpLitBaseColor_IsStoredInSrgbAndLinearised()
+	{
+		var material = new UnityMaterialExport
+		{
+			Name = "Stone",
+			Shader = "HDRP/Lit",
+			Colors = { ["_BaseColor"] = [0.5f, 0.25f, 1.0f, 1.0f] }
+		};
+
+		var plan = UnityMaterialConversion.Describe(material);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(plan.BaseColor.X, Is.EqualTo(UnityMaterialConversion.SrgbToLinear(0.5f)).Within(1e-5f));
+			Assert.That(plan.BaseColor.Y, Is.EqualTo(UnityMaterialConversion.SrgbToLinear(0.25f)).Within(1e-5f));
+			Assert.That(plan.BaseColor.Z, Is.EqualTo(1.0f).Within(1e-5f));
 		});
 	}
 
