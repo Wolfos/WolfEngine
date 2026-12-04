@@ -3,10 +3,22 @@ using System.Numerics;
 namespace WolfEngine.Input;
 
 public readonly record struct PointerInputContext(bool Enabled, bool Available, bool Focused, Vector2 Origin, Vector2 Size);
+/// <summary>
+/// One mouse, keyboard or text event, in the order the platform produced it. A keyboard key has a key binding and
+/// <see cref="Pressed"/>; committed text, such as a typed character or an IME composition result, has
+/// <see cref="Text"/> and the <see cref="InputActionBinding.None"/> binding.
+/// </summary>
 public readonly record struct PointerInputEvent(InputActionBinding Binding, Vector2 Value, bool Pressed, Vector2 Position, long Buttons,
-	bool ShiftKey = false, bool CtrlKey = false, bool AltKey = false, bool MetaKey = false, bool Cancelled = false);
+	bool ShiftKey = false, bool CtrlKey = false, bool AltKey = false, bool MetaKey = false, bool Cancelled = false, string? Text = null)
+{
+	public bool IsKey => PointerInputQueue.IsKey(Binding);
+	public bool IsText => Text is not null;
+}
 
-/// <summary>Invoked by the update thread, before forwarding mouse bindings to gameplay.</summary>
+/// <summary>
+/// Invoked by the update thread, before forwarding mouse and keyboard bindings to gameplay. A router that consumes a
+/// key press also receives its release, and gameplay sees neither.
+/// </summary>
 public interface IPointerInputRouter
 {
 	void BeginFrame(PointerInputContext context);
@@ -32,6 +44,8 @@ public sealed class PointerInputQueue
 	private bool _hasPosition;
 	private long _buttons;
 	private readonly HashSet<InputActionBinding> _modifiers = [];
+	private readonly HashSet<InputActionBinding> _keys = [];
+	private readonly List<InputActionBinding> _releasedKeys = [];
 	private volatile bool _focused = true;
 	public bool Focused => _focused;
 	public void SetFocus(bool focused)
@@ -52,6 +66,15 @@ public sealed class PointerInputQueue
 					var binding = i switch { 0 => InputActionBinding.MouseButtonLeft, 1 => InputActionBinding.MouseButtonMiddle, 2 => InputActionBinding.MouseButtonRight, 3 => InputActionBinding.MouseButton4, _ => InputActionBinding.MouseButton5 };
 					_pending.Add(Event(binding, default, false));
 				}
+
+				// The platform may never report the release of a key held while the window lost focus.
+				_releasedKeys.Clear();
+				_releasedKeys.AddRange(_keys);
+				_keys.Clear();
+				foreach (var key in _releasedKeys)
+				{
+					_pending.Add(Event(key, default, false));
+				}
 			}
 		}
 	}
@@ -65,6 +88,76 @@ public sealed class PointerInputQueue
 		_modifiers.Contains(InputActionBinding.KeyLeftControl) || _modifiers.Contains(InputActionBinding.KeyRightControl),
 		_modifiers.Contains(InputActionBinding.KeyLeftAlt) || _modifiers.Contains(InputActionBinding.KeyRightAlt),
 		_modifiers.Contains(InputActionBinding.KeyLeftSuper) || _modifiers.Contains(InputActionBinding.KeyRightSuper));
+	/// <summary>
+	/// Keyboard keys that are queued for routing. Modifier keys are not: they only travel as the modifier flags of
+	/// every event, and gameplay receives them directly.
+	/// </summary>
+	public static bool IsKey(InputActionBinding binding)
+	{
+		if (binding < InputActionBinding.KeyA || binding > InputActionBinding.KeyNumpadEnter)
+		{
+			return false;
+		}
+
+		return IsModifier(binding) == false;
+	}
+
+	private static bool IsModifier(InputActionBinding binding)
+	{
+		return binding is InputActionBinding.KeyLeftShift or
+			InputActionBinding.KeyRightShift or
+			InputActionBinding.KeyLeftControl or
+			InputActionBinding.KeyRightControl or
+			InputActionBinding.KeyLeftAlt or
+			InputActionBinding.KeyRightAlt or
+			InputActionBinding.KeyLeftSuper or
+			InputActionBinding.KeyRightSuper;
+	}
+
+	/// <summary>Queues a key press or release. Repeated presses of a held key are dropped.</summary>
+	public bool EnqueueKey(InputActionBinding binding, bool pressed)
+	{
+		if (IsKey(binding) == false)
+		{
+			return false;
+		}
+
+		lock (_sync)
+		{
+			if (_keys.Contains(binding) == pressed)
+			{
+				return true;
+			}
+
+			if (pressed)
+			{
+				_keys.Add(binding);
+			}
+			else
+			{
+				_keys.Remove(binding);
+			}
+
+			_pending.Add(Event(binding, default, pressed));
+		}
+
+		return true;
+	}
+
+	/// <summary>Queues committed text input: typed characters, or the result of an IME composition.</summary>
+	public void EnqueueText(string text)
+	{
+		if (string.IsNullOrEmpty(text))
+		{
+			return;
+		}
+
+		lock (_sync)
+		{
+			_pending.Add(Event(InputActionBinding.None, default, false) with { Text = text });
+		}
+	}
+
 	public static int Button(InputActionBinding binding) => binding switch
 	{
 		InputActionBinding.MouseButtonLeft => 0, InputActionBinding.MouseButtonMiddle => 1,
