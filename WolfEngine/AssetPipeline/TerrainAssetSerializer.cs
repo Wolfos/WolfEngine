@@ -66,6 +66,7 @@ public static class TerrainAssetSerializer
 		}
 
 		DeleteStaleTiles(path, terrainAsset);
+		TerrainFoliageSerializer.WriteAll(path, terrainAsset);
 		WriteHeader(path, terrainAsset);
 	}
 
@@ -107,6 +108,7 @@ public static class TerrainAssetSerializer
 			}
 
 			writer.WriteEndArray();
+			WriteFoliage(writer, terrainAsset.Foliage);
 			writer.WriteEndObject();
 		}
 
@@ -183,6 +185,9 @@ public static class TerrainAssetSerializer
 			terrain.LayerSet = new AssetRef<TerrainLayerSet> { NodeId = header.LayerSetId };
 		}
 
+		terrain.Foliage.LoadHeader(
+			header.FoliageCellSizeMeters,
+			header.FoliageTypeIds.Select(id => new AssetRef<FoliageType> { NodeId = id }).ToArray());
 		for (var i = 0; i < header.Tiles.Count; i++)
 		{
 			var coordinate = header.Tiles[i];
@@ -196,6 +201,8 @@ public static class TerrainAssetSerializer
 			var (heights, indices, weights) = ReadTile(tileStream, coordinate, tilePath);
 			terrain.AddLoadedTile(TerrainTile.Create(name, coordinate, heights, indices, weights));
 		}
+
+		TerrainFoliageSerializer.ReadAll(path, terrain);
 
 		return terrain;
 	}
@@ -225,8 +232,8 @@ public static class TerrainAssetSerializer
 	}
 
 	/// <summary>
-	/// A hash that changes when the header or any tile file does: the header's bytes, plus each tile file's name, size
-	/// and last write time. Hashing every tile's contents would read hundreds of megabytes on each refresh.
+	/// A hash that changes when the header or any tile or tile foliage file does: the header's bytes, plus each file's
+	/// name, size and last write time. Hashing every tile's contents would read hundreds of megabytes on each refresh.
 	/// </summary>
 	public static string ComputeInputsHash(string path)
 	{
@@ -235,7 +242,9 @@ public static class TerrainAssetSerializer
 		var tilesDirectory = GetTilesDirectory(path);
 		if (Directory.Exists(tilesDirectory))
 		{
-			var tileFiles = Directory.GetFiles(tilesDirectory, "*" + TerrainAsset.TileFileExtension);
+			var tileFiles = Directory.GetFiles(tilesDirectory, "*" + TerrainAsset.TileFileExtension)
+				.Concat(Directory.GetFiles(tilesDirectory, "*" + TerrainFoliageSerializer.FileExtension))
+				.ToArray();
 			Array.Sort(tileFiles, StringComparer.Ordinal);
 			for (var i = 0; i < tileFiles.Length; i++)
 			{
@@ -360,6 +369,8 @@ public static class TerrainAssetSerializer
 				tiles.Add(coordinate);
 			}
 
+			var (foliageCellSize, foliageTypes) = ReadFoliage(root, description);
+
 			return new TerrainHeader(
 				version,
 				tileSize,
@@ -369,7 +380,11 @@ public static class TerrainAssetSerializer
 				layerMapResolution.X,
 				layerMapResolution.Y,
 				layerSetId,
-				tiles);
+				tiles)
+			{
+				FoliageCellSizeMeters = foliageCellSize,
+				FoliageTypeIds = foliageTypes
+			};
 		}
 	}
 
@@ -452,6 +467,59 @@ public static class TerrainAssetSerializer
 		File.Move(tempPath, path, true);
 	}
 
+	/// <summary>
+	/// Writes the foliage the tiles share: the cell size and the type list their instances index. Left out for a terrain
+	/// without foliage, so terrains that never had any keep their header unchanged.
+	/// </summary>
+	private static void WriteFoliage(Utf8JsonWriter writer, TerrainFoliageData foliage)
+	{
+		if (foliage.Types.Count == 0 &&
+		    foliage.CellSizeMeters == TerrainFoliageData.DefaultCellSizeMeters)
+		{
+			return;
+		}
+
+		writer.WriteStartObject("Foliage");
+		writer.WriteNumber("CellSizeMeters", foliage.CellSizeMeters);
+		writer.WriteStartArray("Types");
+		for (var i = 0; i < foliage.Types.Count; i++)
+		{
+			writer.WriteStringValue(foliage.Types[i].NodeId.ToString("D"));
+		}
+
+		writer.WriteEndArray();
+		writer.WriteEndObject();
+	}
+
+	private static (float CellSizeMeters, IReadOnlyList<Guid> Types) ReadFoliage(JsonElement root, string description)
+	{
+		if (root.TryGetProperty("Foliage", out var foliage) == false ||
+		    foliage.ValueKind != JsonValueKind.Object)
+		{
+			return (TerrainFoliageData.DefaultCellSizeMeters, []);
+		}
+
+		var cellSize = foliage.TryGetProperty("CellSizeMeters", out var cellSizeElement)
+			? cellSizeElement.GetSingle()
+			: TerrainFoliageData.DefaultCellSizeMeters;
+		var types = new List<Guid>();
+		if (foliage.TryGetProperty("Types", out var typesElement))
+		{
+			foreach (var element in typesElement.EnumerateArray())
+			{
+				var text = element.GetString();
+				if (Guid.TryParse(text, out var id) == false)
+				{
+					throw new InvalidDataException($"Terrain '{description}' lists foliage type '{text}', which is not an asset id.");
+				}
+
+				types.Add(id);
+			}
+		}
+
+		return (cellSize, types);
+	}
+
 	private static void WriteVector(Utf8JsonWriter writer, string name, float x, float y)
 	{
 		writer.WriteStartObject(name);
@@ -497,4 +565,11 @@ public sealed record TerrainHeader(
 	int LayerMapWidth,
 	int LayerMapHeight,
 	Guid LayerSetId,
-	IReadOnlyList<TerrainTileCoordinate> Tiles);
+	IReadOnlyList<TerrainTileCoordinate> Tiles)
+{
+	/// <summary>The cell size of the tiles' placed foliage. See <see cref="TerrainFoliageData.CellSizeMeters"/>.</summary>
+	public float FoliageCellSizeMeters { get; init; } = TerrainFoliageData.DefaultCellSizeMeters;
+
+	/// <summary>The foliage types the tiles' placed instances index, as asset ids.</summary>
+	public IReadOnlyList<Guid> FoliageTypeIds { get; init; } = [];
+}

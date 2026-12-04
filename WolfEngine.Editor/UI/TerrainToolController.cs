@@ -217,7 +217,7 @@ public sealed class TerrainToolController
 				_lastFoliageStamp = null;
 				if (_foliageAuthoringService.BeginStroke(scene, entity, FoliageSettings, FoliagePalette) == false)
 				{
-					FoliageError = "This terrain needs a valid editable foliage asset and heightmap.";
+					FoliageError = "This terrain needs an editable terrain asset with at least one tile.";
 					return;
 				}
 			}

@@ -46,9 +46,16 @@ public sealed class TerrainAsset
 		HeightmapHeight = Math.Max(heightmapHeight, 2);
 		LayerMapWidth = Math.Max(layerMapWidth, 1);
 		LayerMapHeight = Math.Max(layerMapHeight, 1);
+		Foliage = new TerrainFoliageData(this);
 	}
 
 	public string Name { get; }
+
+	/// <summary>
+	/// The terrain's placed foliage: its foliage types, and per tile the instances rooted in that tile. Saved as the
+	/// header's type list and a <c>.foliage</c> file per tile. See docs/foliage.md.
+	/// </summary>
+	public TerrainFoliageData Foliage { get; }
 
 	/// <summary>
 	/// The size of every tile along local X and Z, in metres, or zero when the terrain component's

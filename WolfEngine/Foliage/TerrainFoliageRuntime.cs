@@ -44,25 +44,26 @@ internal readonly struct GpuFoliageChunk
 }
 
 /// <summary>
-/// One terrain's placed foliage, resolved for drawing: each type flattened, every instance in one packed array for
-/// upload, and the chunks the cull runs over. Within a cell, instances are reordered along a Z-order curve before they
-/// are chunked, so each chunk covers a small area and culls tightly. Immutable once built; <see cref="FoliageRuntimeCache"/>
-/// builds a new one when the asset or any of its types changes. See docs/foliage.md.
+/// One terrain's placed foliage, resolved for drawing: each type flattened, every instance of every tile in one packed
+/// array for upload, and the chunks the cull runs over. Within a cell, instances are reordered along a Z-order curve
+/// before they are chunked, so each chunk covers a small area and culls tightly. Immutable once built;
+/// <see cref="FoliageRuntimeCache"/> builds a new one when the terrain's foliage, its tiles or any of its types change.
+/// See docs/foliage.md.
 /// </summary>
 internal sealed class TerrainFoliageRuntime : IFoliageCullSource
 {
 	/// <summary>Instances per chunk: one per thread of a cull thread group.</summary>
 	public const int ChunkSize = 64;
 
-	public TerrainFoliageRuntime(TerrainFoliage source, IReadOnlyList<FoliageTypeRuntime?> types)
+	/// <param name="cells">Every cell to draw, of every tile, in the terrain's local space.</param>
+	/// <param name="types">Indexed like the terrain's foliage types.</param>
+	public TerrainFoliageRuntime(IReadOnlyList<TerrainFoliageCell> cells, IReadOnlyList<FoliageTypeRuntime?> types)
 	{
-		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(cells);
 		ArgumentNullException.ThrowIfNull(types);
 
-		Source = source;
-		SourceRevision = source.Revision;
 		Types = types.ToArray();
-		SourceCells = source.Cells.ToArray();
+		SourceCells = cells.ToArray();
 
 		var instanceCount = 0;
 		var chunkCount = 0;
@@ -191,14 +192,10 @@ internal sealed class TerrainFoliageRuntime : IFoliageCullSource
 		return value;
 	}
 
-	public TerrainFoliage Source { get; }
-
-	public int SourceRevision { get; }
-
-	/// <summary>Indexed like <see cref="TerrainFoliage.Types"/>; null for a type that could not be resolved.</summary>
+	/// <summary>Indexed like <see cref="TerrainFoliageData.Types"/>; null for a type that could not be resolved.</summary>
 	public FoliageTypeRuntime?[] Types { get; }
 
-	/// <summary>The asset's cells, as they were when this was built.</summary>
+	/// <summary>Every tile's cells, tile by tile, as they were when this was built.</summary>
 	public TerrainFoliageCell[] SourceCells { get; }
 
 	/// <summary>
@@ -265,20 +262,26 @@ internal readonly record struct Box3(Vector3 Min, Vector3 Max)
 }
 
 /// <summary>
-/// Keeps one <see cref="TerrainFoliageRuntime"/> per foliage asset, rebuilt when the asset's instances, a type's
-/// settings or a type's prefab change. Main thread only.
+/// Keeps one <see cref="TerrainFoliageRuntime"/> per terrain asset, rebuilt when its foliage, its tile set, a type's
+/// settings or a type's prefab change. Foliage of a tile the terrain no longer has is left out. Main thread only.
 /// </summary>
 internal sealed class FoliageRuntimeCache
 {
-	private readonly ConditionalWeakTable<TerrainFoliage, Entry> _entries = new();
+	private readonly ConditionalWeakTable<TerrainAsset, Entry> _entries = new();
 
-	public TerrainFoliageRuntime? Resolve(TerrainFoliage foliage, RenderGraph? renderGraph)
+	/// <returns>Null when the terrain has no placed foliage.</returns>
+	public TerrainFoliageRuntime? Resolve(TerrainAsset terrain, RenderGraph? renderGraph)
 	{
-		ArgumentNullException.ThrowIfNull(foliage);
+		ArgumentNullException.ThrowIfNull(terrain);
 
-		var signature = CreateSignature(foliage);
-		if (_entries.TryGetValue(foliage, out var entry) &&
-		    entry.Runtime.SourceRevision == foliage.Revision &&
+		var foliage = terrain.Foliage;
+		if (foliage.Tiles.Count == 0)
+		{
+			return null;
+		}
+
+		var signature = CreateSignature(terrain);
+		if (_entries.TryGetValue(terrain, out var entry) &&
 		    entry.Signature.AsSpan().SequenceEqual(signature))
 		{
 			return entry.Runtime;
@@ -292,21 +295,32 @@ internal sealed class FoliageRuntimeCache
 				: null;
 		}
 
-		var runtime = new TerrainFoliageRuntime(foliage, types);
-		_entries.AddOrUpdate(foliage, new Entry(runtime, signature));
+		var cells = new List<TerrainFoliageCell>();
+		foreach (var tile in foliage.Tiles)
+		{
+			if (terrain.ContainsTile(tile.Coordinate))
+			{
+				cells.AddRange(tile.Cells);
+			}
+		}
+
+		var runtime = new TerrainFoliageRuntime(cells, types);
+		_entries.AddOrUpdate(terrain, new Entry(runtime, signature));
 
 		return runtime;
 	}
 
-	/// <summary>Everything a rebuild depends on besides the instances, compared by reference and value.</summary>
-	private static object?[] CreateSignature(TerrainFoliage foliage)
+	/// <summary>Everything a rebuild depends on, compared by reference and value.</summary>
+	private static object?[] CreateSignature(TerrainAsset terrain)
 	{
-		var signature = new object?[foliage.Types.Count * 5 + 1];
-		signature[0] = foliage.Cells.Count;
+		var foliage = terrain.Foliage;
+		var signature = new object?[foliage.Types.Count * 5 + 2];
+		signature[0] = foliage.Revision;
+		signature[1] = terrain.Revision;
 		for (var i = 0; i < foliage.Types.Count; i++)
 		{
 			var type = foliage.Types[i].Asset;
-			var offset = 1 + i * 5;
+			var offset = 2 + i * 5;
 			signature[offset] = type;
 			signature[offset + 1] = type?.Prefab.Asset;
 			signature[offset + 2] = type?.CullDistance;

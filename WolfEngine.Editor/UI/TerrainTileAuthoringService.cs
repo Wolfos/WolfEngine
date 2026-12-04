@@ -24,15 +24,19 @@ public sealed class TerrainTileAuthoringService
 	private readonly IEditorUndoRedoService _undoRedoService;
 	private readonly IEditorInteractionState _interactionState;
 	private readonly ITerrainAssetPersistenceService _terrainAssetPersistenceService;
+	private readonly FoliageAuthoringService? _foliageAuthoringService;
 
+	/// <param name="foliageAuthoringService">Removes a removed tile's placed foliage in the same undo step; null leaves it.</param>
 	public TerrainTileAuthoringService(
 		IEditorUndoRedoService undoRedoService,
 		IEditorInteractionState interactionState,
-		ITerrainAssetPersistenceService terrainAssetPersistenceService)
+		ITerrainAssetPersistenceService terrainAssetPersistenceService,
+		FoliageAuthoringService? foliageAuthoringService = null)
 	{
 		_undoRedoService = undoRedoService ?? throw new ArgumentNullException(nameof(undoRedoService));
 		_interactionState = interactionState ?? throw new ArgumentNullException(nameof(interactionState));
 		_terrainAssetPersistenceService = terrainAssetPersistenceService ?? throw new ArgumentNullException(nameof(terrainAssetPersistenceService));
+		_foliageAuthoringService = foliageAuthoringService;
 	}
 
 	/// <summary>Adds a tile whose shared edges match its neighbours'. One undo step.</summary>
@@ -62,8 +66,9 @@ public sealed class TerrainTileAuthoringService
 	}
 
 	/// <summary>
-	/// Removes a tile; its neighbours keep their copies of the shared edges. The last tile of a terrain cannot be removed.
-	/// One undo step. Saving deletes the tile's files, its foliage included.
+	/// Removes a tile and its placed foliage; its neighbours keep their copies of the shared edges. The last tile of a
+	/// terrain cannot be removed. One undo step, which puts the foliage back with the tile. Saving deletes the tile's
+	/// files, its <c>.foliage</c> file included.
 	/// </summary>
 	public TerrainTileEditStatus RemoveTile(EditorScene scene, Entity terrainEntity, TerrainTileCoordinate coordinate)
 	{
@@ -85,8 +90,9 @@ public sealed class TerrainTileAuthoringService
 		}
 
 		var before = tile.CaptureSnapshot(terrainAssetId);
+		var foliageEdit = _foliageAuthoringService?.RemoveTileFoliage(terrainAssetId, coordinate);
 		terrainAsset.RemoveTile(coordinate);
-		Commit("Remove Terrain Tile", before, TerrainTileSnapshot.Absent(terrainAssetId, coordinate));
+		Commit("Remove Terrain Tile", before, TerrainTileSnapshot.Absent(terrainAssetId, coordinate), foliageEdit);
 
 		return TerrainTileEditStatus.Done;
 	}
@@ -216,11 +222,22 @@ public sealed class TerrainTileAuthoringService
 		corners.Add((x, y, value));
 	}
 
-	private void Commit(string description, TerrainTileSnapshot before, TerrainTileSnapshot after)
+	/// <param name="foliageEdit">The tile's foliage removal, committed in the same undo step; null for none.</param>
+	private void Commit(
+		string description,
+		TerrainTileSnapshot before,
+		TerrainTileSnapshot after,
+		IEditorUndoRedoEntry? foliageEdit = null)
 	{
 		_terrainAssetPersistenceService.RecordPendingTerrainTileStates([after]);
 		_undoRedoService.BeginCapture(description);
-		_undoRedoService.CommitCapture(new TerrainAssetEditUndoRedoEntry(description, [before], [after]));
+		IEditorUndoRedoEntry edit = new TerrainAssetEditUndoRedoEntry(description, [before], [after]);
+		if (foliageEdit is not null)
+		{
+			edit = new CompositeUndoRedoEntry(description, [edit, foliageEdit]);
+		}
+
+		_undoRedoService.CommitCapture(edit);
 		_interactionState.MarkSceneDirty();
 	}
 

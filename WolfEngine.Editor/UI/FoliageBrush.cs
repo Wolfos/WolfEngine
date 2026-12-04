@@ -32,28 +32,38 @@ internal sealed record FoliageBrushSettings
 }
 
 internal readonly record struct FoliagePaletteEntry(AssetRef<FoliageType> Type, float Weight = 1.0f, bool Enabled = true);
-internal readonly record struct FoliageStampResult(int Added, int Removed);
+/// <param name="Tiles">The tiles whose foliage the stamp changed, row by row; null when it changed none.</param>
+internal readonly record struct FoliageStampResult(int Added, int Removed, IReadOnlyList<TerrainTileCoordinate>? Tiles = null);
 
+/// <summary>
+/// One stamp of the placed foliage brush on a terrain's foliage. It reads the cells around the brush on every tile they
+/// belong to and collects the cells it would change, keyed by tile and cell, without changing the terrain; the
+/// authoring service applies them. See docs/foliage.md.
+/// </summary>
 internal sealed class FoliageBrush
 {
-	private readonly TerrainFoliage _foliage;
+	private readonly TerrainFoliageData _foliage;
+	private readonly TerrainTileLayout _layout;
 	private readonly FoliageBrushSettings _settings;
 	private readonly FoliagePaletteEntry[] _palette;
 	private readonly Random _random;
 
 	public FoliageBrush(
-		TerrainFoliage foliage,
+		TerrainFoliageData foliage,
+		TerrainTileLayout layout,
 		FoliageBrushSettings settings,
 		IReadOnlyList<FoliagePaletteEntry> palette,
 		Random random)
 	{
 		_foliage = foliage;
+		_layout = layout;
 		_settings = settings;
 		_palette = palette.Where(entry => entry.Enabled && entry.Type.IsValid).ToArray();
 		_random = random;
 	}
 
-	public Dictionary<(int X, int Z), List<FoliageInstance>> Cells { get; } = new();
+	/// <summary>The cells the stamp changed, with all of their instances after it, on whichever tiles they are.</summary>
+	public Dictionary<TerrainFoliageCellKey, List<FoliageInstance>> Cells { get; } = new();
 	public List<AssetRef<FoliageType>> AddedTypes { get; } = [];
 
 	public FoliageStampResult Paint(Vector2 center, TerrainRuntimeData surface)
@@ -96,13 +106,13 @@ internal sealed class FoliageBrush
 
 		// Repacking can round each position by half a quantisation step on each horizontal axis.
 		var spacing = _settings.MinimumSpacingMeters > 0.0f
-			? _settings.MinimumSpacingMeters + MathF.Sqrt(2.0f) * _foliage.ResolvedCellSizeMeters / ushort.MaxValue
+			? _settings.MinimumSpacingMeters + MathF.Sqrt(2.0f) * _foliage.CellSizeMeters / ushort.MaxValue
 			: 0.0f;
 		var spacingIndex = new Dictionary<(long X, long Z), List<Vector2>>();
 		var searchRadius = (double)radius + spacing;
 		var searchRadiusSquared = searchRadius * searchRadius;
 		var neighborhood = FindCells(center, (float)searchRadius);
-		foreach (var cell in neighborhood)
+		foreach (var (_, cell) in neighborhood)
 		{
 			for (var i = 0; i < cell.InstanceCount; i++)
 			{
@@ -159,7 +169,7 @@ internal sealed class FoliageBrush
 			var tilt = Quaternion.Slerp(Quaternion.Identity, alignment, _settings.NormalAlignment);
 			var rotation = tilt * Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw);
 			var scale = _settings.MinScale + _random.NextSingle() * (_settings.MaxScale - _settings.MinScale);
-			var key = _foliage.GetCellCoordinates(point.X, point.Y);
+			var key = _foliage.ResolveCell(_layout, point);
 			if (Cells.TryGetValue(key, out var instances) == false)
 			{
 				instances = ReadCell(key);
@@ -206,7 +216,7 @@ internal sealed class FoliageBrush
 		var enabled = _palette.Select(entry => entry.Type.NodeId).ToHashSet();
 		var radiusSquared = (double)_settings.RadiusMeters * _settings.RadiusMeters;
 		var removed = 0;
-		foreach (var cell in FindCells(center, _settings.RadiusMeters))
+		foreach (var (key, cell) in FindCells(center, _settings.RadiusMeters))
 		{
 			List<FoliageInstance>? kept = null;
 			for (var i = 0; i < cell.InstanceCount; i++)
@@ -235,23 +245,24 @@ internal sealed class FoliageBrush
 
 			if (kept is not null)
 			{
-				Cells.Add((cell.X, cell.Z), kept);
+				Cells.Add(key, kept);
 			}
 		}
 
 		return new FoliageStampResult(0, removed);
 	}
 
-	private IEnumerable<TerrainFoliageCell> FindCells(Vector2 center, float radius)
+	/// <summary>The populated cells near the brush, on every tile, so spacing and erasing work across tile edges.</summary>
+	private IEnumerable<(TerrainFoliageCellKey Key, TerrainFoliageCell Cell)> FindCells(Vector2 center, float radius)
 	{
-		var (minX, minZ) = _foliage.GetCellCoordinates(center.X - radius, center.Y - radius);
-		var (maxX, maxZ) = _foliage.GetCellCoordinates(center.X + radius, center.Y + radius);
-		return _foliage.GetCellsInRange(minX, minZ, maxX, maxZ);
+		var extent = new Vector2(radius);
+
+		return _foliage.GetCellsInRegion(_layout, center - extent, center + extent);
 	}
 
-	private List<FoliageInstance> ReadCell((int X, int Z) key)
+	private List<FoliageInstance> ReadCell(TerrainFoliageCellKey key)
 	{
-		var cell = _foliage.GetCell(key.X, key.Z);
+		var cell = _foliage.GetCell(key);
 		if (cell is null) return [];
 
 		var instances = new List<FoliageInstance>(cell.InstanceCount + 1);

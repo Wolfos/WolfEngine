@@ -192,10 +192,11 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 		ref var terrain = ref world.GetComponent<TerrainComponent>(stroke.TerrainEntity);
 		var before = new List<TerrainTileSnapshot>();
 		var after = new List<TerrainTileSnapshot>();
-		var foliageEdits = new List<IEditorUndoRedoEntry>();
+		IEditorUndoRedoEntry? foliageEdit = null;
 		if (stroke.Heights is { } heights)
 		{
-			CommitHeights(stroke, heights, before, after, foliageEdits);
+			var heightEdits = CommitHeights(stroke, heights, before, after);
+			foliageEdit = _foliageAuthoringService?.FollowHeightmapEdit(stroke.Scene, stroke.TerrainEntity, heightEdits);
 			terrain.AuthoringPreviewHeightmaps = null;
 		}
 		else
@@ -211,9 +212,9 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 		_terrainAssetPersistenceService.RecordPendingTerrainTileStates(after);
 		_undoRedoService.BeginCapture("Terrain Stroke");
 		IEditorUndoRedoEntry edit = new TerrainAssetEditUndoRedoEntry("Terrain Stroke", before, after);
-		if (foliageEdits.Count > 0)
+		if (foliageEdit is not null)
 		{
-			edit = new CompositeUndoRedoEntry("Terrain Stroke", [edit, .. foliageEdits]);
+			edit = new CompositeUndoRedoEntry("Terrain Stroke", [edit, foliageEdit]);
 		}
 
 		_undoRedoService.CommitCapture(edit);
@@ -248,16 +249,16 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 	}
 
 	/// <summary>
-	/// Writes the stroke's preview heights into the tiles it touched and records them for undo, ray tracing and the
-	/// foliage standing on them.
+	/// Writes the stroke's preview heights into the tiles it touched and records them for undo and ray tracing.
 	/// </summary>
-	private void CommitHeights(
+	/// <returns>Each changed tile's heights before and after, for the foliage standing on them.</returns>
+	private static List<TerrainHeightmapTileEdit> CommitHeights(
 		StrokeState stroke,
 		TerrainStrokeHeightfield heights,
 		List<TerrainTileSnapshot> before,
-		List<TerrainTileSnapshot> after,
-		List<IEditorUndoRedoEntry> foliageEdits)
+		List<TerrainTileSnapshot> after)
 	{
+		var heightEdits = new List<TerrainHeightmapTileEdit>();
 		var world = stroke.Scene.World;
 		for (var i = 0; i < heights.Previews.Count; i++)
 		{
@@ -272,21 +273,12 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 			var height = tile.HeightmapHeight;
 			tile.Heightmap.ApplyTextureData(width, height, false, TextureFormat.R16Unorm, [new TextureMipData(width, height, preview.Samples.ToArray())]);
 			TerrainRuntimeRegistry.MarkHeightmapEdited(world, stroke.TerrainEntity, tile.Coordinate, dirtyRegion);
-			var foliageEdit = _foliageAuthoringService?.FollowHeightmapEdit(
-				stroke.Scene,
-				stroke.TerrainEntity,
-				tile.Coordinate,
-				preview.Before.Heightmap!,
-				tile.Heightmap,
-				dirtyRegion);
-			if (foliageEdit is not null)
-			{
-				foliageEdits.Add(foliageEdit);
-			}
-
+			heightEdits.Add(new TerrainHeightmapTileEdit(tile.Coordinate, preview.Before.Heightmap!, tile.Heightmap, dirtyRegion));
 			before.Add(preview.Before);
 			after.Add(tile.CaptureSnapshot(stroke.TerrainAssetId));
 		}
+
+		return heightEdits;
 	}
 
 	/// <summary>Regenerates the lower layer mips of the tiles the stroke painted and records them for undo.</summary>

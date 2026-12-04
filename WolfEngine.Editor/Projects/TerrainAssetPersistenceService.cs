@@ -25,9 +25,6 @@ public interface ITerrainAssetPersistenceService
 
 public sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceService
 {
-	/// <summary>The extension of a tile's foliage file, next to its <c>.terraintile</c> file. See docs/foliage.md.</summary>
-	private const string TileFoliageFileExtension = ".foliage";
-
 	private readonly IEditorProjectService _projectService;
 	private readonly TerrainFoliageAssetService? _foliageAssets;
 	private readonly Dictionary<Guid, Dictionary<TerrainTileCoordinate, TerrainTileSnapshot>> _dirtyTiles = new();
@@ -131,7 +128,7 @@ public sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceSer
 	}
 
 	/// <summary>
-	/// Writes the dirty tiles' files, deleting those of removed tiles together with their foliage, then the header with
+	/// Writes the dirty tiles' files, deleting those of removed tiles, then the header with
 	/// the terrain's current settings and tile list. A terrain still in the one-heightmap format becomes a header and tile
 	/// files here.
 	/// </summary>
@@ -160,30 +157,11 @@ public sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceSer
 		for (var i = 0; i < snapshots.Count; i++)
 		{
 			TerrainAssetSerializer.WriteTile(path, snapshots[i]);
-			if (snapshots[i].Exists == false)
-			{
-				DeleteTileFoliage(path, snapshots[i].Coordinate);
-			}
 		}
 
 		if (terrainAsset is not null)
 		{
 			TerrainAssetSerializer.WriteHeader(path, terrainAsset);
-		}
-	}
-
-	/// <summary>
-	/// Deletes a removed tile's foliage file. Per-tile foliage files are planned (docs/foliage.md); until the foliage
-	/// code owns them, the tile's removal deletes the file by its name.
-	/// </summary>
-	private static void DeleteTileFoliage(string terrainPath, TerrainTileCoordinate coordinate)
-	{
-		var foliagePath = Path.Combine(
-			TerrainAssetSerializer.GetTilesDirectory(terrainPath),
-			coordinate.FileStem + TileFoliageFileExtension);
-		if (File.Exists(foliagePath))
-		{
-			File.Delete(foliagePath);
 		}
 	}
 }

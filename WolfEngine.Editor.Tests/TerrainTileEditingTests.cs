@@ -268,8 +268,6 @@ public sealed class TerrainTileEditingTests
 		var path = Path.Combine(_directory, "Grid.terrain");
 		var terrainAsset = CreateTiledTerrain("Grid", [new(0, 0), new(0, 1)], NoiseHeight);
 		TerrainAssetSerializer.Write(path, terrainAsset);
-		var removedFoliagePath = Path.Combine(TerrainAssetSerializer.GetTilesDirectory(path), "x0_y1.foliage");
-		File.WriteAllText(removedFoliagePath, "{}");
 		using var registry = new TestAssetRegistry();
 		registry.Register(assetId, terrainAsset);
 		var scene = CreateScene(assetId);
@@ -289,7 +287,6 @@ public sealed class TerrainTileEditingTests
 		}
 
 		Assert.That(File.Exists(TerrainAssetSerializer.GetTilePath(path, new(0, 1))), Is.False);
-		Assert.That(File.Exists(removedFoliagePath), Is.False, "Removing a tile deletes its foliage.");
 		AssertSharedEdgesIdentical(loaded);
 
 		// Undoing the removal brings the tile back on the next save.

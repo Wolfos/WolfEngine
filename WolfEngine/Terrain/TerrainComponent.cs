@@ -14,7 +14,12 @@ public struct TerrainComponent : IEntityComponent
 	/// wins; see <see cref="ResolveLayerSet"/>.
 	/// </summary>
 	public AssetRef<TerrainLayerSet> LayerSetAsset;
-	/// <summary>The terrain's placed foliage, in this entity's local space. See docs/foliage.md.</summary>
+	/// <summary>
+	/// The foliage asset terrains referenced before foliage moved into the terrain asset's tiles. Only read to migrate it
+	/// into <see cref="WolfEngine.TerrainAsset.Foliage"/> (see <see cref="TerrainFoliageMigration"/>); the editor clears
+	/// it when it saves the scene. See docs/foliage.md.
+	/// </summary>
+	[HideFromEditor]
 	public AssetRef<TerrainFoliage> Foliage;
 	[JsonIgnore]
 	public Material? Material;

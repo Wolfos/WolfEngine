@@ -2,90 +2,144 @@ using WolfEngine.AssetPipeline;
 
 namespace WolfEngine.Editor.Projects;
 
-internal sealed record CreatedTerrainFoliageAsset(Guid Id, string RelativePath, AssetSourceMetaFile Metadata);
-
+/// <summary>
+/// Keeps track of edited terrain foliage until the scene is saved, then writes the <c>.foliage</c> files of the tiles
+/// that changed, and the terrain header when the foliage type list changed. Also saves foliage migrated from the
+/// <see cref="TerrainFoliage"/> data assets terrains referenced before foliage moved onto tiles. See docs/foliage.md.
+/// </summary>
 public sealed class TerrainFoliageAssetService
 {
 	private readonly IEditorProjectService _projectService;
-	private readonly IDataAssetCreator _creator;
-	private readonly IAssetMetadataStore _metadata;
-	private readonly IEditorAssetSnapshotService _assetSnapshots;
-	private readonly Dictionary<(string ProjectRoot, Guid AssetId), TerrainFoliage> _dirtyAssets = new();
+	private readonly Dictionary<(string ProjectRoot, Guid AssetId), DirtyFoliage> _dirty = new();
 
-	public TerrainFoliageAssetService(
-		IEditorProjectService projectService,
-		IDataAssetCreator creator,
-		IAssetMetadataStore metadata,
-		IEditorAssetSnapshotService assetSnapshots)
+	public TerrainFoliageAssetService(IEditorProjectService projectService)
 	{
-		_projectService = projectService;
-		_creator = creator;
-		_metadata = metadata;
-		_assetSnapshots = assetSnapshots;
+		_projectService = projectService ?? throw new ArgumentNullException(nameof(projectService));
 	}
 
-	internal bool CanEdit(Guid assetId) =>
-		_projectService.TryGetAsset(assetId, out _) && _projectService.IsAssetReadOnly(assetId) == false;
-
-	internal CreatedTerrainFoliageAsset Create(Guid terrainAssetId)
+	private sealed class DirtyFoliage
 	{
-		if (_projectService.TryGetAsset(terrainAssetId, out var terrainAsset) == false ||
-		    _projectService.IsAssetReadOnly(terrainAssetId))
+		public readonly HashSet<TerrainTileCoordinate> Tiles = new();
+		public bool Header;
+	}
+
+	/// <summary>Whether a terrain asset's files can be written: it exists in a writable mount.</summary>
+	internal bool CanEdit(Guid terrainAssetId) =>
+		_projectService.TryGetAsset(terrainAssetId, out var asset) &&
+		asset.Type == AssetType.Terrain &&
+		_projectService.IsAssetReadOnly(terrainAssetId) == false;
+
+	/// <summary>Records tiles whose foliage changed, and whether the type list did, to be written on the next save.</summary>
+	internal void MarkDirty(Guid terrainAssetId, IEnumerable<TerrainTileCoordinate> tiles, bool header)
+	{
+		ArgumentNullException.ThrowIfNull(tiles);
+
+		if (terrainAssetId == Guid.Empty)
 		{
-			throw new InvalidOperationException("The terrain asset needs a writable project folder for its foliage asset.");
+			return;
 		}
 
-		var folder = Path.GetDirectoryName(terrainAsset.RelativeSourcePath) ?? "Assets";
-		var name = Path.GetFileNameWithoutExtension(terrainAsset.RelativeSourcePath);
-		var result = _creator.CreateDataAsset(typeof(TerrainFoliage), folder, $"{name} Foliage");
-		if (result.Success == false || result.AssetId is not { } id || _projectService.TryGetAsset(id, out var asset) == false)
+		var key = GetKey(terrainAssetId);
+		if (_dirty.TryGetValue(key, out var dirty) == false)
 		{
-			throw new InvalidOperationException(result.ErrorMessage ?? "The created foliage asset was not found.");
+			dirty = new DirtyFoliage();
+			_dirty.Add(key, dirty);
 		}
 
-		var path = _projectService.GetAbsoluteAssetPath(id, asset.RelativeSourcePath);
-		var metadata = _metadata.Load(AssetFileExtensions.GetMetaPath(path));
-		return new CreatedTerrainFoliageAsset(id, asset.RelativeSourcePath, metadata);
+		dirty.Tiles.UnionWith(tiles);
+		dirty.Header |= header;
 	}
 
-	internal void Delete(CreatedTerrainFoliageAsset created)
+	/// <summary>Records every tile of a terrain's foliage and its header, as a migration needs.</summary>
+	internal void MarkAllDirty(Guid terrainAssetId, TerrainAsset terrain)
 	{
-		if (_projectService.TryGetAsset(created.Id, out var asset))
+		ArgumentNullException.ThrowIfNull(terrain);
+
+		MarkDirty(terrainAssetId, terrain.Foliage.Tiles.Select(tile => tile.Coordinate), header: true);
+	}
+
+	/// <summary>Whether a terrain has foliage edits that are not saved yet.</summary>
+	internal bool IsDirty(Guid terrainAssetId) => _dirty.ContainsKey(GetKey(terrainAssetId));
+
+	/// <summary>
+	/// Migrates the foliage of every terrain in the scene that still references a <see cref="TerrainFoliage"/> data
+	/// asset, records it to be saved and clears the reference. Called before the scene is saved, so the migration
+	/// reaches disk with the scene that no longer references the old asset. The old asset itself is left on disk.
+	/// </summary>
+	/// <returns>How many terrain components were migrated.</returns>
+	internal int MigrateLegacyFoliage(EditorScene scene)
+	{
+		ArgumentNullException.ThrowIfNull(scene);
+
+		var migrated = 0;
+		foreach (var entry in scene.World.View<TerrainComponent>())
 		{
-			_projectService.DeleteAssetSource(asset.RelativeSourcePath);
-		}
-
-		_dirtyAssets.Remove(GetKey(created.Id));
-	}
-
-	internal void Restore(CreatedTerrainFoliageAsset created)
-	{
-		var result = _creator.RestoreDataAsset(typeof(TerrainFoliage), created.RelativePath, created.Metadata);
-		if (result.Success == false || result.AssetId != created.Id)
-		{
-			throw new InvalidOperationException(result.ErrorMessage ?? "The foliage asset could not be restored.");
-		}
-	}
-
-	internal TerrainFoliage? GetPending(Guid assetId) => _dirtyAssets.GetValueOrDefault(GetKey(assetId));
-
-	internal void MarkDirty(Guid assetId, TerrainFoliage foliage)
-	{
-		_dirtyAssets[GetKey(assetId)] = foliage;
-	}
-
-	internal void SaveDirtyAssets()
-	{
-		var projectRoot = _projectService.ProjectRootPath;
-		foreach (var pair in _dirtyAssets.Where(pair => pair.Key.ProjectRoot == projectRoot).ToArray())
-		{
-			if (_projectService.TryGetAsset(pair.Key.AssetId, out var asset))
+			ref var terrain = ref entry.First;
+			if (terrain.Foliage.IsValid == false ||
+			    terrain.TerrainAsset.Asset is not { } terrainAsset ||
+			    CanEdit(terrain.TerrainAsset.NodeId) == false)
 			{
-				_assetSnapshots.SaveDataAsset(asset, typeof(TerrainFoliage), pair.Value);
+				continue;
 			}
 
-			_dirtyAssets.Remove(pair.Key);
+			if (TerrainFoliageMigration.TryMigrate(terrain) ||
+			    terrainAsset.Foliage.HasUnsavedMigration)
+			{
+				MarkAllDirty(terrain.TerrainAsset.NodeId, terrainAsset);
+			}
+
+			terrain.Foliage = default;
+			migrated++;
 		}
+
+		return migrated;
+	}
+
+	/// <summary>Writes every recorded tile's foliage file, and the header where the type list changed.</summary>
+	internal void SaveDirtyAssets()
+	{
+		var projectRoot = _projectService.ProjectRootPath ?? string.Empty;
+		foreach (var (key, dirty) in _dirty.Where(pair => pair.Key.ProjectRoot == projectRoot).ToArray())
+		{
+			Save(key.AssetId, dirty);
+			_dirty.Remove(key);
+		}
+	}
+
+	private void Save(Guid terrainAssetId, DirtyFoliage dirty)
+	{
+		if (_projectService.TryGetAsset(terrainAssetId, out var asset) == false ||
+		    asset.Type != AssetType.Terrain ||
+		    AssetDatabase.GetInstance<TerrainAsset>(terrainAssetId) is not { } terrain)
+		{
+			return;
+		}
+
+		if (_projectService.IsAssetReadOnly(terrainAssetId))
+		{
+			throw new InvalidOperationException($"Terrain asset '{terrainAssetId}' belongs to a read-only mount.");
+		}
+
+		var path = _projectService.GetAbsoluteAssetPath(asset.Id, asset.RelativeAssetPath);
+		if (TerrainAssetSerializer.IsLegacyFormat(path))
+		{
+			// The one-heightmap file becomes a header and tile files, foliage included.
+			TerrainAssetSerializer.Write(path, terrain);
+			terrain.Foliage.HasUnsavedMigration = false;
+			return;
+		}
+
+		foreach (var coordinate in dirty.Tiles)
+		{
+			TerrainFoliageSerializer.WriteTile(path, terrain.Foliage, coordinate);
+		}
+
+		if (dirty.Header)
+		{
+			TerrainAssetSerializer.WriteHeader(path, terrain);
+		}
+
+		terrain.Foliage.HasUnsavedMigration = false;
 	}
 
 	private (string ProjectRoot, Guid AssetId) GetKey(Guid assetId) => (_projectService.ProjectRootPath ?? string.Empty, assetId);

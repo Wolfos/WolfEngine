@@ -24,6 +24,7 @@ public sealed class EditorSceneWorkspace : IEditorSceneWorkspace
 	private readonly IEditorSceneFactory _sceneFactory;
 	private readonly ITerrainAssetPersistenceService _terrainAssetPersistenceService;
 	private readonly IWorldManager _worldManager;
+	private readonly TerrainFoliageAssetService? _terrainFoliageAssets;
 	private EditorScene _currentScene = new();
 
 	public EditorSceneWorkspace(IEditorSceneFactory sceneFactory, IWorldManager worldManager)
@@ -31,14 +32,19 @@ public sealed class EditorSceneWorkspace : IEditorSceneWorkspace
 	{
 	}
 
+	/// <param name="terrainFoliageAssets">
+	/// Migrates terrains' foliage out of old foliage assets when the scene is saved; null skips that.
+	/// </param>
 	public EditorSceneWorkspace(
 		IEditorSceneFactory sceneFactory,
 		ITerrainAssetPersistenceService terrainAssetPersistenceService,
-		IWorldManager worldManager)
+		IWorldManager worldManager,
+		TerrainFoliageAssetService? terrainFoliageAssets = null)
 	{
 		_sceneFactory = sceneFactory ?? throw new ArgumentNullException(nameof(sceneFactory));
 		_terrainAssetPersistenceService = terrainAssetPersistenceService ?? throw new ArgumentNullException(nameof(terrainAssetPersistenceService));
 		_worldManager = worldManager ?? throw new ArgumentNullException(nameof(worldManager));
+		_terrainFoliageAssets = terrainFoliageAssets;
 	}
 
 	public EditorScene CurrentScene => _currentScene;
@@ -67,6 +73,7 @@ public sealed class EditorSceneWorkspace : IEditorSceneWorkspace
 
 	public void SaveCurrentScene()
 	{
+		_terrainFoliageAssets?.MigrateLegacyFoliage(_currentScene);
 		_terrainAssetPersistenceService.SaveDirtyTerrainAssets();
 		_sceneFactory.Save(_currentScene);
 	}

@@ -25,9 +25,8 @@ Entities stop scaling there, for three reasons:
 
 ## Non-goals for the first version
 
-- **Runtime changes by gameplay**, such as chopping a tree. Instances keep stable ids, (cell, index), so a per-cell removal mask and promotion to an entity can be added later without a format change.
-- **Streaming.** Data is laid out per cell so it can be paged later, but a terrain's foliage loads with the terrain.
-- **More than one terrain.** Foliage belongs to the single terrain of a scene.
+- **Runtime changes by gameplay**, such as chopping a tree. Instances keep stable ids, (tile, cell, index), so a per-cell removal mask and promotion to an entity can be added later without a format change.
+- **Streaming.** Data is laid out per tile and cell so it can be paged later, but a terrain's foliage loads with the terrain.
 - **Detail foliage on meshes.** Ground cover grows on terrain only. Moss on rocks and plants on mesh cliffs are placed foliage.
 - **Interaction**, such as grass bending around the player.
 - **Generated impostors.** The last level of a type is its authored billboard, as in mesh LOD.
@@ -57,16 +56,18 @@ Where and how densely it grows (scale range, normal alignment, slope and height 
 
 A type's prefab is flattened into a type record when loaded: its renderers, each with mesh, material and `LodGroupMember` range, and the group's thresholds and bounds. Renderers in the prefab must sit in its local space; anything else on the prefab (scripts, lights, colliders) is ignored for drawing.
 
-### Terrain foliage asset
+### Terrain foliage
 
-A terrain's foliage lives in its own binary asset, `TerrainFoliage`, referenced from `TerrainComponent` by a new `AssetRef<TerrainFoliage> Foliage` field. Keeping it out of `TerrainAsset` means a brush stroke does not rewrite the heightmap file, and the two can be versioned separately.
+A terrain's placed foliage lives in its terrain asset, `TerrainAsset.Foliage` (`TerrainFoliageData`), split by terrain tile (see `terrain.md`). Each tile's foliage is its own file next to the tile's heights, so a brush stroke does not rewrite a heightmap file, a sculptor and a foliage painter can work on the same tile at once, and two painters on different tiles never touch the same file. Any number of terrains in a scene can have foliage.
 
 It holds:
 
-- the foliage types it uses, as asset references, so instances store a small type index;
-- a cell grid aligned to the terrain's chunk grid (`ChunkSizeMeters`, 64 m by default);
-- per cell, its placed instances sorted by type, with a range and bounds per type;
-- per cell, the detail override paint, stored sparsely: only cells and types that were painted.
+- the foliage types its instances use, as asset references in one list the tiles share, so instances store a small type index;
+- per tile, a grid of cells starting at the tile's corner, so no cell straddles a tile edge (`CellSizeMeters`, 64 m by default);
+- per cell, its placed instances;
+- per cell, the detail override paint, stored sparsely: only cells and types that were painted (not built; the file reserves its place).
+
+See [Tiles](#tiles) for ownership, ids, files and the API.
 
 ### Placed instance
 
@@ -77,7 +78,7 @@ A placed instance is 16 bytes:
 | Position | Three 16-bit unorm values across the cell's bounds, about 1 mm over 64 m |
 | Rotation | A 32-bit packed quaternion (smallest three) |
 | Height scale | A 16-bit float, along the type's Y axis |
-| Type | A 16-bit index into the asset's type list |
+| Type | A 16-bit index into the terrain's type list |
 | Width scale | A 16-bit float, along the type's X and Z axes; zero means the same as the height scale |
 
 100,000 trees are 1.6 MB. Foliage does not move, so there is no previous transform; motion vectors come from the camera, plus wind.
@@ -96,6 +97,59 @@ A `FoliageBiome` is a data asset holding a list of detail entries. Each entry ha
 `TerrainLayerDefinition` gains `AssetRef<FoliageBiome> Biome`. A layer without a biome grows no detail. Several layers can share one biome, and because density is blended by layer weight, two such layers give continuous coverage across their boundary: only the albedo changes there.
 
 The entry list is typed, so a placed entry kind ("a beech every 12 m on this layer, never on slopes over 30°") can be added later for procedural placed foliage without changing the format.
+
+## Tiles
+
+Foliage follows the terrain's tiles. The model is `TerrainFoliageData` on `TerrainAsset.Foliage`; everything below is in `WolfEngine/Foliage/TerrainFoliageData.cs`, `TerrainFoliageMigration.cs` and `AssetPipeline/TerrainFoliageSerializer.cs`.
+
+### Ownership and ids
+
+- Instance positions and rotations stay in the terrain entity's local space, as heights are; they are not relative to their tile.
+- An instance belongs to the tile that contains its root position (`ResolveTile`). On the edge between two tiles that is the tile with the larger coordinate, as `TerrainTileLayout.GetTileAt` has it; on the grid's outer edge, where that tile does not exist, the tile inside the grid. An instance past every tile, such as one placed past a terrain's edge before tiles existed, belongs to the nearest tile.
+- Each tile's cell grid starts at its corner with the smallest coordinates: cell (cx, cz) of tile t covers `GetTileMinCorner(t) + (cx, cz) * CellSizeMeters`. A tile whose size is not a multiple of the cell size has narrower last cells. An instance stored past its tile's edge has a cell index outside the tile's grid.
+- An instance's id is `FoliageInstanceId(tile, cellX, cellZ, index)`, its index in the cell. Saving, loading and cooking keep every id; editing a cell can renumber that cell's instances only.
+- Cells (`TerrainFoliageCell`) are immutable once made; an edit replaces a cell. Holding a cell is therefore a snapshot of it, which is what undo keeps.
+
+### Files
+
+```
+Forest.terrain                   "Foliage": { "CellSizeMeters": 64, "Types": [ type asset ids ] }
+Forest.tiles/x3_y-2.foliage      tile (3, -2)'s placed instances
+```
+
+- The header's `Foliage` object holds what the tiles share: the cell size and the type list. A terrain without foliage leaves it out.
+- A `.foliage` file is `WETF`, version 1: the tile coordinate, the cell size its cells were made with (checked against the header), the cell count, then per cell its X and Z, its quantisation bounds (two `Vector3`s), its instance count and its 16-byte packed instances, in id order. Then the detail override paint section: a count of painted cells, always zero until the brush exists. A tile without foliage has no file.
+- `TerrainAssetSerializer.Write` writes every tile's foliage and deletes foliage files of tiles without any; `Read` loads them after the tiles. Foliage files of tiles the header does not list are ignored. The import hashes them with the tile files, and the terrain depends on its foliage types, so a game build includes them.
+- The cooked terrain (`TerrainCookedSerializer`, version 2) carries the cell size, the type list and every tile's cells after the shared settings.
+
+### Removing a type, a tile
+
+- `RemoveType(index)` removes a type and its instances and renumbers the types after it, which rewrites every tile that has foliage of a later type. It is rare.
+- Deleting a terrain tile deletes its foliage: the editor's tile tool (`TerrainTileAuthoringService.RemoveTile`) calls `FoliageAuthoringService.RemoveTileFoliage` and commits the returned edit with the tile's removal, and saving deletes the tile's `.foliage` file. Foliage of a tile the terrain no longer has is not drawn, and the next whole-terrain write drops its file.
+
+### Migration
+
+Scenes saved before tiles have a `TerrainComponent.Foliage` reference to a `TerrainFoliage` data asset, whose cells are on a grid centred on the terrain. `TerrainFoliageMigration.TryMigrate` moves it into the terrain asset the first time the terrain is drawn or edited, in memory, and only while the terrain asset has no foliage, so it runs once per terrain asset and a stale reference is ignored. The type list is kept as it was, so type indices do not change. A legacy cell whose instances all land in one tile cell, and share it with no other legacy cell, moves with its packed bytes unchanged, so its instances are bit-identical; that is every cell when the tile's half-size is a multiple of the cell size, as for the default 512 m terrain and 64 m cells. Other instances are packed again across their new cell, which moves them by under a millimetre. Legacy assets have no detail paint, so there is none to move.
+
+The editor saves a migration when the scene is saved: `TerrainFoliageAssetService.MigrateLegacyFoliage` writes the header and every tile's foliage file and clears the component's reference. The old data asset is left on disk for the user to delete. Until then a cooked game migrates at load the same way.
+
+### API
+
+For importers (the Unity import) and tools. Edit the in-memory `TerrainAsset` before creating it with `ITerrainAssetCreator.CreateTerrainAsset(folder, terrainAsset)`, which writes the header and every tile's foliage file; or edit a loaded terrain and save through the editor's persistence. Every method that places instances takes the `TerrainTileLayout`, from `TerrainAsset.GetLayout(tileSize)` or `TerrainComponent.TryResolveTileLayout`, since a migrated terrain may leave its tile size to the component.
+
+| Need | API on `TerrainAsset.Foliage` |
+| --- | --- |
+| Types | `Types`, `AddType(AssetRef<FoliageType>)` (returns the index, or the existing one), `IndexOfType(Guid)`, `SetTypes(list)`, `RemoveType(index)` |
+| Cell size | `CellSizeMeters`, settable while the terrain has no instances |
+| Place instances by position | `AddInstances(layout, instances)`, `SetInstances(layout, instances)`; both return the tiles they changed |
+| Where an instance goes | `ResolveTile(layout, localXZ)`, `ResolveCell(layout, localXZ)`, `GetCellCoordinates(layout, tile, localXZ)` |
+| Read | `Tiles` (row by row), `TryGetTile`, `TerrainTileFoliage.Cells`, `GetCell(key)`, `GetInstance(FoliageInstanceId)`, `GetCellsInRegion(layout, min, max)` across tiles, `InstanceCount` |
+| Edit cells | `ReplaceCell(key, instances)`, `RestoreCell(key, cell)`, then `MarkChanged()` |
+| Tiles | `CaptureTile(tile)`, `ApplyTile(snapshot)`, `RemoveTile(tile)` (returns the snapshot) |
+| Files | `TerrainFoliageSerializer.GetFoliagePath`, `WriteTile`, `WriteAll`, `ReadAll`, `Write`, `Read` |
+| Migrate | `TerrainFoliageMigration.TryMigrate(component)`, `Migrate(terrainAsset, legacyAsset, layout)` |
+
+Editor (`FoliageAuthoringService`): brush strokes (`BeginStroke`, `AppendStamp`, `EndStroke`), `SnapToTerrain`, `FollowHeightmapEdit(scene, entity, edits)` (one call per sculpt stroke with every tile it changed, as `TerrainHeightmapTileEdit`s; each instance is visited once and reads its height change from an edited tile containing it, so an instance on a shared edge moves once) and `RemoveTileFoliage(terrainAssetId, tile)`, which returns an undo entry for the caller to commit. `TerrainTileAuthoringService.RemoveTile` commits it with the tile's removal, so one undo brings both back. `TerrainFoliageAssetService` keeps the edited tiles until the scene is saved and writes only their `.foliage` files, plus the header when the type list changed.
 
 ## Detail density
 
@@ -243,7 +297,7 @@ Terrain trees and detail are imported by the Unity scene import; see `unity-impo
 1. **Placed foliage.** `FoliageType`, `TerrainFoliage` and its reference from `TerrainComponent`, the compact instance, upload per cell, the type table with LOD groups, the cull into GpuDraw batches, the decode path in the geometry shaders, shadow distances, and ray tracing at level 0 within a distance. No editor tools: data comes from a script or an automation tool. Validated against the entity `ForestStress`.
 
    As built:
-   - **Assets.** `FoliageType` and `TerrainFoliage` are data assets, and `TerrainComponent.Foliage` references the latter. `TerrainFoliage` stores each cell's packed instances as a byte array, which is base64 in its JSON, not a binary asset of its own. That keeps the existing data asset pipeline, editor and cooking. A binary format can replace it when painting or streaming needs one; it changes the file, not the runtime.
+   - **Assets.** `FoliageType` and `TerrainFoliage` are data assets, and `TerrainComponent.Foliage` references the latter. `TerrainFoliage` stores each cell's packed instances as a byte array, which is base64 in its JSON, not a binary asset of its own. That keeps the existing data asset pipeline, editor and cooking. A binary format can replace it when painting or streaming needs one; it changes the file, not the runtime. Superseded by per-tile foliage in the terrain asset (see [Tiles](#tiles)); `TerrainFoliage` is now only read to migrate it.
    - **Packing.** `FoliageInstancePacking` is the 16-byte form described above. Rotation components use 1022 steps rather than 1023, so zero is exact. With 1023 steps every yawed tree came back tilted by about 0.08 degrees, which moved leaves 20 m up by a pixel.
    - **Types.** `FoliageTypeRuntime` instantiates the type's prefab into a private world and reads its renderers, their transforms relative to the root, the root's `LodGroup` and each `LodGroupMember`. A prefab without a group uses its first renderer's mesh thresholds. At most eight renderers per type.
    - **Visible instances are expanded, not decoded.** The doc proposed decoding compact instances in every geometry shader. Instead, the foliage cull writes a full `GpuInstanceData` for each visible renderer into a region of the instance table past `InstanceCapacity`, and appends that index to the visible lists. No geometry or ray-tracing shader changed. Memory follows what is visible rather than what is placed: the region is sized from the scene's foliage up to 262,144 slots, about 58 MB at most, and is not created for scenes without foliage. Its counters (expanded, dropped) are reset every frame but not yet read back.

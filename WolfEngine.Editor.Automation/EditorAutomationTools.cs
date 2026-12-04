@@ -512,7 +512,7 @@ public sealed class EditorAutomationTools
 		CancellationToken cancellationToken = default) =>
 		_controller.ImportUnityWaterAsync(exportFolder, unityProjectPath, targetFolder, scenePath, cancellationToken);
 
-	[McpServerTool(Name = "paint_foliage"), Description("Apply one undoable placed-foliage stamp. Returns added, removed and total instances, plus the foliage asset GUID when assigned.")]
+	[McpServerTool(Name = "paint_foliage"), Description("Apply one undoable placed-foliage stamp. Foliage lives in the terrain asset, per tile, so a stamp across a tile edge writes both tiles. Returns added, removed and total instances, the terrain asset GUID and the tiles the stamp changed.")]
 	public Task<FoliagePaintResult> PaintFoliage(
 		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,
 		[Description("Terrain-local X coordinate in metres.")] float localX = 0.0f,
@@ -570,7 +570,7 @@ public sealed class EditorAutomationTools
 	public Task<SceneComponentCountsResult> GetSceneComponentCounts(CancellationToken cancellationToken) =>
 		_controller.GetSceneComponentCountsAsync(cancellationToken);
 
-	[McpServerTool(Name = "get_foliage_state"), Description("Return the placed foliage in the last frame's draw tables: terrain foliage sets, instances, the renderer instances they could expand into, batch reservations and reserved visible slots, the foliage expansion region's capacity, and the TLAS instance count.")]
+	[McpServerTool(Name = "get_foliage_state"), Description("Return the placed foliage in the last frame's draw tables: terrain foliage sets, instances, the renderer instances they could expand into, batch reservations and reserved visible slots, the foliage expansion region's capacity, and the TLAS instance count. Also lists each terrain tile's placed instances and cells in the authoring scene.")]
 	public Task<FoliageStateResult> GetFoliageState(CancellationToken cancellationToken) =>
 		_controller.GetFoliageStateAsync(cancellationToken);
 

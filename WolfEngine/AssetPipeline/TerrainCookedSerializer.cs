@@ -16,7 +16,8 @@ namespace WolfEngine.AssetPipeline;
 /// </remarks>
 public static class TerrainCookedSerializer
 {
-	public const int CurrentVersion = 1;
+	/// <summary>Version 2 added the placed foliage section.</summary>
+	public const int CurrentVersion = 2;
 
 	/// <summary>Height levels stop once a tile is this many samples across, or no longer halves exactly.</summary>
 	public const int MinimumHeightLevelSamples = 17;
@@ -47,6 +48,7 @@ public static class TerrainCookedSerializer
 			writer.Write(terrain.HeightmapHeight);
 			writer.Write(terrain.LayerMapWidth);
 			writer.Write(terrain.LayerMapHeight);
+			WriteFoliage(writer, terrain.Foliage);
 			writer.Write(terrain.TileCount);
 			var tableSize = terrain.TileCount * (sizeof(int) * 2 + sizeof(long) + sizeof(int));
 			var offset = stream.Position + tableSize;
@@ -108,6 +110,7 @@ public static class TerrainCookedSerializer
 			terrain.LayerSet = new AssetRef<TerrainLayerSet> { NodeId = layerSetId };
 		}
 
+		var foliageTiles = ReadFoliage(reader, terrain.Foliage);
 		var tileCount = reader.ReadInt32();
 		var table = new (TerrainTileCoordinate Coordinate, long Offset, int Length)[tileCount];
 		for (var i = 0; i < tileCount; i++)
@@ -121,7 +124,53 @@ public static class TerrainCookedSerializer
 			terrain.AddLoadedTile(ReadTile(reader, name, table[i].Coordinate));
 		}
 
+		for (var i = 0; i < foliageTiles.Count; i++)
+		{
+			terrain.Foliage.AddLoadedTile(foliageTiles[i]);
+		}
+
 		return terrain;
+	}
+
+	/// <summary>
+	/// The placed foliage: the cell size, the type list, then each tile's cells. It is small next to the maps, so it is
+	/// read whole with the header rather than per tile.
+	/// </summary>
+	private static void WriteFoliage(BinaryWriter writer, TerrainFoliageData foliage)
+	{
+		writer.Write(foliage.CellSizeMeters);
+		writer.Write(foliage.Types.Count);
+		for (var i = 0; i < foliage.Types.Count; i++)
+		{
+			writer.Write(foliage.Types[i].NodeId.ToByteArray());
+		}
+
+		writer.Write(foliage.Tiles.Count);
+		for (var i = 0; i < foliage.Tiles.Count; i++)
+		{
+			TerrainFoliageSerializer.WriteCookedTile(writer, foliage.Tiles[i]);
+		}
+	}
+
+	private static IReadOnlyList<TerrainTileFoliage> ReadFoliage(BinaryReader reader, TerrainFoliageData foliage)
+	{
+		var cellSize = reader.ReadSingle();
+		var typeCount = reader.ReadInt32();
+		var types = new AssetRef<FoliageType>[typeCount];
+		for (var i = 0; i < typeCount; i++)
+		{
+			types[i] = new AssetRef<FoliageType> { NodeId = new Guid(reader.ReadBytes(16)) };
+		}
+
+		foliage.LoadHeader(cellSize, types);
+		var tileCount = reader.ReadInt32();
+		var tiles = new TerrainTileFoliage[tileCount];
+		for (var i = 0; i < tileCount; i++)
+		{
+			tiles[i] = TerrainFoliageSerializer.ReadCookedTile(reader);
+		}
+
+		return tiles;
 	}
 
 	/// <summary>

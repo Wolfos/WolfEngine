@@ -1413,7 +1413,7 @@ public sealed partial class EditorRemoteAutomationController
 			var scene = _sceneWorkspace.CurrentScene;
 			var (entity, persistentId) = ResolveTerrainEntity(scene, terrainEntityId);
 			var moved = _foliageAuthoringService.SnapToTerrain(scene, entity);
-			var total = scene.World.GetComponent<TerrainComponent>(entity).Foliage.Asset?.InstanceCount ?? 0;
+			var total = scene.World.GetComponent<TerrainComponent>(entity).TerrainAsset.Asset?.Foliage.InstanceCount ?? 0;
 
 			return new FoliageSnapResult(persistentId, moved, total);
 		}, cancellationToken);
@@ -1453,13 +1453,13 @@ public sealed partial class EditorRemoteAutomationController
 				var result = _foliageAuthoringService.AppendStamp(
 					new Vector2(localX, localZ),
 					new TerrainBrushModifierState(erase));
-				var assetId = _foliageAuthoringService.AssetId.GetValueOrDefault();
 				return new FoliagePaintResult(
 					persistentId,
-					assetId == Guid.Empty ? null : assetId,
+					_foliageAuthoringService.TerrainAssetId.GetValueOrDefault(),
 					result.Added,
 					result.Removed,
-					_foliageAuthoringService.InstanceCount);
+					_foliageAuthoringService.InstanceCount,
+					(result.Tiles ?? []).Select(tile => tile.FileStem).ToArray());
 			}
 			finally
 			{
@@ -1557,8 +1557,31 @@ public sealed partial class EditorRemoteAutomationController
 				stats.DetailCandidateCount,
 				stats.DetailDistanceScale,
 				_renderGraph.GetRayTracingSceneState().TopLevelInstanceCount,
-				_renderFrameCoordinator.CompletedSequence);
+				_renderFrameCoordinator.CompletedSequence)
+			{
+				PlacedTiles = GetPlacedFoliageTiles(_sceneWorkspace.CurrentScene)
+			};
 		}, cancellationToken);
+
+	private static FoliageTileState[] GetPlacedFoliageTiles(EditorScene scene)
+	{
+		var tiles = new List<FoliageTileState>();
+		foreach (var entry in scene.World.View<TerrainComponent>())
+		{
+			if (entry.First.TerrainAsset.Asset is not { } terrainAsset ||
+			    scene.EntityIds.TryGetValue(entry.Entity, out var entityId) == false)
+			{
+				continue;
+			}
+
+			foreach (var tile in terrainAsset.Foliage.Tiles)
+			{
+				tiles.Add(new FoliageTileState(entityId, tile.Coordinate.FileStem, tile.InstanceCount, tile.Cells.Count));
+			}
+		}
+
+		return tiles.ToArray();
+	}
 
 	public Task<GpuFrameProfileResult> ProfileGpuFramesAsync(int frameCount, CancellationToken cancellationToken) =>
 		EnqueueAsync(async () =>

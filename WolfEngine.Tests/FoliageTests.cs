@@ -172,7 +172,7 @@ public sealed class FoliageTests
 		instances.Add(Placed(100.0f, 5.0f, typeIndex: 0));
 		foliage.SetInstances(instances);
 
-		var runtime = new TerrainFoliageRuntime(foliage, [null]);
+		var runtime = new TerrainFoliageRuntime(foliage.Cells, [null]);
 
 		var original = new HashSet<(uint, uint, uint, uint)>();
 		foreach (var cell in foliage.Cells)
@@ -346,7 +346,7 @@ public sealed class FoliageTests
 	public void Database_FoliageSets_LastOneSync()
 	{
 		var database = new GpuDrawDatabase();
-		var runtime = new TerrainFoliageRuntime(CreateFoliage(typeCount: 1), [null]);
+		var runtime = new TerrainFoliageRuntime(CreateFoliage(typeCount: 1).Cells, [null]);
 
 		database.BeginSync();
 		database.TouchFoliage(new Entity(4, 1), runtime, Matrix4x4.Identity);

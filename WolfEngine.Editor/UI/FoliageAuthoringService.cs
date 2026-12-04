@@ -6,6 +6,12 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.UI;
 
+/// <summary>
+/// Edits a terrain's placed foliage, which lives in its terrain asset per tile (<see cref="TerrainAsset.Foliage"/>):
+/// brush strokes, following sculpted ground, snapping to the surface and removing a tile's foliage. Every edit records
+/// the cells it changed, on whichever tiles they are, as one undo step, and marks those tiles' <c>.foliage</c> files to
+/// be saved. See docs/foliage.md.
+/// </summary>
 public sealed class FoliageAuthoringService
 {
 	private readonly TerrainFoliageAssetService _assets;
@@ -27,7 +33,10 @@ public sealed class FoliageAuthoringService
 	}
 
 	internal bool IsStrokeOn(EditorScene scene, Entity entity) => _stroke?.Scene == scene && _stroke.Entity == entity;
-	internal Guid? AssetId => _stroke?.AssetId;
+
+	/// <summary>The terrain asset the current stroke paints, whose foliage it changes.</summary>
+	internal Guid? TerrainAssetId => _stroke?.TerrainAssetId;
+
 	internal int InstanceCount => _stroke?.Foliage.InstanceCount ?? 0;
 
 	internal bool BeginStroke(
@@ -40,29 +49,21 @@ public sealed class FoliageAuthoringService
 		EndStroke();
 		settings.Validate();
 
-		if (scene.World.IsAlive(entity) == false ||
-		    scene.World.HasComponent<TerrainComponent>(entity) == false ||
-		    scene.EntityIds.TryGetValue(entity, out var entityId) == false)
+		if (TryGetEditableFoliage(scene, entity, out var target) == false)
 		{
 			return false;
 		}
 
 		ref var terrain = ref scene.World.GetComponent<TerrainComponent>(entity);
-		var foliage = terrain.Foliage.Asset;
-		if (terrain.Foliage.IsValid && (foliage is null || _assets.CanEdit(terrain.Foliage.NodeId) == false))
-		{
-			return false;
-		}
-
 		var surface = TerrainRuntimeRegistry.GetOrCreateRuntime(scene.World, entity);
 		if (surface.EnsureSampling(terrain) == false) return false;
 
 		_stroke = new Stroke(
 			scene,
 			entity,
-			entityId,
-			terrain.Foliage.NodeId,
-			foliage ?? new TerrainFoliage(),
+			target.TerrainAssetId,
+			target.Terrain.Foliage,
+			target.Layout,
 			surface,
 			settings with { },
 			palette.ToArray(),
@@ -89,54 +90,43 @@ public sealed class FoliageAuthoringService
 		}
 
 		ref var terrain = ref world.GetComponent<TerrainComponent>(stroke.Entity);
-		if (terrain.Foliage.NodeId != stroke.AssetId ||
+		if (terrain.TerrainAsset.NodeId != stroke.TerrainAssetId ||
 		    stroke.Surface.TrySampleLocalSurface(localPosition.X, localPosition.Y, out _, out _) == false)
 		{
 			return default;
 		}
 
-		var brush = new FoliageBrush(stroke.Foliage, stroke.Settings, stroke.Palette, stroke.Random);
+		var brush = new FoliageBrush(stroke.Foliage, stroke.Layout, stroke.Settings, stroke.Palette, stroke.Random);
 		var result = modifiers.Invert ? brush.Erase(localPosition) : brush.Paint(localPosition, stroke.Surface);
 		if (brush.Cells.Count == 0) return result;
-
-		if (stroke.AssetId == Guid.Empty)
-		{
-			var created = _assets.Create(terrain.TerrainAsset.NodeId);
-			var reference = new AssetRef<TerrainFoliage> { NodeId = created.Id };
-			try
-			{
-				stroke.Foliage = reference.Asset
-					?? throw new InvalidOperationException("The created foliage asset could not be loaded.");
-			}
-			catch
-			{
-				_assets.Delete(created);
-				throw;
-			}
-
-			stroke.CreatedAsset = created;
-			stroke.AssetId = created.Id;
-			terrain.Foliage = reference;
-		}
 
 		if (brush.AddedTypes.Count > 0)
 		{
 			stroke.BeforeTypes ??= stroke.Foliage.Types.ToArray();
-			stroke.Foliage.Types.AddRange(brush.AddedTypes);
+			foreach (var type in brush.AddedTypes)
+			{
+				stroke.Foliage.AddType(type);
+			}
 		}
 
 		foreach (var (key, instances) in brush.Cells)
 		{
 			if (stroke.BeforeCells.ContainsKey(key) == false)
 			{
-				stroke.BeforeCells.Add(key, stroke.Foliage.GetCell(key.X, key.Z));
+				stroke.BeforeCells.Add(key, stroke.Foliage.GetCell(key));
 			}
 
-			stroke.Foliage.ReplaceCell(key.X, key.Z, instances);
+			stroke.Foliage.ReplaceCell(key, instances);
 		}
 
 		stroke.Foliage.MarkChanged();
-		return result;
+		var tiles = brush.Cells.Keys
+			.Select(key => key.Tile)
+			.Distinct()
+			.Order(Comparer<TerrainTileCoordinate>.Create(TerrainTileCoordinate.CompareRowMajor))
+			.ToArray();
+
+		return result with { Tiles = tiles };
 	}
 
 	internal bool EndStroke()
@@ -145,90 +135,151 @@ public sealed class FoliageAuthoringService
 		_stroke = null;
 		if (stroke is null || stroke.BeforeCells.Count == 0) return false;
 
-		var afterCells = stroke.BeforeCells.Keys.ToDictionary(key => key, key => stroke.Foliage.GetCell(key.X, key.Z));
-		var before = new FoliageSnapshot(stroke.BeforeCells, stroke.BeforeTypes);
-		var after = new FoliageSnapshot(afterCells, stroke.BeforeTypes is null ? null : stroke.Foliage.Types.ToArray());
-		var edit = new FoliageStrokeUndoRedoEntry(_assets, stroke.AssetId, stroke.EntityId, stroke.CreatedAsset, before, after);
+		var edit = CreateEdit(
+			"Foliage Stroke",
+			stroke.Foliage,
+			stroke.TerrainAssetId,
+			stroke.BeforeCells,
+			stroke.BeforeTypes);
 		_history.BeginCapture(edit.Description);
 		_history.CommitCapture(edit);
-		_assets.MarkDirty(stroke.AssetId, stroke.Foliage);
+		_assets.MarkDirty(stroke.TerrainAssetId, edit.Tiles, header: stroke.BeforeTypes is not null);
 		_interactionState.MarkSceneDirty();
 
 		return true;
 	}
 
 	/// <summary>
-	/// Moves the placed foliage over a heightmap edit up or down by as much as the surface under each instance moved, so
-	/// it stays on the ground and keeps any height it was deliberately set at. Called by the terrain stroke, which commits
-	/// the returned edit together with its own so one undo reverts both.
+	/// Moves the placed foliage over a sculpt stroke's heightmap edits, on every tile it changed, up or down by as much as
+	/// the surface under each instance moved, so it stays on the ground and keeps any height it was deliberately set at.
+	/// Each instance is visited once, whichever tiles' edits cover it, so one on a shared edge moves once; its height
+	/// change is read from an edited tile that contains it, and both tiles of an edge store the same samples. Called by
+	/// the terrain stroke, which commits the returned edit together with its own so one undo reverts both.
 	/// </summary>
 	/// <returns>The foliage edit, or null when no instance moved.</returns>
-	internal IEditorUndoRedoEntry? FollowHeightmapEdit(
-		EditorScene scene,
-		Entity entity,
-		TerrainTileCoordinate tile,
-		Texture before,
-		Texture after,
-		in TerrainHeightmapDirtyRegion region)
+	internal IEditorUndoRedoEntry? FollowHeightmapEdit(EditorScene scene, Entity entity, IReadOnlyList<TerrainHeightmapTileEdit> edits)
 	{
-		ArgumentNullException.ThrowIfNull(before);
-		ArgumentNullException.ThrowIfNull(after);
+		ArgumentNullException.ThrowIfNull(edits);
 
-		if (region.IsEmpty ||
-		    TryGetEditableFoliage(scene, entity, out var foliage, out var assetId, out var entityId) == false ||
-		    TryGetHeightTop(before, out var beforeTop) == false ||
-		    TryGetHeightTop(after, out var afterTop) == false ||
-		    beforeTop.Width != afterTop.Width ||
-		    beforeTop.Height != afterTop.Height)
+		if (edits.Count == 0 ||
+		    TryGetEditableFoliage(scene, entity, out var target) == false ||
+		    target.Terrain.Foliage.Tiles.Count == 0)
 		{
 			return null;
 		}
 
-		ref var terrain = ref scene.World.GetComponent<TerrainComponent>(entity);
-		if (terrain.TryResolveTileLayout(out var layout) == false)
+		var layout = target.Layout;
+		var tileSize = layout.TileSizeMeters;
+		var regions = new Dictionary<TerrainTileCoordinate, EditedTileHeights>();
+		var unionMin = new Vector2(float.MaxValue);
+		var unionMax = new Vector2(float.MinValue);
+		foreach (var edit in edits)
 		{
-			return null;
-		}
-
-		var worldSize = layout.TileSizeMeters;
-		var tileCenter = layout.GetTileCenter(tile);
-		var heightScale = terrain.GetResolvedHeightScale();
-
-		// A heightmap pixel moves the surface up to one pixel past it, so widen the region by one.
-		var pixelSize = new Vector2(
-			worldSize.X / Math.Max(beforeTop.Width - 1, 1),
-			worldSize.Y / Math.Max(beforeTop.Height - 1, 1));
-		var regionMin = new Vector2(region.X - 1, region.Y - 1) * pixelSize - (worldSize * 0.5f) + tileCenter;
-		var regionMax = new Vector2(region.X + region.Width, region.Y + region.Height) * pixelSize - (worldSize * 0.5f) + tileCenter;
-
-		var beforeCells = MoveInstances(
-			foliage,
-			regionMin,
-			regionMax,
-			position =>
+			if (edit.Region.IsEmpty ||
+			    TryGetHeightTop(edit.Before, out var beforeTop) == false ||
+			    TryGetHeightTop(edit.After, out var afterTop) == false ||
+			    beforeTop.Width != afterTop.Width ||
+			    beforeTop.Height != afterTop.Height)
 			{
-				var beforeHeight = SampleNormalizedHeight(beforeTop, worldSize, position.X - tileCenter.X, position.Z - tileCenter.Y);
-				var afterHeight = SampleNormalizedHeight(afterTop, worldSize, position.X - tileCenter.X, position.Z - tileCenter.Y);
+				continue;
+			}
 
-				return position.Y + ((afterHeight - beforeHeight) * heightScale);
-			});
+			// A heightmap pixel moves the surface up to one pixel past it, so widen the region by one.
+			var region = edit.Region;
+			var pixelSize = new Vector2(
+				tileSize.X / Math.Max(beforeTop.Width - 1, 1),
+				tileSize.Y / Math.Max(beforeTop.Height - 1, 1));
+			var tileCorner = layout.GetTileMinCorner(edit.Tile);
+			var regionMin = tileCorner + (new Vector2(region.X - 1, region.Y - 1) * pixelSize);
+			var regionMax = tileCorner + (new Vector2(region.X + region.Width, region.Y + region.Height) * pixelSize);
+			regions[edit.Tile] = new EditedTileHeights(beforeTop, afterTop, regionMin, regionMax, layout.GetTileCenter(edit.Tile));
+			unionMin = Vector2.Min(unionMin, regionMin);
+			unionMax = Vector2.Max(unionMax, regionMax);
+		}
+
+		if (regions.Count == 0) return null;
+
+		var foliage = target.Terrain.Foliage;
+		var heightScale = target.HeightScale;
+		var beforeCells = new Dictionary<TerrainFoliageCellKey, TerrainFoliageCell?>();
+		var instances = new List<FoliageInstance>();
+		Span<TerrainTileCoordinate> candidates = stackalloc TerrainTileCoordinate[4];
+		foreach (var (key, cell) in foliage.GetCellsInRegion(layout, unionMin, unionMax).ToArray())
+		{
+			instances.Clear();
+			var changed = false;
+			for (var i = 0; i < cell.InstanceCount; i++)
+			{
+				var instance = cell.GetInstance(i);
+				var position = instance.Position;
+				var horizontal = new Vector2(position.X, position.Z);
+				if (TryFindEditedTile(regions, layout, key.Tile, horizontal, candidates, out var heights))
+				{
+					var offset = horizontal - heights.TileCenter;
+					var beforeHeight = SampleNormalizedHeight(heights.Before, tileSize, offset.X, offset.Y);
+					var afterHeight = SampleNormalizedHeight(heights.After, tileSize, offset.X, offset.Y);
+					var height = position.Y + ((afterHeight - beforeHeight) * heightScale);
+					if (float.IsFinite(height) &&
+					    height != position.Y)
+					{
+						instance = instance with { Position = position with { Y = height } };
+						changed = true;
+					}
+				}
+
+				instances.Add(instance);
+			}
+
+			if (changed == false) continue;
+
+			beforeCells.Add(key, cell);
+			foliage.ReplaceCell(key, instances);
+		}
+
 		if (beforeCells.Count == 0) return null;
 
-		_assets.MarkDirty(assetId, foliage);
+		foliage.MarkChanged();
+		var foliageEdit = CreateEdit("Foliage Stroke", foliage, target.TerrainAssetId, beforeCells, null);
+		_assets.MarkDirty(target.TerrainAssetId, foliageEdit.Tiles, header: false);
 
-		return CreateMoveEdit(foliage, assetId, entityId, beforeCells);
+		return foliageEdit;
 	}
 
 	/// <summary>
-	/// Puts every placed foliage instance of the terrain on its surface, for foliage placed before the terrain was shaped
-	/// or whose heightmap was replaced. Undoable.
+	/// The edited tile whose heights an instance stands on: a tile containing it whose edit region covers it, or, for an
+	/// instance stored past the grid's edge, the tile storing it when its region does.
+	/// </summary>
+	private static bool TryFindEditedTile(
+		Dictionary<TerrainTileCoordinate, EditedTileHeights> regions,
+		TerrainTileLayout layout,
+		TerrainTileCoordinate storingTile,
+		Vector2 position,
+		Span<TerrainTileCoordinate> candidates,
+		out EditedTileHeights heights)
+	{
+		var count = layout.GetTileCandidatesAt(position, candidates);
+		for (var i = 0; i < count; i++)
+		{
+			if (regions.TryGetValue(candidates[i], out heights) &&
+			    heights.Contains(position))
+			{
+				return true;
+			}
+		}
+
+		return regions.TryGetValue(storingTile, out heights) && heights.Contains(position);
+	}
+
+	/// <summary>
+	/// Puts every placed foliage instance of the terrain, on every tile, on its surface, for foliage placed before the
+	/// terrain was shaped or whose heightmap was replaced. Undoable.
 	/// </summary>
 	/// <returns>How many instances moved.</returns>
 	internal int SnapToTerrain(EditorScene scene, Entity entity)
 	{
 		EndStroke();
 
-		if (TryGetEditableFoliage(scene, entity, out var foliage, out var assetId, out var entityId) == false)
+		if (TryGetEditableFoliage(scene, entity, out var target) == false)
 		{
 			return 0;
 		}
@@ -237,85 +288,135 @@ public sealed class FoliageAuthoringService
 		var surface = TerrainRuntimeRegistry.GetOrCreateRuntime(scene.World, entity);
 		if (surface.EnsureSampling(terrain) == false) return 0;
 
+		var foliage = target.Terrain.Foliage;
 		var moved = 0;
-		var beforeCells = MoveInstances(
-			foliage,
-			new Vector2(float.MinValue),
-			new Vector2(float.MaxValue),
-			position =>
+		var beforeCells = new Dictionary<TerrainFoliageCellKey, TerrainFoliageCell?>();
+		foreach (var tile in foliage.Tiles.ToArray())
+		{
+			var tileCells = MoveInstances(
+				foliage,
+				target.Layout,
+				tile.Coordinate,
+				new Vector2(float.MinValue),
+				new Vector2(float.MaxValue),
+				position =>
+				{
+					if (surface.TrySampleLocalSurface(position.X, position.Z, out var surfacePoint, out _) == false)
+					{
+						return position.Y;
+					}
+
+					// Packed heights are quantised across their cell, so an instance already on the surface reads back a little off.
+					if (MathF.Abs(surfacePoint.Y - position.Y) <= SnapToleranceMeters)
+					{
+						return position.Y;
+					}
+
+					moved++;
+
+					return surfacePoint.Y;
+				});
+			foreach (var (key, cell) in tileCells)
 			{
-				if (surface.TrySampleLocalSurface(position.X, position.Z, out var surfacePoint, out _) == false)
-				{
-					return position.Y;
-				}
+				beforeCells.Add(key, cell);
+			}
+		}
 
-				// Packed heights are quantised across their cell, so an instance already on the surface reads back a little off.
-				if (MathF.Abs(surfacePoint.Y - position.Y) <= SnapToleranceMeters)
-				{
-					return position.Y;
-				}
-
-				moved++;
-
-				return surfacePoint.Y;
-			});
 		if (beforeCells.Count == 0) return 0;
 
-		var edit = CreateMoveEdit(foliage, assetId, entityId, beforeCells);
+		var edit = CreateEdit("Snap Foliage To Terrain", foliage, target.TerrainAssetId, beforeCells, null);
 		_history.BeginCapture(edit.Description);
 		_history.CommitCapture(edit);
-		_assets.MarkDirty(assetId, foliage);
+		_assets.MarkDirty(target.TerrainAssetId, edit.Tiles, header: false);
 		_interactionState.MarkSceneDirty();
 
 		return moved;
 	}
 
-	private bool TryGetEditableFoliage(
-		EditorScene scene,
-		Entity entity,
-		out TerrainFoliage foliage,
-		out Guid assetId,
-		out Guid entityId)
+	/// <summary>
+	/// Removes one tile's placed foliage, as deleting the tile does, and returns the edit for the caller to commit with
+	/// the tile's removal so one undo puts both back. Saving deletes the tile's <c>.foliage</c> file.
+	/// </summary>
+	/// <returns>The foliage edit, or null when the tile has no foliage or the terrain cannot be edited.</returns>
+	public IEditorUndoRedoEntry? RemoveTileFoliage(Guid terrainAssetId, TerrainTileCoordinate tile)
 	{
-		foliage = null!;
-		assetId = Guid.Empty;
-		entityId = Guid.Empty;
+		EndStroke();
+
+		if (_assets.CanEdit(terrainAssetId) == false ||
+		    AssetDatabase.GetInstance<TerrainAsset>(terrainAssetId) is not { } terrain ||
+		    terrain.Foliage.TryGetTile(tile, out var tileFoliage) == false)
+		{
+			return null;
+		}
+
+		var beforeCells = new Dictionary<TerrainFoliageCellKey, TerrainFoliageCell?>();
+		foreach (var cell in tileFoliage.Cells)
+		{
+			beforeCells.Add(new TerrainFoliageCellKey(tile, cell.X, cell.Z), cell);
+		}
+
+		terrain.Foliage.RemoveTile(tile);
+		var edit = CreateEdit("Remove Tile Foliage", terrain.Foliage, terrainAssetId, beforeCells, null);
+		_assets.MarkDirty(terrainAssetId, edit.Tiles, header: false);
+
+		return edit;
+	}
+
+	/// <summary>
+	/// The terrain's foliage when the terrain asset can be edited, migrating foliage from an old foliage asset first. A
+	/// migration is marked to be saved, and the scene dirty, so saving completes it.
+	/// </summary>
+	private bool TryGetEditableFoliage(EditorScene scene, Entity entity, out FoliageTarget target)
+	{
+		target = default;
 		if (scene.World.IsAlive(entity) == false ||
-		    scene.World.HasComponent<TerrainComponent>(entity) == false ||
-		    scene.EntityIds.TryGetValue(entity, out entityId) == false)
+		    scene.World.HasComponent<TerrainComponent>(entity) == false)
 		{
 			return false;
 		}
 
 		ref var terrain = ref scene.World.GetComponent<TerrainComponent>(entity);
-		if (terrain.Foliage.IsValid == false ||
-		    _assets.CanEdit(terrain.Foliage.NodeId) == false ||
-		    terrain.Foliage.Asset is not { } asset)
+		var terrainAssetId = terrain.TerrainAsset.NodeId;
+		if (terrain.TerrainAsset.IsValid == false ||
+		    _assets.CanEdit(terrainAssetId) == false ||
+		    terrain.TerrainAsset.Asset is not { TileCount: > 0 } terrainAsset ||
+		    terrain.TryResolveTileLayout(out var layout) == false)
 		{
 			return false;
 		}
 
-		foliage = asset;
-		assetId = terrain.Foliage.NodeId;
+		if (TerrainFoliageMigration.TryMigrate(terrain) ||
+		    (terrainAsset.Foliage.HasUnsavedMigration && _assets.IsDirty(terrainAssetId) == false))
+		{
+			_assets.MarkAllDirty(terrainAssetId, terrainAsset);
+			_interactionState.MarkSceneDirty();
+		}
+
+		target = new FoliageTarget(terrainAssetId, terrainAsset, layout, terrain.GetResolvedHeightScale());
 
 		return true;
 	}
 
 	/// <summary>
-	/// Gives every instance in the cells over a local XZ rectangle the height <paramref name="getHeight"/> returns for
-	/// its position, rewriting only the cells where one changed.
+	/// Gives every instance one tile stores in its cells over a local XZ rectangle the height <paramref name="getHeight"/>
+	/// returns for its position, rewriting only the cells where one changed.
 	/// </summary>
 	/// <returns>The changed cells as they were before.</returns>
-	private static Dictionary<(int X, int Z), TerrainFoliageCell?> MoveInstances(
-		TerrainFoliage foliage,
+	private static Dictionary<TerrainFoliageCellKey, TerrainFoliageCell?> MoveInstances(
+		TerrainFoliageData foliage,
+		TerrainTileLayout layout,
+		TerrainTileCoordinate tile,
 		Vector2 regionMin,
 		Vector2 regionMax,
 		Func<Vector3, float> getHeight)
 	{
-		var beforeCells = new Dictionary<(int X, int Z), TerrainFoliageCell?>();
-		var minCell = foliage.GetCellCoordinates(regionMin.X, regionMin.Y);
-		var maxCell = foliage.GetCellCoordinates(regionMax.X, regionMax.Y);
-		var cells = foliage.GetCellsInRange(minCell.X, minCell.Z, maxCell.X, maxCell.Z).ToArray();
+		var beforeCells = new Dictionary<TerrainFoliageCellKey, TerrainFoliageCell?>();
+		if (foliage.TryGetTile(tile, out var tileFoliage) == false)
+		{
+			return beforeCells;
+		}
+
+		var cells = SelectCells(foliage, layout, tileFoliage, regionMin, regionMax);
 		var instances = new List<FoliageInstance>();
 		foreach (var cell in cells)
 		{
@@ -343,8 +444,9 @@ public sealed class FoliageAuthoringService
 
 			if (changed == false) continue;
 
-			beforeCells.Add((cell.X, cell.Z), cell);
-			foliage.ReplaceCell(cell.X, cell.Z, instances);
+			var key = new TerrainFoliageCellKey(tile, cell.X, cell.Z);
+			beforeCells.Add(key, cell);
+			foliage.ReplaceCell(key, instances);
 		}
 
 		if (beforeCells.Count > 0)
@@ -355,21 +457,38 @@ public sealed class FoliageAuthoringService
 		return beforeCells;
 	}
 
-	private FoliageStrokeUndoRedoEntry CreateMoveEdit(
-		TerrainFoliage foliage,
-		Guid assetId,
-		Guid entityId,
-		Dictionary<(int X, int Z), TerrainFoliageCell?> beforeCells)
+	/// <summary>The tile's cells over a rectangle, or all of them for a rectangle too large to turn into cell coordinates.</summary>
+	private static TerrainFoliageCell[] SelectCells(
+		TerrainFoliageData foliage,
+		TerrainTileLayout layout,
+		TerrainTileFoliage tile,
+		Vector2 regionMin,
+		Vector2 regionMax)
 	{
-		var afterCells = beforeCells.Keys.ToDictionary(key => key, key => foliage.GetCell(key.X, key.Z));
+		if (regionMin.X <= float.MinValue ||
+		    regionMax.X >= float.MaxValue)
+		{
+			return tile.Cells.ToArray();
+		}
 
-		return new FoliageStrokeUndoRedoEntry(
-			_assets,
-			assetId,
-			entityId,
-			null,
-			new FoliageSnapshot(beforeCells, null),
-			new FoliageSnapshot(afterCells, null));
+		var (minX, minZ) = foliage.GetCellCoordinates(layout, tile.Coordinate, regionMin);
+		var (maxX, maxZ) = foliage.GetCellCoordinates(layout, tile.Coordinate, regionMax);
+
+		return tile.GetCellsInRange(minX, minZ, maxX, maxZ).ToArray();
+	}
+
+	private FoliageEditUndoRedoEntry CreateEdit(
+		string description,
+		TerrainFoliageData foliage,
+		Guid terrainAssetId,
+		IReadOnlyDictionary<TerrainFoliageCellKey, TerrainFoliageCell?> beforeCells,
+		AssetRef<FoliageType>[]? beforeTypes)
+	{
+		var afterCells = beforeCells.Keys.ToDictionary(key => key, foliage.GetCell);
+		var before = new FoliageSnapshot(new Dictionary<TerrainFoliageCellKey, TerrainFoliageCell?>(beforeCells), beforeTypes);
+		var after = new FoliageSnapshot(afterCells, beforeTypes is null ? null : foliage.Types.ToArray());
+
+		return new FoliageEditUndoRedoEntry(_assets, description, terrainAssetId, before, after);
 	}
 
 	private static bool TryGetHeightTop(Texture texture, out TextureMipData top)
@@ -383,8 +502,8 @@ public sealed class FoliageAuthoringService
 	}
 
 	/// <summary>
-	/// Height of an R16 heightmap at a local XZ, from 0 to 1, interpolated over the same triangles
-	/// <see cref="TerrainRuntimeData"/> samples the surface on.
+	/// Height of a tile's R16 heightmap at a position relative to the tile's centre, from 0 to 1, interpolated over the
+	/// same triangles <see cref="TerrainRuntimeData"/> samples the surface on.
 	/// </summary>
 	private static float SampleNormalizedHeight(TextureMipData top, Vector2 worldSize, float localX, float localZ)
 	{
@@ -414,12 +533,33 @@ public sealed class FoliageAuthoringService
 		return (top.Data[offset] | (top.Data[offset + 1] << 8)) / 65535.0f;
 	}
 
+	/// <summary>One edited tile's heights before and after, and the local XZ rectangle its edit can have moved.</summary>
+	private readonly record struct EditedTileHeights(
+		TextureMipData Before,
+		TextureMipData After,
+		Vector2 RegionMin,
+		Vector2 RegionMax,
+		Vector2 TileCenter)
+	{
+		public bool Contains(Vector2 position) =>
+			position.X >= RegionMin.X &&
+			position.X <= RegionMax.X &&
+			position.Y >= RegionMin.Y &&
+			position.Y <= RegionMax.Y;
+	}
+
+	private readonly record struct FoliageTarget(
+		Guid TerrainAssetId,
+		TerrainAsset Terrain,
+		TerrainTileLayout Layout,
+		float HeightScale);
+
 	private sealed class Stroke(
 		EditorScene scene,
 		Entity entity,
-		Guid entityId,
-		Guid assetId,
-		TerrainFoliage foliage,
+		Guid terrainAssetId,
+		TerrainFoliageData foliage,
+		TerrainTileLayout layout,
 		TerrainRuntimeData surface,
 		FoliageBrushSettings settings,
 		FoliagePaletteEntry[] palette,
@@ -427,103 +567,85 @@ public sealed class FoliageAuthoringService
 	{
 		public EditorScene Scene { get; } = scene;
 		public Entity Entity { get; } = entity;
-		public Guid EntityId { get; } = entityId;
-		public Guid AssetId { get; set; } = assetId;
-		public TerrainFoliage Foliage { get; set; } = foliage;
+		public Guid TerrainAssetId { get; } = terrainAssetId;
+		public TerrainFoliageData Foliage { get; } = foliage;
+		public TerrainTileLayout Layout { get; } = layout;
 		public TerrainRuntimeData Surface { get; } = surface;
 		public FoliageBrushSettings Settings { get; } = settings;
 		public FoliagePaletteEntry[] Palette { get; } = palette;
 		public Random Random { get; } = random;
-		public CreatedTerrainFoliageAsset? CreatedAsset { get; set; }
-		public Dictionary<(int X, int Z), TerrainFoliageCell?> BeforeCells { get; } = new();
+		public Dictionary<TerrainFoliageCellKey, TerrainFoliageCell?> BeforeCells { get; } = new();
 		public AssetRef<FoliageType>[]? BeforeTypes { get; set; }
 	}
 }
 
+/// <summary>One tile's heightmap before and after a sculpt stroke, and the samples the stroke changed.</summary>
+public readonly record struct TerrainHeightmapTileEdit(
+	TerrainTileCoordinate Tile,
+	Texture Before,
+	Texture After,
+	TerrainHeightmapDirtyRegion Region);
+
+/// <summary>
+/// Cells of a terrain's foliage, on any of its tiles, as they were or became, and the type list when the edit changed
+/// it. Cells are immutable, so holding them is a copy. A null cell means the cell was empty.
+/// </summary>
 internal sealed record FoliageSnapshot(
-	IReadOnlyDictionary<(int X, int Z), TerrainFoliageCell?> Cells,
+	IReadOnlyDictionary<TerrainFoliageCellKey, TerrainFoliageCell?> Cells,
 	AssetRef<FoliageType>[]? Types)
 {
-	public void Apply(TerrainFoliage foliage)
+	/// <summary>
+	/// Restores the cells, then the type list: undoing an edit that added types must take its instances away before the
+	/// list shrinks, and redoing it lets them name types the list only then gains.
+	/// </summary>
+	public void Apply(TerrainFoliageData foliage)
 	{
-		if (Types is not null)
-		{
-			foliage.Types = [.. Types];
-		}
-
 		foreach (var (key, cell) in Cells)
 		{
-			foliage.RestoreCell(key.X, key.Z, cell);
+			foliage.RestoreCell(key, cell);
+		}
+
+		if (Types is not null)
+		{
+			foliage.SetTypes(Types);
 		}
 
 		foliage.MarkChanged();
 	}
 }
 
-internal sealed class FoliageStrokeUndoRedoEntry(
+/// <summary>One undo step of placed foliage edits on one terrain asset, whichever tiles they touched.</summary>
+internal sealed class FoliageEditUndoRedoEntry(
 	TerrainFoliageAssetService assets,
-	Guid assetId,
-	Guid entityId,
-	CreatedTerrainFoliageAsset? created,
+	string description,
+	Guid terrainAssetId,
 	FoliageSnapshot before,
 	FoliageSnapshot after) : IEditorUndoRedoEntry
 {
-	public string Description => "Foliage Stroke";
+	public string Description { get; } = description;
 
-	/// <summary>An edit that created the asset also assigned it to the terrain entity; any other edits the asset alone.</summary>
-	public EditorUndoRedoScope Scope => created is null ? EditorUndoRedoScope.Asset : EditorUndoRedoScope.AuthoringScene;
+	public EditorUndoRedoScope Scope => EditorUndoRedoScope.Asset;
+
+	/// <summary>The tiles whose foliage the edit changed.</summary>
+	public IReadOnlyList<TerrainTileCoordinate> Tiles { get; } = before.Cells.Keys.Select(key => key.Tile).Distinct().ToArray();
 
 	public void Undo(EditorUndoRedoContext context)
 	{
-		if (created is null)
-		{
-			Apply(before);
-		}
-		else
-		{
-			ref var terrain = ref FindTerrain(context);
-			assets.Delete(created);
-			terrain.Foliage = default;
-		}
-
-		context.InteractionState.MarkSceneDirty();
+		Apply(context, before);
 	}
 
 	public void Redo(EditorUndoRedoContext context)
 	{
-		if (created is null)
-		{
-			Apply(after);
-		}
-		else
-		{
-			ref var terrain = ref FindTerrain(context);
-			assets.Restore(created);
-			Apply(after);
-			terrain.Foliage = new AssetRef<TerrainFoliage> { NodeId = assetId };
-		}
+		Apply(context, after);
+	}
 
+	private void Apply(EditorUndoRedoContext context, FoliageSnapshot snapshot)
+	{
+		var terrain = AssetDatabase.GetInstance<TerrainAsset>(terrainAssetId)
+			?? throw new InvalidOperationException($"Terrain asset '{terrainAssetId:D}' was not found.");
+
+		snapshot.Apply(terrain.Foliage);
+		assets.MarkDirty(terrainAssetId, Tiles, header: snapshot.Types is not null);
 		context.InteractionState.MarkSceneDirty();
-	}
-
-	private void Apply(FoliageSnapshot snapshot)
-	{
-		var foliage = AssetDatabase.GetInstance<TerrainFoliage>(assetId)
-			?? throw new InvalidOperationException($"Foliage asset '{assetId:D}' was not found.");
-
-		snapshot.Apply(foliage);
-		assets.MarkDirty(assetId, foliage);
-	}
-
-	private ref TerrainComponent FindTerrain(EditorUndoRedoContext context)
-	{
-		var scene = context.SceneWorkspace.CurrentScene;
-		var entity = scene.EntityIds.FirstOrDefault(pair => pair.Value == entityId).Key;
-		if (scene.World.IsAlive(entity) == false || scene.World.HasComponent<TerrainComponent>(entity) == false)
-		{
-			throw new InvalidOperationException($"Terrain entity '{entityId:D}' was not found.");
-		}
-
-		return ref scene.World.GetComponent<TerrainComponent>(entity);
 	}
 }
