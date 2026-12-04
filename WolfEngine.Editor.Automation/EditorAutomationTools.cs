@@ -426,6 +426,61 @@ public sealed class EditorAutomationTools
 			invert,
 			cancellationToken);
 
+	[McpServerTool(Name = "get_terrain_tiles"), Description("List a terrain's tiles with a checksum of each tile's heights and layers, and compare the two copies of every edge neighbouring tiles share: sharedEdgeMismatches is 0 for a seamless terrain.")]
+	public Task<TerrainTilesStateResult> GetTerrainTiles(
+		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.GetTerrainTilesAsync(terrainEntityId, cancellationToken);
+
+	[McpServerTool(Name = "add_terrain_tile"), Description("Add a terrain tile the way the terrain tool's Tiles mode does, as one undo step. Its shared edges are copied from the neighbouring tiles and its interior blends between them. In memory until the scene is saved.")]
+	public Task<TerrainTileEditResult> AddTerrainTile(
+		[Description("Tile X coordinate; tile (0, 0) is centred on the terrain entity.")] int x,
+		[Description("Tile Y coordinate, along the terrain's local Z.")] int y,
+		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.AddTerrainTileAsync(terrainEntityId, x, y, cancellationToken);
+
+	[McpServerTool(Name = "remove_terrain_tile"), Description("Remove a terrain tile the way Shift-click in the terrain tool's Tiles mode does, as one undo step. Saving deletes its files. The last tile cannot be removed.")]
+	public Task<TerrainTileEditResult> RemoveTerrainTile(
+		[Description("Tile X coordinate.")] int x,
+		[Description("Tile Y coordinate.")] int y,
+		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.RemoveTerrainTileAsync(terrainEntityId, x, y, cancellationToken);
+
+	[McpServerTool(Name = "stroke_terrain"), Description("Drag one terrain brush stroke in a straight line, across tile edges if it reaches them, through the editor's authoring path: one undo step. Returns the tiles it changed and the shared-edge check.")]
+	public Task<TerrainStrokeResult> StrokeTerrain(
+		[Description("raise, lower, flatten, smooth, paint (a layer) or erase (a layer).")] string tool,
+		[Description("Terrain-local X of the first stamp, in metres.")] float startX,
+		[Description("Terrain-local Z of the first stamp, in metres.")] float startZ,
+		[Description("Terrain-local X of the last stamp, in metres.")] float endX,
+		[Description("Terrain-local Z of the last stamp, in metres.")] float endZ,
+		[Description("Brush radius in metres.")] float radiusMeters = 16.0f,
+		[Description("Brush strength from 0 through 1.")] float strength = 0.5f,
+		[Description("Positive brush falloff exponent.")] float falloff = 1.5f,
+		[Description("Zero-based layer for paint and erase.")] int layerIndex = 1,
+		[Description("Distance between stamps in metres; 0 uses a quarter of the radius.")] float spacingMeters = 0.0f,
+		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.StrokeTerrainAsync(
+			terrainEntityId,
+			tool,
+			new System.Numerics.Vector2(startX, startZ),
+			new System.Numerics.Vector2(endX, endZ),
+			radiusMeters,
+			strength,
+			falloff,
+			layerIndex,
+			spacingMeters,
+			cancellationToken);
+
+	[McpServerTool(Name = "set_terrain_tool"), Description("Select a terrain and switch the scene view to one of its terrain tools, as the toolbar does, so capture_editor_window shows that tool's overlay. Tiles draws the tile grid.")]
+	public Task<string> SetTerrainTool(
+		[Description("RaiseLower, Flatten, Smooth, Brush, Eyedropper, Pen, Foliage or Tiles.")] string tool,
+		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.SetTerrainToolAsync(terrainEntityId, tool, cancellationToken);
+
 	[McpServerTool(Name = "snap_foliage_to_terrain"), Description("Put every placed-foliage instance of a terrain on its surface, as one undoable edit. Returns how many instances moved and the total.")]
 	public Task<FoliageSnapResult> SnapFoliageToTerrain(
 		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,

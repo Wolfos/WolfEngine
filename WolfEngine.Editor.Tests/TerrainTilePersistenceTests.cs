@@ -84,7 +84,7 @@ public sealed class TerrainTilePersistenceTests
 		Assert.That(TerrainAssetSerializer.ReadHeader(path).Tiles, Is.EqualTo(new[] { TerrainTileCoordinate.Origin }));
 	}
 
-	private static TerrainAssetPersistenceService CreatePersistence(Guid assetId, string path)
+	internal static TerrainAssetPersistenceService CreatePersistence(Guid assetId, string path)
 	{
 		var project = Substitute.For<IEditorProjectService>();
 		var entry = new AssetDatabaseEntry
@@ -102,10 +102,7 @@ public sealed class TerrainTilePersistenceTests
 		project.GetAbsoluteAssetPath(assetId, Arg.Any<string>()).Returns(path);
 		project.IsAssetReadOnly(assetId).Returns(false);
 
-		return new TerrainAssetPersistenceService(
-			project,
-			new TerrainTexturePreviewRegistry(),
-			new TerrainAuthoringServiceTests.TestTerrainBrushGpuExecutor());
+		return new TerrainAssetPersistenceService(project);
 	}
 
 	/// <summary>A 5x5 terrain in the one-heightmap format terrains were saved in before tiles.</summary>

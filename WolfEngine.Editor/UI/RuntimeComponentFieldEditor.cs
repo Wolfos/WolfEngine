@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Numerics;
+using ImGuiNET;
 using WolfEngine.AssetPipeline;
 using WolfEngine.ECS;
 using WolfEngine.Rendering;
@@ -21,7 +22,8 @@ public static class RuntimeComponentFieldEditor
 		Entity? ownerEntity = null,
 		AssetLinkSelectionButton? assetLinkSelectionButton = null,
 		ICollection<FieldEdit>? edits = null,
-		Func<IReadOnlyList<FieldInfo>, bool>? isMixed = null)
+		Func<IReadOnlyList<FieldInfo>, bool>? isMixed = null,
+		Func<FieldInfo, string?>? readOnlyReason = null)
 	{
 		ArgumentNullException.ThrowIfNull(componentType);
 		ArgumentNullException.ThrowIfNull(propertyDrawerRegistry);
@@ -36,6 +38,7 @@ public static class RuntimeComponentFieldEditor
 			assetLinkSelectionButton,
 			edits,
 			isMixed,
+			readOnlyReason,
 			[]);
 	}
 
@@ -70,12 +73,19 @@ public static class RuntimeComponentFieldEditor
 		AssetLinkSelectionButton? assetLinkSelectionButton,
 		ICollection<FieldEdit>? edits,
 		Func<IReadOnlyList<FieldInfo>, bool>? isMixed,
+		Func<FieldInfo, string?>? readOnlyReason,
 		IReadOnlyList<FieldInfo> parentPath)
 	{
 		var changed = false;
 		foreach (var field in EditableFields.GetOrAdd(valueType, GetEditableFields))
 		{
 			InspectorLayout.DrawDecorations(field);
+			var reason = readOnlyReason?.Invoke(field);
+			if (reason is not null)
+			{
+				DrawReadOnlyField(field, field.GetValue(value), scene, ownerEntity, reason, propertyDrawerRegistry);
+				continue;
+			}
 
 			var path = parentPath.Concat([field]).ToArray();
 			var fieldValue = field.GetValue(value);
@@ -86,7 +96,7 @@ public static class RuntimeComponentFieldEditor
 					fieldValue ??= Activator.CreateInstance(field.FieldType);
 					var nestedValue = fieldValue;
 					if (nestedValue is not null &&
-					ApplyEditableFields(field.FieldType, propertyDrawerRegistry, nestedValue, scene, ownerEntity, assetLinkSelectionButton, edits, isMixed, path))
+					ApplyEditableFields(field.FieldType, propertyDrawerRegistry, nestedValue, scene, ownerEntity, assetLinkSelectionButton, edits, isMixed, null, path))
 					{
 						field.SetValue(value, nestedValue);
 						changed = true;
@@ -116,6 +126,30 @@ public static class RuntimeComponentFieldEditor
 		}
 
 		return changed;
+	}
+
+	/// <summary>A field another setting overrides: drawn disabled, with the reason on hover. Edits are discarded.</summary>
+	private static void DrawReadOnlyField(
+		FieldInfo field,
+		object? fieldValue,
+		EditorScene? scene,
+		Entity? ownerEntity,
+		string reason,
+		IPropertyDrawerRegistry propertyDrawerRegistry)
+	{
+		ImGui.BeginDisabled();
+		propertyDrawerRegistry.Draw(new PropertyDrawerContext(
+			field.Name,
+			field.FieldType,
+			fieldValue,
+			scene,
+			ownerEntity,
+			field));
+		ImGui.EndDisabled();
+		if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+		{
+			ImGui.SetTooltip(reason);
+		}
 	}
 
 	private static void ApplyFieldEdit(object value, IReadOnlyList<FieldInfo> path, int index, object? leafValue)

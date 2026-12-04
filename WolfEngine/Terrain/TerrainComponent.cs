@@ -51,23 +51,15 @@ public struct TerrainComponent : IEntityComponent
 	[NotSerialized]
 	[HideFromEditor]
 	internal int CachedHeightfieldFailureVersion;
-	/// <summary>The tile the authoring preview textures below stand in for.</summary>
+	/// <summary>
+	/// Heightmaps the terrain draws in place of its tiles' own while an editor stroke is in progress, by tile, or null
+	/// when no stroke is previewing. The tiles' heightmaps, CPU queries and physics keep the heights from before the
+	/// stroke until it ends. The editor replaces the dictionary rather than changing it.
+	/// </summary>
 	[NotSerialized]
 	[JsonIgnore]
 	[HideFromEditor]
-	public TerrainTileCoordinate AuthoringPreviewTile;
-	[NotSerialized]
-	[JsonIgnore]
-	[HideFromEditor]
-	public Texture? AuthoringPreviewHeightmap;
-	[NotSerialized]
-	[JsonIgnore]
-	[HideFromEditor]
-	public Texture? AuthoringPreviewLayerIndexMap;
-	[NotSerialized]
-	[JsonIgnore]
-	[HideFromEditor]
-	public Texture? AuthoringPreviewLayerWeightMap;
+	public IReadOnlyDictionary<TerrainTileCoordinate, Texture>? AuthoringPreviewHeightmaps;
 	[NotSerialized]
 	[JsonIgnore]
 	[HideFromEditor]
@@ -91,10 +83,7 @@ public struct TerrainComponent : IEntityComponent
 		ChunkSizeInQuads = 0;
 		PhysicsCacheValid = false;
 		CachedHeightfieldFailureVersion = -1;
-		AuthoringPreviewTile = TerrainTileCoordinate.Origin;
-		AuthoringPreviewHeightmap = null;
-		AuthoringPreviewLayerIndexMap = null;
-		AuthoringPreviewLayerWeightMap = null;
+		AuthoringPreviewHeightmaps = null;
 		AuthoringBrushPreviewDecal = null;
 		AuthoringBrushPreviewLocalTransform = Matrix4x4.Identity;
 	}

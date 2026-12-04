@@ -323,7 +323,11 @@ public sealed class TerrainTests
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
 		var baselineVersion = runtime.RuntimeVersion;
 
-		component.AuthoringPreviewHeightmap = CreateHeightTexture("height-preview", 5, 5, 255);
+		var preview = CreateHeightTexture("height-preview", 5, 5, 255);
+		component.AuthoringPreviewHeightmaps = new Dictionary<TerrainTileCoordinate, Texture>
+		{
+			[TerrainTileCoordinate.Origin] = preview
+		};
 		var resourceScheduler = Mock.Of<IRenderResourceScheduler>();
 		var material = new Material("__terrain__");
 		var records = new List<TerrainChunkDrawRecord>();
@@ -333,7 +337,7 @@ public sealed class TerrainTests
 
 		Assert.That(runtime.RuntimeVersion, Is.EqualTo(baselineVersion));
 		Assert.That(records, Has.Count.EqualTo(1));
-		Assert.That(records[0].Surface.TileSet.Tiles[0].Heightmap, Is.SameAs(component.AuthoringPreviewHeightmap));
+		Assert.That(records[0].Surface.TileSet.Tiles[0].Heightmap, Is.SameAs(preview));
 	}
 
 	[Test]

@@ -1,25 +1,38 @@
+using System.Numerics;
 using ImGuiNET;
 using WolfEngine.AssetPipeline;
 using WolfEngine.Editor.Projects;
 
 namespace WolfEngine.Editor.UI;
 
+/// <summary>
+/// The asset editor for a terrain: the settings its tiles share and their resolutions. Tiles themselves are added and
+/// removed with the terrain tool's tile mode in the scene view. See docs/terrain.md.
+/// </summary>
 public sealed class TerrainAssetEditor
 {
-	private static readonly int[] ResolutionOptions = [128, 256, 512, 1024, 2048, 4096, 8192];
+	private static readonly int[] HeightmapResolutionOptions = [129, 257, 513, 1025, 2049, 4097];
+	private static readonly int[] LayerMapResolutionOptions = [128, 256, 512, 1024, 2048, 4096, 8192];
+	private const string ResizePopupId = "Resample terrain tiles";
 
 	private readonly ITerrainAssetPersistenceService _terrainAssetPersistenceService;
 	private readonly IEditorUndoRedoService _undoRedoService;
 	private readonly IEditorInteractionState _interactionState;
+	private readonly IPropertyDrawerRegistry _propertyDrawers;
+	private PendingResize? _pendingResize;
+	private Vector2 _editedTileSize;
+	private float _editedHeightScale;
 
 	public TerrainAssetEditor(
 		ITerrainAssetPersistenceService terrainAssetPersistenceService,
 		IEditorUndoRedoService undoRedoService,
-		IEditorInteractionState interactionState)
+		IEditorInteractionState interactionState,
+		IPropertyDrawerRegistry propertyDrawers)
 	{
 		_terrainAssetPersistenceService = terrainAssetPersistenceService ?? throw new ArgumentNullException(nameof(terrainAssetPersistenceService));
 		_undoRedoService = undoRedoService ?? throw new ArgumentNullException(nameof(undoRedoService));
 		_interactionState = interactionState ?? throw new ArgumentNullException(nameof(interactionState));
+		_propertyDrawers = propertyDrawers ?? throw new ArgumentNullException(nameof(propertyDrawers));
 	}
 
 	public void Draw(AssetDatabaseEntry asset)
@@ -31,19 +44,117 @@ public sealed class TerrainAssetEditor
 			return;
 		}
 
-		DrawResolutionCombo("Heightmap Resolution", terrainAsset.HeightmapWidth, resolution => Resize(asset.Id, terrainAsset, resolution, terrainAsset.LayerMapWidth));
-		DrawResolutionCombo("Splatmap Resolution", terrainAsset.LayerMapWidth, resolution => Resize(asset.Id, terrainAsset, terrainAsset.HeightmapWidth, resolution));
-		ImGui.TextDisabled($"{terrainAsset.TileCount} {(terrainAsset.TileCount == 1 ? "tile" : "tiles")}. Changing a resolution resamples every tile smoothly.");
+		DrawTileSummary(terrainAsset);
+
+		ImGui.SeparatorText("Shared settings");
+		DrawSharedSettings(asset.Id, terrainAsset);
+
+		ImGui.SeparatorText("Resolution per tile");
+		DrawResolutionCombo(
+			"Heightmap",
+			terrainAsset.HeightmapWidth,
+			HeightmapResolutionOptions,
+			resolution => RequestResize(asset.Id, terrainAsset, resolution, terrainAsset.LayerMapWidth));
+		DrawResolutionCombo(
+			"Layer maps",
+			terrainAsset.LayerMapWidth,
+			LayerMapResolutionOptions,
+			resolution => RequestResize(asset.Id, terrainAsset, terrainAsset.HeightmapWidth, resolution));
+		ImGui.TextDisabled("Heightmaps count edge samples, which neighbouring tiles share (1025 samples span 1024 cells).");
+		DrawResizeConfirmation();
 	}
 
-	private static void DrawResolutionCombo(string label, int currentResolution, Action<int> onSelected)
+	private static void DrawTileSummary(TerrainAsset terrainAsset)
+	{
+		var tileWord = terrainAsset.TileCount == 1 ? "tile" : "tiles";
+		if (terrainAsset.TryGetTileBounds(out var min, out var max))
+		{
+			ImGui.TextUnformatted($"{terrainAsset.TileCount} {tileWord}, from {min} to {max}");
+		}
+		else
+		{
+			ImGui.TextUnformatted("No tiles");
+		}
+
+		ImGui.TextDisabled("Add and remove tiles with the terrain tool's Tiles mode in the scene view.");
+	}
+
+	private void DrawSharedSettings(Guid assetId, TerrainAsset terrainAsset)
+	{
+		if (ImGui.IsAnyItemActive() == false)
+		{
+			_editedTileSize = terrainAsset.TileSizeMeters;
+			_editedHeightScale = terrainAsset.HeightScaleMeters;
+		}
+
+		ImGui.DragFloat2("Tile size (m)", ref _editedTileSize, 1.0f, 0.0f, 100000.0f, "%.1f");
+		if (ImGui.IsItemDeactivatedAfterEdit())
+		{
+			var tileSize = new Vector2(MathF.Max(_editedTileSize.X, 0.0f), MathF.Max(_editedTileSize.Y, 0.0f));
+			var cleared = tileSize.X <= 0.0f || tileSize.Y <= 0.0f;
+			ApplySettings(assetId, terrainAsset, TerrainSharedSettings.From(terrainAsset) with
+			{
+				TileSizeMeters = cleared ? Vector2.Zero : tileSize
+			}, "Edit Terrain Tile Size");
+		}
+
+		if (terrainAsset.HasTileSize == false)
+		{
+			ImGui.TextDisabled("Zero: each terrain component's World Size Meters applies.");
+		}
+
+		ImGui.DragFloat("Height scale (m)", ref _editedHeightScale, 1.0f, 0.0f, 100000.0f, "%.1f");
+		if (ImGui.IsItemDeactivatedAfterEdit())
+		{
+			ApplySettings(assetId, terrainAsset, TerrainSharedSettings.From(terrainAsset) with
+			{
+				HeightScaleMeters = MathF.Max(_editedHeightScale, 0.0f)
+			}, "Edit Terrain Height Scale");
+		}
+
+		if (terrainAsset.HeightScaleMeters <= 0.0f)
+		{
+			ImGui.TextDisabled("Zero: each terrain component's Height Scale Meters applies.");
+		}
+
+		var layerSet = terrainAsset.LayerSet;
+		if (_propertyDrawers.DrawAssetRef("Layer set", ref layerSet))
+		{
+			ApplySettings(assetId, terrainAsset, TerrainSharedSettings.From(terrainAsset) with
+			{
+				LayerSet = layerSet
+			}, "Edit Terrain Layer Set");
+		}
+
+		if (terrainAsset.LayerSet.IsValid == false)
+		{
+			ImGui.TextDisabled("Unset: each terrain component's Layer Set Asset applies.");
+		}
+	}
+
+	private void ApplySettings(Guid assetId, TerrainAsset terrainAsset, TerrainSharedSettings after, string description)
+	{
+		var before = TerrainSharedSettings.From(terrainAsset);
+		if (before == after)
+		{
+			return;
+		}
+
+		after.ApplyTo(terrainAsset);
+		_terrainAssetPersistenceService.RecordPendingTerrainHeader(assetId);
+		_undoRedoService.BeginCapture(description);
+		_undoRedoService.CommitCapture(new TerrainSettingsUndoRedoEntry(description, assetId, before, after));
+		_interactionState.MarkSceneDirty();
+	}
+
+	private static void DrawResolutionCombo(string label, int currentResolution, int[] options, Action<int> onSelected)
 	{
 		var preview = $"{currentResolution} x {currentResolution}";
 		EditorUIUtility.Combo(label, preview, () =>
 		{
-			for (var i = 0; i < ResolutionOptions.Length; i++)
+			for (var i = 0; i < options.Length; i++)
 			{
-				var resolution = ResolutionOptions[i];
+				var resolution = options[i];
 				var selected = resolution == currentResolution;
 				if (ImGui.Selectable($"{resolution} x {resolution}", selected) && selected == false)
 				{
@@ -58,14 +169,135 @@ public sealed class TerrainAssetEditor
 		});
 	}
 
-	private void Resize(Guid assetId, TerrainAsset terrainAsset, int heightmapResolution, int layerMapResolution)
+	/// <summary>
+	/// Resampling changes every tile, and its undo step holds two copies of each, so a terrain of more than one tile asks
+	/// first.
+	/// </summary>
+	private void RequestResize(Guid assetId, TerrainAsset terrainAsset, int heightmapResolution, int layerMapResolution)
 	{
-		var before = terrainAsset.CaptureTileSnapshots(assetId);
-		terrainAsset.ResizeMaps(heightmapResolution, layerMapResolution);
-		var after = terrainAsset.CaptureTileSnapshots(assetId);
+		var resize = new PendingResize(assetId, terrainAsset, heightmapResolution, layerMapResolution);
+		if (terrainAsset.TileCount <= 1)
+		{
+			Resize(resize);
+			return;
+		}
+
+		_pendingResize = resize;
+		ImGui.OpenPopup(ResizePopupId);
+	}
+
+	private void DrawResizeConfirmation()
+	{
+		if (ImGui.BeginPopupModal(ResizePopupId, ImGuiWindowFlags.AlwaysAutoResize) == false)
+		{
+			return;
+		}
+
+		if (_pendingResize is { } resize)
+		{
+			ImGui.TextUnformatted(
+				$"Resample all {resize.TerrainAsset.TileCount} tiles to {resize.HeightmapResolution} heights and " +
+				$"{resize.LayerMapResolution} layer texels per side?");
+			ImGui.TextDisabled("Every tile file is rewritten on save. Shared edges stay identical.");
+			if (ImGui.Button("Resample"))
+			{
+				Resize(resize);
+				_pendingResize = null;
+				ImGui.CloseCurrentPopup();
+			}
+
+			ImGui.SameLine();
+		}
+
+		if (ImGui.Button("Cancel"))
+		{
+			_pendingResize = null;
+			ImGui.CloseCurrentPopup();
+		}
+
+		ImGui.EndPopup();
+	}
+
+	private void Resize(PendingResize resize)
+	{
+		var before = resize.TerrainAsset.CaptureTileSnapshots(resize.AssetId);
+		resize.TerrainAsset.ResizeMaps(resize.HeightmapResolution, resize.LayerMapResolution);
+		var after = resize.TerrainAsset.CaptureTileSnapshots(resize.AssetId);
 		_terrainAssetPersistenceService.RecordPendingTerrainTileStates(after);
 		_undoRedoService.BeginCapture("Resize Terrain Textures");
 		_undoRedoService.CommitCapture(new TerrainAssetEditUndoRedoEntry("Resize Terrain Textures", before, after));
 		_interactionState.MarkSceneDirty();
+	}
+
+	private sealed record PendingResize(Guid AssetId, TerrainAsset TerrainAsset, int HeightmapResolution, int LayerMapResolution);
+}
+
+/// <summary>The settings in a terrain's header that every tile shares; zero or unset defers to the terrain component.</summary>
+public readonly record struct TerrainSharedSettings(Vector2 TileSizeMeters, float HeightScaleMeters, AssetRef<TerrainLayerSet> LayerSet)
+{
+	public static TerrainSharedSettings From(TerrainAsset terrainAsset)
+	{
+		ArgumentNullException.ThrowIfNull(terrainAsset);
+
+		return new TerrainSharedSettings(terrainAsset.TileSizeMeters, terrainAsset.HeightScaleMeters, terrainAsset.LayerSet);
+	}
+
+	public void ApplyTo(TerrainAsset terrainAsset)
+	{
+		ArgumentNullException.ThrowIfNull(terrainAsset);
+
+		terrainAsset.TileSizeMeters = TileSizeMeters;
+		terrainAsset.HeightScaleMeters = HeightScaleMeters;
+		terrainAsset.LayerSet = LayerSet;
+	}
+
+	public bool Equals(TerrainSharedSettings other)
+	{
+		return TileSizeMeters == other.TileSizeMeters &&
+		       HeightScaleMeters == other.HeightScaleMeters &&
+		       LayerSet.NodeId == other.LayerSet.NodeId;
+	}
+
+	public override int GetHashCode() => HashCode.Combine(TileSizeMeters, HeightScaleMeters, LayerSet.NodeId);
+}
+
+/// <summary>An edit of a terrain's shared settings, saved with its header.</summary>
+public sealed class TerrainSettingsUndoRedoEntry : IEditorUndoRedoEntry
+{
+	private readonly Guid _assetId;
+	private readonly TerrainSharedSettings _before;
+	private readonly TerrainSharedSettings _after;
+
+	public TerrainSettingsUndoRedoEntry(string description, Guid assetId, TerrainSharedSettings before, TerrainSharedSettings after)
+	{
+		Description = string.IsNullOrWhiteSpace(description) ? "Edit Terrain Settings" : description;
+		_assetId = assetId;
+		_before = before;
+		_after = after;
+	}
+
+	public string Description { get; }
+
+	public EditorUndoRedoScope Scope => EditorUndoRedoScope.Asset;
+
+	public void Undo(EditorUndoRedoContext context)
+	{
+		Apply(context, _before);
+	}
+
+	public void Redo(EditorUndoRedoContext context)
+	{
+		Apply(context, _after);
+	}
+
+	private void Apply(EditorUndoRedoContext context, TerrainSharedSettings settings)
+	{
+		if (AssetDatabase.GetInstance<TerrainAsset>(_assetId) is { } terrainAsset)
+		{
+			settings.ApplyTo(terrainAsset);
+		}
+
+		context.TerrainAssetPersistenceService.RecordPendingTerrainHeader(_assetId);
+		context.InteractionState.MarkSceneDirty();
 	}
 }
