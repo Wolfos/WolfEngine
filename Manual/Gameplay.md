@@ -49,12 +49,12 @@ registrations are refused too; register each closed type.
 
 ## Lifetimes
 
-| Event | Systems | Services |
-| --- | --- | --- |
-| Scene load (`ISceneLoadService`) | Recreated | Kept |
-| Play mode stops | Removed | Disposed |
-| Gameplay assembly reloads in the editor | Removed | Disposed, then registered again from the new assembly |
-| Standalone game stops | Removed | Disposed |
+| Event | Systems | Services | Coroutines |
+| --- | --- | --- | --- |
+| Scene load (`ISceneLoadService`) | Recreated | Kept | Cancelled |
+| Play mode stops | Removed | Disposed | Cancelled |
+| Gameplay assembly reloads in the editor | Removed | Disposed, then registered again from the new assembly | Cancelled |
+| Standalone game stops | Removed | Disposed | Cancelled |
 
 Services are disposed after the gameplay systems are detached, newest first. The host disposes only the services it
 constructed; an instance passed to `AddSingleton(instance)` stays the module's to dispose.
@@ -82,3 +82,71 @@ reset lives in gameplay. A pattern that scales:
    the saved scene.
 
 The services are the same instances before and after, so systems that already hold them see the new state.
+
+## Coroutines
+
+A coroutine is an `async` method that runs on the main thread, alongside a world's systems. Use one for a flow that
+plays out over several frames: a cutscene, a door that opens after a delay, a fade, a "wait until the player is in
+range, then spawn the ambush". Start it on a world, or through `ICoroutineService` from code that has services rather
+than a world:
+
+```csharp
+world.StartCoroutine("Open gate", async coroutine =>
+{
+	await coroutine.Delay(2.0f);
+	OpenGate(coroutine.World);
+	await coroutine.Until(() => GateIsOpen(coroutine.World));
+	PlayFanfare();
+});
+```
+
+The body runs at once, up to its first `await`. The rest runs right after the world's `IUpdate` systems, in the frame
+its wait completes. The `Coroutine` passed to the body gives the waits:
+
+| Wait | Resumes |
+| --- | --- |
+| `NextFrame()` | After the next frame's systems, paused or not |
+| `Delay(seconds)` | After that much game time. Game time stops while any `PauseReason` is held |
+| `DelayRealtime(seconds)` | After that much real time, which keeps running while the game is paused |
+| `Until(condition)` | Once the condition returns true. It is checked now, then every frame |
+| `NextPhysicsUpdate()` | After the world's next fixed physics step. Physics doesn't step while paused |
+
+These waits allocate nothing once the scheduler has warmed up; starting a coroutine allocates its task. A lambda passed
+to `Until` allocates when it captures locals, so create it once outside a loop.
+
+A coroutine can also await an ordinary `Task`. Its continuation comes back to the main thread at the world's next
+update. Pass `coroutine.CancellationToken` to that work, so it ends with the coroutine.
+
+### Lifetime
+
+A coroutine is cancelled:
+
+- when its world is replaced by a scene load or unloads, before `OnUnloading` is called;
+- when Play mode stops and when the gameplay assembly reloads in the editor;
+- for one started with an owner, `world.StartCoroutine(entity, "Patrol", ...)`, when that entity is destroyed;
+- when you call `Cancel()` on the `CoroutineHandle` that starting it returned.
+
+Cancelling makes the await the coroutine is suspended at throw `OperationCanceledException`, so its `finally` blocks run
+before the world goes away. An await in a `finally` block after that throws at once, so cleanup can't wait.
+
+Coroutines advance only while gameplay runs: not in the editor's Edit mode, and not while Play mode is paused in the
+editor. `NextFrame` and `Until` keep running while the game itself is paused by a `PauseReason`, which is what a pause
+menu's fade needs; use `Delay` for a wait that should hold with the game.
+
+### Exceptions
+
+An exception a coroutine doesn't catch ends it and is reported with its name: in the editor, to the Log as
+"Gameplay exception in coroutine 'Open gate'". The other coroutines carry on. Cancellation isn't reported.
+
+### Diagnostics
+
+**Window > Coroutines** lists the Play-mode world's running coroutines: name, owner entity, what each is waiting on
+with the time left, and how long it has run. A coroutine shown waiting on "other awaitable" is awaiting a `Task`.
+
+### Coroutines or systems
+
+Use coroutines for flows and presentation: sequences with a beginning and an end, and effects that run for a few
+seconds. Don't use them for long-running entity behaviour, such as an AI loop or movement that runs for every enemy for
+as long as it lives. That belongs in a system over components: a system processes every entity in one pass, and its
+state lives in components, which the inspector shows and scenes save, rather than in a suspended method that a scene
+load cancels. A coroutine per entity that loops forever is a system written the slow way.

@@ -11,6 +11,12 @@ public interface IWorldManager
 	public void AddSystem(ISystem system, SystemExecutionGroup group = SystemExecutionGroup.Shared);
 	public bool RemoveSystem(ISystem system);
 	public void SetExceptionHandler(SystemExecutionGroup groupMask, Action<ISystem, Exception>? exceptionHandler);
+
+	/// <summary>
+	/// Receives exceptions that coroutines of this manager's worlds don't catch, with the coroutine's name. Without a
+	/// handler they are thrown from the update that ran the coroutine. See <see cref="CoroutineScheduler"/>.
+	/// </summary>
+	public void SetCoroutineExceptionHandler(Action<string, Exception>? exceptionHandler);
 	public void Update(float deltaTime, WorldTag worldTagMask, SystemExecutionGroup groupMask = SystemExecutionGroup.All);
 	public void PhysicsUpdate(float fixedDeltaTime, WorldTag worldTagMask, SystemExecutionGroup groupMask = SystemExecutionGroup.All);
 	public void OnPreRender(float deltaTime, WorldTag worldTagMask, SystemExecutionGroup groupMask = SystemExecutionGroup.All);
@@ -23,6 +29,7 @@ public class WorldManager: IWorldManager
 	private readonly List<SystemRegistration> _systems = new();
 	private SystemExecutionGroup _recoverableExceptionGroupMask;
 	private Action<ISystem, Exception>? _exceptionHandler;
+	private readonly CoroutineExceptionRoute _coroutineExceptions = new();
 
 	private readonly record struct SystemRegistration(ISystem System, SystemExecutionGroup Group);
 	
@@ -41,6 +48,7 @@ public class WorldManager: IWorldManager
 			return;
 		}
 
+		world.CoroutineExceptionRoute = _coroutineExceptions;
 		_worlds.Add(world);
 	}
 
@@ -54,6 +62,16 @@ public class WorldManager: IWorldManager
 		}
 
 		List<Exception>? failures = null;
+		try
+		{
+			// Before the removal listeners, so coroutines' finally blocks still see the world's systems.
+			world.CoroutinesIfCreated?.CancelAll();
+		}
+		catch (Exception exception)
+		{
+			(failures ??= []).Add(exception);
+		}
+
 		foreach (var registration in _systems.ToArray())
 		{
 			if (registration.System is not IWorldRemovedListener listener)
@@ -118,6 +136,11 @@ public class WorldManager: IWorldManager
 		_exceptionHandler = exceptionHandler;
 	}
 
+	public void SetCoroutineExceptionHandler(Action<string, Exception>? exceptionHandler)
+	{
+		_coroutineExceptions.Handler = exceptionHandler;
+	}
+
 	public void Update(float deltaTime, WorldTag worldTagMask, SystemExecutionGroup groupMask = SystemExecutionGroup.All)
 	{
 		foreach (var world in _worlds)
@@ -149,6 +172,16 @@ public class WorldManager: IWorldManager
 				catch (Exception exception) when (CanRecoverException(registration.Group))
 				{
 					_exceptionHandler!(registration.System, exception);
+				}
+			}
+
+			// Right after the world's systems. Coroutines are gameplay, so they hold still when that group doesn't run.
+			if ((groupMask & SystemExecutionGroup.Gameplay) != 0 &&
+			    world.CoroutinesIfCreated is { } coroutines)
+			{
+				using (FrameProfiler.Instance.Measure("Coroutines"))
+				{
+					coroutines.Update(deltaTime);
 				}
 			}
 		}
@@ -186,6 +219,11 @@ public class WorldManager: IWorldManager
 				{
 					_exceptionHandler!(registration.System, exception);
 				}
+			}
+
+			if ((groupMask & SystemExecutionGroup.Gameplay) != 0)
+			{
+				world.CoroutinesIfCreated?.PhysicsUpdate();
 			}
 		}
 	}

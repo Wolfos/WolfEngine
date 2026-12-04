@@ -51,6 +51,12 @@ internal sealed class GameplayExceptionReporter
 		Report(system.GetType().FullName ?? system.GetType().Name, exception);
 	}
 
+	public void ReportCoroutine(string coroutineName, Exception exception)
+	{
+		ArgumentNullException.ThrowIfNull(coroutineName);
+		Report($"coroutine '{coroutineName}'", exception);
+	}
+
 	private void Report(string callback, Exception exception)
 	{
 		_log.Error($"Gameplay exception in {callback}.", exception);
