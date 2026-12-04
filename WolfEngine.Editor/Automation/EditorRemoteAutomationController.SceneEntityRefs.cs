@@ -8,14 +8,16 @@ using WolfEngine.Gameplay;
 namespace WolfEngine.Editor.Automation;
 
 /// <summary>A scene entity target as a scene's target table lists it.</summary>
+/// <param name="Position">World position, x, y and z.</param>
+/// <param name="Rotation">World rotation as a quaternion, x, y, z and w.</param>
 public sealed record AutomationSceneEntityTargetResult(
 	string ScenePath,
 	Guid SceneId,
 	Guid EntityId,
 	Guid CellId,
 	string Name,
-	Vector3 Position,
-	Quaternion Rotation);
+	float[] Position,
+	float[] Rotation);
 
 /// <summary>A saved reference whose target can't be found.</summary>
 public sealed record AutomationMissingSceneEntityTargetResult(
@@ -49,8 +51,8 @@ public sealed record AutomationFollowSceneEntityRefResult(
 	bool SceneLoaded,
 	bool ResolvedAfterLoad,
 	string ResolvedEntityName,
-	Vector3 TablePosition,
-	Vector3 EntityPosition,
+	float[] TablePosition,
+	float[] EntityPosition,
 	string ActiveScenePath,
 	int TargetIndexCount,
 	long EditorFrameSequence);
@@ -230,8 +232,8 @@ public sealed partial class EditorRemoteAutomationController
 				request.Load is not null,
 				resolved,
 				name,
-				request.Target.Position,
-				position,
+				ToArray(request.Target.Position),
+				ToArray(position),
 				runtime.RelativeAssetPath,
 				runtime.World.SceneTargets.Count,
 				_editorFrameCoordinator.CompletedSequence);
@@ -246,8 +248,8 @@ public sealed partial class EditorRemoteAutomationController
 			target.EntityId,
 			target.CellId,
 			target.Name,
-			target.Position,
-			target.Rotation);
+			ToArray(target.Position),
+			[target.Rotation.X, target.Rotation.Y, target.Rotation.Z, target.Rotation.W]);
 	}
 
 	private static (string MemberName, SceneEntityRef Reference) ReadSceneEntityRef(
