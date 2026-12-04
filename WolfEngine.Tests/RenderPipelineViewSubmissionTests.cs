@@ -44,6 +44,41 @@ public sealed class RenderPipelineViewSubmissionTests
 	}
 
 	[Test]
+	public void PublishSnapshot_LeavesOutLightsOfDisabledEntities()
+	{
+		var (graph, _) = ScreenSpaceDecalPassTests.CreateSchedulingFixture(new RenderGraphResourceRegistry());
+		var world = CreateWorldWithLight(1.0f);
+		var disabledSun = world.CreateEntity();
+		world.AddComponent(disabledSun, new WorldTransform { LocalToWorld = Matrix4x4.Identity });
+		world.AddComponent(disabledSun, new Light
+		{
+			Type = LightType.Directional,
+			Intensity = 100.0f,
+			Color = new ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f)
+		});
+		world.SetEnabled(disabledSun, false);
+		var view = graph.CreateView(new RenderViewDescriptor(world, "scene", RenderViewOutput.Texture));
+
+		new RenderPipeline(graph).PublishSnapshot([
+			new RenderViewSubmission(
+				view,
+				new Camera(),
+				new WorldTransform { LocalToWorld = Matrix4x4.Identity },
+				new RenderConfig())
+		]);
+		var snapshot = ConsumeLatest(graph);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(snapshot.Views[0].LightPackets, Has.Count.EqualTo(1));
+			Assert.That(snapshot.Views[0].LightPackets[0].Light.Type, Is.EqualTo(LightType.Point));
+
+			// Nor does a disabled directional light light the sky.
+			Assert.That(snapshot.Views[0].SunIlluminance, Is.EqualTo(Vector3.One));
+		});
+	}
+
+	[Test]
 	public void PublishSnapshot_RejectsDuplicateViewSubmissions()
 	{
 		var (graph, _) = ScreenSpaceDecalPassTests.CreateSchedulingFixture(new RenderGraphResourceRegistry());

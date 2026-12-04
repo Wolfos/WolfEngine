@@ -653,6 +653,11 @@ public class RenderPipeline : IRenderPipeline
 				{
 					foreach (var entry in world.View<WorldTransform, Light>())
 					{
+						if (world.IsEnabled(entry.Entity) == false)
+						{
+							continue;
+						}
+
 						ref var transform = ref entry.First;
 						ref var light = ref entry.Second;
 						snapshot.AddLight(light, transform.LocalToWorld);

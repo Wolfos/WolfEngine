@@ -260,9 +260,11 @@ LayerSample SampleTriplanarLayer(
     SamplerState samplerState = GetSampler(terrainData.layerSamplerHandle);
     LayerSample sample;
     sample.albedo = SampleTriplanarFloat4(albedoHandle, samplerState, worldPosition, geometryNormal, layerScale);
+    // A layer without an ORM map is unoccluded, fully rough and not metallic. Occlusion 0 here would take every bit
+    // of sky and bounce light off the terrain and leave its shadows black.
     float4 orm = hasOrmMap != 0u
         ? SampleTriplanarFloat4(ormHandle, samplerState, worldPosition, geometryNormal, layerScale)
-        : float4(0.0f, 1.0f, 0.0f, 1.0f);
+        : float4(1.0f, 1.0f, 0.0f, 1.0f);
     float heightValue = 0.5f;
     if (hasHeightMap != 0)
     {
