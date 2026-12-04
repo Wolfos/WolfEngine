@@ -49,30 +49,14 @@ internal sealed record TerrainDetailTypeRuntime(
 }
 
 /// <summary>
-/// A terrain's detail foliage, resolved for generation: every foliage type its layers' biomes grow, each with the
-/// candidate grid it is generated on, and the entry table generation looks density and growth up in. Nothing is stored
-/// per plant; the GPU regenerates plants near the camera every frame into chunks in the same packed form as placed
-/// foliage, which the foliage cull then draws. Immutable once built; <see cref="TerrainDetailRuntimeCache"/> builds a
-/// new one when the layer set, a biome or a type changes. See docs/foliage.md.
+/// What a layer set's biomes grow, independent of the view: every foliage type any layer's biome grows, the entry table
+/// generation looks density and growth up in, and each type's highest density. Built by
+/// <see cref="TerrainDetailRuntimeCache"/>, which also keeps the <see cref="TerrainDetailRuntime"/> it is generated
+/// with at a view's distance scale.
 /// </summary>
-internal sealed class TerrainDetailRuntime : IFoliageCullSource
+internal sealed class TerrainDetailContent
 {
-	/// <summary>Candidate cells along each side of a tile.</summary>
-	public const int TileCandidatesPerAxis = 8;
-
-	/// <summary>Candidates per tile: one per thread of a generation and a cull thread group.</summary>
-	public const int CandidatesPerTile = TileCandidatesPerAxis * TileCandidatesPerAxis;
-
-	/// <summary>
-	/// Most candidates a terrain generates per frame across its types. Past it, every type's distance shrinks by the
-	/// same factor.
-	/// </summary>
-	public const int MaxCandidateCount = 1 << 20;
-
-	/// <summary>Highest density, in plants per square metre, an entry is generated at.</summary>
-	public const float MaxDensity = 64.0f;
-
-	public TerrainDetailRuntime(
+	public TerrainDetailContent(
 		TerrainLayerSet layerSet,
 		IReadOnlyList<FoliageTypeRuntime> types,
 		IReadOnlyList<Guid> typeIds,
@@ -88,30 +72,89 @@ internal sealed class TerrainDetailRuntime : IFoliageCullSource
 		LayerCount = layerCount;
 		Entries = entries;
 		Types = types.ToArray();
+		TypeIds = typeIds.ToArray();
 
-		var maxDensities = new float[types.Count];
+		MaxDensities = new float[types.Count];
 		for (var layer = 0; layer < layerCount; layer++)
 		{
 			for (var typeIndex = 0; typeIndex < types.Count; typeIndex++)
 			{
-				maxDensities[typeIndex] = MathF.Max(maxDensities[typeIndex], entries[(layer * types.Count) + typeIndex].DensityScale.X);
+				MaxDensities[typeIndex] = MathF.Max(MaxDensities[typeIndex], entries[(layer * types.Count) + typeIndex].DensityScale.X);
 			}
 		}
 
-		// Candidates a type needs grow with the square of its distance, so one factor on every distance brings the total
-		// under the limit.
-		var requested = 0.0;
+		// Candidates a type needs grow with the square of its distance: its densest grid over a square reaching the
+		// distance on each side.
 		for (var typeIndex = 0; typeIndex < types.Count; typeIndex++)
 		{
 			var distance = types[typeIndex].CullDistance;
-			requested += maxDensities[typeIndex] * 4.0 * distance * distance;
+			RequestedCandidateCount += MaxDensities[typeIndex] * 4.0 * distance * distance;
 		}
+	}
 
-		DistanceScale = requested > MaxCandidateCount ? (float)Math.Sqrt(MaxCandidateCount / requested) : 1.0f;
+	public TerrainLayerSet LayerSet { get; }
 
+	/// <summary>Layers the entry table covers, which is the layer set's resolved count.</summary>
+	public int LayerCount { get; }
+
+	/// <summary>Every foliage type any layer's biome grows, indexed like the entry table's columns.</summary>
+	public FoliageTypeRuntime[] Types { get; }
+
+	/// <summary>The types' asset ids, which seed their random values.</summary>
+	public Guid[] TypeIds { get; }
+
+	/// <summary><see cref="LayerCount"/> rows of one entry per type.</summary>
+	public GpuDetailEntry[] Entries { get; }
+
+	/// <summary>Per type, the highest density any layer grows it at.</summary>
+	public float[] MaxDensities { get; }
+
+	/// <summary>About how many candidates generating every type out to its full distance takes, per frame.</summary>
+	public double RequestedCandidateCount { get; }
+
+	/// <summary>
+	/// Runtimes built from this content, by the distance scale they were built at. Views drawing different sets of
+	/// terrains can need different scales, so a few are kept rather than one rebuilt every time the view changes.
+	/// </summary>
+	internal Dictionary<float, TerrainDetailRuntime> RuntimesByDistanceScale { get; } = new();
+}
+
+/// <summary>
+/// A terrain's detail foliage, resolved for generation: its <see cref="TerrainDetailContent"/>, and for each type the
+/// grid of candidates generated around the camera at the view's distance scale. Nothing is stored per plant; the GPU
+/// regenerates plants near the camera every frame into chunks in the same packed form as placed foliage, which the
+/// foliage cull then draws. Immutable once built; <see cref="TerrainDetailRuntimeCache"/> builds a new one when the layer
+/// set, a biome or a type changes, or the view's distance scale does. See docs/foliage.md.
+/// </summary>
+internal sealed class TerrainDetailRuntime : IFoliageCullSource
+{
+	/// <summary>Candidate cells along each side of a tile.</summary>
+	public const int TileCandidatesPerAxis = 8;
+
+	/// <summary>Candidates per tile: one per thread of a generation and a cull thread group.</summary>
+	public const int CandidatesPerTile = TileCandidatesPerAxis * TileCandidatesPerAxis;
+
+	/// <summary>
+	/// Most candidates a view generates per frame, across every terrain it draws and their types. Past it, every type's
+	/// distance on every terrain shrinks by the same factor (<see cref="GetViewDistanceScale"/>).
+	/// </summary>
+	public const int MaxCandidateCount = 1 << 20;
+
+	/// <summary>Highest density, in plants per square metre, an entry is generated at.</summary>
+	public const float MaxDensity = 64.0f;
+
+	/// <param name="distanceScale">What every type's distance is multiplied by, from <see cref="GetViewDistanceScale"/>.</param>
+	public TerrainDetailRuntime(TerrainDetailContent content, float distanceScale)
+	{
+		ArgumentNullException.ThrowIfNull(content);
+
+		Content = content;
+		DistanceScale = float.IsFinite(distanceScale) ? Math.Clamp(distanceScale, 0.0f, 1.0f) : 1.0f;
+		var types = content.Types;
+		var maxDensities = content.MaxDensities;
 		var detailTypes = new List<TerrainDetailTypeRuntime>();
 		var chunkStart = 0;
-		for (var typeIndex = 0; typeIndex < types.Count; typeIndex++)
+		for (var typeIndex = 0; typeIndex < types.Length; typeIndex++)
 		{
 			var type = types[typeIndex];
 			var maxDensity = maxDensities[typeIndex];
@@ -135,7 +178,7 @@ internal sealed class TerrainDetailRuntime : IFoliageCullSource
 				fadeDistance,
 				gridDimension,
 				chunkStart,
-				CreateSeed(typeIds[typeIndex]));
+				CreateSeed(content.TypeIds[typeIndex]));
 			detailTypes.Add(detailType);
 			chunkStart += detailType.ChunkCount;
 		}
@@ -144,7 +187,7 @@ internal sealed class TerrainDetailRuntime : IFoliageCullSource
 		ChunkCount = chunkStart;
 		CandidateCount = chunkStart * CandidatesPerTile;
 
-		TypeCandidateCounts = new int[types.Count];
+		TypeCandidateCounts = new int[types.Length];
 		foreach (var detailType in DetailTypes)
 		{
 			TypeCandidateCounts[detailType.TypeIndex] = detailType.CandidateCount;
@@ -152,22 +195,25 @@ internal sealed class TerrainDetailRuntime : IFoliageCullSource
 		}
 	}
 
-	public TerrainLayerSet LayerSet { get; }
+	public TerrainDetailContent Content { get; }
+
+	public TerrainLayerSet LayerSet => Content.LayerSet;
 
 	/// <summary>Layers the entry table covers, which is the layer set's resolved count.</summary>
-	public int LayerCount { get; }
+	public int LayerCount => Content.LayerCount;
 
 	/// <summary>Every foliage type any layer's biome grows, indexed like the entry table's columns.</summary>
-	public FoliageTypeRuntime[] Types { get; }
+	public FoliageTypeRuntime[] Types => Content.Types;
 
 	/// <summary>The types that grow anywhere, each with its candidate grid.</summary>
 	public TerrainDetailTypeRuntime[] DetailTypes { get; }
 
 	/// <summary><see cref="LayerCount"/> rows of one entry per type.</summary>
-	public GpuDetailEntry[] Entries { get; }
+	public GpuDetailEntry[] Entries => Content.Entries;
 
 	/// <summary>
-	/// What every type's distance was multiplied by to stay within <see cref="MaxCandidateCount"/>; 1 when it fits.
+	/// What every type's distance was multiplied by to keep the view within <see cref="MaxCandidateCount"/>; 1 when it
+	/// fits.
 	/// </summary>
 	public float DistanceScale { get; }
 
@@ -186,6 +232,22 @@ internal sealed class TerrainDetailRuntime : IFoliageCullSource
 	int IFoliageCullSource.SlotCount => CandidateCount;
 
 	int IFoliageCullSource.GetTypeSlotCount(int typeIndex) => TypeCandidateCounts[typeIndex];
+
+	/// <summary>
+	/// The factor every detail type's distance is multiplied by so that a view generating <paramref name="requestedCandidates"/>
+	/// at full distance, summed over every terrain it draws, stays within <see cref="MaxCandidateCount"/>. Candidates grow
+	/// with the square of the distance, so one factor on every distance brings the total under the limit.
+	/// </summary>
+	public static float GetViewDistanceScale(double requestedCandidates)
+	{
+		if (requestedCandidates <= MaxCandidateCount ||
+		    double.IsFinite(requestedCandidates) == false)
+		{
+			return 1.0f;
+		}
+
+		return (float)Math.Sqrt(MaxCandidateCount / requestedCandidates);
+	}
 
 	/// <summary>
 	/// Tiles along each side of the window around the camera. The window has to reach the distance from wherever the camera
@@ -237,31 +299,61 @@ internal sealed class TerrainDetailRuntime : IFoliageCullSource
 }
 
 /// <summary>
-/// Keeps one <see cref="TerrainDetailRuntime"/> per layer set, rebuilt when a layer's biome, a biome's entries, a
-/// type's settings or a type's prefab change. Main thread only.
+/// Keeps one <see cref="TerrainDetailContent"/> per layer set, rebuilt when a layer's biome, a biome's entries, a
+/// type's settings or a type's prefab change, and the runtime generated from it at the view's distance scale. A view
+/// resolves every terrain's content first, adds up what they request, and then gets each runtime at the one distance
+/// scale that keeps the view within <see cref="TerrainDetailRuntime.MaxCandidateCount"/>. Main thread only.
 /// </summary>
 internal sealed class TerrainDetailRuntimeCache
 {
+	/// <summary>Distance scales a content keeps a runtime for at once; more than a few views with different terrains is rare.</summary>
+	private const int MaxRuntimesPerContent = 4;
+
 	private readonly ConditionalWeakTable<TerrainLayerSet, Entry> _entries = new();
 
 	/// <returns>Null when no layer grows detail.</returns>
-	public TerrainDetailRuntime? Resolve(TerrainLayerSet layerSet, RenderGraph? renderGraph)
+	public TerrainDetailContent? ResolveContent(TerrainLayerSet layerSet, RenderGraph? renderGraph)
 	{
 		ArgumentNullException.ThrowIfNull(layerSet);
 
 		var signature = CreateSignature(layerSet);
 		if (_entries.TryGetValue(layerSet, out var entry) && entry.Signature.AsSpan().SequenceEqual(signature))
 		{
-			return entry.Runtime;
+			return entry.Content;
 		}
 
-		var runtime = Build(layerSet, renderGraph);
-		_entries.AddOrUpdate(layerSet, new Entry(runtime, signature));
+		var content = Build(layerSet, renderGraph);
+		_entries.AddOrUpdate(layerSet, new Entry(content, signature));
+
+		return content;
+	}
+
+	/// <summary>
+	/// The runtime generated from <paramref name="content"/> at a distance scale, reused while the scale stays the same,
+	/// which it does while the view draws the same terrains.
+	/// </summary>
+	public static TerrainDetailRuntime GetRuntime(TerrainDetailContent content, float distanceScale)
+	{
+		ArgumentNullException.ThrowIfNull(content);
+
+		var runtimes = content.RuntimesByDistanceScale;
+		if (runtimes.TryGetValue(distanceScale, out var cached))
+		{
+			return cached;
+		}
+
+		if (runtimes.Count >= MaxRuntimesPerContent)
+		{
+			runtimes.Clear();
+		}
+
+		var runtime = new TerrainDetailRuntime(content, distanceScale);
+		runtimes.Add(distanceScale, runtime);
 
 		return runtime;
 	}
 
-	private static TerrainDetailRuntime? Build(TerrainLayerSet layerSet, RenderGraph? renderGraph)
+	private static TerrainDetailContent? Build(TerrainLayerSet layerSet, RenderGraph? renderGraph)
 	{
 		var layerCount = layerSet.ResolvedLayerCount;
 		var typeIndices = new Dictionary<Guid, int>();
@@ -338,7 +430,7 @@ internal sealed class TerrainDetailRuntimeCache
 			};
 		}
 
-		return new TerrainDetailRuntime(layerSet, types, typeIds, entries, layerCount);
+		return new TerrainDetailContent(layerSet, types, typeIds, entries, layerCount);
 	}
 
 	private static float ToFiniteLimit(float value, float fallback)
@@ -388,5 +480,5 @@ internal sealed class TerrainDetailRuntimeCache
 		return signature.ToArray();
 	}
 
-	private sealed record Entry(TerrainDetailRuntime? Runtime, object?[] Signature);
+	private sealed record Entry(TerrainDetailContent? Content, object?[] Signature);
 }

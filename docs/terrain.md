@@ -133,6 +133,7 @@ a 2048² layer map pair is 32 MB per tile before mips. Today every tile of a ter
 | Save edited tiles | `ITerrainAssetPersistenceService.RecordPendingTerrainTileStates`, `ApplyTerrainTileStates` |
 | Files | `TerrainAssetSerializer.Write`, `WriteHeader`, `WriteTile`, `Read`, `ReadHeader`, `GetTilePath` |
 | Runtime | `TerrainRuntimeData.Tiles`, `TileLayout`, `MarkHeightmapEdited(tile, region)` |
+| Placed foliage per tile | `TerrainAsset.Foliage`; see foliage.md, [Tiles](foliage.md#tiles) |
 
-The editor's sculpt and paint brushes still edit one tile, the origin tile or else the first; brushes across tile
-edges, the tile tool and per-tile foliage come next.
+Placed foliage is stored per tile in `.foliage` files next to the tiles, and follows sculpting, tile removal and undo
+across tiles; see foliage.md.

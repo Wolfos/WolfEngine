@@ -66,6 +66,8 @@ public sealed partial class GpuDrawPass
 	private readonly Dictionary<TerrainFoliageRuntime, FoliageRuntimeGpuState> _foliageRuntimeStates = new();
 	private readonly Dictionary<FoliageSetKey, FoliageSetGpuState> _foliageSetStates = new();
 	private readonly Dictionary<FoliageSetKey, DetailFoliageGpuState> _detailFoliageStates = new();
+	private readonly Dictionary<TerrainFoliageOccupancy, FoliageOccupancyGpuState> _foliageOccupancyStates = new();
+	private IGfxBuffer? _emptyFoliageOccupancy;
 	private readonly Dictionary<FoliageReservationKey, FoliageReservation> _foliageReservations = new();
 	private readonly HashSet<FoliageReservationKey> _desiredFoliageReservations = new();
 	private readonly List<FoliageReservationKey> _foliageReservationScratch = new();
@@ -127,7 +129,15 @@ public sealed partial class GpuDrawPass
 		uint Chunks,
 		uint TerrainMaterials,
 		uint TerrainLayers,
-		uint Entries);
+		uint Entries,
+		uint Occupancy);
+
+	/// <summary>A terrain's placed-foliage occupancy masks on the GPU, shared by every view that generates its detail.</summary>
+	private sealed class FoliageOccupancyGpuState
+	{
+		public required IGfxBuffer Words;
+		public int LastUsedFrame;
+	}
 
 	/// <summary>A terrain's instances and chunks on the GPU, shared by every view that draws it.</summary>
 	private sealed class FoliageRuntimeGpuState
@@ -164,10 +174,12 @@ public sealed partial class GpuDrawPass
 
 	/// <summary>What detail generation needs this frame, besides the buffers it writes.</summary>
 	/// <param name="TerrainMaterialHandle">Zero while the terrain's material is not in the draw tables yet.</param>
+	/// <param name="Occupancy">The terrain's occupancy masks, or a one-word stand-in when it has none.</param>
 	private sealed record PreparedDetailGeneration(
 		GpuDetailFoliageSet Set,
 		DetailFoliageGpuState Gpu,
-		uint TerrainMaterialHandle);
+		uint TerrainMaterialHandle,
+		IGfxBuffer Occupancy);
 
 	/// <param name="Instances">Packed instances the cull reads, four words each.</param>
 	/// <param name="Detail">How to generate the instances first; null for placed foliage.</param>
@@ -264,7 +276,11 @@ public sealed partial class GpuDrawPass
 					detailState.Instances,
 					detailState.Chunks,
 					setState,
-					new PreparedDetailGeneration(set, detailState, terrainMaterialHandle)));
+					new PreparedDetailGeneration(
+						set,
+						detailState,
+						terrainMaterialHandle,
+						EnsureFoliageOccupancyBuffer(set.Occupancy, device))));
 			}
 		}
 
@@ -538,6 +554,48 @@ public sealed partial class GpuDrawPass
 		return state;
 	}
 
+	/// <summary>
+	/// The buffer a terrain's occupancy masks are uploaded to once, shared by every view; for a terrain without masks a
+	/// one-word buffer, since the generation shader always binds one and its constants say not to read it.
+	/// </summary>
+	private IGfxBuffer EnsureFoliageOccupancyBuffer(TerrainFoliageOccupancy? occupancy, IGfxDevice device)
+	{
+		if (occupancy is null)
+		{
+			if (_emptyFoliageOccupancy is null)
+			{
+				_emptyFoliageOccupancy = device.CreateBuffer(new BufferDescriptor(
+					sizeof(uint),
+					BufferUsage.Structured,
+					BufferFlags.AllowShaderResource,
+					name: "FoliageOccupancyEmpty"));
+				WriteBuffer<uint>(_emptyFoliageOccupancy, [0u], "FoliageOccupancyEmpty");
+			}
+
+			return _emptyFoliageOccupancy;
+		}
+
+		if (_foliageOccupancyStates.TryGetValue(occupancy, out var state))
+		{
+			state.LastUsedFrame = _foliageFrame;
+			return state.Words;
+		}
+
+		var words = device.CreateBuffer(new BufferDescriptor(
+			(ulong)occupancy.Words.Length * sizeof(uint),
+			BufferUsage.Structured,
+			BufferFlags.AllowShaderResource,
+			name: "FoliageOccupancy"));
+		WriteBuffer<uint>(words, occupancy.Words, "FoliageOccupancy");
+		_foliageOccupancyStates.Add(occupancy, new FoliageOccupancyGpuState
+		{
+			Words = words,
+			LastUsedFrame = _foliageFrame
+		});
+
+		return words;
+	}
+
 	private static void RetireDetailFoliageState(DetailFoliageGpuState state, IGfxDevice device)
 	{
 		RetireBuffer(device, state.Instances, "DetailFoliageInstances");
@@ -648,6 +706,17 @@ public sealed partial class GpuDrawPass
 
 			RetireDetailFoliageState(state, device);
 			_detailFoliageStates.Remove(key);
+		}
+
+		foreach (var (occupancy, state) in _foliageOccupancyStates.ToArray())
+		{
+			if (state.LastUsedFrame == _foliageFrame)
+			{
+				continue;
+			}
+
+			RetireBuffer(device, state.Words, "FoliageOccupancy");
+			_foliageOccupancyStates.Remove(occupancy);
 		}
 	}
 
@@ -799,6 +868,7 @@ public sealed partial class GpuDrawPass
 				commandList.SetComputeReadOnlyBuffer(bindings.TerrainMaterials, terrainMaterials);
 				commandList.SetComputeReadOnlyBuffer(bindings.TerrainLayers, terrainLayers);
 				commandList.SetComputeReadOnlyBuffer(bindings.Entries, detail.Gpu.Entries);
+				commandList.SetComputeReadOnlyBuffer(bindings.Occupancy, detail.Occupancy);
 				foreach (var detailType in runtime.DetailTypes)
 				{
 					var (originX, originZ) = TerrainDetailRuntime.GetWindowOrigin(detailType, set.LocalCamera);
@@ -822,6 +892,7 @@ public sealed partial class GpuDrawPass
 					writer.SetUInt("layerCount", (uint)runtime.LayerCount);
 					writer.SetUInt("seed", detailType.Seed);
 					writer.SetUInt("terrainMaterialHandle", detail.TerrainMaterialHandle);
+					WriteOccupancyConstants(writer, set.Occupancy);
 					commandList.SetComputeConstants(writer.RegisterIndex, writer.AsBytes());
 
 					const int groupsPerRow = 65535;
@@ -844,7 +915,25 @@ public sealed partial class GpuDrawPass
 			layout.GetResource("g_DetailChunks").RegisterIndex,
 			layout.GetResource("g_TerrainMaterialTable").RegisterIndex,
 			layout.GetResource("g_TerrainLayerTable").RegisterIndex,
-			layout.GetResource("g_DetailEntries").RegisterIndex);
+			layout.GetResource("g_DetailEntries").RegisterIndex,
+			layout.GetResource("g_DetailOccupancy").RegisterIndex);
+	}
+
+	/// <summary>Where generation finds a terrain's occupancy masks; all zero, which reads none, for a terrain without.</summary>
+	private static void WriteOccupancyConstants(ShaderPropertyWriter writer, TerrainFoliageOccupancy? occupancy)
+	{
+		writer.SetUInt("occupancyEnabled", occupancy is null ? 0u : 1u);
+		writer.SetFloat("occupancyCellSize", occupancy?.CellSizeMeters ?? 0.0f);
+		writer.SetFloat("occupancyTexelSize", occupancy?.TexelSizeMeters ?? 0.0f);
+		writer.SetUInt("occupancyResolution", (uint)(occupancy?.MaskResolution ?? 0));
+		writer.SetInt("occupancyTableMinX", occupancy?.TableMin.X ?? 0);
+		writer.SetInt("occupancyTableMinZ", occupancy?.TableMin.Y ?? 0);
+		writer.SetUInt("occupancyTableTilesX", (uint)(occupancy?.TableTilesX ?? 0));
+		writer.SetUInt("occupancyTableTilesZ", (uint)(occupancy?.TableTilesY ?? 0));
+		writer.SetUInt("occupancyCellsX", (uint)(occupancy?.CellsPerTileX ?? 0));
+		writer.SetUInt("occupancyCellsZ", (uint)(occupancy?.CellsPerTileZ ?? 0));
+		writer.SetUInt("occupancyWordsPerMask", (uint)(occupancy?.WordsPerMask ?? 0));
+		writer.SetUInt("occupancyTableLength", (uint)(occupancy?.TableLength ?? 0));
 	}
 
 	/// <summary>Writes each view's culling planes the way both cull shaders lay them out.</summary>

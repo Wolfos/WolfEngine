@@ -57,6 +57,9 @@ public sealed class TerrainFoliageData
 		_terrain = terrain ?? throw new ArgumentNullException(nameof(terrain));
 	}
 
+	/// <summary>The terrain asset this foliage belongs to, whose tiles it is stored per.</summary>
+	public TerrainAsset Terrain => _terrain;
+
 	/// <summary>The foliage types instances name by index. Shared by every tile.</summary>
 	public IReadOnlyList<AssetRef<FoliageType>> Types => _types;
 
@@ -444,6 +447,46 @@ public sealed class TerrainFoliageData
 		}
 
 		return touched.ToArray();
+	}
+
+	/// <summary>
+	/// Adds instances placed in world space, such as an importer's trees, to a terrain whose entity has
+	/// <paramref name="terrainLocalToWorld"/>: each is moved into the terrain's local space, where instances are stored,
+	/// and then added as <see cref="AddInstances"/> adds it, to the tile and cell its position belongs in. Rotation and
+	/// scale are taken out of the terrain's transform too; foliage assumes a terrain scaled the same on every axis.
+	/// </summary>
+	/// <returns>The tiles that changed, row by row.</returns>
+	/// <exception cref="ArgumentException">The transform cannot be inverted.</exception>
+	public IReadOnlyList<TerrainTileCoordinate> AddWorldInstances(
+		TerrainTileLayout layout,
+		in Matrix4x4 terrainLocalToWorld,
+		IReadOnlyList<FoliageInstance> worldInstances)
+	{
+		ArgumentNullException.ThrowIfNull(worldInstances);
+
+		if (Matrix4x4.Invert(terrainLocalToWorld, out var worldToLocal) == false ||
+		    Matrix4x4.Decompose(terrainLocalToWorld, out var scale, out var rotation, out _) == false ||
+		    scale.X == 0.0f ||
+		    scale.Y == 0.0f)
+		{
+			throw new ArgumentException("The terrain's transform cannot be inverted.", nameof(terrainLocalToWorld));
+		}
+
+		var toLocalRotation = Quaternion.Inverse(rotation);
+		var local = new FoliageInstance[worldInstances.Count];
+		for (var i = 0; i < worldInstances.Count; i++)
+		{
+			var instance = worldInstances[i];
+			local[i] = instance with
+			{
+				Position = Vector3.Transform(instance.Position, worldToLocal),
+				Rotation = Quaternion.Normalize(Quaternion.Concatenate(instance.Rotation, toLocalRotation)),
+				HeightScale = instance.HeightScale / scale.Y,
+				WidthScale = instance.WidthScale / scale.X
+			};
+		}
+
+		return AddInstances(layout, local);
 	}
 
 	/// <summary>Replaces every placed instance of the terrain, keeping the type list.</summary>

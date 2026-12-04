@@ -25,7 +25,8 @@ internal sealed class FoliageTypeRuntime
 	/// <summary>Renderers past this are left out, with a warning.</summary>
 	public const int MaxRendererCount = 8;
 
-	private FoliageTypeRuntime(
+	/// <summary>A type built from already flattened renderers. <see cref="TryCreate"/> flattens a prefab into them.</summary>
+	internal FoliageTypeRuntime(
 		FoliageType type,
 		Prefab prefab,
 		FoliageRendererRuntime[] renderers,

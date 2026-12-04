@@ -46,6 +46,19 @@ cbuffer DetailGenerateParams : register(b12)
     uint layerCount;
     uint seed;
     uint terrainMaterialHandle;
+    // Placed foliage occupancy, see TerrainFoliageOccupancy.cs. Read only when occupancyEnabled is 1.
+    float occupancyCellSize;
+    float occupancyTexelSize;
+    uint occupancyResolution;
+    uint occupancyEnabled;
+    int occupancyTableMinX;
+    int occupancyTableMinZ;
+    uint occupancyTableTilesX;
+    uint occupancyTableTilesZ;
+    uint occupancyCellsX;
+    uint occupancyCellsZ;
+    uint occupancyWordsPerMask;
+    uint occupancyTableLength;
 };
 
 // Mirrors GpuDetailEntry in TerrainDetailRuntime.cs.
@@ -64,6 +77,8 @@ RWStructuredBuffer<GpuFoliageChunk> g_DetailChunks : register(u1);
 StructuredBuffer<GpuTerrainMaterialData> g_TerrainMaterialTable : register(t2);
 StructuredBuffer<GpuTerrainLayerData> g_TerrainLayerTable : register(t3);
 StructuredBuffer<GpuDetailEntry> g_DetailEntries : register(t4);
+// A cell table over the terrain's tile rectangle, then one bit mask per cell that placed foliage footprints reach.
+StructuredBuffer<uint> g_DetailOccupancy : register(t5);
 
 groupshared float gs_MinHeight[WOLF_DETAIL_GROUP_SIZE];
 groupshared float gs_MaxHeight[WOLF_DETAIL_GROUP_SIZE];
@@ -135,6 +150,43 @@ uint QuantizeDetailUnorm16(float value, float minimum, float maximum)
     return uint(round(saturate((value - minimum) / extent) * 65535.0f));
 }
 
+// Whether placed foliage stands at a local position of a tile. Mirrors TerrainFoliageOccupancy.IsOccupied.
+bool IsDetailCandidateOccupied(float2 local, int2 tile, float2 tileMinCorner)
+{
+    if (occupancyEnabled == 0u)
+    {
+        return false;
+    }
+
+    int2 tableTile = tile - int2(occupancyTableMinX, occupancyTableMinZ);
+    if (tableTile.x < 0 ||
+        tableTile.y < 0 ||
+        tableTile.x >= int(occupancyTableTilesX) ||
+        tableTile.y >= int(occupancyTableTilesZ))
+    {
+        return false;
+    }
+
+    float2 inTile = local - tileMinCorner;
+    int2 cell = clamp(
+        int2(floor(inTile / occupancyCellSize)),
+        int2(0, 0),
+        int2(int(occupancyCellsX) - 1, int(occupancyCellsZ) - 1));
+    uint tileIndex = uint(tableTile.y) * occupancyTableTilesX + uint(tableTile.x);
+    uint entry = g_DetailOccupancy[(tileIndex * occupancyCellsZ + uint(cell.y)) * occupancyCellsX + uint(cell.x)];
+    if (entry == 0u)
+    {
+        return false;
+    }
+
+    float2 inCell = inTile - float2(cell) * occupancyCellSize;
+    int lastTexel = int(occupancyResolution) - 1;
+    int2 texel = clamp(int2(floor(inCell / occupancyTexelSize)), int2(0, 0), int2(lastTexel, lastTexel));
+    uint bit = uint(texel.y) * occupancyResolution + uint(texel.x);
+    uint word = g_DetailOccupancy[occupancyTableLength + (entry - 1u) * occupancyWordsPerMask + (bit >> 5u)];
+    return ((word >> (bit & 31u)) & 1u) != 0u;
+}
+
 struct DetailPlant
 {
     bool kept;
@@ -175,7 +227,13 @@ DetailPlant EvaluateCandidate(int2 cell)
         return plant;
     }
 
-    float2 uv = (local - GetTerrainTileMinCorner(terrainData, tile)) / GetTerrainTileSize(terrainData);
+    float2 tileMinCorner = GetTerrainTileMinCorner(terrainData, tile);
+    if (IsDetailCandidateOccupied(local, tile, tileMinCorner))
+    {
+        return plant;
+    }
+
+    float2 uv = (local - tileMinCorner) / GetTerrainTileSize(terrainData);
     TerrainHeightNeighborhood heights = LoadTerrainHeightNeighborhood(g_TerrainLayerTable, terrainData, tile);
     float terrainHeight = SampleTerrainHeightTiled(heights, uv);
     float3 position = float3(local.x, terrainHeight, local.y);

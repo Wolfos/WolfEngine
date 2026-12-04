@@ -110,11 +110,13 @@ public class RenderPipeline : IRenderPipeline
 	private readonly FoliageDrawGather _foliageDrawGather = new();
 	private readonly WaterRuntimeCache _waterRuntimeCache = new();
 	private readonly TerrainDetailRuntimeCache _terrainDetailRuntimeCache = new();
+	private readonly TerrainFoliageOccupancyCache _foliageOccupancyCache = new();
 	private readonly DebugPrimitiveMeshFactory _debugPrimitiveMeshFactory = new();
 	private readonly Dictionary<GpuDrawDatabase, List<World>> _renderWorldsByDatabase = new();
 	private readonly Dictionary<GpuDrawDatabase, int> _forcedReconcileSnapshotsByDatabase = new();
 	private readonly Dictionary<GpuDrawDatabase, bool> _gpuHardeningStressByDatabase = new();
 	private readonly List<Entity> _dirtyWorldTransformRemovalScratch = new();
+	private readonly List<PendingDetailFoliage> _pendingDetailFoliage = new();
 	private readonly VfxService? _vfx;
 	private int _stressFrame;
 
@@ -577,6 +579,7 @@ public class RenderPipeline : IRenderPipeline
 
 				using (FrameProfiler.Instance.Measure("Gather terrain"))
 				{
+					_pendingDetailFoliage.Clear();
 					foreach (var entry in world.View<WorldTransform, TerrainComponent>())
 					{
 						if (world.IsEnabled(entry.Entity) == false)
@@ -605,8 +608,10 @@ public class RenderPipeline : IRenderPipeline
 								cameraOrigin);
 						}
 
-						GatherDetailFoliage(gpuDrawDatabase, entry.Entity, ref entry.Second, entry.First.LocalToWorld, cameraOrigin);
+						CollectDetailFoliage(entry.Entity, ref entry.Second, entry.First.LocalToWorld, cameraOrigin);
 					}
+
+					TouchDetailFoliage(gpuDrawDatabase);
 				}
 
 				using (FrameProfiler.Instance.Measure("Gather water"))
@@ -675,32 +680,89 @@ public class RenderPipeline : IRenderPipeline
 	/// <summary>
 	/// Adds a terrain's detail foliage, grown from its layers' biomes, once the terrain has a material to draw with.
 	/// </summary>
-	private void GatherDetailFoliage(
-		GpuDrawDatabase gpuDrawDatabase,
+	/// <summary>
+	/// Resolves a terrain's detail foliage for this view, to be touched once every terrain is collected: the view's
+	/// candidate budget is shared by all of them, so their distance scale depends on every terrain the view draws.
+	/// </summary>
+	private void CollectDetailFoliage(
 		Entity entity,
 		ref TerrainComponent terrain,
 		in Matrix4x4 localToWorld,
 		Vector3 cameraOrigin)
 	{
+		TerrainFoliageOccupancy? occupancy = null;
+		if (terrain.TerrainAsset.Asset is { } terrainAsset &&
+		    terrain.TryResolveTileLayout(out var layout))
+		{
+			occupancy = _foliageOccupancyCache.Resolve(terrainAsset, layout);
+		}
+
 		if (terrain.Material is not { } terrainMaterial ||
 		    terrain.ResolveLayerSet().Asset is not { } layerSet ||
-		    _terrainDetailRuntimeCache.Resolve(layerSet, _renderGraph) is not { } detail ||
-		    detail.ChunkCount == 0 ||
+		    _terrainDetailRuntimeCache.ResolveContent(layerSet, _renderGraph) is not { } content ||
 		    Matrix4x4.Invert(localToWorld, out var worldToLocal) == false)
 		{
 			return;
 		}
 
-		FoliageDrawGather.TouchDetailResourceAnchors(gpuDrawDatabase, entity, detail);
-		gpuDrawDatabase.TouchDetailFoliage(
+		_pendingDetailFoliage.Add(new PendingDetailFoliage(
 			entity,
-			detail,
+			content,
 			localToWorld,
 			terrainMaterial,
 			terrain.GetResolvedTileSize(),
 			terrain.GetResolvedHeightScale(),
-			Vector3.Transform(cameraOrigin, worldToLocal));
+			Vector3.Transform(cameraOrigin, worldToLocal),
+			occupancy));
 	}
+
+	/// <summary>
+	/// Touches every collected terrain's detail foliage at one distance scale, which keeps the candidates the view
+	/// generates across all of its terrains within <see cref="TerrainDetailRuntime.MaxCandidateCount"/>.
+	/// </summary>
+	private void TouchDetailFoliage(GpuDrawDatabase gpuDrawDatabase)
+	{
+		var requested = 0.0;
+		for (var i = 0; i < _pendingDetailFoliage.Count; i++)
+		{
+			requested += _pendingDetailFoliage[i].Content.RequestedCandidateCount;
+		}
+
+		var distanceScale = TerrainDetailRuntime.GetViewDistanceScale(requested);
+		for (var i = 0; i < _pendingDetailFoliage.Count; i++)
+		{
+			var pending = _pendingDetailFoliage[i];
+			var detail = TerrainDetailRuntimeCache.GetRuntime(pending.Content, distanceScale);
+			if (detail.ChunkCount == 0)
+			{
+				continue;
+			}
+
+			FoliageDrawGather.TouchDetailResourceAnchors(gpuDrawDatabase, pending.Entity, detail);
+			gpuDrawDatabase.TouchDetailFoliage(
+				pending.Entity,
+				detail,
+				pending.LocalToWorld,
+				pending.TerrainMaterial,
+				pending.TileSize,
+				pending.HeightScale,
+				pending.LocalCamera,
+				pending.Occupancy);
+		}
+
+		_pendingDetailFoliage.Clear();
+	}
+
+	/// <summary>A terrain's detail foliage resolved for this view, waiting for the view's distance scale.</summary>
+	private readonly record struct PendingDetailFoliage(
+		Entity Entity,
+		TerrainDetailContent Content,
+		Matrix4x4 LocalToWorld,
+		Material TerrainMaterial,
+		Vector2 TileSize,
+		float HeightScale,
+		Vector3 LocalCamera,
+		TerrainFoliageOccupancy? Occupancy);
 
 	internal static void RemoveMeshesForWorldTransformRemovals(World world, GpuDrawDatabase gpuDrawDatabase)
 	{
