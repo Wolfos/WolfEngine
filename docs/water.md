@@ -1,11 +1,12 @@
 # Water
 
-Rivers and lakes are **water bodies**: a component holding a river's centreline or a lake's outline, with a Water material. Everything else is built from those points whenever they change, never each frame:
+Rivers, lakes and the ocean are **water bodies**: a component holding a river's centreline, a lake's outline or the ocean's waves, with a Water material. Everything else is built from those whenever they change, never each frame:
 
-- **Render meshes.** Each body gets meshes split into chunks, each with a coarser level of detail, drawn and culled through the GPU-driven pipeline like any mesh.
+- **Render meshes.** Each river or lake gets meshes split into chunks, each with a coarser level of detail, drawn and culled through the GPU-driven pipeline like any mesh. The ocean is drawn with a grid that follows the camera.
 - **The water map.** World-space tiles store surface height, flow, foam and which water it is. Under-water fog and the water shader read it.
+- **Queries.** `WaterQuery` tells gameplay the surface height, current and normal at a point, from the same map and the ocean's waves.
 
-This is the first of three parts. The ocean (a third body kind with waves on a camera-centred grid) and interaction (CPU height sampling, a ripple simulation, boat exclusion) build on the pieces below.
+A ripple simulation and boat exclusion masks are not built yet; see the end.
 
 ## Water bodies
 
@@ -13,6 +14,7 @@ This is the first of three parts. The ocean (a third body kind with waves on a c
 
 - **River.** Points run from upstream to downstream along the centre of the surface. Each sets a `Width`, a `FlowSpeed` in metres per second and an extra `Foam`. The surface height comes from each point's Y, so a river slopes downhill. A steep stretch is a waterfall: it draws as a vertical sheet of mesh and foams because it is steep.
 - **Lake.** Points are the outline, in either winding; only X and Z are read. The surface is flat at the entity's height.
+- **Ocean.** Endless, at the entity's height, its sea level. Points are not read; `Ocean` holds its waves. A world has one ocean: further ones are ignored. See [The ocean](#the-ocean).
 
 `WaterRiverPath` samples a river into an evenly spaced centreline, 1 m apart. It uses a centripetal Catmull-Rom curve through every point, so sparse authored points bend smoothly, and dense imported ones are followed exactly. Across the flow is always horizontal, even on a waterfall. The meshes and the water map are both built from these samples, so what is drawn and what the map says agree.
 
@@ -34,9 +36,66 @@ This is the first of three parts. The ocean (a third body kind with waves on a c
 - **Every frame:** it touches each chunk's draw and hands the frame a `WaterFrame` with the maps and the **looks**.
 - **Looks:** a look is each Water material's absorption and colour. Under-water fog uses the look of the water the camera is in.
 
+## The ocean
+
+**Waves.** `WaterOceanWaves` builds eight Gerstner waves from the body's `WaterOceanSettings`:
+- **Wave height** is the most they raise or lower the surface together. Each wave is as steep as the others, so its height is in proportion to its length.
+- **Wavelength** is the longest wave's. Each next one is 0.78 times as long, down to under a fifth.
+- **Direction** is where they travel, 0° toward +Z and 90° toward +X. Their directions fan out over the **spread** in a fixed pattern.
+- **Choppiness** pushes each point sideways by up to its wave's height, which sharpens crests. A steep sea is held at three quarters of the push at which crests fold over.
+
+Directions and phases are fixed, so the same settings always make the same sea. Each wave moves at its deep-water speed. Their phases are worked out in double precision on the CPU and handed to the shader each frame, so the waves move as smoothly after hours as after seconds.
+
+**The water clock.** The waves move with the world's water clock, `WaterQuery.GetTimeSeconds`. `WaterSystem` advances it by each frame's game time: the editor registers one for the authoring scene and one for Play mode, and the runtime one for the game. A paused game stops it. `WaterQuery.SetTimeSeconds` sets it, such as when loading a save, and with `hold` keeps it there for captures and tests.
+
+**The grid.** `WaterOceanGrid` is a square grid around the camera, out to 16 km:
+- **Rings.** The centre is 32 m across with vertices every 0.5 m. Each of the ten rings around it is twice as wide and twice as coarse.
+- **Snapping.** The vertex shader places every vertex itself, snapping it to the camera on its own spacing, so vertices stay on fixed points of the sea and the waves do not swim. A ring's outer edge snaps on the next ring's spacing and lands on its inner edge. Every other vertex along it takes the average of its neighbours' waves, so the rings never crack.
+- **Distance.** Each wave is drawn whole out to four of its wavelengths from the camera and fades out by eight, where the grid is too coarse for it.
+- **Culling.** The centre and each ring's four strips are separate meshes, placed at the camera for culling, with bounds as tall as the waves.
+- **Marking.** Grid vertices have a zero normal, which is how the `WOLF_WATER` vertex shader tells them from rivers and lakes. Their texture coordinates are their position on the calm sea in metres, as on a lake.
+
+**Shading.** The ocean uses the water lane like any water. Its normals come from the waves, with the material's ripples on top. Where it meets the shore it fades in over the material's shore fade. Steep crests foam, as steep river stretches do.
+
+**Under water.** The ocean is not in the water map, as it has no edge. Under-water fog asks for the ocean's height at each pixel's near-plane point, with the same search as the CPU. It takes the higher of the ocean and the map, and skips the waves for points above the highest crest.
+
+**Limits.**
+- Anything below sea level is under the ocean, such as a cellar near the coast. Exclusion volumes would fix this; they are not built.
+- Waves do not calm near the coast.
+- The grid does not scale with the camera's height.
+- Only one ocean is drawn per frame, from the first world in it that has one.
+
+## Queries
+
+`WaterQuery.TrySample(world, position, out sample)` answers for a world's water at a point:
+- **Height:** the surface height.
+- **Depth:** how far the point is below the surface, negative above it. This is not how deep the water is.
+- **Normal:** the surface normal.
+- **Flow:** a river's current in metres per second. It is zero on lakes and the ocean.
+- **Foam**, and whether the surface is the ocean's.
+
+Where there is no water at all, it returns false. An overload takes a time on the water clock instead of now.
+
+**How it answers.**
+- **Rivers and lakes** come from a water map built from the world's bodies, read the way the renderer reads it, with the slope across a metre for a river's normal.
+- **The ocean** is its exact wave sum. The waves push the surface sideways, so a few Newton steps find which point of the calm sea ends up at the queried position, then its height and normal there. Near the camera that is what is drawn; far out, the drawn grid has flattened the short waves.
+- **Overlaps:** the higher surface wins, as in the map.
+
+**Cost.** A query is a few map lookups, plus about forty wave evaluations with an ocean, so it can be called many times a frame. The map is checked against the bodies once per frame, on the first query after `WaterSystem` runs, and rebuilt only when a river or lake was added, removed, changed or moved. A world no `WaterSystem` runs, such as in a test, is checked on every query.
+
+**What it reads.**
+- Queries read every enabled, valid body, whether or not it has a Water material to draw with, so gameplay does not depend on what is loaded for rendering.
+- They keep their own water map, built only once something asks, apart from the renderer's.
+- Like the map, they leave out river stretches steeper than 45°, so a waterfall's face is not water to swim in.
+
+**Threads.** `WaterQuery` is for the game thread. `WaterQuery.GetSurface(world)` returns an immutable `WaterSurface` that any thread can sample.
+
+Swimming, buoyancy and drifting with the current belong to the game, built on these queries.
+
 ## Rendering
 
 - **Window.** Each view uploads a 512-texel window of the map around the camera, 256 m on a side, as two textures: R32F height and RGBA16F flow, foam and look. The window moves in 32 m steps and is uploaded again only when it moves or the map changes (`WaterViewState`).
+- **Ocean.** The frame's ocean reaches the water lane and under-water fog as `WaterOceanParams` in their constant buffers: sea level, and each wave's direction, length, height, sideways push and phase (`WaterViewState.WriteOcean`).
 - **Water Refraction Copy.** Before transparents, a compute pass copies the lit scene and its linear view depth (`water_screen.compute.slang`).
 - **Water lane.** Water materials draw in the transparent pass's Water bucket, the `WOLF_WATER` variant of `transparent_forward.slang` (helpers in `water_surface.slang`):
   - **Ripples:** the normal texture moves along the flow by the two-phase flow-map method. Flow comes from the water map, turned into UV space by the tangent frame; steep surfaces also run downhill.
@@ -73,10 +132,24 @@ R.A.M. builds rivers and lakes as meshes, from splines and outlines kept in its 
   - Absorption is estimated from the deep colour: the channels it has least of are absorbed most.
   - Swamp shaders absorb three times as strongly.
 
-`import_unity_scene` adds the water. `import_unity_water` adds or replaces only the water in an existing scene.
+`import_unity_scene` adds the water. `import_unity_water` adds or replaces only the water in an existing scene. Neither makes an ocean yet.
+
+## Automation
+
+- **`set_water_ocean`** makes an entity of the active scene an ocean, in memory, with a Water material and waves.
+- **`sample_water`** returns what `WaterQuery` answers at a point.
+- **`set_water_time`** sets the water clock, and with `hold` keeps it there.
+
+To check that queries match the drawn surface:
+1. Hold the clock.
+2. Sample a point.
+3. Put a marker at the sampled height, or the camera, and capture.
 
 ## Not built yet
 
+- **Ripples:** a simulation that splashes write into, drawn as extra displacement and normals.
+- **Boat exclusion masks:** keeping water out of hulls, and the ocean out of rooms below sea level.
+- **Ocean near the coast:** waves calming in shallow water and harbours, and breaking on the shore.
 - **Authoring:** editing points in the scene view, and carving terrain under a new river.
 - **Detail foliage under water:** detail foliage still grows on lake beds.
 - **Swamp detail:** the swamps' floating duckweed.

@@ -143,6 +143,7 @@ public sealed class WaterPass
 		writer.Clear();
 		WriteCamera(writer, context.SceneData, size);
 		WriteWindow(writer, "waterMap", context, water);
+		water.WriteOcean(writer);
 		WriteLooks(writer, water.Looks, context.SceneData);
 		writer.SetUInt("lightingHandle", _bindlessRegistry.RegisterRwTexture(context.GetTexture(resources.LightingBuffer)).Value);
 		writer.SetUInt("depthHandle", _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.GBufferDepth)).Value);

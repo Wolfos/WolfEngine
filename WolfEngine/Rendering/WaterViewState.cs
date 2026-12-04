@@ -19,6 +19,16 @@ internal sealed class WaterViewState
 	/// <summary>How far the camera may move from the window's centre, in texels, before it is moved.</summary>
 	public const int RecentreStepTexels = 64;
 
+	private const string OceanHeaderField = "waterOcean.seaLevelEnabledMaxHeightLook";
+
+	private static readonly string[] OceanWaveFields = Enumerable.Range(0, WaterOceanWaves.WaveCount)
+		.Select(i => $"waterOcean.waveDirectionNumberAmplitude[{i}]")
+		.ToArray();
+
+	private static readonly string[] OceanChopFields = Enumerable.Range(0, WaterOceanWaves.WaveCount)
+		.Select(i => $"waterOcean.waveChopPhase[{i}]")
+		.ToArray();
+
 	private IReadOnlyList<WaterMap>? _uploadedMaps;
 	private float[] _merged = [];
 	private byte[] _heightTexels = [];
@@ -50,6 +60,9 @@ internal sealed class WaterViewState
 	/// <summary>The looks the window's texels index, from this frame's water.</summary>
 	public IReadOnlyList<WaterLook> Looks { get; private set; } = [];
 
+	/// <summary>This frame's ocean, or null; see water_common.slang's WaterOceanParams.</summary>
+	public WaterFrameOcean? Ocean { get; private set; }
+
 	/// <summary>Origin X and Z in metres, texel size in metres, and texels per side, as water_common.slang reads it.</summary>
 	public Vector4 WindowParams => new(
 		OriginTexel.X * WaterMap.TexelSizeMeters,
@@ -70,14 +83,16 @@ internal sealed class WaterViewState
 		RefractionColor = default;
 		RefractionDepth = default;
 		UploadPending = false;
-		if (water is null || water.Maps.Count == 0)
+		if (water is null || (water.Maps.Count == 0 && water.Ocean is null))
 		{
 			Active = false;
+			Ocean = null;
 			return;
 		}
 
 		Active = true;
 		Looks = water.Looks;
+		Ocean = water.Ocean;
 		EnsureTextures(device);
 
 		var desired = GetWindowOrigin(cameraPosition);
@@ -106,6 +121,42 @@ internal sealed class WaterViewState
 		var snappedZ = (int)MathF.Round(cameraZ / (float)RecentreStepTexels) * RecentreStepTexels;
 
 		return new Int2(snappedX - (WindowTexels / 2), snappedZ - (WindowTexels / 2));
+	}
+
+	/// <summary>
+	/// Writes the frame's ocean as the <c>waterOcean</c> field, water_common.slang's WaterOceanParams, of any pass that
+	/// reads the water: disabled when there is none.
+	/// </summary>
+	public void WriteOcean(ShaderPropertyWriter writer)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+
+		var ocean = Active ? Ocean : null;
+		if (ocean is null)
+		{
+			writer.SetVector4(OceanHeaderField, Vector4.Zero);
+			return;
+		}
+
+		var waves = ocean.Waves.Waves;
+		writer.SetVector4(
+			OceanHeaderField,
+			new Vector4(
+				ocean.SeaLevel,
+				1.0f,
+				ocean.Waves.MaxHeight,
+				ocean.Look));
+		for (var i = 0; i < WaterOceanWaves.WaveCount; i++)
+		{
+			var wave = i < waves.Count ? waves[i] : default;
+			var phase = i < ocean.Phases.Length ? ocean.Phases[i] : 0.0f;
+			writer.SetVector4(
+				OceanWaveFields[i],
+				new Vector4(wave.Direction.X, wave.Direction.Y, wave.Wavenumber, wave.Amplitude));
+			writer.SetVector4(
+				OceanChopFields[i],
+				new Vector4(wave.HorizontalAmplitude, phase, wave.Wavenumber > 0.0f ? wave.Wavelength : 0.0f, 0.0f));
+		}
 	}
 
 	public void Release(IGfxDevice? device)

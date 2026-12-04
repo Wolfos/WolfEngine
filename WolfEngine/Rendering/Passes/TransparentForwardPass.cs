@@ -637,6 +637,7 @@ public sealed class TransparentForwardPass
 	{
 		var water = context.ViewState.Water;
 		writer.SetFloat("waterTimeSeconds", sceneData.WaterTimeSeconds);
+		water.WriteOcean(writer);
 		if (water.Active == false || includeSceneCopies == false)
 		{
 			writer.SetUInt("waterSceneValid", 0u);

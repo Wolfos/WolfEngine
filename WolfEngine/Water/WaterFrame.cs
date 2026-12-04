@@ -9,18 +9,28 @@ namespace WolfEngine;
 public readonly record struct WaterLook(Vector3 AbsorptionPerMeter, Vector3 ScatterColor);
 
 /// <summary>
+/// The ocean a frame draws: its sea level and waves, the look under-water fog uses for it, and each wave's phase at the
+/// world's water clock when the frame was gathered, from <see cref="WaterOceanWaves.GetPhases"/>.
+/// </summary>
+public sealed record WaterFrameOcean(float SeaLevel, WaterOceanWaves Waves, int Look, float[] Phases);
+
+/// <summary>
 /// What a published frame carries of its worlds' water to the render thread: their water maps, which are built once
-/// and only read afterwards, and the looks their shapes index. Null on a frame without water.
+/// and only read afterwards, the looks their shapes index, and the ocean, if any. Null on a frame without water.
 /// </summary>
 public sealed class WaterFrame
 {
-	public WaterFrame(IReadOnlyList<WaterMap> maps, IReadOnlyList<WaterLook> looks)
+	public WaterFrame(IReadOnlyList<WaterMap> maps, IReadOnlyList<WaterLook> looks, WaterFrameOcean? ocean = null)
 	{
 		Maps = maps ?? throw new ArgumentNullException(nameof(maps));
 		Looks = looks ?? throw new ArgumentNullException(nameof(looks));
+		Ocean = ocean;
 	}
 
 	public IReadOnlyList<WaterMap> Maps { get; }
+
+	/// <summary>The ocean of the first of the frame's worlds that has one; a frame draws at most one.</summary>
+	public WaterFrameOcean? Ocean { get; }
 
 	/// <summary>Indexed by <see cref="WaterMapShape.Look"/>; at most <see cref="WaterRuntimeCache.MaxLooks"/>.</summary>
 	public IReadOnlyList<WaterLook> Looks { get; }

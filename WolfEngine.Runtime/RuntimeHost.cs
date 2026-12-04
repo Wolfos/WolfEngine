@@ -151,6 +151,7 @@ public sealed class RuntimeHost : IDisposable
 		_worldManager.AddSystem(new AnimationSystem(WorldTag.Game, services.GetService<ILogService>()));
 		// Right after animation, so root motion moves characters by the pose just evaluated.
 		_worldManager.AddSystem(new RootMotionSystem(_rigidbodySystem is null ? null : services.GetRequiredService<CharacterControllerSystem>()));
+		_worldManager.AddSystem(new WaterSystem(WorldTag.Game));
 		if (_rigidbodySystem is not null)
 		{
 			// Register before TransformSystem so interpolated child poses propagate this frame.

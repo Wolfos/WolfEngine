@@ -616,7 +616,7 @@ public class RenderPipeline : IRenderPipeline
 
 				using (FrameProfiler.Instance.Measure("Gather water"))
 				{
-					_waterRuntimeCache.Gather(_renderGraph, world, gpuDrawDatabase);
+					_waterRuntimeCache.Gather(_renderGraph, world, gpuDrawDatabase, cameraOrigin);
 				}
 
 				using (FrameProfiler.Instance.Measure("Gather lights"))
