@@ -389,7 +389,7 @@ public sealed class EditorAutomationTools
 		[Description("Persistent terrain entity GUID. May be omitted when the authoring scene contains exactly one terrain entity.")] string? terrainEntityId = null,
 		[Description("Terrain-local X coordinate in meters.")] float localX = 0.0f,
 		[Description("Terrain-local Z coordinate in meters.")] float localZ = 0.0f,
-		[Description("Zero-based terrain layer index to paint.")] int layerIndex = 1,
+		[Description("Layer to paint, numbered as the terrain tool's layer picker and the layer maps store it: 1 is the layer set's first layer, 2 its second, and 0 is Auto (the slope rules).")] int layerIndex = 1,
 		[Description("Brush radius in meters.")] float radiusMeters = 8.0f,
 		[Description("Brush strength from 0 through 1.")] float strength = 1.0f,
 		[Description("Positive brush falloff exponent.")] float falloff = 1.0f,
@@ -458,7 +458,7 @@ public sealed class EditorAutomationTools
 		[Description("Brush radius in metres.")] float radiusMeters = 16.0f,
 		[Description("Brush strength from 0 through 1.")] float strength = 0.5f,
 		[Description("Positive brush falloff exponent.")] float falloff = 1.5f,
-		[Description("Zero-based layer for paint and erase.")] int layerIndex = 1,
+		[Description("Layer for paint and erase, numbered as the terrain tool's layer picker and the layer maps store it: 1 is the layer set's first layer, 2 its second, and 0 is Auto (the slope rules).")] int layerIndex = 1,
 		[Description("Distance between stamps in metres; 0 uses a quarter of the radius.")] float spacingMeters = 0.0f,
 		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,
 		CancellationToken cancellationToken = default) =>

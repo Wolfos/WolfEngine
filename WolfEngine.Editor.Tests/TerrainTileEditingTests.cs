@@ -4,6 +4,7 @@ using WolfEngine.AssetPipeline;
 using WolfEngine.Editor.Projects;
 using WolfEngine.Editor.UI;
 using WolfEngine.ECS;
+using WolfEngine.Physics;
 using static WolfEngine.Editor.Tests.TerrainAuthoringServiceTests;
 
 namespace WolfEngine.Editor.Tests;
@@ -295,6 +296,68 @@ public sealed class TerrainTileEditingTests
 		Assert.That(TerrainAssetSerializer.Read(path, "Grid").ContainsTile(new(0, 1)), Is.True);
 	}
 
+	[Test]
+	public void AddTile_IsHitByPhysicsQueriesStraightAwayAndUndoTakesItAway()
+	{
+		using var registry = new TestAssetRegistry();
+		var assetId = Guid.NewGuid();
+		var terrainAsset = CreateTiledTerrain("collide", [TerrainTileCoordinate.Origin], NoiseHeight);
+		registry.Register(assetId, terrainAsset);
+		var scene = CreateScene(assetId);
+		var tiles = CreateTileService(new RecordingTerrainPersistence(), scene, out var undoRedo);
+		using var physics = new RigidbodySystem();
+		var newTileCenter = new Vector2(TileSize, 0.0f);
+
+		Assert.That(TryRaycastDown(physics, scene, Vector2.Zero, out _), Is.True, "The first query builds the collider.");
+		Assert.That(TryRaycastDown(physics, scene, newTileCenter, out _), Is.False);
+
+		Assert.That(tiles.AddTile(scene, GetTerrainEntity(scene), new(1, 0)), Is.EqualTo(TerrainTileEditStatus.Done));
+
+		Assert.That(TryRaycastDown(physics, scene, newTileCenter, out var hit), Is.True, "The new tile collides before the scene is reloaded.");
+		Assert.That(hit.Entity, Is.EqualTo(GetTerrainEntity(scene)));
+
+		Assert.That(undoRedo.Undo(), Is.True);
+
+		Assert.That(TryRaycastDown(physics, scene, newTileCenter, out _), Is.False, "Undo takes the tile's collider away too.");
+	}
+
+	[Test]
+	public void HeightStroke_RaisesTheColliderWhenItEndsAndUndoLowersIt()
+	{
+		using var registry = new TestAssetRegistry();
+		var assetId = Guid.NewGuid();
+		var terrainAsset = CreateTiledTerrain("collide", [new(0, 0), new(1, 0)], (_, _) => 10000);
+		registry.Register(assetId, terrainAsset);
+		var scene = CreateScene(assetId);
+		var persistence = new RecordingTerrainPersistence();
+		var interactionState = new EditorInteractionState();
+		var undoRedo = CreateUndoRedoForScene(interactionState, persistence, scene);
+		var service = new TerrainAuthoringService(undoRedo, interactionState, persistence);
+		using var physics = new RigidbodySystem();
+		var seam = new Vector2(TileSize * 0.5f, 0.0f);
+
+		Assert.That(TryRaycastDown(physics, scene, seam, out var before), Is.True);
+
+		Stroke(service, scene, TerrainBrushOperation.RaiseLower, seam, seam, radiusMeters: 20.0f);
+
+		Assert.That(TryRaycastDown(physics, scene, seam, out var raised), Is.True);
+		Assert.That(raised.Point.Y, Is.GreaterThan(before.Point.Y + 0.01f), "Queries see the stroke's heights once it ends.");
+
+		Assert.That(undoRedo.Undo(), Is.True);
+
+		Assert.That(TryRaycastDown(physics, scene, seam, out var undone), Is.True);
+		Assert.That(undone.Point.Y, Is.EqualTo(before.Point.Y).Within(0.001f));
+	}
+
+	private static bool TryRaycastDown(RigidbodySystem physics, EditorScene scene, Vector2 localPosition, out PhysicsRaycastHit hit)
+	{
+		return physics.TryRaycast(
+			scene.World,
+			new Vector3(localPosition.X, 100.0f, localPosition.Y),
+			new Vector3(0.0f, -200.0f, 0.0f),
+			out hit);
+	}
+
 	private static ushort NoiseHeight(int globalX, int globalY)
 	{
 		var hash = (uint)((globalX * 73856093) ^ (globalY * 19349663));
@@ -428,6 +491,36 @@ public sealed class TerrainTileEditingTests
 		undoRedo = CreateUndoRedo(interactionState, persistence);
 
 		return new TerrainTileAuthoringService(undoRedo, interactionState, persistence);
+	}
+
+	/// <summary>A tile service whose undo replays into <paramref name="scene"/>, as the editor's current scene.</summary>
+	private static TerrainTileAuthoringService CreateTileService(
+		ITerrainAssetPersistenceService persistence,
+		EditorScene scene,
+		out EditorUndoRedoService undoRedo)
+	{
+		var interactionState = new EditorInteractionState();
+		undoRedo = CreateUndoRedoForScene(interactionState, persistence, scene);
+
+		return new TerrainTileAuthoringService(undoRedo, interactionState, persistence);
+	}
+
+	/// <summary>An undo service whose current scene is <paramref name="scene"/>.</summary>
+	private static EditorUndoRedoService CreateUndoRedoForScene(
+		IEditorInteractionState interactionState,
+		ITerrainAssetPersistenceService persistence,
+		EditorScene scene)
+	{
+		var sceneWorkspace = Substitute.For<IEditorSceneWorkspace>();
+		sceneWorkspace.CurrentScene.Returns(scene);
+
+		return new EditorUndoRedoService(
+			sceneWorkspace,
+			interactionState,
+			Substitute.For<IEditorSceneSnapshotService>(),
+			Substitute.For<IEditorAssetSnapshotService>(),
+			persistence,
+			Substitute.For<IEditorPlaySession>());
 	}
 
 	/// <summary>Applies undo snapshots to the terrain and records which tiles were saved and which were put back.</summary>

@@ -58,6 +58,7 @@ public sealed class TerrainTileAuthoringService
 		var tile = terrainAsset.AddTile(coordinate);
 		tile.WriteHeights(0, 0, layout.HeightmapWidth, layout.HeightmapHeight, heights);
 		Commit(
+			scene,
 			"Add Terrain Tile",
 			TerrainTileSnapshot.Absent(terrainAssetId, coordinate),
 			tile.CaptureSnapshot(terrainAssetId));
@@ -92,7 +93,12 @@ public sealed class TerrainTileAuthoringService
 		var before = tile.CaptureSnapshot(terrainAssetId);
 		var foliageEdit = _foliageAuthoringService?.RemoveTileFoliage(terrainAssetId, coordinate);
 		terrainAsset.RemoveTile(coordinate);
-		Commit("Remove Terrain Tile", before, TerrainTileSnapshot.Absent(terrainAssetId, coordinate), foliageEdit);
+		Commit(
+			scene,
+			"Remove Terrain Tile",
+			before,
+			TerrainTileSnapshot.Absent(terrainAssetId, coordinate),
+			foliageEdit);
 
 		return TerrainTileEditStatus.Done;
 	}
@@ -222,8 +228,13 @@ public sealed class TerrainTileAuthoringService
 		corners.Add((x, y, value));
 	}
 
+	/// <summary>
+	/// Records the edit for saving and undo, and refreshes the terrain's collider so the tile tool and brushes pick the
+	/// new tile set straight away.
+	/// </summary>
 	/// <param name="foliageEdit">The tile's foliage removal, committed in the same undo step; null for none.</param>
 	private void Commit(
+		EditorScene scene,
 		string description,
 		TerrainTileSnapshot before,
 		TerrainTileSnapshot after,
@@ -239,6 +250,7 @@ public sealed class TerrainTileAuthoringService
 
 		_undoRedoService.CommitCapture(edit);
 		_interactionState.MarkSceneDirty();
+		TerrainColliderRefresh.MarkTerrainAssetChanged(scene.World, after.AssetId);
 	}
 
 	private static bool TryResolveTerrain(

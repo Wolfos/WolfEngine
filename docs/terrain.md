@@ -114,6 +114,68 @@ static compound, so the terrain stays one body. `TerrainRuntimeData.TrySampleSur
 `TrySampleNormal` and `TryRaycast` work across tiles: a point on an edge resolves to either tile, which store the same
 samples, and CPU normals at an edge sample the neighbour.
 
+## Editing
+
+Select a terrain and the scene view's second toolbar shows its tools: raise/lower, flatten, smooth, paint, eyedropper,
+pen, Foliage and, rightmost, **Tiles**. Every tool works on the whole terrain; tile edges are invisible to brushes.
+
+### Tiles
+
+The Tiles tool draws the grid over the scene: a white outline, following the ground, round each tile, and a green
+outline round each empty square next to one. The square under the pointer is highlighted and named in the tool's
+panel. Click an empty square to add a tile there; Shift-click a tile to remove it (its outline turns red while Shift is
+held). Any square under the pointer can be added, so the grid need not stay contiguous. The last tile cannot be
+removed. Each add or remove is one undo step.
+
+A new tile joins its neighbours without a seam: it copies every sample it shares with an existing tile, so its edges
+and corners match, and blends its interior from those edges, weighting each by the inverse of its distance. Between
+two opposite neighbours that is a straight-line blend; next to one neighbour that edge's profile carries across; a
+diagonal neighbour fixes one corner. A tile with no neighbours is flat at height zero. A new tile's layer maps are all
+Auto, so painted layers stop at its edge until painted across.
+
+Removing a tile keeps its neighbours' copies of the shared edges, and removes the tile's placed foliage in the same
+undo step.
+
+### Brushes across tiles
+
+Sculpting works on the virtual heightfield (`TerrainStrokeHeightfield`): a brush that reaches an edge writes the
+sample into every tile that stores it, and smoothing reads across the edge, so a stroke over several tiles gives the
+same heights as over one large tile. While the mouse is held, the touched tiles draw from preview copies of their
+heightmaps; the tiles, CPU queries and colliders take the new heights when the stroke ends. Layer paint writes the
+virtual layer map, where each texel belongs to one tile, and regenerates the touched tiles' mips when the stroke ends.
+
+The paint tool's layer picker lists Auto first, then the layer set's layers. Layer maps store that number, so layer 1 is
+the set's first layer and 0 leaves a texel to the slope rules.
+
+Physics queries only re-check bodies whose entities moved, and the authoring scene is never stepped, so the editor
+marks a terrain's entity changed after every committed edit, undo and redo (`TerrainColliderRefresh`). Its collider is
+rebuilt on the next query, which is what the brushes and the Tiles tool pick through.
+
+### Undo and saving
+
+A stroke's undo step holds only the tiles it touched, captured as it first touches each one, so undo memory follows
+the stroke rather than the terrain. Undo and redo hand the snapshots to `ITerrainAssetPersistenceService`, which also
+records them for saving.
+
+Saving the scene writes the `.terraintile` files of tiles edited since the last save and then the header. A removed
+tile's `.terraintile` and `.foliage` files are deleted; undoing the removal writes them again on the next save. A
+terrain still in the one-heightmap format becomes a header and tile files on its first save.
+
+### Asset editor and inspector
+
+The terrain asset's editor shows the tile count and range, the shared settings (tile size, height scale, layer set;
+zero or unset defers to each terrain component) and the resolution per tile. Changing a resolution resamples every
+tile, keeping shared edges identical, and asks first when the terrain has more than one tile. Each change is one undo
+step. The terrain component's inspector shows a field the asset overrides as read-only.
+
+### Validating with automation
+
+`WolfEngine.Editor.Automation` drives the same paths: `set_terrain_tool` selects a terrain and a tool (Tiles shows the
+grid for `capture_editor_window`), `add_terrain_tile` and `remove_terrain_tile` act as a click and a Shift-click,
+`stroke_terrain` drags one brush stroke in a straight line, and `get_terrain_tiles` lists each tile's height and layer
+checksums and compares the two copies of every shared edge: `sharedEdgeMismatches` is 0 for a seamless terrain.
+Checksums identify which tiles a stroke or an undo changed, and that a save and reopen kept every tile.
+
 ## Memory
 
 GPU memory per tile is its heightmap and its two layer maps (plus mips), so it grows with resident tiles, not the grid:
@@ -133,6 +195,7 @@ a 2048² layer map pair is 32 MB per tile before mips. Today every tile of a ter
 | Save edited tiles | `ITerrainAssetPersistenceService.RecordPendingTerrainTileStates`, `ApplyTerrainTileStates` |
 | Files | `TerrainAssetSerializer.Write`, `WriteHeader`, `WriteTile`, `Read`, `ReadHeader`, `GetTilePath` |
 | Runtime | `TerrainRuntimeData.Tiles`, `TileLayout`, `MarkHeightmapEdited(tile, region)` |
+| Editor tile and brush edits, with undo | `TerrainTileAuthoringService.AddTile`, `RemoveTile`; `TerrainAuthoringService.BeginStroke`, `AppendStamp`, `EndStroke` |
 | Placed foliage per tile | `TerrainAsset.Foliage`; see foliage.md, [Tiles](foliage.md#tiles) |
 
 Placed foliage is stored per tile in `.foliage` files next to the tiles, and follows sculpting, tile removal and undo
