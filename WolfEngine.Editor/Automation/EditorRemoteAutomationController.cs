@@ -66,6 +66,7 @@ public sealed partial class EditorRemoteAutomationController
 	private readonly Rendering.Shaders.IShaderProvider _shaderProvider;
 	private readonly Rendering.BindlessResourceRegistry _bindlessRegistry;
 	private readonly Physics.RigidbodySystem _rigidbodySystem;
+	private readonly Physics.CharacterControllerSystem _characterControllers;
 
 	public EditorRemoteAutomationController(
 		string projectPath,
@@ -106,9 +107,11 @@ public sealed partial class EditorRemoteAutomationController
 		Rendering.Shaders.EngineShaderOptions engineShaderOptions,
 		Rendering.Shaders.IShaderProvider shaderProvider,
 		Rendering.BindlessResourceRegistry bindlessRegistry,
-		Physics.RigidbodySystem rigidbodySystem)
+		Physics.RigidbodySystem rigidbodySystem,
+		Physics.CharacterControllerSystem characterControllers)
 	{
 		_rigidbodySystem = rigidbodySystem ?? throw new ArgumentNullException(nameof(rigidbodySystem));
+		_characterControllers = characterControllers ?? throw new ArgumentNullException(nameof(characterControllers));
 		_splashScreen = splashScreen;
 		_engineShaderOptions = engineShaderOptions;
 		_shaderProvider = shaderProvider;
