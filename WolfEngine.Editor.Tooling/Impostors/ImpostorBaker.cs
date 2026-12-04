@@ -178,7 +178,7 @@ public static class ImpostorBaker
 		for (var triangle = 0; triangle + 2 < indices.Length; triangle += 3)
 		{
 			var triangleIndex = triangle / 3;
-			var facing = Vector3.Dot(renderer.OutwardNormals[triangleIndex], forward);
+			var facing = Vector3.Dot(renderer.FrontNormals[triangleIndex], forward);
 			if (renderer.Material.DoubleSided == false && facing <= 0.0f)
 			{
 				continue;
@@ -525,17 +525,20 @@ public static class ImpostorBaker
 			}
 
 			var triangleCount = Mesh.Indices.Length / 3;
-			OutwardNormals = new Vector3[triangleCount];
+			FrontNormals = new Vector3[triangleCount];
 			_uvArea = new float[triangleCount];
 			for (var triangle = 0; triangle < triangleCount; triangle++)
 			{
 				var i0 = Mesh.Indices[triangle * 3];
 				var i1 = Mesh.Indices[triangle * 3 + 1];
 				var i2 = Mesh.Indices[triangle * 3 + 2];
+				// The rasteriser tells a triangle's front from its back by winding, whatever its vertex normals say: a
+				// triangle is front-facing where it winds clockwise on screen, which in this left-handed space is where
+				// this cross product faces the viewer, and a mirrored transform reverses that, as its draw lane does.
+				// Foliage cards often carry normals that disagree with their winding, and the mesh's G-buffer then
+				// holds the flipped normal, so the bake must flip the same triangles to light like the mesh.
 				var geometric = Vector3.Cross(Positions[i1] - Positions[i0], Positions[i2] - Positions[i0]);
-				var shading = _normals[i0] + _normals[i1] + _normals[i2];
-				// Winding conventions differ between sources; the vertex normals say which side is the front.
-				OutwardNormals[triangle] = Vector3.Dot(geometric, shading) < 0.0f ? -geometric : geometric;
+				FrontNormals[triangle] = mirrored ? -geometric : geometric;
 				if (Mesh.Uvs.Length > 0)
 				{
 					var uv0 = TransformUv(Mesh.Uvs[i0]);
@@ -555,8 +558,8 @@ public static class ImpostorBaker
 		/// <summary>Positions in impostor space, where the object's bounding sphere is the unit sphere.</summary>
 		public Vector3[] LocalPositions { get; private set; } = [];
 
-		/// <summary>Triangle normals turned to agree with the vertex normals, unnormalised.</summary>
-		public Vector3[] OutwardNormals { get; }
+		/// <summary>Unnormalised triangle normals on the side the rasteriser treats as the front.</summary>
+		public Vector3[] FrontNormals { get; }
 
 		public void MoveToImpostorSpace(Vector3 center, float radius)
 		{
@@ -612,8 +615,8 @@ public static class ImpostorBaker
 			var w2 = barycentric.Y;
 			var uv = InterpolateUv(triangle, barycentric);
 			var normal = SafeNormalize(_normals[i0] * w0 + _normals[i1] * w1 + _normals[i2] * w2, Vector3.UnitY);
-			// Rasterisation flips a back face's normal toward the viewer, and so does the bake.
-			if (Vector3.Dot(OutwardNormals[triangle], toViewer) < 0.0f)
+			// The G-buffer pass negates a back face's normal, whichever way that normal pointed, and so does the bake.
+			if (Vector3.Dot(FrontNormals[triangle], toViewer) < 0.0f)
 			{
 				normal = -normal;
 			}
