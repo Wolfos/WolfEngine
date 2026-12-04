@@ -469,6 +469,14 @@ public sealed class UnityPrefabImporter
 			? Math.Clamp(plan.AlphaCutoff, 0.01f, 0.99f)
 			: 0.0f;
 		material.Textures.Albedo = WriteTexture(session, plan.AlbedoPath, "Albedo", albedoSemantic, image => image, coverageCutoff);
+		if (coverageCutoff > 0.0f &&
+		    string.IsNullOrWhiteSpace(plan.AlbedoPath) == false &&
+		    material.Textures.Albedo.NodeId == Guid.Empty)
+		{
+			// Its cutout lives in the albedo's alpha, so without the texture every card draws whole in the base colour.
+			session.Warnings.Add($"Material '{plan.Name}' alpha-tests against albedo '{plan.AlbedoPath}', which did not import; its cards draw solid.");
+		}
+
 		material.Textures.Normal = WriteTexture(session, plan.NormalPath, "Normal", TextureSemantic.Normal, image => image);
 		if (plan.Mask is { } mask)
 		{
