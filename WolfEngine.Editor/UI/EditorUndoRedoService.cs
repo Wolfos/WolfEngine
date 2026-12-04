@@ -423,14 +423,22 @@ public sealed class TerrainAssetEditUndoRedoEntry : IEditorUndoRedoEntry
 
 	public void Undo(EditorUndoRedoContext context)
 	{
-		context.TerrainAssetPersistenceService.ApplyTerrainTileStates(_before);
-		context.InteractionState.MarkSceneDirty();
+		Apply(context, _before);
 	}
 
 	public void Redo(EditorUndoRedoContext context)
 	{
-		context.TerrainAssetPersistenceService.ApplyTerrainTileStates(_after);
+		Apply(context, _after);
+	}
+
+	private static void Apply(EditorUndoRedoContext context, IReadOnlyList<TerrainTileSnapshot> snapshots)
+	{
+		context.TerrainAssetPersistenceService.ApplyTerrainTileStates(snapshots);
 		context.InteractionState.MarkSceneDirty();
+		if (context.SceneWorkspace.CurrentScene?.World is { } world)
+		{
+			TerrainColliderRefresh.MarkTerrainAssetsChanged(world, snapshots);
+		}
 	}
 }
 

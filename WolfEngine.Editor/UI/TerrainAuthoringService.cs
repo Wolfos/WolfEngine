@@ -19,6 +19,10 @@ public enum TerrainBrushOperation
 	PaintLayer
 }
 
+/// <param name="LayerIndex">
+/// The layer a paint stroke writes, as the layer maps store it: 1 is the layer set's first layer, and 0 is Auto, which
+/// leaves the texel to the slope rules.
+/// </param>
 public readonly record struct TerrainBrushSettings(
 	float RadiusMeters,
 	float Strength,
@@ -198,6 +202,7 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 			var heightEdits = CommitHeights(stroke, heights, before, after);
 			foliageEdit = _foliageAuthoringService?.FollowHeightmapEdit(stroke.Scene, stroke.TerrainEntity, heightEdits);
 			terrain.AuthoringPreviewHeightmaps = null;
+			TerrainColliderRefresh.MarkTerrainAssetChanged(world, stroke.TerrainAssetId);
 		}
 		else
 		{

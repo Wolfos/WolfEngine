@@ -19,6 +19,7 @@ public sealed class TerrainAssetEditor
 	private readonly IEditorUndoRedoService _undoRedoService;
 	private readonly IEditorInteractionState _interactionState;
 	private readonly IPropertyDrawerRegistry _propertyDrawers;
+	private readonly IEditorSceneWorkspace _sceneWorkspace;
 	private PendingResize? _pendingResize;
 	private Vector2 _editedTileSize;
 	private float _editedHeightScale;
@@ -27,12 +28,14 @@ public sealed class TerrainAssetEditor
 		ITerrainAssetPersistenceService terrainAssetPersistenceService,
 		IEditorUndoRedoService undoRedoService,
 		IEditorInteractionState interactionState,
-		IPropertyDrawerRegistry propertyDrawers)
+		IPropertyDrawerRegistry propertyDrawers,
+		IEditorSceneWorkspace sceneWorkspace)
 	{
 		_terrainAssetPersistenceService = terrainAssetPersistenceService ?? throw new ArgumentNullException(nameof(terrainAssetPersistenceService));
 		_undoRedoService = undoRedoService ?? throw new ArgumentNullException(nameof(undoRedoService));
 		_interactionState = interactionState ?? throw new ArgumentNullException(nameof(interactionState));
 		_propertyDrawers = propertyDrawers ?? throw new ArgumentNullException(nameof(propertyDrawers));
+		_sceneWorkspace = sceneWorkspace ?? throw new ArgumentNullException(nameof(sceneWorkspace));
 	}
 
 	public void Draw(AssetDatabaseEntry asset)
@@ -60,8 +63,16 @@ public sealed class TerrainAssetEditor
 			terrainAsset.LayerMapWidth,
 			LayerMapResolutionOptions,
 			resolution => RequestResize(asset.Id, terrainAsset, terrainAsset.HeightmapWidth, resolution));
-		ImGui.TextDisabled("Heightmaps count edge samples, which neighbouring tiles share (1025 samples span 1024 cells).");
+		DrawHint("Heightmaps count edge samples, which neighbouring tiles share (1025 samples span 1024 cells).");
 		DrawResizeConfirmation();
+	}
+
+	/// <summary>Greyed help text that wraps to the panel's width instead of running past it.</summary>
+	private static void DrawHint(string text)
+	{
+		ImGui.PushTextWrapPos(0.0f);
+		ImGui.TextDisabled(text);
+		ImGui.PopTextWrapPos();
 	}
 
 	private static void DrawTileSummary(TerrainAsset terrainAsset)
@@ -76,7 +87,7 @@ public sealed class TerrainAssetEditor
 			ImGui.TextUnformatted("No tiles");
 		}
 
-		ImGui.TextDisabled("Add and remove tiles with the terrain tool's Tiles mode in the scene view.");
+		DrawHint("Add and remove tiles with the terrain tool's Tiles mode in the scene view.");
 	}
 
 	private void DrawSharedSettings(Guid assetId, TerrainAsset terrainAsset)
@@ -100,7 +111,7 @@ public sealed class TerrainAssetEditor
 
 		if (terrainAsset.HasTileSize == false)
 		{
-			ImGui.TextDisabled("Zero: each terrain component's World Size Meters applies.");
+			DrawHint("Zero: each terrain component's World Size Meters applies.");
 		}
 
 		ImGui.DragFloat("Height scale (m)", ref _editedHeightScale, 1.0f, 0.0f, 100000.0f, "%.1f");
@@ -114,7 +125,7 @@ public sealed class TerrainAssetEditor
 
 		if (terrainAsset.HeightScaleMeters <= 0.0f)
 		{
-			ImGui.TextDisabled("Zero: each terrain component's Height Scale Meters applies.");
+			DrawHint("Zero: each terrain component's Height Scale Meters applies.");
 		}
 
 		var layerSet = terrainAsset.LayerSet;
@@ -128,7 +139,7 @@ public sealed class TerrainAssetEditor
 
 		if (terrainAsset.LayerSet.IsValid == false)
 		{
-			ImGui.TextDisabled("Unset: each terrain component's Layer Set Asset applies.");
+			DrawHint("Unset: each terrain component's Layer Set Asset applies.");
 		}
 	}
 
@@ -145,6 +156,7 @@ public sealed class TerrainAssetEditor
 		_undoRedoService.BeginCapture(description);
 		_undoRedoService.CommitCapture(new TerrainSettingsUndoRedoEntry(description, assetId, before, after));
 		_interactionState.MarkSceneDirty();
+		TerrainColliderRefresh.MarkTerrainAssetChanged(_sceneWorkspace.CurrentScene.World, assetId);
 	}
 
 	private static void DrawResolutionCombo(string label, int currentResolution, int[] options, Action<int> onSelected)
@@ -227,6 +239,7 @@ public sealed class TerrainAssetEditor
 		_undoRedoService.BeginCapture("Resize Terrain Textures");
 		_undoRedoService.CommitCapture(new TerrainAssetEditUndoRedoEntry("Resize Terrain Textures", before, after));
 		_interactionState.MarkSceneDirty();
+		TerrainColliderRefresh.MarkTerrainAssetChanged(_sceneWorkspace.CurrentScene.World, resize.AssetId);
 	}
 
 	private sealed record PendingResize(Guid AssetId, TerrainAsset TerrainAsset, int HeightmapResolution, int LayerMapResolution);
@@ -299,5 +312,9 @@ public sealed class TerrainSettingsUndoRedoEntry : IEditorUndoRedoEntry
 
 		context.TerrainAssetPersistenceService.RecordPendingTerrainHeader(_assetId);
 		context.InteractionState.MarkSceneDirty();
+		if (context.SceneWorkspace.CurrentScene?.World is { } world)
+		{
+			TerrainColliderRefresh.MarkTerrainAssetChanged(world, _assetId);
+		}
 	}
 }
