@@ -42,6 +42,9 @@ public static class Program
 		services.AddSingleton<WolfEngineEditor>();
 		services.AddSingleton<RigidbodySystem>();
 		services.AddSingleton<CharacterControllerSystem>();
+		services.AddSingleton<Navigation.NavigationSystem>();
+		services.AddSingleton<NavMeshBakeService>();
+		services.AddSingleton<NavMeshGizmoDrawer>();
 		services.AddSingleton<IEditorPlaySession, EditorPlaySession>();
 		services.AddSingleton<EditorCameraContext>();
 		services.AddSingleton<EditorRenderViews>();
@@ -187,6 +190,7 @@ public static class Program
 		services.AddSingleton<AssetEditorWindow>();
 		services.AddSingleton<MaterialImporterWindow>();
 		services.AddSingleton<ProfilerWindow>();
+		services.AddSingleton<NavigationWindow>();
 		services.AddSingleton(provider => new LogWindow(
 			provider.GetRequiredService<IEditorLogStore>(),
 			provider.GetRequiredService<IIconManager>()));

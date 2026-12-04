@@ -51,7 +51,8 @@ public sealed class EditorWindowRegistry
 		AnimationClipViewportWindow animationClipViewport,
 		AnimationClipBonesWindow animationClipBones,
 		AnimationClipInspectorWindow animationClipInspector,
-		AnimationClipTimelineWindow animationClipTimeline)
+		AnimationClipTimelineWindow animationClipTimeline,
+		NavigationWindow navigation)
 	{
 		_workspaces = workspaces;
 		_notifications = notifications;
@@ -71,7 +72,8 @@ public sealed class EditorWindowRegistry
 			new(EditorWindowIds.AnimationClipViewport, "Clip Viewport", animationClipViewport),
 			new(EditorWindowIds.AnimationClipBones, "Bones", animationClipBones),
 			new(EditorWindowIds.AnimationClipInspector, "Clip Inspector", animationClipInspector),
-			new(EditorWindowIds.AnimationClipTimeline, "Timeline", animationClipTimeline)
+			new(EditorWindowIds.AnimationClipTimeline, "Timeline", animationClipTimeline),
+			new(EditorWindowIds.Navigation, "Navigation", navigation)
 		];
 	}
 

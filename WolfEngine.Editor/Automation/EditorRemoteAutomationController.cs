@@ -110,8 +110,12 @@ public sealed partial class EditorRemoteAutomationController
 		Rendering.BindlessResourceRegistry bindlessRegistry,
 		Physics.RigidbodySystem rigidbodySystem,
 		Physics.CharacterControllerSystem characterControllers,
-		Audio.IAudioService audio)
+		Audio.IAudioService audio,
+		NavMeshBakeService navMeshBake,
+		NavMeshGizmoDrawer navMeshGizmos)
 	{
+		_navMeshBake = navMeshBake ?? throw new ArgumentNullException(nameof(navMeshBake));
+		_navMeshGizmos = navMeshGizmos ?? throw new ArgumentNullException(nameof(navMeshGizmos));
 		_rigidbodySystem = rigidbodySystem ?? throw new ArgumentNullException(nameof(rigidbodySystem));
 		_characterControllers = characterControllers ?? throw new ArgumentNullException(nameof(characterControllers));
 		_audio = audio ?? throw new ArgumentNullException(nameof(audio));

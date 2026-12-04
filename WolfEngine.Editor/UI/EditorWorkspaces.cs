@@ -19,11 +19,12 @@ public static class EditorWindowIds
 	public const string MaterialImporter = "material-importer";
 	public const string Preferences = "preferences";
 	public const string ProjectSettings = "project-settings";
+	public const string Navigation = "navigation";
 
 	public static readonly HashSet<string> All =
 	[
 		Animation, Scene, Entities, Components, Assets, AssetEditor, Log, Profiler,
-		MaterialImporter, Preferences, ProjectSettings,
+		MaterialImporter, Preferences, ProjectSettings, Navigation,
 		AnimationClipViewport, AnimationClipBones, AnimationClipInspector, AnimationClipTimeline
 	];
 
