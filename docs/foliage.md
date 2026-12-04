@@ -133,6 +133,12 @@ Scenes saved before tiles have a `TerrainComponent.Foliage` reference to a `Terr
 
 The editor saves a migration when the scene is saved: `TerrainFoliageAssetService.MigrateLegacyFoliage` writes the header and every tile's foliage file and clears the component's reference. The old data asset is left on disk for the user to delete. Until then a cooked game migrates at load the same way.
 
+### Validation
+
+- **Migration.** Copies of the Foliage project's `ForestStressPlaced` (1,302 trees, ferns and grass on a 256 m terrain with 64 m cells) and `ForestDemoDetail` (5,365 imported trees plus 15 detail types) were captured with the engine before per-tile foliage, then migrated, saved and reloaded in a new editor process. `ForestStressPlaced` renders pixel-identical; `ForestDemoDetail` differs from the old engine by 0.003–0.009% of pixels, the same as two captures of the old engine differ.
+- **Across a seam.** On the migrated `ForestStressPlaced` with a second tile added, one stamp across the tile edge writes both tiles' files, and removing the tile deletes its file while undo brings it back.
+- **Footprints.** With a 2 m footprint on the imported tree types and 1 m on the plants, grass clears in disks around trunks and bushes and grows as before elsewhere.
+
 ### API
 
 For importers (the Unity import) and tools. Edit the in-memory `TerrainAsset` before creating it with `ITerrainAssetCreator.CreateTerrainAsset(folder, terrainAsset)`, which writes the header and every tile's foliage file; or edit a loaded terrain and save through the editor's persistence. Every method that places instances takes the `TerrainTileLayout`, from `TerrainAsset.GetLayout(tileSize)` or `TerrainComponent.TryResolveTileLayout`, since a migrated terrain may leave its tile size to the component.
