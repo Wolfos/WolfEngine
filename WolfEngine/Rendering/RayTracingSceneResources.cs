@@ -88,6 +88,8 @@ public sealed record RayTracingSceneState(
 public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDisposable
 {
 	private const uint TerrainRayTracingVertexStrideBytes = 12;
+	private static readonly string[] NeighborHeightmapFields = Enumerable.Range(0, 9).Select(index => $"neighborHeightmap{index}").ToArray();
+	private static readonly string[] NeighborResidentMipFields = Enumerable.Range(0, 9).Select(index => $"neighborResidentMip{index}").ToArray();
 	// Each TLAS instance belongs to one geometry category. Queries using 0xFF
 	// see all of them; DDGI visibility and relocation request static geometry only.
 	// Alpha-tested instances are non-opaque and have their own bits, so a trace without
@@ -521,7 +523,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 		};
 
 		if (oldRecord.RayTracingChunk.GeometryRevision != update.TerrainRayTracingChunk.GeometryRevision ||
-		    !ReferenceEquals(oldRecord.TerrainSurface.Heightmap, update.TerrainSurface.Value.Heightmap))
+		    TerrainHeightNeighborhoodChanged(oldRecord, updatedRecord))
 		{
 			updatedRecord = QueueTerrainVertexUpdate(updatedRecord)
 				? updatedRecord with { HasValidGeometry = true, VertexUpdatePending = false }
@@ -701,20 +703,87 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 
 	private bool QueueTerrainVertexUpdate(in TerrainInstanceRecord record)
 	{
-		if (record.TerrainSurface.Heightmap is not { } heightmap ||
-		    heightmap.Resources?.ShaderResourceView.IsValid != true)
+		var tileSet = record.TerrainSurface.TileSet;
+		var home = record.RayTracingChunk.Tile;
+		if (tileSet.TryGetTile(home, out _) == false)
 		{
 			return false;
 		}
 
+		var heightmaps = new uint[9];
+		var residentMips = new uint[9];
+		var presentMask = 0u;
+		for (var index = 0; index < 9; index++)
+		{
+			var coordinate = home.Offset(index % 3 - 1, index / 3 - 1);
+			if (tileSet.TryGetTile(coordinate, out var tile) == false)
+			{
+				continue;
+			}
+
+			// Every tile the chunk samples must be on the GPU, or the BLAS would be built from an edge that is not there.
+			if (tile.Heightmap is not { } heightmap ||
+			    heightmap.Resources?.ShaderResourceView.IsValid != true)
+			{
+				return false;
+			}
+
+			heightmaps[index] = heightmap.Resources.ShaderResourceView.Value;
+			residentMips[index] = (uint)tile.ResidentMip;
+			presentMask |= 1u << index;
+		}
+
 		_pendingTerrainVertexUpdates.Add(new TerrainVertexUpdateRecord(
 			record.VertexBuffer,
-			heightmap.Resources.ShaderResourceView.Value,
+			heightmaps,
+			residentMips,
+			presentMask,
 			record.RayTracingChunk,
 			record.TerrainSurface.HeightScale,
-			heightmap.Width,
-			heightmap.Height));
+			tileSet.Layout.HeightmapWidth,
+			tileSet.Layout.HeightmapHeight));
 		return true;
+	}
+
+	/// <summary>
+	/// Whether any of the nine tiles a chunk's BLAS vertices sample now draws a different heightmap, as during a sculpt
+	/// stroke's preview; a change elsewhere in the terrain leaves the chunk's geometry alone.
+	/// </summary>
+	private static bool TerrainHeightNeighborhoodChanged(in TerrainInstanceRecord before, in TerrainInstanceRecord after)
+	{
+		var beforeTiles = before.TerrainSurface.TileSet;
+		var afterTiles = after.TerrainSurface.TileSet;
+		if (ReferenceEquals(beforeTiles, afterTiles))
+		{
+			return false;
+		}
+
+		if (beforeTiles.Layout != afterTiles.Layout ||
+		    before.RayTracingChunk.Tile != after.RayTracingChunk.Tile)
+		{
+			return true;
+		}
+
+		var home = after.RayTracingChunk.Tile;
+		for (var index = 0; index < 9; index++)
+		{
+			var coordinate = home.Offset(index % 3 - 1, index / 3 - 1);
+			var hadTile = beforeTiles.TryGetTile(coordinate, out var beforeTile);
+			var hasTile = afterTiles.TryGetTile(coordinate, out var afterTile);
+			if (hadTile != hasTile)
+			{
+				return true;
+			}
+
+			if (hasTile &&
+			    (ReferenceEquals(beforeTile.Heightmap, afterTile.Heightmap) == false ||
+			     beforeTile.ResidentMip != afterTile.ResidentMip))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private void RetryPendingTerrainVertexUpdates(
@@ -774,7 +843,13 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 		{
 			var update = _pendingTerrainVertexUpdates[i];
 			writer.Clear();
-			writer.SetUInt("heightmapHandle", update.HeightmapHandle);
+			for (var neighbor = 0; neighbor < 9; neighbor++)
+			{
+				writer.SetUInt(NeighborHeightmapFields[neighbor], update.NeighborHeightmaps[neighbor]);
+				writer.SetUInt(NeighborResidentMipFields[neighbor], update.NeighborResidentMips[neighbor]);
+			}
+
+			writer.SetUInt("neighborPresentMask", update.NeighborPresentMask);
 			writer.SetUInt("resolutionInQuads", (uint)update.RayTracingChunk.ResolutionInQuads);
 			writer.SetUInt("heightmapWidth", (uint)Math.Max(update.HeightmapWidth, 1));
 			writer.SetUInt("heightmapHeight", (uint)Math.Max(update.HeightmapHeight, 1));
@@ -1126,9 +1201,12 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 
 	private readonly record struct TerrainIndexBufferRecord(IGfxBuffer IndexBuffer, uint IndexCount);
 
+	/// <summary>One BLAS vertex rebuild: the chunk's tile and its neighbours, indexed as in terrain_rt_vertex_update.</summary>
 	private readonly record struct TerrainVertexUpdateRecord(
 		IGfxBuffer VertexBuffer,
-		uint HeightmapHandle,
+		uint[] NeighborHeightmaps,
+		uint[] NeighborResidentMips,
+		uint NeighborPresentMask,
 		TerrainRayTracingChunkData RayTracingChunk,
 		float HeightScale,
 		int HeightmapWidth,

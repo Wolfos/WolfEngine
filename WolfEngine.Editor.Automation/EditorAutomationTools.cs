@@ -42,12 +42,13 @@ public sealed class EditorAutomationTools
 		return "Editor camera updated in memory.";
 	}
 
-	[McpServerTool(Name = "create_entity"), Description("Create an empty entity through scene authoring, the way the hierarchy's Create menu does, without saving the scene. In the authoring scene it is one undo step; during Play mode it is created in the runtime scene and not recorded.")]
+	[McpServerTool(Name = "create_entity"), Description("Create an entity through scene authoring, the way the hierarchy's Create menu does, without saving the scene. In the authoring scene it is one undo step; during Play mode it is created in the runtime scene and not recorded.")]
 	public async Task<string> CreateEntity(
 		[Description("Optional entity name.")] string? name = null,
+		[Description("Optional Create menu preset: Empty (default), DirectionalLight, PointLight, Cube or Sphere.")] string? preset = null,
 		CancellationToken cancellationToken = default)
 	{
-		var result = await _controller.CreateEntityAsync(name, cancellationToken).ConfigureAwait(false);
+		var result = await _controller.CreateEntityAsync(name, preset, cancellationToken).ConfigureAwait(false);
 		return $"Created entity '{result.Name}' with id {result.EntityId:D}.";
 	}
 
@@ -69,6 +70,48 @@ public sealed class EditorAutomationTools
 		[Description("Uniform scale applied to the instantiated root. Useful for sources authored in centimetres.")] float uniformScale = 1.0f,
 		CancellationToken cancellationToken = default) =>
 		_controller.InstantiateModelAsync(assetName, x, y, z, uniformScale, cancellationToken);
+
+	[McpServerTool(Name = "instantiate_prefab"), Description("Place a prefab asset by its project-relative path through scene authoring, the way dragging it from the Assets window does. In the authoring scene it is one undo step; during Play mode it goes into the runtime scene unrecorded. Reports the prefab instance's root entity GUID and how many skinned mesh renderers and animators it brought with it.")]
+	public Task<InstantiatedModelResult> InstantiatePrefab(
+		[Description("Project-relative path of the .prefab.json, such as 'Assets/Prefabs/Player.prefab.json'.")] string prefabPath,
+		[Description("Optional spawn X in world units.")] float? x = null,
+		[Description("Optional spawn Y in world units.")] float? y = null,
+		[Description("Optional spawn Z in world units.")] float? z = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.InstantiatePrefabAsync(prefabPath, x, y, z, cancellationToken);
+
+	[McpServerTool(Name = "set_entity_enabled"), Description("Enable or disable an entity, or with childNames the entity's descendants with those exact names, such as the parts of a modular character, through scene authoring: one undo step per entity changed in the authoring scene, unrecorded in Play mode. Reports which entities changed, which already had that state and which names matched nothing.")]
+	public Task<EntityEnabledResult> SetEntityEnabled(
+		[Description("Persistent entity GUID.")] string entityId,
+		bool enabled,
+		[Description("Optional names of descendants to change instead of the entity itself.")] string[]? childNames = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.SetEntityEnabledAsync(entityId, enabled, childNames, cancellationToken);
+
+	[McpServerTool(Name = "set_entity_position"), Description("Set an entity's world position in the active authoring or Play-mode scene, without saving, as one scene-authoring transform edit: undoable in the authoring scene, unrecorded in Play mode.")]
+	public async Task<string> SetEntityPosition(
+		[Description("Persistent entity GUID.")] string entityId,
+		float x,
+		float y,
+		float z,
+		CancellationToken cancellationToken)
+	{
+		await _controller.SetEntityPositionAsync(entityId, new System.Numerics.Vector3(x, y, z), cancellationToken).ConfigureAwait(false);
+		return $"Entity {entityId}: world position ({x}, {y}, {z}). Changed in memory only.";
+	}
+
+	[McpServerTool(Name = "add_component"), Description("Add a component with its default values to an entity through scene authoring, the way the Components window's Add Component menu does: one undo step in the authoring scene, unrecorded in Play mode. Returns the full type name added.")]
+	public Task<string> AddComponent(
+		[Description("Persistent entity GUID.")] string entityId,
+		[Description("Component type as the Add Component menu names it, such as 'Camera', or its full type name.")] string componentType,
+		CancellationToken cancellationToken) =>
+		_controller.AddComponentAsync(entityId, componentType, cancellationToken);
+
+	[McpServerTool(Name = "save_scene"), Description("Save the authoring scene through the File menu's Save Scene path. A scene that was never saved needs scenePath in place of the Save New Scene dialog; a saved scene is saved where it is. Refused during Play mode.")]
+	public Task<SceneSaveResult> SaveScene(
+		[Description("Project-relative .scene.json path under Assets for a scene that was never saved, such as 'Assets/Scenes/Lineup/Lineup.scene.json'. Omit for a saved scene.")] string? scenePath = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.SaveSceneAsync(scenePath, cancellationToken);
 
 	[McpServerTool(Name = "save_entity_as_prefab"), Description("Save an authoring-scene entity and its children as a prefab asset, through the same path as the hierarchy's Save as Prefab. The prefab is written to disk immediately; the authoring scene itself is not saved.")]
 	public Task<SavedPrefabResult> SaveEntityAsPrefab(
@@ -132,7 +175,7 @@ public sealed class EditorAutomationTools
 		CancellationToken cancellationToken) =>
 		_controller.CaptureVfxPreviewAsync(outputPath, cancellationToken);
 
-	[McpServerTool(Name = "get_animation_state"), Description("Report every animator in the authoring scene: bound clip and skeleton, bone and track counts, how many clip tracks resolved against the skeleton, playback time, and how far the current pose has moved from the bind pose.")]
+	[McpServerTool(Name = "get_animation_state"), Description("Report every animator in the active scene, the Play-mode scene while playing: bound clip and skeleton, bone and track counts, how many clip tracks resolved against the skeleton, playback time, how far the current pose has moved from the bind pose, and why the graph could not compile or bind.")]
 	public Task<AnimationStateResult> GetAnimationState(CancellationToken cancellationToken) =>
 		_controller.GetAnimationStateAsync(cancellationToken);
 
@@ -456,6 +499,22 @@ public sealed class EditorAutomationTools
 	public Task<RayTracingSceneStateResult> GetRayTracingSceneState(CancellationToken cancellationToken) =>
 		_controller.GetRayTracingSceneStateAsync(cancellationToken);
 
+	[McpServerTool(Name = "raycast"), Description("Cast a ray against the colliders of the Play-mode scene, or of the authoring scene outside Play mode, the way gameplay queries physics. Returns the entity hit, the point, normal and distance, or no hit.")]
+	public Task<PhysicsRaycastResult> Raycast(
+		[Description("Ray origin X in world space.")] float x,
+		[Description("Ray origin Y in world space.")] float y,
+		[Description("Ray origin Z in world space.")] float z,
+		[Description("Ray direction X; the direction is normalised.")] float directionX,
+		[Description("Ray direction Y.")] float directionY,
+		[Description("Ray direction Z.")] float directionZ,
+		[Description("How far to cast, in metres.")] float maxDistance = 1000.0f,
+		CancellationToken cancellationToken = default) =>
+		_controller.RaycastAsync(new(x, y, z), new(directionX, directionY, directionZ), maxDistance, cancellationToken);
+
+	[McpServerTool(Name = "get_scene_component_counts"), Description("Count the entities of the Play-mode scene, or of the authoring scene outside Play mode, and how many hold each component type, by full type name. Gameplay components are counted too, so this checks what an imported scene holds after it loads.")]
+	public Task<SceneComponentCountsResult> GetSceneComponentCounts(CancellationToken cancellationToken) =>
+		_controller.GetSceneComponentCountsAsync(cancellationToken);
+
 	[McpServerTool(Name = "get_foliage_state"), Description("Return the placed foliage in the last frame's draw tables: terrain foliage sets, instances, the renderer instances they could expand into, batch reservations and reserved visible slots, the foliage expansion region's capacity, and the TLAS instance count.")]
 	public Task<FoliageStateResult> GetFoliageState(CancellationToken cancellationToken) =>
 		_controller.GetFoliageStateAsync(cancellationToken);
@@ -706,7 +765,7 @@ public sealed class EditorAutomationTools
     [McpServerTool(Name = "get_animation_graph"), Description("Inspect contributing clips, states, curves and markers. Omit entityId to inspect the isolated preview.")]
     public Task<AnimationGraphInspectionResult> GetAnimationGraph(string? entityId = null, CancellationToken cancellationToken = default) =>
         _controller.GetAnimationGraphAsync(entityId is null ? null : Guid.Parse(entityId), cancellationToken);
-    [McpServerTool(Name = "set_animation_parameter"), Description("Set a typed graph parameter; omit entityId to modify the isolated preview. Bool values are 0 or 1.")]
+    [McpServerTool(Name = "set_animation_parameter"), Description("Set a typed graph parameter; omit entityId to modify the isolated preview. Bool values are 0 or 1; a trigger is set by 1 and reset by 0.")]
     public Task<AnimationGraphInspectionResult> SetAnimationParameter(string name, float value, string? entityId = null, CancellationToken cancellationToken = default) =>
         _controller.SetAnimationParameterAsync(entityId is null ? null : Guid.Parse(entityId), name, value, cancellationToken);
     [McpServerTool(Name = "set_skinning_force_updates"), Description("Force skinning dispatches and BLAS updates for reference-image comparisons, or restore pose-generation scheduling.")]

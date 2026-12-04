@@ -1784,10 +1784,12 @@ public sealed class AssetsWindowTests
 			LastRemovedFolderPath = relativeFolderPath;
 		}
 
-		public void ReimportSource(string projectRootPath, string relativeSourcePath)
+		public AssetSourceImportStatus ReimportSource(string projectRootPath, string relativeSourcePath)
 		{
 			ReimportSourceCalls++;
 			LastReimportedSourcePath = relativeSourcePath;
+
+			return AssetSourceImportStatus.Imported;
 		}
 
 		public AssetDatabase LoadDatabase(string projectRootPath)

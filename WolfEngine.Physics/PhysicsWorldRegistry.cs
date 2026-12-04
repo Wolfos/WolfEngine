@@ -544,36 +544,30 @@ internal readonly record struct PhysicsShapeDefinition(
 	Vector3 Center,
 	Mesh? Mesh,
 	Vector3 MeshScale,
-	float[]? HeightSamples,
-	Vector3 HeightfieldOffset,
-	Vector3 HeightfieldScale,
-	uint HeightfieldSampleCount)
+	PhysicsHeightfieldTile[]? TerrainTiles)
 {
 	public static PhysicsShapeDefinition CreateBox(Vector3 halfExtents, Vector3 center)
 	{
-		return new PhysicsShapeDefinition(PhysicsColliderKind.Box, halfExtents, 0.0f, 0.0f, 0.0f, center, null, Vector3.One, null, Vector3.Zero, Vector3.One, 0);
+		return new PhysicsShapeDefinition(PhysicsColliderKind.Box, halfExtents, 0.0f, 0.0f, 0.0f, center, null, Vector3.One, null);
 	}
 
 	public static PhysicsShapeDefinition CreateCapsule(float halfHeight, float radius, Vector3 center)
 	{
-		return new PhysicsShapeDefinition(PhysicsColliderKind.Capsule, Vector3.Zero, halfHeight, radius, 0.0f, center, null, Vector3.One, null, Vector3.Zero, Vector3.One, 0);
+		return new PhysicsShapeDefinition(PhysicsColliderKind.Capsule, Vector3.Zero, halfHeight, radius, 0.0f, center, null, Vector3.One, null);
 	}
 
 	public static PhysicsShapeDefinition CreateSphere(float radius, Vector3 center)
 	{
-		return new PhysicsShapeDefinition(PhysicsColliderKind.Sphere, Vector3.Zero, 0.0f, 0.0f, radius, center, null, Vector3.One, null, Vector3.Zero, Vector3.One, 0);
+		return new PhysicsShapeDefinition(PhysicsColliderKind.Sphere, Vector3.Zero, 0.0f, 0.0f, radius, center, null, Vector3.One, null);
 	}
 
 	public static PhysicsShapeDefinition CreateMesh(Mesh mesh, Vector3 meshScale)
 	{
-		return new PhysicsShapeDefinition(PhysicsColliderKind.Mesh, Vector3.Zero, 0.0f, 0.0f, 0.0f, Vector3.Zero, mesh, meshScale, null, Vector3.Zero, Vector3.One, 0);
+		return new PhysicsShapeDefinition(PhysicsColliderKind.Mesh, Vector3.Zero, 0.0f, 0.0f, 0.0f, Vector3.Zero, mesh, meshScale, null);
 	}
 
-	public static PhysicsShapeDefinition CreateTerrain(
-		float[] heightSamples,
-		Vector3 heightfieldOffset,
-		Vector3 heightfieldScale,
-		uint heightfieldSampleCount)
+	/// <summary>A terrain collider: one heightfield per tile, all in the terrain entity's space.</summary>
+	public static PhysicsShapeDefinition CreateTerrain(PhysicsHeightfieldTile[] tiles)
 	{
 		return new PhysicsShapeDefinition(
 			PhysicsColliderKind.Terrain,
@@ -584,12 +578,19 @@ internal readonly record struct PhysicsShapeDefinition(
 			Vector3.Zero,
 			null,
 			Vector3.One,
-			heightSamples,
-			heightfieldOffset,
-			heightfieldScale,
-			heightfieldSampleCount);
+			tiles);
 	}
 }
+
+/// <summary>
+/// One terrain tile's heightfield: heights from 0 to 1, row by row, placed with its first sample at
+/// <see cref="Offset"/> and scaled by <see cref="Scale"/> (sample spacing along X and Z, height scale along Y).
+/// </summary>
+internal readonly record struct PhysicsHeightfieldTile(
+	float[] HeightSamples,
+	Vector3 Offset,
+	Vector3 Scale,
+	uint SampleCount);
 
 internal readonly record struct PhysicsBodyDefinition(
 	PhysicsShapeDefinition Shape,

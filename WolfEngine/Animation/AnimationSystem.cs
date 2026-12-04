@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Diagnostics;
 using WolfEngine.ECS;
+using WolfEngine.Logging;
 
 namespace WolfEngine.Animation;
 
@@ -17,19 +18,35 @@ public sealed class AnimationSystem : IUpdate, IWorldRemovedListener
 	/// <summary>Reference path for profiling and image comparisons.</summary>
 	public static bool ForceFullEvaluation { get; set; } = Environment.GetEnvironmentVariable("WOLF_FORCE_ANIMATION_UPDATES") == "1";
 	private readonly WorldTag _tag;
+	private readonly ILogService? _log;
 	private readonly AnimationVisibility _visibility = new();
+
+	/// <summary>Failures already logged, so many Animators failing alike, such as a crowd of one prefab, log once.</summary>
+	private readonly HashSet<(Guid Graph, Guid ClipSet, Guid Skeleton, string Diagnostic)> _reportedFailures = [];
 
 	public AnimationSystem() : this(WorldTag.All)
 	{
 	}
 
-	public AnimationSystem(WorldTag tag) => _tag = tag;
+	public AnimationSystem(WorldTag tag) : this(tag, null)
+	{
+	}
+
+	/// <param name="log">Where an Animator that cannot play reports why, once; null to keep it in <see cref="Animator.Diagnostic"/> only.</param>
+	public AnimationSystem(WorldTag tag, ILogService? log)
+	{
+		_tag = tag;
+		_log = log;
+	}
 
 	public WorldTag GetTag() => _tag;
 
 	public void OnWorldRemoved(World world)
 	{
 		foreach (var entry in world.View<Animator>()) entry.First.OnDeserialized();
+
+		// A world played again, such as the editor's next Play session, reports its failures again.
+		_reportedFailures.Clear();
 	}
 
 	public void Update(float deltaTime, World world)
@@ -59,6 +76,7 @@ public sealed class AnimationSystem : IUpdate, IWorldRemovedListener
 			ref var animator = ref entry.First;
 			if (animator.TryPrepare() == false)
 			{
+				ReportDiagnostic(world, entry.Entity, ref animator);
 				continue;
 			}
 
@@ -72,6 +90,7 @@ public sealed class AnimationSystem : IUpdate, IWorldRemovedListener
 				catch (InvalidOperationException exception)
 				{
 					animator.Diagnostic = exception.Message;
+					ReportDiagnostic(world, entry.Entity, ref animator);
 					continue;
 				}
 			}
@@ -130,6 +149,29 @@ public sealed class AnimationSystem : IUpdate, IWorldRemovedListener
 		profiler.RecordElapsed("Animation bound outputs", bindingTicks);
 		using var sockets = profiler.Measure("Animation sockets");
 		ApplyExposedBones(world);
+	}
+
+	/// <summary>
+	/// Logs why an Animator cannot play, once per failure: again only when the diagnostic changes, and not at all when
+	/// another Animator with the same graph, clip set and skeleton already reported it.
+	/// </summary>
+	private void ReportDiagnostic(World world, Entity entity, ref Animator animator)
+	{
+		var diagnostic = animator.Diagnostic;
+		if (_log is null || diagnostic is null || string.Equals(animator.ReportedDiagnostic, diagnostic, StringComparison.Ordinal))
+		{
+			return;
+		}
+
+		animator.ReportedDiagnostic = diagnostic;
+		var failure = (animator.GraphAsset.NodeId, animator.ClipSetAsset.NodeId, animator.SkeletonAsset.NodeId, diagnostic);
+		if (_reportedFailures.Add(failure) == false)
+		{
+			return;
+		}
+
+		var name = world.HasComponent<NameComponent>(entity) ? world.GetComponent<NameComponent>(entity).Name : entity.ToString();
+		_log.Warning($"Animator on '{name}' cannot play: {diagnostic}");
 	}
 
 	/// <summary>

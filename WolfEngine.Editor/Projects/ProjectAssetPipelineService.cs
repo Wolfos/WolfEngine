@@ -26,7 +26,22 @@ public interface IProjectAssetPipelineService
 	IReadOnlyCollection<Guid> ExpandInvalidationClosure(string projectRootPath, IEnumerable<Guid> changedNodeIds);
 	void RemoveDeletedSource(string projectRootPath, string relativeSourcePath);
 	void RemoveDeletedSourcesUnderFolder(string projectRootPath, string relativeFolderPath);
-	void ReimportSource(string projectRootPath, string relativeSourcePath);
+
+	/// <summary>Imports one source again, or removes it from the Library when its file is gone.</summary>
+	/// <returns>
+	/// What happened to the source. <see cref="AssetSourceImportStatus.Deferred"/> means it needs a service this pipeline
+	/// was created without; see <see cref="GetDeferredSources"/>.
+	/// </returns>
+	AssetSourceImportStatus ReimportSource(string projectRootPath, string relativeSourcePath);
+
+	/// <summary>
+	/// The sources in the project that this pipeline deferred because they need a service it was created without, such as
+	/// GPU texture compression in a tool that has no renderer, sorted by path. Each keeps its <c>.meta</c> but has no
+	/// Library records, so the next refresh by a pipeline that has the service, such as the editor's when it opens the
+	/// project, imports it.
+	/// </summary>
+	IReadOnlyList<DeferredAssetSource> GetDeferredSources(string projectRootPath) => [];
+
 	AssetDatabase LoadDatabase(string projectRootPath);
 	IReadOnlyList<AssetDependencyRecord> GetDependencies(string projectRootPath) => [];
 	string ImporterVersionFingerprint => string.Empty;
@@ -70,12 +85,17 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 	private readonly IThreeDFileImporter _threeDFileImporter;
 	private readonly IFontCompiler? _fontCompiler;
 	private readonly IComputeShaderCompiler? _computeShaderCompiler;
-	private readonly ITextureGpuCompressionService _textureGpuCompressionService;
+	private readonly ITextureGpuCompressionService? _textureGpuCompressionService;
 	private readonly IProjectTypeResolver? _typeResolver;
 	private readonly IEditorNotificationService? _notificationService;
 	private readonly IReadOnlyList<AssetImporterDescriptor> _importers;
+	private readonly DeferredAssetSourceRegistry _deferredSources = new();
 	private Stopwatch? _libraryBuildStopwatch;
 
+	/// <param name="textureGpuCompressionService">
+	/// Compresses textures to block-compressed formats on the GPU. Null in a tool that has no renderer: a source with a
+	/// texture that needs it is then deferred, see <see cref="AssetSourceImportStatus.Deferred"/>.
+	/// </param>
 	public ProjectAssetPipelineService(
 		IAssetPipelineIndex index,
 		IAssetMetadataStore metadataStore,
@@ -83,7 +103,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		IDataAssetStore dataAssetStore,
 		IMaterialAssetStore materialAssetStore,
 		IThreeDFileImporter threeDFileImporter,
-		ITextureGpuCompressionService textureGpuCompressionService,
+		ITextureGpuCompressionService? textureGpuCompressionService,
 		IProjectTypeResolver? typeResolver = null,
 		IEditorNotificationService? notificationService = null,
 		IFontCompiler? fontCompiler = null,
@@ -95,7 +115,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		_dataAssetStore = dataAssetStore ?? throw new ArgumentNullException(nameof(dataAssetStore));
 		_materialAssetStore = materialAssetStore ?? throw new ArgumentNullException(nameof(materialAssetStore));
 		_threeDFileImporter = threeDFileImporter ?? throw new ArgumentNullException(nameof(threeDFileImporter));
-		_textureGpuCompressionService = textureGpuCompressionService ?? new UnsupportedTextureGpuCompressionService();
+		_textureGpuCompressionService = textureGpuCompressionService;
 		_typeResolver = typeResolver;
 		_notificationService = notificationService;
 		_fontCompiler = fontCompiler;
@@ -213,6 +233,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		InitializeProject(projectRootPath);
 
 		var normalizedRelativePath = NormalizeRelativePath(relativeSourcePath);
+		_deferredSources.Remove(projectRootPath, normalizedRelativePath);
 		if (_index.TryGetSourceByRelativePath(projectRootPath, normalizedRelativePath, out var existingSource) == false)
 		{
 			return;
@@ -229,6 +250,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		InitializeProject(projectRootPath);
 
 		var normalizedFolderPath = NormalizeRelativePath(relativeFolderPath).TrimEnd('/');
+		_deferredSources.RemoveUnderFolder(projectRootPath, normalizedFolderPath);
 		var sourcesToDelete = _index.GetSources(projectRootPath)
 			.Where(source =>
 				source.RelativeSourcePath.StartsWith(normalizedFolderPath + "/", StringComparison.OrdinalIgnoreCase))
@@ -241,7 +263,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		}
 	}
 
-	public void ReimportSource(string projectRootPath, string relativeSourcePath)
+	public AssetSourceImportStatus ReimportSource(string projectRootPath, string relativeSourcePath)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(projectRootPath);
 		ArgumentException.ThrowIfNullOrWhiteSpace(relativeSourcePath);
@@ -252,13 +274,14 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		var absoluteSourcePath = GetAbsolutePath(projectRootPath, normalizedRelativePath);
 		if (File.Exists(absoluteSourcePath) == false)
 		{
+			_deferredSources.Remove(projectRootPath, normalizedRelativePath);
 			if (existingSource is not null)
 			{
 				DeleteSourceArtifacts(projectRootPath, existingSource.SourceId);
 				_index.DeleteSource(projectRootPath, existingSource.SourceId);
 			}
 
-			return;
+			return AssetSourceImportStatus.Removed;
 		}
 
 		if (TryGetImporterForPath(normalizedRelativePath, out _) == false)
@@ -266,7 +289,13 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 			throw new InvalidOperationException($"Unsupported asset source '{normalizedRelativePath}'.");
 		}
 
-		ImportSource(projectRootPath, absoluteSourcePath, normalizedRelativePath, existingSource);
+		var status = ImportSource(projectRootPath, absoluteSourcePath, normalizedRelativePath, existingSource);
+		if (status == AssetSourceImportStatus.Deferred)
+		{
+			// A deferred rig is out of the index until it is imported, and that refresh rebinds the sources bound to it.
+			return status;
+		}
+
         var rigIds = _metadataStore.Load(absoluteSourcePath + ".meta").SubAssets.Where(a => a.Type == AssetType.Skeleton).Select(a => a.NodeId).ToHashSet();
         if (rigIds.Count > 0 && !IsRigBoundSource(absoluteSourcePath))
             foreach (var source in _index.GetSources(projectRootPath))
@@ -276,6 +305,15 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
                 if (rigIds.Contains(_metadataStore.Load(path + ".meta").GetImportSettingsOrDefault(() => new ModelImportSettings()).AnimationSkeletonId))
                     ImportSource(projectRootPath, path, source.RelativeSourcePath, source);
             }
+
+		return status;
+	}
+
+	public IReadOnlyList<DeferredAssetSource> GetDeferredSources(string projectRootPath)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(projectRootPath);
+
+		return _deferredSources.Get(projectRootPath);
 	}
 
 	public AssetDatabase LoadDatabase(string projectRootPath)
@@ -676,7 +714,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		}
 	}
 
-	private void ImportSource(string projectRootPath, string absoluteSourcePath, string relativeSourcePath,
+	private AssetSourceImportStatus ImportSource(string projectRootPath, string absoluteSourcePath, string relativeSourcePath,
 		AssetSourceRecord? existingSource)
 	{
 		var absoluteMetaPath = AssetFileExtensions.GetMetaPath(absoluteSourcePath);
@@ -709,8 +747,19 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		};
 
 		LogLibraryBuildStage($"Importing '{relativeSourcePath}' with '{importer.Id}' ({sourceInfo.Length / (1024.0 * 1024.0):F1} MiB).");
-		var importGraph = importer.Import(projectRootPath, absoluteSourcePath, relativeSourcePath, relativeMetaPath,
-			metadata);
+		ImportGraph importGraph;
+		try
+		{
+			importGraph = importer.Import(projectRootPath, absoluteSourcePath, relativeSourcePath, relativeMetaPath,
+				metadata);
+		}
+		catch (DeferredImportException deferral)
+		{
+			DeferSource(projectRootPath, relativeSourcePath, absoluteMetaPath, metadata, existingSource, deferral.Message);
+
+			return AssetSourceImportStatus.Deferred;
+		}
+
 		var activeKeys = importGraph.Nodes.Select(node => node.NodeKey).ToHashSet(StringComparer.Ordinal);
 		metadata.SubAssets = metadata.SubAssets
 			.Where(entry => activeKeys.Contains(entry.Key))
@@ -719,7 +768,35 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		_metadataStore.Save(absoluteMetaPath, metadata);
 		_index.UpsertSourceGraph(projectRootPath, sourceRecord, importGraph.Nodes, importGraph.Artifacts,
 			importGraph.Dependencies);
+		_deferredSources.Remove(projectRootPath, relativeSourcePath);
 		LogLibraryBuildStage($"Finished '{relativeSourcePath}' ({importGraph.Nodes.Count} nodes, {importGraph.Artifacts.Count} artifacts).");
+
+		return AssetSourceImportStatus.Imported;
+	}
+
+	/// <summary>
+	/// Leaves a source that needs a service this pipeline lacks unimported. Its <c>.meta</c> is saved, so the ids it
+	/// already gave out stay valid for the assets that reference it. Everything an earlier or partial import wrote for it
+	/// is removed from the Library: with no index record, the next refresh imports it however its file and settings
+	/// compare with an earlier import, and nothing reads artifacts that no longer match the source.
+	/// </summary>
+	private void DeferSource(
+		string projectRootPath,
+		string relativeSourcePath,
+		string absoluteMetaPath,
+		AssetSourceMetaFile metadata,
+		AssetSourceRecord? existingSource,
+		string reason)
+	{
+		_metadataStore.Save(absoluteMetaPath, metadata);
+		if (existingSource is not null)
+		{
+			DeleteIndexedSource(projectRootPath, existingSource.SourceId);
+		}
+
+		DeleteLibraryFiles(projectRootPath, metadata.SourceId, metadata.SubAssets.Select(subAsset => subAsset.NodeId));
+		_deferredSources.Add(projectRootPath, relativeSourcePath, reason);
+		LogLibraryBuildStage($"Deferred '{relativeSourcePath}': {reason}");
 	}
 
 	private void ApplyIndexedIdentity(string projectRootPath, AssetSourceRecord? existingSource,
@@ -1237,24 +1314,41 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		};
 	}
 
+	/// <summary>
+	/// Lists a terrain from its header alone; its tile files are read when the terrain is loaded or cooked. The tiles are
+	/// inputs of the source, so editing only a tile still reimports it. See docs/terrain.md.
+	/// </summary>
 	private ImportGraph ImportTerrainSource(
 		string absoluteSourcePath,
 		string relativeSourcePath,
 		string relativeMetaPath,
 		AssetSourceMetaFile metadata)
 	{
-		var terrainAsset =
-			TerrainAssetSerializer.Read(absoluteSourcePath, Path.GetFileNameWithoutExtension(relativeSourcePath));
+		var header = TerrainAssetSerializer.ReadHeader(absoluteSourcePath);
 		var nodeId = GetOrCreateNodeId(metadata, "main", AssetType.Terrain,
 			Path.GetFileNameWithoutExtension(relativeSourcePath));
 		var summary = new TerrainAssetSummary
 		{
-			HeightmapWidth = terrainAsset.HeightmapWidth,
-			HeightmapHeight = terrainAsset.HeightmapHeight,
-			LayerMapWidth = terrainAsset.LayerMapWidth,
-			LayerMapHeight = terrainAsset.LayerMapHeight,
-			LayerMipCount = terrainAsset.LayerIndexMap.MipCount
+			HeightmapWidth = header.HeightmapWidth,
+			HeightmapHeight = header.HeightmapHeight,
+			LayerMapWidth = header.LayerMapWidth,
+			LayerMapHeight = header.LayerMapHeight,
+			LayerMipCount = 1 + (int)Math.Floor(Math.Log2(Math.Max(Math.Max(header.LayerMapWidth, header.LayerMapHeight), 1))),
+			TileCount = header.Tiles.Count,
+			TileSizeX = header.TileSizeMeters.X,
+			TileSizeZ = header.TileSizeMeters.Y
 		};
+		var dependencies = new List<AssetDependencyRecord>();
+		if (header.LayerSetId != Guid.Empty)
+		{
+			dependencies.Add(new AssetDependencyRecord
+			{
+				FromNodeId = nodeId,
+				ToNodeId = header.LayerSetId,
+				Kind = "terrain-layer-set",
+				IsHard = true
+			});
+		}
 
 		return new ImportGraph
 		{
@@ -1275,7 +1369,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 				}
 			],
 			Artifacts = [],
-			Dependencies = []
+			Dependencies = dependencies
 		};
 	}
 
@@ -1755,6 +1849,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		List<AssetNodeRecord> nodes)
 	{
 		var skeletonNodeIds = new List<Guid>(skeletons.Count);
+		var settings = metadata.GetImportSettingsOrDefault(() => new ModelImportSettings());
 		for (var i = 0; i < skeletons.Count; i++)
 		{
 			var skeleton = skeletons[i];
@@ -1762,6 +1857,10 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 			var name = string.IsNullOrWhiteSpace(skeleton.Name) ? $"Skeleton {i}" : skeleton.Name;
 			var nodeId = GetOrCreateNodeId(metadata, nodeKey, AssetType.Skeleton, name);
 			skeletonNodeIds.Add(nodeId);
+			var humanoid = HumanoidRigAuthoring.Compile(settings, nodeKey, skeleton.BoneNames, skeleton.ParentIndices);
+			var referencePose = humanoid.BoneIndices is not null
+				? HumanoidRigAuthoring.CompileReferencePose(settings, nodeKey, skeleton.BoneNames, skeleton.BindPoseLocal)
+				: [];
 
 			var relativeSkeletonPath = NormalizeRelativePath(Path.Combine(
 				AssetPipelinePaths.LibraryFolderName,
@@ -1776,7 +1875,9 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 				BoneNames = skeleton.BoneNames,
 				ParentIndices = skeleton.ParentIndices,
 				BindPoseLocal = skeleton.BindPoseLocal,
-				InverseBindMatrices = skeleton.InverseBindMatrices
+				InverseBindMatrices = skeleton.InverseBindMatrices,
+				HumanoidBoneIndices = humanoid.BoneIndices ?? [],
+				HumanoidReferencePose = referencePose
 			});
 
 			nodes.Add(new AssetNodeRecord
@@ -1794,7 +1895,9 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 				{
 					RelativeImportedSkeletonPath = relativeSkeletonPath,
 					BoneCount = skeleton.BoneNames.Length,
-					RootBoneName = skeleton.BoneNames.Length > 0 ? skeleton.BoneNames[0] : string.Empty
+					RootBoneName = skeleton.BoneNames.Length > 0 ? skeleton.BoneNames[0] : string.Empty,
+					HumanoidRoleCount = humanoid.BoneIndices?.Count(index => index >= 0) ?? 0,
+					HumanoidErrors = humanoid.Errors.ToArray()
 				})
 			});
 		}
@@ -2292,6 +2395,9 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(projectRootPath);
 		InitializeProject(projectRootPath);
+
+		// A deferred source has no index record, so the loop below tries it again and defers it again if it still has to.
+		_deferredSources.Clear(projectRootPath);
 		var assetsPath = AssetPipelinePaths.GetAssetsPath(projectRootPath);
 		var existingSources = loadExistingSources ? _index.GetSources(projectRootPath) : [];
 		var indexedSourcesByPath =
@@ -2354,8 +2460,9 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 	{
 		try
 		{
-			ImportSource(projectRootPath, absoluteSourcePath, relativeSourcePath, existingSource);
-			return true;
+			var status = ImportSource(projectRootPath, absoluteSourcePath, relativeSourcePath, existingSource);
+
+			return status == AssetSourceImportStatus.Imported;
 		}
 		catch (Exception ex)
 		{
@@ -2598,11 +2705,12 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 				ImportDataAssetSource),
 			new AssetImporterDescriptor(
 				AssetImporterIds.Terrain,
-				1,
+				2,
 				path => path.EndsWith(TerrainAsset.FileExtension, StringComparison.OrdinalIgnoreCase),
 				() => "{}",
 				(projectRootPath, absoluteSourcePath, relativeSourcePath, relativeMetaPath, metadata) =>
-					ImportTerrainSource(absoluteSourcePath, relativeSourcePath, relativeMetaPath, metadata)),
+					ImportTerrainSource(absoluteSourcePath, relativeSourcePath, relativeMetaPath, metadata),
+				TerrainAssetSerializer.ComputeInputsHash),
 			new AssetImporterDescriptor(
 				AssetImporterIds.EditorScene,
 				1,
@@ -2833,6 +2941,8 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		string relativeImportedPath,
 		ImportedTexture importedTexture)
 	{
+		// Before anything is written, so a texture that has to wait for a GPU leaves no partial import behind.
+		var compressionService = GetCompressionService(importedTexture);
 		LogLibraryBuildStage($"Writing texture artifacts for '{importedTexture.NameOrPath}' ({importedTexture.Width}x{importedTexture.Height}, {importedTexture.Semantic}).");
 		ImportedTextureSerializer.Write(GetAbsolutePath(projectRootPath, relativeImportedPath), importedTexture);
 
@@ -2848,7 +2958,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 			"runtime-metal.bin"));
 		var artifacts = new List<(string ArtifactKey, string Target, string RelativePath, string AbsolutePath)>(1);
 		LogLibraryBuildStage($"Building runtime texture for '{importedTexture.NameOrPath}'.");
-		var texture = CreateRuntimeTexture(importedTexture);
+		var texture = CreateRuntimeTexture(importedTexture, compressionService);
 		LogLibraryBuildStage($"Built runtime texture for '{importedTexture.NameOrPath}' ({texture.MipCount} mips, {texture.Format}).");
 		var compressionFamily = TextureCompressionCompiler.TryGetBcRuntimeFormat(importedTexture, out _)
 			? TextureCompressionFamily.Bc
@@ -2877,9 +2987,34 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		return CreateTextureArtifactRecords(nodeId, artifacts);
 	}
 
-	private Texture CreateRuntimeTexture(ImportedTexture importedTexture)
+	/// <summary>
+	/// The service that compresses <paramref name="importedTexture"/>, or null when it stays uncompressed. A texture that
+	/// compiles to a block-compressed format, in a pipeline created without the service, defers the import of its source
+	/// rather than falling back to an uncompressed artifact that later refreshes would take as current.
+	/// </summary>
+	private ITextureGpuCompressionService? GetCompressionService(ImportedTexture importedTexture)
 	{
-		if (TextureCompressionCompiler.TryGetBcRuntimeFormat(importedTexture, out _) == false)
+		if (TextureCompressionCompiler.TryGetBcRuntimeFormat(importedTexture, out var format) == false)
+		{
+			return null;
+		}
+
+		if (_textureGpuCompressionService is null)
+		{
+			var name = Path.GetFileName(importedTexture.NameOrPath ?? string.Empty);
+			throw new DeferredImportException(
+				$"Texture '{name}' compiles to {format}, which needs GPU texture compression.");
+		}
+
+		return _textureGpuCompressionService;
+	}
+
+	/// <param name="compressionService">From <see cref="GetCompressionService"/>: null keeps the texture uncompressed.</param>
+	private static Texture CreateRuntimeTexture(
+		ImportedTexture importedTexture,
+		ITextureGpuCompressionService? compressionService)
+	{
+		if (compressionService is null)
 		{
 			// Uncompressed textures keep the decoded layout: 8-bit RGBA, or half floats for HDR sources.
 			var mips = TextureMipGenerator.GenerateMipChain(
@@ -2905,7 +3040,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 				mips);
 		}
 
-		return _textureGpuCompressionService.CompileBcTexture(importedTexture);
+		return compressionService.CompileBcTexture(importedTexture);
 	}
 
 	private void BeginLibraryBuildDiagnostics(string message)
@@ -2930,14 +3065,11 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 			$"[Library Build +{stopwatch.Elapsed.TotalSeconds:F1}s | managed {managedMiB:F0} MiB | working set {workingSetMiB:F0} MiB | private {privateBytesMiB:F0} MiB] {message}");
 	}
 
-	private sealed class UnsupportedTextureGpuCompressionService : ITextureGpuCompressionService
-	{
-		public Texture CompileBcTexture(ImportedTexture importedTexture)
-		{
-			throw new InvalidOperationException(
-				$"GPU BC compression service is not available while importing '{importedTexture.NameOrPath}'.");
-		}
-	}
+	/// <summary>
+	/// Thrown by an importer when its source needs a service this pipeline was created without. <see cref="ImportSource"/>
+	/// catches it and defers the source; the message is the reason reported for it.
+	/// </summary>
+	private sealed class DeferredImportException(string reason) : Exception(reason);
 
 	private static List<AssetArtifactRecord> CreateTextureArtifactRecords(
 		Guid nodeId,
@@ -2991,7 +3123,15 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 
 	private void DeleteSourceArtifacts(string projectRootPath, Guid sourceId)
 	{
-		var nodes = _index.GetNodes(projectRootPath).Where(node => node.SourceId == sourceId).ToList();
+		var nodeIds = _index.GetNodes(projectRootPath)
+			.Where(node => node.SourceId == sourceId)
+			.Select(node => node.NodeId);
+		DeleteLibraryFiles(projectRootPath, sourceId, nodeIds);
+	}
+
+	/// <summary>Deletes a source's imported files and the artifact folders of its nodes.</summary>
+	private static void DeleteLibraryFiles(string projectRootPath, Guid sourceId, IEnumerable<Guid> nodeIds)
+	{
 		var importedDirectory =
 			Path.Combine(AssetPipelinePaths.GetImportedRoot(projectRootPath), sourceId.ToString("D"));
 		if (Directory.Exists(importedDirectory))
@@ -2999,10 +3139,10 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 			Directory.Delete(importedDirectory, recursive: true);
 		}
 
-		for (var i = 0; i < nodes.Count; i++)
+		foreach (var nodeId in nodeIds)
 		{
 			var artifactDirectory = Path.Combine(AssetPipelinePaths.GetArtifactsRoot(projectRootPath),
-				nodes[i].NodeId.ToString("D"));
+				nodeId.ToString("D"));
 			if (Directory.Exists(artifactDirectory))
 			{
 				Directory.Delete(artifactDirectory, recursive: true);

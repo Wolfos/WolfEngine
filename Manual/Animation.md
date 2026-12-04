@@ -36,13 +36,47 @@ instance.SetFloat(speed, actualMovementSpeed);
 instance.SetBool(dead, isDead);
 ```
 
+A trigger parameter is a one-shot request: `SetTrigger` sets it, and it stays set until a state machine transition whose conditions test it fires, which clears it. `ResetTrigger` withdraws it. Only transition conditions can test triggers.
+
 Use `AnimationActionHandles` and `SetAction` for externally timed actions. The input contains integer kind, variant and sequence ID plus normalized time. Increment the sequence for another occurrence of the same action. Animation follows gameplay's phase; presentation markers do not confer damage or projectile authority. Consume `Markers` after evaluation and before the next evaluation replaces the queue. Resolve a curve handle with `Program.GetCurve` and read it with `GetCurve`.
 
 Graph nodes include bind pose, clip, two-pose blend, integer/bool selection, synchronized 1D locomotion, state machine, weighted bone-mask blend, scalar-curve remap and output. State inputs are pose subgraphs; transitions use typed parameter comparisons and clip progress. Authored node speed multiplies clip-wrapper playback speed. Looping, start time and restart policy belong to clip nodes. Non-looping clips hold the final pose.
 
-Locomotion thresholds represent actual movement speeds. Walk and run share normalized phase and adjust playback frequency with measured speed. Use in-place assets and inspect displacement rather than relying on filenames. Clip sets substitute slots within a compatible rig family; missing slots or incompatible rigs produce diagnostics before playback.
+Locomotion thresholds represent actual movement speeds. Walk and run share normalized phase and adjust playback frequency with measured speed. Use in-place assets and inspect displacement rather than relying on filenames. Set the node's **Phase rate** to **Blend clip lengths** (`AnimationSyncRate.BlendedLength`) for Unity blend tree timing instead: the clips still share a phase, but it advances over their blend-weighted average length whatever the parameter, thresholds are plain blend positions that may be negative, and a clip that does not loop holds its last pose. Clip sets substitute slots within a compatible rig family, or between humanoid skeletons through retargeting; missing slots or incompatible rigs produce diagnostics before playback.
 
 Bone channels default to bind pose. Entity-transform and scalar-property channels default to captured target values. Channels blend by binding identity, independent of imported track order. Extend `AnimationPropertyBindings.Register<T>` with typed component getters/setters for additional property targets; unresolved targets report diagnostics.
+
+## Retargeting
+
+Clips, clip sets and bone masks made for one humanoid skeleton play on another, whatever their bone names, proportions and bone orientations. Generic rigs are not retargeted; bake their clips per rig.
+
+### Describing a humanoid
+
+A skeleton is a humanoid when it maps at least the required roles to its bones. Roles are `HumanoidBone`, with the names and order of Unity's `HumanBodyBones`: hips, spine, chest, upper chest, neck, head, eyes, jaw, and per side shoulder, upper and lower arm, hand, upper and lower leg, foot, toes and three bones per finger. The required roles are Hips, Spine, Head and, on both sides, the upper arm, lower arm, hand, upper leg, lower leg and foot. Each bone plays at most one role, and a role's bone must lie below the bone of its nearest mapped parent role.
+
+Select a skeleton in Assets to edit its mapping in the Asset Editor: pick a bone per role, then **Apply**. The mapping is stored in the model's import settings under `HumanoidRigs`, keyed by the skeleton sub-asset (`skeleton:0`), so it survives reimport, and applying reimports the model. An incomplete or invalid mapping is kept and its problems are listed, but the skeleton is not a humanoid until they are fixed. Importers call `HumanoidRigAuthoring.SetMapping`; the Unity character import fills it from each character's humanoid avatar. At runtime `Skeleton.Humanoid` gives the bone per role.
+
+Retargeting carries each role's rotation away from the source's reference pose onto the target's reference pose, so both skeletons' reference poses should be the same pose, normally a T-pose facing +Z. A difference between them shows as a constant offset. By default the bind pose is the reference pose. A skeleton bound in another pose, such as an A-pose, or taken from a prefab saved mid-animation, needs its T-pose as the reference pose: `HumanoidRigAuthoring.SetDescription` stores one as a local transform by bone name under the rig's `ReferencePose` in `HumanoidRigs`, bones left out keep their bind transform, and at runtime it is `HumanoidRig.ReferencePoseLocal`. The Unity character import stores each humanoid avatar's configured pose (`Avatar.humanDescription.skeleton`, `referencePose` in `characters.json`), which is what Unity measures humanoid animation from.
+
+### Playback
+
+When an animator's clip set names another skeleton and both are humanoid, the graph compiles against the clip set's skeleton: clips bind to its bones by name and are sampled and blended there. Each evaluation then retargets the output once onto the animator's skeleton:
+
+- Every role both skeletons map takes the source bone's model-space rotation away from its reference pose, applied to the target bone's reference orientation; local rotations follow down the target's hierarchy, so bone axis conventions do not matter.
+- The hips move by the source's hips displacement from its reference pose, scaled by the ratio of the hips heights in the reference poses, or of the leg lengths when a hips height is not positive, and placed from where the target's hips are in its reference pose. Other bones keep the target's bind position and scale, so the target keeps its proportions.
+- Target bones without a shared role follow their parent. One with a shared role below it, such as the ankle of a digitigrade leg, holds its reference rotation; the rest, such as props, twist bones and tails, keep their bind pose. Source bones without one are dropped.
+- Other animated transforms, property values, curves and markers pass through unchanged.
+
+A clip set for the animator's own skeleton takes the ordinary path, without retargeting. A clip set for another skeleton is refused with a diagnostic unless both are humanoid. The transfer is built once per pair of skeletons (`HumanoidRetarget.Get`); evaluation costs one pass over the mapped bones and their ancestors and does not allocate.
+
+A bone mask for the clip set's skeleton applies as authored. A mask for another humanoid skeleton, such as the animator's own, maps each bone through its role, or by name for a bone without one, and includes children along the clip set skeleton's hierarchy. Bones with no counterpart are left out.
+
+Root-motion curves are in the clip set skeleton's units and pass through unscaled. Multiply `RootMotion.VelocityX`, `VelocityY` and `VelocityZ` by `Program.RootMotionScale`, which is 1 without retargeting; `RootMotion.YawRate` needs no scaling:
+
+```csharp
+var scale = instance.Program.RootMotionScale;
+var velocity = new Vector3(instance.GetCurve(velocityX), instance.GetCurve(velocityY), instance.GetCurve(velocityZ)) * scale;
+```
 
 ## Animate workspace: the clip editor
 
@@ -50,7 +84,7 @@ The **Animate** workspace edits skeletal keys with forward kinematics. Its panel
 
 Open a clip with **Open in Animate** in the Asset Editor, or by selecting a clip in an Assets panel while Animate is showing. Authored `.anim.json` clips are editable. Imported clips open read-only; use **Duplicate as Editable Clip** to copy one into an `.anim.json` next to its source. Tracks whose keys all sit on frames and interpolate linearly or in steps are copied as they are. Any other track is resampled to a linear key on every frame, so mocap duplicates are dense.
 
-Create a clip with **Create > Animation Clip** in Assets, or **New Clip...** in the Clip Inspector. A clip is bound to a skeleton, which decides the bones shown; pick it in the Clip Inspector. Selecting a skeleton or model before creating a clip in Assets pre-selects its skeleton. The preview model defaults to the model imported with the skeleton; choose another model or prefab in the inspector. Retargeting is not supported: tracks bind by bone name.
+Create a clip with **Create > Animation Clip** in Assets, or **New Clip...** in the Clip Inspector. A clip is bound to a skeleton, which decides the bones shown; pick it in the Clip Inspector. Selecting a skeleton or model before creating a clip in Assets pre-selects its skeleton. The preview model defaults to the model imported with the skeleton; choose another model or prefab in the inspector. The clip editor does not retarget: tracks bind by bone name, so preview on a model of the clip's skeleton. To see a clip on another humanoid, play it through a graph (see Retargeting).
 
 Clips store keys on whole frames, interpolate linearly (normalized lerp for rotation) and hold one key per bone per frame covering position, rotation and scale. Untracked bones keep their bind pose. Property tracks round-trip unchanged but are not edited here.
 
@@ -103,4 +137,4 @@ dotnet WolfEngine.Editor/bin/Debug/netcoreapp10.0/WolfEngine.Editor.dll --migrat
 
 It creates ordinary single-clip graph/set/wrapper assets under `Assets/Animation/Migrated`, preserves prior loop/speed/time/playback settings, and replaces legacy Animator fields. The conversion is idempotent. The POC runtime interface and public direct-clip playback path have been removed; a test-only sampler verifies equivalent single-clip output.
 
-Root-motion application, retargeting, IK and additive poses are future work. Clip editing has no curve editor, tangents, mirroring, copy/paste between bones, multi-bone posing or onion skinning yet.
+Root-motion application, IK and additive poses are future work. Clip editing has no curve editor, tangents, mirroring, copy/paste between bones, multi-bone posing or onion skinning yet.

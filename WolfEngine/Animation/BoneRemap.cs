@@ -6,11 +6,10 @@ namespace WolfEngine.Animation;
 /// Resolves a clip's tracks against a specific skeleton, once, and caches the result.
 /// </summary>
 /// <remarks>
-/// This is the seam humanoid retargeting plugs into. Today the mapping is a straight name match,
-/// so a clip only drives a skeleton that shares its bone names. Retargeting replaces this one
-/// lookup with a humanoid-rig mapping plus per-bone basis correction and hip translation scaling;
-/// because every other stage addresses bones through the remap rather than through the clip's own
-/// ordering, nothing downstream has to change to support it.
+/// The mapping is a straight name match, so a clip only drives a skeleton that shares its bone
+/// names. Playing a clip on another humanoid skeleton does not change this lookup: the animation
+/// graph samples the clip on its own skeleton and <see cref="HumanoidRetarget"/> transfers the
+/// evaluated pose, once, onto the skeleton being drawn.
 /// </remarks>
 public sealed class BoneRemap
 {

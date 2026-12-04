@@ -5,7 +5,12 @@ namespace WolfEngine.AssetPipeline;
 public static class SkeletonSerializer
 {
 	private static ReadOnlySpan<byte> Magic => "WESK"u8;
-	public const int CurrentVersion = 1;
+
+	/// <summary>
+	/// Version 2 appends the humanoid bone index per role; version 1 artifacts read as non-humanoid skeletons. Version 3
+	/// appends the humanoid reference pose; earlier artifacts read with the bind pose as the reference pose.
+	/// </summary>
+	public const int CurrentVersion = 3;
 
 	public static void Write(string path, ImportedSkeletonAssetFile skeleton)
 	{
@@ -21,6 +26,8 @@ public static class SkeletonSerializer
 			AssetBinaryPrimitives.WriteInt32Array(writer, skeleton.ParentIndices);
 			WriteBoneTransformArray(writer, skeleton.BindPoseLocal);
 			AssetBinaryPrimitives.WriteMatrix4x4Array(writer, skeleton.InverseBindMatrices);
+			AssetBinaryPrimitives.WriteInt32Array(writer, skeleton.HumanoidBoneIndices ?? []);
+			WriteBoneTransformArray(writer, skeleton.HumanoidReferencePose);
 		});
 	}
 
@@ -47,13 +54,13 @@ public static class SkeletonSerializer
 		}
 
 		var version = reader.ReadInt32();
-		if (version != CurrentVersion)
+		if (version < 1 || version > CurrentVersion)
 		{
 			throw new InvalidOperationException(
-				$"Unsupported imported skeleton artifact version {version}. Expected {CurrentVersion}.");
+				$"Unsupported imported skeleton artifact version {version}. Expected 1 to {CurrentVersion}.");
 		}
 
-		return new ImportedSkeletonAssetFile
+		var skeleton = new ImportedSkeletonAssetFile
 		{
 			Version = version,
 			Name = reader.ReadString(),
@@ -62,6 +69,17 @@ public static class SkeletonSerializer
 			BindPoseLocal = ReadBoneTransformArray(reader),
 			InverseBindMatrices = AssetBinaryPrimitives.ReadMatrix4x4Array(reader)
 		};
+		if (version >= 2)
+		{
+			skeleton.HumanoidBoneIndices = AssetBinaryPrimitives.ReadInt32Array(reader);
+		}
+
+		if (version >= 3)
+		{
+			skeleton.HumanoidReferencePose = ReadBoneTransformArray(reader);
+		}
+
+		return skeleton;
 	}
 
 	internal static void WriteBoneTransformArray(BinaryWriter writer, BoneTransform[] values)

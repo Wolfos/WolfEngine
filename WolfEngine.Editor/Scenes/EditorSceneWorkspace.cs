@@ -97,11 +97,11 @@ public sealed class EditorSceneWorkspace : IEditorSceneWorkspace
 	{
 		public static readonly NoOpTerrainAssetPersistenceService Instance = new();
 
-		public void RecordPendingTerrainAssetState(IReadOnlyList<TerrainAssetSnapshot> snapshots)
+		public void RecordPendingTerrainTileStates(IReadOnlyList<TerrainTileSnapshot> snapshots)
 		{
 		}
 
-		public void ApplyTerrainAssetStates(IReadOnlyList<TerrainAssetSnapshot> snapshots)
+		public void ApplyTerrainTileStates(IReadOnlyList<TerrainTileSnapshot> snapshots)
 		{
 		}
 

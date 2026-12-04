@@ -244,6 +244,11 @@ public static class GameBuilder
 			return new WolfPackSource(asset.Id, asset.Type.ToString(), CookAuthoredJson(mountedAsset, cooker), dependencies);
 		}
 
+		if (asset.Type == AssetType.Terrain)
+		{
+			return new WolfPackSource(asset.Id, asset.Type.ToString(), CookTerrain(mountedAsset), dependencies);
+		}
+
 		string path;
 		if (asset.Type == AssetType.Texture2D)
 		{
@@ -610,6 +615,26 @@ public static class GameBuilder
 		catch (Exception exception) when (exception is JsonException or InvalidDataException or InvalidOperationException)
 		{
 			throw new InvalidDataException($"Could not cook '{asset.RelativeAssetPath}' ({asset.Id}): {exception.Message}", exception);
+		}
+	}
+
+	/// <summary>
+	/// Terrains ship as one file per terrain with every tile's mips generated here; the source keeps a header and a top
+	/// mip per tile. See docs/terrain.md.
+	/// </summary>
+	private static byte[] CookTerrain(MountedAsset mountedAsset)
+	{
+		var asset = mountedAsset.Asset;
+		var absolute = mountedAsset.Mount.GetAbsolutePath(asset.RelativeAssetPath);
+		if (File.Exists(absolute) == false) throw new FileNotFoundException($"Cooked input for '{asset.Id}' is missing.", absolute);
+
+		try
+		{
+			return TerrainCookedSerializer.Cook(TerrainAssetSerializer.Read(absolute, asset.Name));
+		}
+		catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException)
+		{
+			throw new InvalidDataException($"Could not cook terrain '{asset.RelativeAssetPath}' ({asset.Id}): {exception.Message}", exception);
 		}
 	}
 

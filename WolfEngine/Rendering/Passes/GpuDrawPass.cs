@@ -74,6 +74,7 @@ public sealed partial class GpuDrawPass
 	private bool _gbufferCompactionActive;
 	private readonly Dictionary<uint, MaterialDrawState> _materialDrawStates = new();
 	private readonly Dictionary<uint, TerrainDrawSurface> _terrainMaterialStates = new();
+	private readonly Dictionary<TerrainDrawTileSet, TerrainTileRows> _terrainTileRowsThisBatch = new(ReferenceEqualityComparer.Instance);
 	private readonly Dictionary<uint, TerrainMaterialAllocation> _terrainMaterialAllocations = new();
 	private int _nextTerrainLayerSlot = 1;
 	private int _terrainLogHealthyBudget;
@@ -96,6 +97,19 @@ public sealed partial class GpuDrawPass
 		uint DrawFlags);
 
 	private readonly record struct TerrainMaterialAllocation(uint LayerStart, uint LayerCount, bool Reallocated);
+
+	/// <summary>
+	/// A terrain's indirection table as uploaded: one row per cell of its tile grid's bounding rectangle, row by row,
+	/// with the bindless handles of the cell's textures or nothing for a missing tile.
+	/// </summary>
+	private sealed record TerrainTileRows(TerrainDrawTileSet TileSet, TerrainTileRow[] Rows, bool Ready);
+
+	private readonly record struct TerrainTileRow(
+		uint HeightmapHandle,
+		uint LayerIndexMapHandle,
+		uint LayerWeightMapHandle,
+		uint ResidentMip,
+		bool Present);
 
 	internal GpuDrawPass(ShaderSource shaderSource,
 		BindlessResourceRegistry bindlessRegistry, GpuDrawResources gpuDrawResources,
@@ -252,6 +266,7 @@ public sealed partial class GpuDrawPass
 		_terrainMaterialUpdateData.Clear();
 		_terrainMaterialUpdateIndices.Clear();
 		_terrainLayerUpdateData.Clear();
+		_terrainTileRowsThisBatch.Clear();
 
 		var forceGpuRefresh = _gpuStateBootstrapPending || requireFullGpuStateRefresh;
 		if (forceGpuRefresh)
@@ -341,9 +356,7 @@ public sealed partial class GpuDrawPass
 			uint normalHandle = _bindlessRegistry.ErrorTextureHandle.Value;
 			uint emissiveHandle = _bindlessRegistry.ErrorTextureHandle.Value;
 			uint samplerHandle = _bindlessRegistry.ErrorSamplerHandle.Value;
-			uint heightmapHandle = _bindlessRegistry.ErrorTextureHandle.Value;
-			uint layerIndexMapHandle = _bindlessRegistry.ErrorTextureHandle.Value;
-			uint layerWeightMapHandle = _bindlessRegistry.ErrorTextureHandle.Value;
+			TerrainTileRows? terrainTileRows = null;
 			uint hasLayerMaps = 0;
 			uint heightmapSamplerHandle = _terrainHeightSampler.Value;
 			uint layerSamplerHandle = _terrainLayerSampler.Value;
@@ -379,27 +392,9 @@ public sealed partial class GpuDrawPass
 				heightBlendSharpness = pendingTerrainSurface.HeightBlendSharpness;
 				autoMaterialBlendDegrees = pendingTerrainSurface.AutoMaterialBlendDegrees;
 				terrainHeightScale = pendingTerrainSurface.HeightScale;
-				if (pendingTerrainSurface.Heightmap is { } heightmap)
-				{
-					heightmapHandle = RegisterTerrainTexture(heightmap);
-				}
-
-				if (pendingTerrainSurface.LayerIndexMap is { } layerIndexMap)
-				{
-					layerIndexMapHandle = RegisterTerrainTexture(layerIndexMap);
-				}
-
-				if (pendingTerrainSurface.LayerWeightMap is { } layerWeightMap)
-				{
-					layerWeightMapHandle = RegisterTerrainTexture(layerWeightMap);
-				}
-
-				if (pendingTerrainSurface.LayerIndexMap is not null && pendingTerrainSurface.LayerWeightMap is not null)
-				{
-					hasLayerMaps = 1;
-				}
-
-				terrainSurfaceReady = heightmapHandle != _bindlessRegistry.ErrorTextureHandle.Value;
+				terrainTileRows = ResolveTerrainTileRows(pendingTerrainSurface.TileSet);
+				hasLayerMaps = pendingTerrainSurface.TileSet.HasLayerMaps ? 1u : 0u;
+				terrainSurfaceReady = terrainTileRows.Ready;
 			}
 
 			var materialReady = drawKind switch
@@ -582,30 +577,50 @@ public sealed partial class GpuDrawPass
 				if (GpuDrawClassification.SupportsTerrainMaterialInterpretation(drawKind) &&
 				    update.TerrainSurface is { } terrainSurface)
 				{
-					var allocation = EnsureTerrainMaterialAllocation(device, update.MaterialHandle.Value, layerCount);
+					var tileRows = terrainTileRows ?? ResolveTerrainTileRows(terrainSurface.TileSet);
+					var allocation = EnsureTerrainMaterialAllocation(device, update.MaterialHandle.Value, layerCount + (uint)tileRows.Rows.Length);
 					layerStart = allocation.LayerStart;
+					var tileSet = terrainSurface.TileSet;
+					var tileTableStart = layerStart + layerCount;
+					var tileGridWidth = (uint)tileSet.GridWidth;
+					var tileGridHeight = (uint)tileSet.GridHeight;
 					if (layerStart == 0)
 					{
+						// The layer table is full: draw with the fallback layer and no tiles rather than read another
+						// terrain's rows.
 						layerCount = 1;
+						tileTableStart = 0;
+						tileGridWidth = 0;
+						tileGridHeight = 0;
 					}
+
 					// Every chunk sharing a material queues an update, and the update shader writes
 					// g_TerrainMaterialTable[materialIndex] with one thread per entry. Left uncoalesced
 					// that is several threads racing for one slot, so keep a single entry per material.
+					var layout = tileSet.Layout;
 					AddOrReplaceTerrainMaterialUpdate(new GpuTerrainMaterialUpdateData(
 						update.MaterialHandle.Value,
-						heightmapHandle,
-						layerIndexMapHandle,
-						layerWeightMapHandle,
-						hasLayerMaps,
-						heightmapSamplerHandle,
-						layerSamplerHandle,
-						layerMapSamplerHandle,
-						layerStart,
-						layerCount,
-						heightBlendSharpness,
-						terrainHeightScale,
-						autoMaterialBlendDegrees));
-
+						new GpuTerrainMaterialData(
+							tileTableStart,
+							tileGridWidth,
+							tileGridHeight,
+							hasLayerMaps,
+							heightmapSamplerHandle,
+							layerSamplerHandle,
+							layerMapSamplerHandle,
+							layerStart,
+							layerCount,
+							heightBlendSharpness,
+							terrainHeightScale,
+							autoMaterialBlendDegrees,
+							tileSet.GridMin.X,
+							tileSet.GridMin.Y,
+							layout.TileSizeMeters.X,
+							layout.TileSizeMeters.Y,
+							(uint)layout.HeightmapWidth,
+							(uint)layout.HeightmapHeight,
+							(uint)layout.LayerMapWidth,
+							(uint)layout.LayerMapHeight)));
 
 					if (layerStart != 0)
 					{
@@ -615,6 +630,13 @@ public sealed partial class GpuDrawPass
 							? default(TerrainDrawSurface?)
 							: uploadedSurface;
 						AppendTerrainLayerUpdates(update.MaterialHandle.Value, layerStart, terrainSurface, previousTerrainState, forceGpuRefresh || allocation.Reallocated);
+						var tileTableMoved = previousTerrainState is null ||
+						                     Math.Max(previousTerrainState.Value.LayerCount, 1) != Math.Max(terrainSurface.LayerCount, 1);
+						if (tileTableMoved ||
+						    ReferenceEquals(previousTerrainState.Value.TileSet, tileSet) == false)
+						{
+							AppendTerrainTileRowUpdates(update.MaterialHandle.Value, tileTableStart, tileRows);
+						}
 					}
 					_terrainMaterialStates[update.MaterialHandle.Value] = terrainSurface;
 				}
@@ -623,9 +645,7 @@ public sealed partial class GpuDrawPass
 			LogTerrainDrawDataIfEnabled(
 				in update,
 				drawKind,
-				heightmapHandle,
-				layerIndexMapHandle,
-				layerWeightMapHandle,
+				terrainTileRows,
 				layerStart,
 				layerCount,
 				terrainHeightScale,
@@ -974,6 +994,67 @@ public sealed partial class GpuDrawPass
 			}
 
 			AppendTerrainLayerUpdates(materialHandle, allocation.LayerStart, surface, null, forceAllLayers: true);
+			AppendTerrainTileRowUpdates(
+				materialHandle,
+				allocation.LayerStart + (uint)Math.Max(surface.LayerCount, 1),
+				ResolveTerrainTileRows(surface.TileSet));
+		}
+	}
+
+	/// <summary>
+	/// A terrain's indirection table: registers every tile's textures and lays the tiles out over the grid's bounding
+	/// rectangle. Computed once per tile set per batch, however many chunks share it.
+	/// </summary>
+	private TerrainTileRows ResolveTerrainTileRows(TerrainDrawTileSet tileSet)
+	{
+		if (_terrainTileRowsThisBatch.TryGetValue(tileSet, out var cached))
+		{
+			return cached;
+		}
+
+		var rows = new TerrainTileRow[tileSet.GridWidth * tileSet.GridHeight];
+		var ready = tileSet.Tiles.Count > 0;
+		var errorHandle = _bindlessRegistry.ErrorTextureHandle.Value;
+		for (var i = 0; i < tileSet.Tiles.Count; i++)
+		{
+			var tile = tileSet.Tiles[i];
+			var heightmapHandle = RegisterTerrainTexture(tile.Heightmap);
+			var layerIndexMapHandle = RegisterTerrainTexture(tile.LayerIndexMap);
+			var layerWeightMapHandle = RegisterTerrainTexture(tile.LayerWeightMap);
+			if (heightmapHandle == errorHandle)
+			{
+				ready = false;
+			}
+
+			var column = tile.Coordinate.X - tileSet.GridMin.X;
+			var row = tile.Coordinate.Y - tileSet.GridMin.Y;
+			rows[row * tileSet.GridWidth + column] = new TerrainTileRow(
+				heightmapHandle,
+				layerIndexMapHandle,
+				layerWeightMapHandle,
+				(uint)tile.ResidentMip,
+				true);
+		}
+
+		var result = new TerrainTileRows(tileSet, rows, ready);
+		_terrainTileRowsThisBatch[tileSet] = result;
+		return result;
+	}
+
+	private void AppendTerrainTileRowUpdates(uint materialHandle, uint tileTableStart, TerrainTileRows tileRows)
+	{
+		for (var i = 0; i < tileRows.Rows.Length; i++)
+		{
+			var row = tileRows.Rows[i];
+			_terrainLayerUpdateData.Add(GpuTerrainLayerUpdateData.ForTile(
+				materialHandle,
+				tileTableStart,
+				(uint)i,
+				row.HeightmapHandle,
+				row.LayerIndexMapHandle,
+				row.LayerWeightMapHandle,
+				row.ResidentMip,
+				row.Present));
 		}
 	}
 
@@ -1535,9 +1616,7 @@ public sealed partial class GpuDrawPass
 	private void LogTerrainDrawDataIfEnabled(
 		in GpuDrawUpdate update,
 		GpuDrawKind drawKind,
-		uint heightmapHandle,
-		uint layerIndexMapHandle,
-		uint layerWeightMapHandle,
+		TerrainTileRows? tileRows,
 		uint layerStart,
 		uint layerCount,
 		float heightScale,
@@ -1598,7 +1677,7 @@ public sealed partial class GpuDrawPass
 
 		if (update.Type != GpuDrawUpdateType.Remove && update.TerrainSurface is not null && surfaceReady == false)
 		{
-			problems.Add("heightmap is not bound yet, so the draw is held back");
+			problems.Add("a tile heightmap is not bound yet, so the draw is held back");
 		}
 
 		if (baseVertex < 0)
@@ -1621,7 +1700,7 @@ public sealed partial class GpuDrawPass
 			$"[terrain draw] instance={update.InstanceHandle.Value} material={update.MaterialHandle.Value} type={update.Type} " +
 			$"chunkOrigin=({chunk.X}, {chunk.Y}) chunkSize=({chunk.Z}, {chunk.W}) " +
 			$"uvScaleOffset=({uv.X}, {uv.Y}, {uv.Z}, {uv.W}) heightScale={heightScale} " +
-			$"heightmapHandle={heightmapHandle} layerMapHandles=({layerIndexMapHandle},{layerWeightMapHandle}) " +
+			$"tiles={tileRows?.TileSet.Tiles.Count ?? 0} grid={tileRows?.TileSet.GridWidth ?? 0}x{tileRows?.TileSet.GridHeight ?? 0} " +
 			$"layers={layerStart}+{layerCount} " +
 			$"indexCount={indexCount} baseVertex={baseVertex} {verdict}");
 	}
@@ -2127,19 +2206,28 @@ public sealed partial class GpuDrawPass
 			_bindlessRegistry.ErrorTextureHandle.Value,
 			_bindlessRegistry.ErrorTextureHandle.Value,
 			_bindlessRegistry.ErrorSamplerHandle.Value);
-			var fallbackTerrainMaterialData = new GpuTerrainMaterialData(
-				_bindlessRegistry.ErrorTextureHandle.Value,
-				_bindlessRegistry.ErrorTextureHandle.Value,
-				_bindlessRegistry.ErrorTextureHandle.Value,
-				0,
-				_terrainHeightSampler.Value,
-				_terrainLayerSampler.Value,
+		// No tiles: every height reads the fallback layer row, which no terrain's indirection table points at.
+		var fallbackTerrainMaterialData = new GpuTerrainMaterialData(
+			0,
+			0,
+			0,
+			0,
+			_terrainHeightSampler.Value,
+			_terrainLayerSampler.Value,
 			_terrainControlSampler.Value,
 			0,
 			1,
 			4.0f,
 			64.0f,
-			12.0f);
+			12.0f,
+			0,
+			0,
+			1.0f,
+			1.0f,
+			2,
+			2,
+			1,
+			1);
 		WriteBufferElement(_gpuDrawResources.MeshBuffer!, fallbackMeshData, 0, "MeshBuffer");
 		WriteBufferElement(_gpuDrawResources.MaterialBuffer!, fallbackMaterialData, 0, "MaterialBuffer");
 		WriteBufferElement(_gpuDrawResources.TerrainMaterialBuffer!, fallbackTerrainMaterialData, 0, "TerrainMaterialBuffer");

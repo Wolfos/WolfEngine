@@ -193,11 +193,21 @@ public sealed class DataAssetSummary
 
 public sealed class TerrainAssetSummary
 {
+	/// <summary>Height samples per tile along X.</summary>
 	public int HeightmapWidth { get; set; }
 	public int HeightmapHeight { get; set; }
+
+	/// <summary>Layer-map texels per tile along X.</summary>
 	public int LayerMapWidth { get; set; }
 	public int LayerMapHeight { get; set; }
 	public int LayerMipCount { get; set; }
+
+	/// <summary>How many tiles the terrain has; one for a terrain migrated from the one-heightmap format.</summary>
+	public int TileCount { get; set; } = 1;
+
+	/// <summary>The tile size along X, or zero when the terrain component supplies it.</summary>
+	public float TileSizeX { get; set; }
+	public float TileSizeZ { get; set; }
 }
 
 public sealed class MeshAssetSummary
@@ -218,6 +228,12 @@ public sealed class SkeletonAssetSummary
 	public string RelativeImportedSkeletonPath { get; set; } = string.Empty;
 	public int BoneCount { get; set; }
 	public string RootBoneName { get; set; } = string.Empty;
+
+	/// <summary>Number of humanoid roles the skeleton maps; 0 when it is not a humanoid.</summary>
+	public int HumanoidRoleCount { get; set; }
+
+	/// <summary>Why the skeleton's humanoid mapping in its source's import settings was not applied; empty when it was or there is none.</summary>
+	public string[] HumanoidErrors { get; set; } = [];
 }
 
 public sealed class AnimationClipAssetSummary
@@ -310,6 +326,33 @@ public sealed class AnimationClipImportVariant
 	public string Name { get; set; } = string.Empty;
 }
 
+/// <summary>A skeleton's humanoid description as authored: which bone plays each role.</summary>
+public sealed class HumanoidRigSettings
+{
+	/// <summary>
+	/// Bone name by <see cref="HumanoidBone"/> role name, the names of Unity's <c>HumanBodyBones</c>. Kept as written,
+	/// even while incomplete, so it can be edited role by role; it is only applied once it describes a humanoid.
+	/// </summary>
+	public Dictionary<string, string> Bones { get; set; } = new(StringComparer.Ordinal);
+
+	/// <summary>
+	/// The pose retargeting measures the skeleton's animation from, normally its T-pose, as a local transform by bone
+	/// name. Bones it leaves out keep their bind transform, and an empty pose makes the bind pose the reference pose. See
+	/// <see cref="HumanoidRig.ReferencePoseLocal"/>.
+	/// </summary>
+	public Dictionary<string, HumanoidReferenceBone> ReferencePose { get; set; } = new(StringComparer.Ordinal);
+}
+
+/// <summary>A bone's local transform in a humanoid rig's reference pose.</summary>
+public sealed class HumanoidReferenceBone
+{
+	public float[] Position { get; set; } = [0.0f, 0.0f, 0.0f];
+
+	/// <summary>x, y, z, w.</summary>
+	public float[] Rotation { get; set; } = [0.0f, 0.0f, 0.0f, 1.0f];
+	public float[] Scale { get; set; } = [1.0f, 1.0f, 1.0f];
+}
+
 public sealed class ModelImportSettings
 {
 	/// <summary>Explicit rig for animation-only sources. No retargeting is performed.</summary>
@@ -327,6 +370,13 @@ public sealed class ModelImportSettings
 
 	/// <summary>Additional clips sharing an imported take's motion while owning a different timeline.</summary>
 	public Dictionary<string, AnimationClipImportVariant> AnimationClipVariants { get; set; } = new(StringComparer.Ordinal);
+
+	/// <summary>
+	/// Humanoid descriptions of the model's skeletons, keyed by the skeleton sub-asset key (<c>skeleton:0</c>). Each maps
+	/// <see cref="HumanoidBone"/> role names to bone names; a skeleton whose mapping is valid is imported with a
+	/// <see cref="Skeleton.Humanoid"/> rig, so animation made for another humanoid skeleton plays on it.
+	/// </summary>
+	public Dictionary<string, HumanoidRigSettings> HumanoidRigs { get; set; } = new(StringComparer.Ordinal);
 
 	/// <summary>
 	/// Uniform scale applied while the source file is parsed. Assimp's global-scale step bakes it
@@ -528,7 +578,7 @@ public sealed class ImportedMeshAssetFile
 
 public sealed class ImportedSkeletonAssetFile
 {
-	public const int CurrentVersion = 1;
+	public const int CurrentVersion = 3;
 
 	public int Version { get; set; } = CurrentVersion;
 	public string Name { get; set; } = string.Empty;
@@ -537,8 +587,21 @@ public sealed class ImportedSkeletonAssetFile
 	public BoneTransform[] BindPoseLocal { get; set; } = [];
 	public Matrix4x4[] InverseBindMatrices { get; set; } = [];
 
+	/// <summary>
+	/// The bone playing each <see cref="HumanoidBone"/> role, -1 where unmapped, or empty for a skeleton that is not a
+	/// humanoid, which is every skeleton written before version 2. Compiled from <see cref="ModelImportSettings.HumanoidRigs"/>.
+	/// </summary>
+	public int[] HumanoidBoneIndices { get; set; } = [];
+
+	/// <summary>
+	/// The humanoid rig's reference pose, a local transform per bone (<see cref="HumanoidRig.ReferencePoseLocal"/>), or
+	/// empty when the bind pose is the reference pose, which is every skeleton written before version 3. Compiled from
+	/// <see cref="HumanoidRigSettings.ReferencePose"/>.
+	/// </summary>
+	public BoneTransform[] HumanoidReferencePose { get; set; } = [];
+
 	public Skeleton ToSkeleton() =>
-		new(Name, BoneNames, ParentIndices, BindPoseLocal, InverseBindMatrices);
+		new(Name, BoneNames, ParentIndices, BindPoseLocal, InverseBindMatrices, HumanoidBoneIndices, HumanoidReferencePose);
 }
 
 public sealed class ImportedAnimationClipAssetFile

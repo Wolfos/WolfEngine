@@ -8,90 +8,99 @@ namespace WolfEngine.Editor.UnityImport;
 /// pipeline, so it can be tested on its own.
 /// </summary>
 /// <remarks>
-/// A Unity terrain spans from its position along +X and +Z; a WolfEngine terrain is centred on its entity. Both store map
-/// rows along +Z and sample them at texel centres, so the maps carry over row for row, and the entity sits at the Unity
-/// terrain's centre (<see cref="GetEntityPosition"/>).
+/// A Unity terrain spans from its position along +X and +Z; a WolfEngine terrain tile is centred on its grid cell. Both
+/// store map rows along +Z, heights at vertices and layer weights at texel centres, so the maps carry over row for row.
+/// Which terrains become tiles of one terrain, and where its entity goes, is <see cref="UnityTerrainGrouping"/>'s.
 /// </remarks>
 public static class UnityTerrainConversion
 {
 	/// <summary>WolfEngine layer maps hold this many layers per texel.</summary>
 	public const int LayersPerTexel = 4;
 
-	public static Vector3 GetEntityPosition(UnityTerrainExport terrain)
-	{
-		var size = terrain.GetSize();
-
-		return terrain.GetPosition() + new Vector3(size.X * 0.5f, 0.0f, size.Z * 0.5f);
-	}
-
 	/// <summary>
-	/// Sizes the terrain like Unity's and draws its nearest level at the heightmap's own spacing, as Unity does close up;
-	/// the component's default draws a quarter of that, smoothing away the detail the heightmap holds. Ray tracing gets
-	/// half the drawn resolution.
+	/// Adds one Unity terrain to a tiled terrain as the tile at <paramref name="coordinate"/>: its heights as they are, and
+	/// its layer maps packed by <see cref="PackLayerMaps"/>, top mip only, as tile files store them.
 	/// </summary>
-	public static void ApplyTo(ref TerrainComponent component, UnityTerrainExport terrain)
+	/// <param name="heights">Heightmap values, the terrain's heightmap resolution squared, rows along +Z.</param>
+	public static TerrainTile AddTile(
+		TerrainAsset terrain,
+		TerrainTileCoordinate coordinate,
+		ReadOnlySpan<ushort> heights,
+		byte[] layerIndices,
+		byte[] layerWeights)
 	{
-		var size = terrain.GetSize();
-		component.WorldSizeMeters = new Vector2(size.X, size.Z);
-		component.HeightScaleMeters = size.Y;
+		ArgumentNullException.ThrowIfNull(terrain);
 
-		var sampleSpacing = size.X / Math.Max(terrain.HeightmapResolution - 1, 1);
-		if (sampleSpacing > 0.0f)
+		var heightBytes = new byte[heights.Length * 2];
+		for (var i = 0; i < heights.Length; i++)
 		{
-			var quads = (int)MathF.Round(component.GetResolvedChunkSizeMeters() / sampleSpacing);
-			component.Lod0ResolutionInQuads = Math.Clamp(quads, 2, 1024);
-			component.RayTracingResolutionInQuads = Math.Clamp(quads / 2, 1, 256);
+			System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(heightBytes.AsSpan(i * 2, 2), heights[i]);
 		}
-	}
 
-	/// <summary>
-	/// Builds the terrain asset. Each layer map texel keeps its <see cref="LayersPerTexel"/> heaviest Unity layers, with
-	/// their weights renormalised; Unity layer <c>i</c> becomes layer set entry <c>i</c>, stored as index <c>i + 1</c>
-	/// because stored index zero means the automatic layer.
-	/// </summary>
-	/// <param name="discardedWeight">The mean weight per texel that did not fit, from 0 to 1.</param>
-	public static TerrainAsset CreateTerrainAsset(
-		string name,
-		UnityTerrainExport terrain,
-		byte[] heights,
-		byte[] alphamaps,
-		out float discardedWeight)
-	{
-		ArgumentNullException.ThrowIfNull(heights);
-		ArgumentNullException.ThrowIfNull(alphamaps);
-
-		var heightResolution = terrain.HeightmapResolution;
 		var heightmap = new Texture(
-			$"{name}:height",
-			heightResolution,
-			heightResolution,
+			$"{terrain.Name}:height",
+			terrain.HeightmapWidth,
+			terrain.HeightmapHeight,
 			false,
 			TextureFormat.R16Unorm,
-			[new TextureMipData(heightResolution, heightResolution, heights.ToArray())]);
+			[new TextureMipData(terrain.HeightmapWidth, terrain.HeightmapHeight, heightBytes)]);
+		var indexMap = new Texture(
+			$"{terrain.Name}:layer_indices",
+			terrain.LayerMapWidth,
+			terrain.LayerMapHeight,
+			false,
+			TextureFormat.Rgba8Uint,
+			[new TextureMipData(terrain.LayerMapWidth, terrain.LayerMapHeight, layerIndices)]);
+		var weightMap = new Texture(
+			$"{terrain.Name}:layer_weights",
+			terrain.LayerMapWidth,
+			terrain.LayerMapHeight,
+			false,
+			TextureFormat.Rgba8Unorm,
+			[new TextureMipData(terrain.LayerMapWidth, terrain.LayerMapHeight, layerWeights)]);
 
-		var (indices, weights) = PackLayerMaps(alphamaps, terrain.AlphamapResolution, terrain.Layers.Count, out discardedWeight);
-		var layerResolution = terrain.AlphamapResolution;
-		var indexMip = new TextureMipData(layerResolution, layerResolution, indices);
-		var weightMip = new TextureMipData(layerResolution, layerResolution, weights);
-		var mips = TerrainLayerMapUtility.GenerateLayerMipChain(indexMip, weightMip);
-
-		return new TerrainAsset(
-			name,
-			heightmap,
-			new Texture($"{name}:layer_indices", layerResolution, layerResolution, false, TextureFormat.Rgba8Uint, mips.Indices),
-			new Texture($"{name}:layer_weights", layerResolution, layerResolution, false, TextureFormat.Rgba8Unorm, mips.Weights));
+		return terrain.AddTile(coordinate, heightmap, indexMap, weightMap);
 	}
 
-	/// <summary>Packs per-layer weight planes into four-layer index and weight texels.</summary>
+	/// <summary>Packs per-layer weight planes into four-layer index and weight texels, Unity layer <c>i</c> as entry <c>i</c>.</summary>
 	public static (byte[] Indices, byte[] Weights) PackLayerMaps(
 		byte[] alphamaps,
 		int resolution,
 		int layerCount,
 		out float discardedWeight)
 	{
-		if (layerCount > TerrainLayerSet.MaxLayerCount - 1)
+		return PackLayerMaps(alphamaps, resolution, layerCount, Enumerable.Range(0, layerCount).ToArray(), out discardedWeight);
+	}
+
+	/// <summary>
+	/// Packs per-layer weight planes into four-layer index and weight texels. Each texel keeps its
+	/// <see cref="LayersPerTexel"/> heaviest Unity layers, with their weights renormalised; Unity layer <c>i</c> becomes
+	/// layer set entry <c>layerRemap[i]</c>, stored as that index plus one because stored index zero means the automatic
+	/// layer.
+	/// </summary>
+	/// <param name="layerRemap">Per Unity layer, its entry in the terrain's layer set (see <see cref="UnityTerrainLayerUnion"/>).</param>
+	/// <param name="discardedWeight">The mean weight per texel that did not fit, from 0 to 1.</param>
+	public static (byte[] Indices, byte[] Weights) PackLayerMaps(
+		byte[] alphamaps,
+		int resolution,
+		int layerCount,
+		IReadOnlyList<int> layerRemap,
+		out float discardedWeight)
+	{
+		ArgumentNullException.ThrowIfNull(alphamaps);
+		ArgumentNullException.ThrowIfNull(layerRemap);
+
+		if (layerRemap.Count < layerCount)
 		{
-			throw new InvalidDataException($"The terrain has {layerCount} layers; WolfEngine terrains hold at most {TerrainLayerSet.MaxLayerCount - 1}.");
+			throw new ArgumentException("The layer remap needs an entry per Unity layer.", nameof(layerRemap));
+		}
+
+		for (var layer = 0; layer < layerCount; layer++)
+		{
+			if (layerRemap[layer] < 0 || layerRemap[layer] >= TerrainLayerSet.MaxLayerCount - 1)
+			{
+				throw new InvalidDataException($"Layer set entry {layerRemap[layer]} is beyond the {TerrainLayerSet.MaxLayerCount - 1} layers a WolfEngine terrain holds.");
+			}
 		}
 
 		var planeSize = resolution * resolution;
@@ -122,7 +131,7 @@ public static class UnityTerrainConversion
 				}
 
 				var weight = alphamaps[(layer * planeSize) + pixel];
-				indices[offset + slot] = (byte)(layer + 1);
+				indices[offset + slot] = (byte)(layerRemap[layer] + 1);
 				weights[offset + slot] = weight;
 				kept += weight;
 			}
@@ -135,6 +144,53 @@ public static class UnityTerrainConversion
 		discardedWeight = weightTotal > 0 ? discardedTotal / (float)weightTotal : 0.0f;
 
 		return (indices, weights);
+	}
+
+	/// <summary>
+	/// Resamples per-layer weight planes to another resolution, bilinearly between texel centres, so a terrain with a
+	/// smaller alphamap than its group's can join it. Each plane is resampled on its own; packing renormalises the texel.
+	/// </summary>
+	public static byte[] ResampleAlphamaps(byte[] alphamaps, int sourceResolution, int layerCount, int targetResolution)
+	{
+		ArgumentNullException.ThrowIfNull(alphamaps);
+
+		if (sourceResolution == targetResolution)
+		{
+			return alphamaps;
+		}
+
+		var sourcePlane = sourceResolution * sourceResolution;
+		var targetPlane = targetResolution * targetResolution;
+		var output = new byte[targetPlane * layerCount];
+		var scale = sourceResolution / (double)targetResolution;
+		for (var z = 0; z < targetResolution; z++)
+		{
+			var sampleZ = Math.Clamp(((z + 0.5) * scale) - 0.5, 0.0, sourceResolution - 1);
+			var z0 = (int)sampleZ;
+			var z1 = Math.Min(z0 + 1, sourceResolution - 1);
+			var tz = sampleZ - z0;
+			for (var x = 0; x < targetResolution; x++)
+			{
+				var sampleX = Math.Clamp(((x + 0.5) * scale) - 0.5, 0.0, sourceResolution - 1);
+				var x0 = (int)sampleX;
+				var x1 = Math.Min(x0 + 1, sourceResolution - 1);
+				var tx = sampleX - x0;
+				for (var layer = 0; layer < layerCount; layer++)
+				{
+					var plane = layer * sourcePlane;
+					var a = alphamaps[plane + (z0 * sourceResolution) + x0];
+					var b = alphamaps[plane + (z0 * sourceResolution) + x1];
+					var c = alphamaps[plane + (z1 * sourceResolution) + x0];
+					var d = alphamaps[plane + (z1 * sourceResolution) + x1];
+					var top = a + ((b - a) * tx);
+					var bottom = c + ((d - c) * tx);
+					var value = top + ((bottom - top) * tz);
+					output[(layer * targetPlane) + (z * targetResolution) + x] = (byte)Math.Clamp((int)Math.Round(value), 0, 255);
+				}
+			}
+		}
+
+		return output;
 	}
 
 	/// <summary>Keeps the slots sorted heaviest first, so a lighter layer never displaces a heavier one.</summary>
@@ -175,5 +231,81 @@ public static class UnityTerrainConversion
 			tree.HeightScale,
 			typeIndex,
 			tree.WidthScale);
+	}
+}
+
+/// <summary>
+/// The layers of several Unity terrains as one layer set. Unity gives each terrain its own layer list, in its own order;
+/// a tiled terrain has one. The same Unity terrain layer asset becomes one entry, in the order layers first appear.
+/// </summary>
+public sealed class UnityTerrainLayerUnion
+{
+	private readonly Dictionary<UnityTerrainExport, int[]> _remaps = new(ReferenceEqualityComparer.Instance);
+
+	private UnityTerrainLayerUnion(IReadOnlyList<UnityTerrainLayerExport> layers)
+	{
+		Layers = layers;
+	}
+
+	/// <summary>The distinct layers, each as the first terrain that has it exported it.</summary>
+	public IReadOnlyList<UnityTerrainLayerExport> Layers { get; }
+
+	/// <summary>For each of the terrain's own layers, its entry in <see cref="Layers"/>.</summary>
+	public IReadOnlyList<int> GetRemap(UnityTerrainExport terrain)
+	{
+		return _remaps[terrain];
+	}
+
+	public static UnityTerrainLayerUnion Create(IEnumerable<UnityTerrainExport> terrains)
+	{
+		ArgumentNullException.ThrowIfNull(terrains);
+
+		var layers = new List<UnityTerrainLayerExport>();
+		var entries = new Dictionary<string, int>(StringComparer.Ordinal);
+		var remaps = new List<(UnityTerrainExport Terrain, int[] Remap)>();
+		foreach (var terrain in terrains)
+		{
+			var remap = new int[terrain.Layers.Count];
+			for (var i = 0; i < terrain.Layers.Count; i++)
+			{
+				var layer = terrain.Layers[i];
+				var key = GetKey(layer);
+				if (entries.TryGetValue(key, out var entry) == false)
+				{
+					entry = layers.Count;
+					entries.Add(key, entry);
+					layers.Add(layer);
+				}
+
+				remap[i] = entry;
+			}
+
+			remaps.Add((terrain, remap));
+		}
+
+		if (layers.Count > TerrainLayerSet.MaxLayerCount - 1)
+		{
+			throw new InvalidDataException($"The terrains have {layers.Count} distinct layers; a WolfEngine terrain holds at most {TerrainLayerSet.MaxLayerCount - 1}.");
+		}
+
+		var union = new UnityTerrainLayerUnion(layers);
+		foreach (var (terrain, remap) in remaps)
+		{
+			union._remaps[terrain] = remap;
+		}
+
+		return union;
+	}
+
+	/// <summary>
+	/// The Unity terrain layer asset identifies a layer. Exports without it fall back to the name and diffuse texture, and
+	/// every empty slot shares one entry.
+	/// </summary>
+	private static string GetKey(UnityTerrainLayerExport layer)
+	{
+		if (layer.Missing) return "\0missing";
+		if (string.IsNullOrEmpty(layer.Asset) == false) return layer.Asset;
+
+		return $"{layer.Name}\n{layer.DiffuseTexture}";
 	}
 }

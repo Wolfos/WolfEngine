@@ -1,5 +1,7 @@
 using System.Numerics;
+using System.Text.Json;
 using WolfEngine.Animation;
+using WolfEngine.AssetPipeline;
 using WolfEngine.ECS;
 
 namespace WolfEngine.Tests;
@@ -110,6 +112,416 @@ public sealed class AnimationGraphTests
         instance.Evaluate(.1f); instance.Evaluate(.1f);
         Assert.That(instance.States.Single().State, Is.EqualTo(1));
     }
+
+	[Test]
+	public void ExitProgress_OfALocomotionStateIsItsNormalizedPhase()
+	{
+		var a = Clip("A");
+		var b = Clip("B");
+		var locomotion = new AnimationNode
+		{
+			Kind = AnimationNodeKind.Locomotion1D,
+			Inputs = [a.Id, b.Id],
+			Thresholds = [1, 3],
+			Value = 1
+		};
+		var rest = new AnimationNode { Kind = AnimationNodeKind.BindPose };
+		var state = new AnimationNode
+		{
+			Kind = AnimationNodeKind.StateMachine,
+			Inputs = [locomotion.Id, rest.Id],
+			Transitions = [new() { From = 0, To = 1, ExitTime = .5f, Duration = 0 }]
+		};
+		var graph = Graph(state, a, b, locomotion, rest);
+		var instance = Program(graph, new() { ["A"] = Motion("root", 1, 1), ["B"] = Motion("root", 1, .5f) }).CreateInstance();
+
+		// At its lowest threshold the blend plays A at its own rate, one cycle a second. Transitions test the
+		// progress reached by the previous evaluation.
+		instance.Evaluate(.3f);
+		instance.Evaluate(.3f);
+		Assert.That(instance.States.Single().State, Is.Zero);
+
+		instance.Evaluate(.3f);
+		Assert.That(instance.States.Single().State, Is.EqualTo(1));
+	}
+
+	[Test]
+	public void Transitions_FirstAuthoredMatchWins_IncludingInterleavedAnyStateTransitions()
+	{
+		var states = Enumerable.Range(0, 4).Select(_ => new AnimationNode { Kind = AnimationNodeKind.BindPose }).ToArray();
+		var machine = new AnimationNode
+		{
+			Kind = AnimationNodeKind.StateMachine,
+			Inputs = states.Select(state => state.Id).ToList(),
+			Transitions =
+			[
+				new() { From = 0, To = 2, Duration = 0, Conditions = [new() { Parameter = "A", Value = 1 }] },
+				new() { From = -1, To = 1, Duration = 0, Conditions = [new() { Parameter = "B", Value = 1 }] },
+				new() { From = 0, To = 3, Duration = 0, Conditions = [new() { Parameter = "B", Value = 1 }] },
+				new() { From = -1, To = 3, Duration = 0, Conditions = [new() { Parameter = "C", Value = 1 }] },
+				new() { From = 1, To = 0, Duration = 0, Conditions = [new() { Parameter = "C", Value = 1 }] },
+				new() { From = 1, To = 0, Duration = 0, Conditions = [new() { Parameter = "A", Value = 1 }] }
+			]
+		};
+		var graph = Graph(machine, states);
+		graph.Parameters =
+		[
+			new() { Name = "A", Type = AnimationParameterType.Integer },
+			new() { Name = "B", Type = AnimationParameterType.Integer },
+			new() { Name = "C", Type = AnimationParameterType.Integer }
+		];
+		var program = Program(graph);
+
+		// Each step sets its parameters, then evaluates once, which takes at most one transition.
+		int Run(params (string Name, int Value)[][] steps)
+		{
+			var instance = program.CreateInstance();
+			foreach (var step in steps)
+			{
+				foreach (var (name, value) in step)
+				{
+					instance.SetInteger(program.GetParameter(name, AnimationParameterType.Integer), value);
+				}
+
+				instance.Evaluate(.1f);
+			}
+
+			return instance.States.Single().State;
+		}
+
+		Assert.Multiple(() =>
+		{
+			// An any-state transition authored before a state's own transition wins over it.
+			Assert.That(Run([("B", 1)]), Is.EqualTo(1));
+
+			// A state's own transition authored before an any-state transition wins over it.
+			Assert.That(Run([("A", 1), ("B", 1)]), Is.EqualTo(2));
+
+			// An any-state transition into the current state is skipped, and nothing else leaves state 1 on B.
+			Assert.That(Run([("B", 1)], [("B", 1)]), Is.EqualTo(1));
+
+			// From state 1, the any-state transition to 3 comes before state 1's own transition to 0.
+			Assert.That(Run([("B", 1)], [("C", 1)]), Is.EqualTo(3));
+
+			// State 1 takes its own later transition on A, not state 0's earlier one.
+			Assert.That(Run([("B", 1)], [("B", 0), ("A", 1)]), Is.EqualTo(0));
+		});
+	}
+
+	[Test]
+	public void Transitions_PickTheSameStatesAsALinearScanOfTheAuthoredList()
+	{
+		const int StateCount = 6;
+		var random = new Random(1234);
+		var states = Enumerable.Range(0, StateCount).Select(_ => new AnimationNode { Kind = AnimationNodeKind.BindPose }).ToArray();
+		var comparisons = Enum.GetValues<AnimationComparison>();
+		var transitions = new List<AnimationTransition>();
+		for (var i = 0; i < 120; i++)
+		{
+			var transition = new AnimationTransition
+			{
+				From = random.Next(-1, StateCount),
+				To = random.Next(0, StateCount),
+				Duration = 0,
+
+				// A bind pose state's progress is zero, so an exit time of zero always holds and one of a half never does.
+				ExitTime = new[] { -1.0f, 0.0f, 0.5f }[random.Next(3)]
+			};
+			var conditionCount = random.Next(0, 3);
+			for (var c = 0; c < conditionCount; c++)
+			{
+				transition.Conditions.Add(new AnimationCondition
+				{
+					Parameter = $"P{random.Next(3)}",
+					Comparison = comparisons[random.Next(comparisons.Length)],
+					Value = random.Next(0, 3)
+				});
+			}
+
+			transitions.Add(transition);
+		}
+
+		var machine = new AnimationNode
+		{
+			Kind = AnimationNodeKind.StateMachine,
+			Inputs = states.Select(state => state.Id).ToList(),
+			Transitions = transitions
+		};
+		var graph = Graph(machine, states);
+		graph.Parameters = Enumerable.Range(0, 3)
+			.Select(i => new AnimationParameter { Name = $"P{i}", Type = AnimationParameterType.Integer })
+			.ToList();
+		var instance = Program(graph).CreateInstance();
+		var handles = Enumerable.Range(0, 3)
+			.Select(i => instance.Program.GetParameter($"P{i}", AnimationParameterType.Integer))
+			.ToArray();
+		var values = new float[3];
+		var expected = 0;
+
+		static bool Holds(AnimationCondition condition, float value)
+		{
+			return condition.Comparison switch
+			{
+				AnimationComparison.Equal => value == condition.Value,
+				AnimationComparison.NotEqual => value != condition.Value,
+				AnimationComparison.Less => value < condition.Value,
+				AnimationComparison.LessOrEqual => value <= condition.Value,
+				AnimationComparison.Greater => value > condition.Value,
+				AnimationComparison.GreaterOrEqual => value >= condition.Value,
+				_ => false
+			};
+		}
+
+		int Reference(int state)
+		{
+			foreach (var transition in transitions)
+			{
+				var leaves = (transition.From < 0 || transition.From == state) && transition.To != state;
+				var exitHolds = transition.ExitTime < 0 || 0 >= transition.ExitTime;
+				var conditionsHold = transition.Conditions.All(condition => Holds(condition, values[int.Parse(condition.Parameter[1..])]));
+				if (leaves && exitHolds && conditionsHold)
+				{
+					return transition.To;
+				}
+			}
+
+			return state;
+		}
+
+		for (var step = 0; step < 500; step++)
+		{
+			for (var i = 0; i < values.Length; i++)
+			{
+				values[i] = random.Next(0, 3);
+				instance.SetInteger(handles[i], (int)values[i]);
+			}
+
+			expected = Reference(expected);
+			instance.Evaluate(.1f);
+			Assert.That(instance.States.Single().State, Is.EqualTo(expected), $"Step {step}");
+		}
+	}
+
+	[Test]
+	public void Trigger_SetBeforeATransitionCanTakeIt_IsHeldUntilConsumed()
+	{
+		var a = Clip("A");
+		var b = Clip("B");
+		a.Loop = false;
+		var state = new AnimationNode
+		{
+			Kind = AnimationNodeKind.StateMachine,
+			Inputs = [a.Id, b.Id],
+			Transitions = [new() { From = 0, To = 1, ExitTime = 1, Duration = 0, Conditions = [new() { Parameter = "Attack", Value = 1 }] }]
+		};
+		var graph = Graph(state, a, b);
+		graph.Parameters = [new() { Name = "Attack", Type = AnimationParameterType.Trigger }];
+		var instance = Program(graph, new() { ["A"] = Motion("root", 1), ["B"] = Motion("hand", 1) }).CreateInstance();
+		var attack = instance.Program.GetParameter("Attack", AnimationParameterType.Trigger);
+
+		instance.Evaluate(.25f);
+		instance.SetTrigger(attack);
+		for (var i = 0; i < 3; i++)
+		{
+			instance.Evaluate(.25f);
+			Assert.That(instance.States.Single().State, Is.Zero);
+			Assert.That(instance.GetParameter(attack), Is.EqualTo(1));
+		}
+
+		// A has now played to its end, so the transition can take the trigger.
+		instance.Evaluate(.25f);
+		Assert.That(instance.States.Single().State, Is.EqualTo(1));
+		Assert.That(instance.GetParameter(attack), Is.Zero);
+	}
+
+	[Test]
+	public void Trigger_IsConsumedOnlyByATransitionThatTestsIt_ExactlyOnce()
+	{
+		var states = Enumerable.Range(0, 3).Select(_ => new AnimationNode { Kind = AnimationNodeKind.BindPose }).ToArray();
+		var machine = new AnimationNode
+		{
+			Kind = AnimationNodeKind.StateMachine,
+			Inputs = states.Select(node => node.Id).ToList(),
+			Transitions =
+			[
+				new() { From = 0, To = 1, Duration = 0, Conditions = [new() { Parameter = "Attack", Value = 1 }] },
+				new() { From = 1, To = 2, Duration = 0, Conditions = [new() { Parameter = "Attack", Value = 1 }] },
+				new() { From = 2, To = 0, Duration = 0, Conditions = [new() { Parameter = "Back", Value = 1 }] }
+			]
+		};
+		var graph = Graph(machine, states);
+		graph.Parameters =
+		[
+			new() { Name = "Attack", Type = AnimationParameterType.Trigger },
+			new() { Name = "Back", Type = AnimationParameterType.Bool }
+		];
+		var instance = Program(graph).CreateInstance();
+		var attack = instance.Program.GetParameter("Attack", AnimationParameterType.Trigger);
+		var back = instance.Program.GetParameter("Back", AnimationParameterType.Bool);
+
+		int State()
+		{
+			return instance.States.Single().State;
+		}
+
+		// Setting a trigger twice before it is consumed still requests one transition.
+		instance.SetTrigger(attack);
+		instance.SetTrigger(attack);
+		instance.Evaluate(.1f);
+		Assert.That(State(), Is.EqualTo(1));
+		instance.Evaluate(.1f);
+		Assert.That(State(), Is.EqualTo(1));
+
+		// A withdrawn trigger requests nothing.
+		instance.SetTrigger(attack);
+		instance.ResetTrigger(attack);
+		instance.Evaluate(.1f);
+		Assert.That(State(), Is.EqualTo(1));
+
+		instance.SetTrigger(attack);
+		instance.Evaluate(.1f);
+		Assert.That(State(), Is.EqualTo(2));
+
+		// A transition that does not test the trigger leaves it set for the next one that does.
+		instance.SetTrigger(attack);
+		instance.SetBool(back, true);
+		instance.Evaluate(.1f);
+		Assert.That(State(), Is.Zero);
+		Assert.That(instance.GetParameter(attack), Is.EqualTo(1));
+
+		instance.SetBool(back, false);
+		instance.Evaluate(.1f);
+		Assert.That(State(), Is.EqualTo(1));
+		Assert.That(instance.GetParameter(attack), Is.Zero);
+	}
+
+	[Test]
+	public void Triggers_StartUnset_AndOnlyTransitionConditionsReadThem()
+	{
+		var initiallySet = Graph(new AnimationNode { Kind = AnimationNodeKind.BindPose });
+		initiallySet.Parameters = [new() { Name = "Attack", Type = AnimationParameterType.Trigger, Default = 1 }];
+		Assert.Throws<InvalidOperationException>(() => Program(initiallySet));
+
+		var a = new AnimationNode { Kind = AnimationNodeKind.BindPose };
+		var b = new AnimationNode { Kind = AnimationNodeKind.BindPose };
+		var blend = new AnimationNode { Kind = AnimationNodeKind.Blend, Inputs = [a.Id, b.Id], Parameter = "Attack" };
+		var blendedByTrigger = Graph(blend, a, b);
+		blendedByTrigger.Parameters = [new() { Name = "Attack", Type = AnimationParameterType.Trigger }];
+		Assert.Throws<InvalidOperationException>(() => Program(blendedByTrigger));
+
+		var valid = Graph(new AnimationNode { Kind = AnimationNodeKind.BindPose });
+		valid.Parameters = [new() { Name = "Attack", Type = AnimationParameterType.Trigger }];
+		var instance = Program(valid).CreateInstance();
+		var trigger = instance.Program.GetParameter("Attack", AnimationParameterType.Trigger);
+		Assert.Throws<InvalidOperationException>(() => instance.Program.GetParameter("Attack", AnimationParameterType.Bool));
+		Assert.Throws<ArgumentException>(() => instance.SetBool(trigger, true));
+	}
+
+	[Test]
+	public void TriggerParameters_RoundTripThroughTheEditorAndRuntimeSerializers()
+	{
+		var graph = new AnimationGraph { Parameters = [new() { Name = "Attack", Type = AnimationParameterType.Trigger }] };
+		var runtimeJson = JsonSerializer.Serialize(graph, EngineJsonContext.Default.AnimationGraph);
+		var editorJson = JsonSerializer.Serialize(graph, AnimationAssetJson.Options);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(runtimeJson, Does.Contain("\"Trigger\""));
+			Assert.That(JsonSerializer.Deserialize(editorJson, EngineJsonContext.Default.AnimationGraph)!.Parameters.Single().Type, Is.EqualTo(AnimationParameterType.Trigger));
+			Assert.That(JsonSerializer.Deserialize<AnimationGraph>(runtimeJson, AnimationAssetJson.Options)!.Parameters.Single().Type, Is.EqualTo(AnimationParameterType.Trigger));
+		});
+	}
+
+	[Test]
+	public void BlendedLengthSync_AdvancesOverTheWeightedClipLength_WithoutScalingByTheParameter()
+	{
+		float Phase(AnimationSyncRate rate)
+		{
+			var a = Clip("A");
+			var b = Clip("B");
+			var blend = new AnimationNode
+			{
+				Kind = AnimationNodeKind.Locomotion1D,
+				Inputs = [a.Id, b.Id],
+				Thresholds = [1, 3],
+				Value = 2,
+				SyncRate = rate
+			};
+			var instance = Program(Graph(blend, a, b), new() { ["A"] = Motion("root", 1, 1), ["B"] = Motion("root", 1, .5f) }).CreateInstance();
+			instance.Evaluate(.3f);
+			Assert.That(instance.Contributions[0].NormalizedTime, Is.EqualTo(instance.Contributions[1].NormalizedTime).Within(1e-6));
+
+			return instance.Contributions[0].NormalizedTime;
+		}
+
+		Assert.Multiple(() =>
+		{
+			// Half of each: a cycle takes (1 + 0.5) / 2 = 0.75 seconds, as in a Unity blend tree.
+			Assert.That(Phase(AnimationSyncRate.BlendedLength), Is.EqualTo(.4f).Within(1e-5));
+
+			// Locomotion plays A at 2 / 1 and B at 2 / 3 of their rates: (2 + 4 / 3) / 2 cycles a second.
+			Assert.That(Phase(AnimationSyncRate.MatchSpeed), Is.EqualTo(.5f).Within(1e-5));
+		});
+	}
+
+	[Test]
+	public void BlendedLengthSync_AcceptsNegativeThresholdsAndClipsThatHoldTheirLastPose()
+	{
+		AnimationGraph Blend(AnimationSyncRate rate)
+		{
+			var a = Clip("A");
+			var b = Clip("B");
+			a.Loop = false;
+			b.Loop = false;
+			var blend = new AnimationNode
+			{
+				Kind = AnimationNodeKind.Locomotion1D,
+				Inputs = [a.Id, b.Id],
+				Thresholds = [-1, 1],
+				Value = 0,
+				SyncRate = rate
+			};
+
+			return Graph(blend, a, b);
+		}
+
+		var clips = new Dictionary<string, AnimationClip> { ["A"] = Motion("root", 1), ["B"] = Motion("root", 3) };
+		var instance = Program(Blend(AnimationSyncRate.BlendedLength), clips).CreateInstance();
+		instance.Evaluate(.5f);
+		Assert.That(instance.Output.Bones[0].Position.X, Is.EqualTo(1).Within(1e-5));
+
+		instance.Evaluate(2);
+		Assert.That(instance.Output.Bones[0].Position.X, Is.EqualTo(2).Within(1e-5));
+
+		Assert.Throws<InvalidOperationException>(() => Program(Blend(AnimationSyncRate.MatchSpeed), clips));
+	}
+
+	[Test]
+	public void SyncRate_RoundTrips_AndGraphsWrittenWithoutItKeepSpeedMatchedLocomotion()
+	{
+		var node = new AnimationNode { Kind = AnimationNodeKind.Locomotion1D, SyncRate = AnimationSyncRate.BlendedLength };
+		var graph = new AnimationGraph { Nodes = [node] };
+		var runtimeJson = JsonSerializer.Serialize(graph, EngineJsonContext.Default.AnimationGraph);
+		var editorJson = JsonSerializer.Serialize(graph, AnimationAssetJson.Options);
+		const string olderJson = """
+			{
+				"Version": 2,
+				"Parameters": [ { "Name": "Speed", "Type": "Float", "Default": 0 } ],
+				"Nodes": [ { "Id": "8d0f6c5e-2a1b-4c3d-9e8f-0a1b2c3d4e5f", "Kind": "Locomotion1D", "Parameter": "Speed", "Thresholds": [ 0, 2 ] } ],
+				"Output": "8d0f6c5e-2a1b-4c3d-9e8f-0a1b2c3d4e5f",
+				"Layout": []
+			}
+			""";
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(runtimeJson, Does.Contain("\"BlendedLength\""));
+			Assert.That(JsonSerializer.Deserialize(editorJson, EngineJsonContext.Default.AnimationGraph)!.Nodes.Single().SyncRate, Is.EqualTo(AnimationSyncRate.BlendedLength));
+			Assert.That(JsonSerializer.Deserialize<AnimationGraph>(runtimeJson, AnimationAssetJson.Options)!.Nodes.Single().SyncRate, Is.EqualTo(AnimationSyncRate.BlendedLength));
+			Assert.That(JsonSerializer.Deserialize(olderJson, EngineJsonContext.Default.AnimationGraph)!.Nodes.Single().SyncRate, Is.EqualTo(AnimationSyncRate.MatchSpeed));
+			Assert.That(JsonSerializer.Deserialize<AnimationGraph>(olderJson, AnimationAssetJson.Options)!.Nodes.Single().SyncRate, Is.EqualTo(AnimationSyncRate.MatchSpeed));
+		});
+	}
 
     [Test]
     public void CurveOnlyChanges_DoNotScheduleDeformation_AndKeepSocketsStable()

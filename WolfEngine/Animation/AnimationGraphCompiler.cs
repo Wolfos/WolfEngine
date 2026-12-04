@@ -22,7 +22,10 @@ public sealed class CompiledAnimationGraph
 	internal readonly int[] Parameters;
 	internal readonly int[] TimeParameters;
 	internal readonly int[] SequenceParameters;
-	internal readonly int[][] ConditionParameters;
+
+	/// <summary>The transitions of each state machine node, bucketed by the state they leave; null for other nodes.</summary>
+	internal readonly CompiledStateMachine?[] StateMachines;
+
 	internal readonly BoundAnimationClip?[] Clips;
 	internal readonly float[]?[] Masks;
 	internal readonly float[] MinimumMaskWeights;
@@ -36,7 +39,29 @@ public sealed class CompiledAnimationGraph
 	internal readonly Dictionary<string, int> CurveIndices;
 
 	public Guid Id { get; } = Guid.NewGuid();
+
+	/// <summary>The skeleton the program poses: the animator's. <see cref="AnimationGraphInstance.Output"/> is a pose of it.</summary>
 	public Skeleton Skeleton { get; }
+
+	/// <summary>
+	/// The skeleton clips and masks are sampled and blended on: the clip set's skeleton when <see cref="Retarget"/> is set,
+	/// otherwise <see cref="Skeleton"/>.
+	/// </summary>
+	public Skeleton EvaluationSkeleton { get; }
+
+	/// <summary>
+	/// Transfers each evaluated pose from the clip set's humanoid skeleton to <see cref="Skeleton"/>, once per
+	/// evaluation; null when the clips were made for <see cref="Skeleton"/> itself.
+	/// </summary>
+	public HumanoidRetarget? Retarget { get; }
+
+	/// <summary>
+	/// What root motion recorded on the clips' skeleton, such as the <c>RootMotion.VelocityX</c>, <c>VelocityY</c> and
+	/// <c>VelocityZ</c> curves, is multiplied by to move this program's skeleton: <see cref="HumanoidRetarget.RootMotionScale"/>
+	/// when retargeting, otherwise 1. Curves are passed through unscaled.
+	/// </summary>
+	public float RootMotionScale => Retarget?.RootMotionScale ?? 1;
+
 	public int NodeCount => Nodes.Length;
 	public IReadOnlyList<AnimationParameterInfo> ParameterSchema { get; }
 	public IReadOnlyList<AnimationBinding> AnimatedTransforms => Array.AsReadOnly(TransformBindings);
@@ -52,6 +77,9 @@ public sealed class CompiledAnimationGraph
 			throw new InvalidOperationException("Unsupported animation asset version.");
 		}
 
+		EvaluationSkeleton = ResolveEvaluationSkeleton(skeleton, set, resolve, out var retarget);
+		Retarget = retarget;
+
 		// Copy authoring data once so live edits cannot mutate a program already in use.
 		var copy = JsonSerializer.Deserialize(
 			JsonSerializer.SerializeToUtf8Bytes(graph, EngineJsonContext.Default.AnimationGraph),
@@ -63,7 +91,12 @@ public sealed class CompiledAnimationGraph
 
 		foreach (var node in copy.Nodes)
 		{
-			if (node is null || node.Inputs is null || node.Transitions is null || node.Thresholds is null || Enum.IsDefined(node.Kind) == false)
+			if (node is null ||
+				node.Inputs is null ||
+				node.Transitions is null ||
+				node.Thresholds is null ||
+				Enum.IsDefined(node.Kind) == false ||
+				Enum.IsDefined(node.SyncRate) == false)
 			{
 				throw new InvalidOperationException("Graph contains a malformed node.");
 			}
@@ -94,6 +127,11 @@ public sealed class CompiledAnimationGraph
 			{
 				throw new InvalidOperationException($"Parameter '{definition.Name}' requires a boolean default.");
 			}
+
+			if (definition.Type == AnimationParameterType.Trigger && definition.Default != 0)
+			{
+				throw new InvalidOperationException($"Trigger '{definition.Name}' must start unset.");
+			}
 		}
 
 		var indices = new Dictionary<Guid, int>();
@@ -114,7 +152,7 @@ public sealed class CompiledAnimationGraph
 		Parameters = new int[Nodes.Length];
 		TimeParameters = new int[Nodes.Length];
 		SequenceParameters = new int[Nodes.Length];
-		ConditionParameters = new int[Nodes.Length][];
+		StateMachines = new CompiledStateMachine?[Nodes.Length];
 		Clips = new BoundAnimationClip?[Nodes.Length];
 		Masks = new float[]?[Nodes.Length];
 		MinimumMaskWeights = new float[Nodes.Length];
@@ -140,11 +178,14 @@ public sealed class CompiledAnimationGraph
 				throw new InvalidOperationException($"Malformed transition in '{node.Name}'.");
 			}
 
-			ConditionParameters[i] = node.Transitions
-				.SelectMany(t => t.Conditions)
-				.Select(c => FindParameter(c.Parameter, true))
+			var transitions = node.Transitions
+				.Select(CompileTransition)
 				.ToArray();
 			ValidateNode(i);
+			if (node.Kind == AnimationNodeKind.StateMachine)
+			{
+				StateMachines[i] = new CompiledStateMachine(node.Transitions, transitions, Inputs[i].Length);
+			}
 
 			if (node.Kind == AnimationNodeKind.Clip)
 			{
@@ -157,20 +198,15 @@ public sealed class CompiledAnimationGraph
 
 				var clip = resolve(entry.Clip.NodeId, typeof(AnimationClip)) as AnimationClip
 					?? throw new InvalidOperationException($"Unresolved clip '{node.ClipSlot}'.");
-				Clips[i] = new BoundAnimationClip(clip, entry.PlaybackSpeed, skeleton, transforms, properties, curveNames);
+				Clips[i] = new BoundAnimationClip(clip, entry.PlaybackSpeed, EvaluationSkeleton, transforms, properties, curveNames);
 			}
 
 			if (node.Kind == AnimationNodeKind.MaskedBlend)
 			{
 				var mask = resolve(node.Mask.NodeId, typeof(BoneMask)) as BoneMask
 					?? throw new InvalidOperationException($"Missing mask for '{node.Name}'.");
-				if (mask.Skeleton.IsValid &&
-				    ReferenceEquals(resolve(mask.Skeleton.NodeId, typeof(Skeleton)), skeleton) == false)
-				{
-					throw new InvalidOperationException($"Mask '{node.Name}' targets another skeleton.");
-				}
-
-				Masks[i] = mask.Compile(skeleton);
+				var maskSkeleton = ResolveMaskSkeleton(node, mask, resolve);
+				Masks[i] = mask.Compile(EvaluationSkeleton, maskSkeleton);
 				MinimumMaskWeights[i] = Masks[i]!.Length == 0 ? 1 : Masks[i]!.Min();
 			}
 
@@ -229,11 +265,18 @@ public sealed class CompiledAnimationGraph
 				continue;
 			}
 
+			var matchSpeed = Nodes[i].SyncRate == AnimationSyncRate.MatchSpeed;
 			foreach (var input in Inputs[i])
 			{
-				if (Nodes[input].Kind != AnimationNodeKind.Clip || TimeParameters[input] >= 0 || Nodes[input].Loop == false)
+				if (Nodes[input].Kind != AnimationNodeKind.Clip || TimeParameters[input] >= 0)
 				{
-					throw new InvalidOperationException("Locomotion inputs must be internally timed looping clip players.");
+					throw new InvalidOperationException("Locomotion inputs must be internally timed clip players.");
+				}
+
+				// Only a speed-matched phase needs looping clips; a blended-length phase lets one hold its last pose.
+				if (matchSpeed && Nodes[input].Loop == false)
+				{
+					throw new InvalidOperationException("Speed-matched locomotion inputs must loop.");
 				}
 
 				if (syncOwners.TryAdd(input, i) == false)
@@ -243,12 +286,93 @@ public sealed class CompiledAnimationGraph
 			}
 		}
 
-		if (set is not null &&
-		    set.Skeleton.IsValid &&
-		    ReferenceEquals(resolve(set.Skeleton.NodeId, typeof(Skeleton)), skeleton) == false)
+	}
+
+	/// <summary>
+	/// The skeleton clips are evaluated on. That is the animator's own skeleton unless the clip set names another one;
+	/// then both must be humanoid, and the evaluated pose is retargeted onto the animator's skeleton.
+	/// </summary>
+	private static Skeleton ResolveEvaluationSkeleton(
+		Skeleton skeleton,
+		AnimationSet? set,
+		Func<Guid, Type, object?> resolve,
+		out HumanoidRetarget? retarget)
+	{
+		retarget = null;
+		if (set is null || set.Skeleton.IsValid == false)
 		{
-			throw new InvalidOperationException("Clip set targets a different skeleton.");
+			return skeleton;
 		}
+
+		if (resolve(set.Skeleton.NodeId, typeof(Skeleton)) is not Skeleton setSkeleton)
+		{
+			throw new InvalidOperationException($"Clip set targets skeleton {set.Skeleton.NodeId}, which is not available.");
+		}
+
+		if (ReferenceEquals(setSkeleton, skeleton))
+		{
+			return skeleton;
+		}
+
+		if (HumanoidRetarget.CanRetarget(setSkeleton, skeleton, out var reason) == false)
+		{
+			throw new InvalidOperationException($"Clip set targets a different skeleton. {reason}");
+		}
+
+		retarget = HumanoidRetarget.Get(setSkeleton, skeleton);
+
+		return setSkeleton;
+	}
+
+	/// <summary>
+	/// The skeleton a mask names bones of, or null for a mask bound to none, which matches by name. A mask for another
+	/// skeleton than the one the graph evaluates on maps through humanoid roles, so both must be humanoid.
+	/// </summary>
+	private Skeleton? ResolveMaskSkeleton(AnimationNode node, BoneMask mask, Func<Guid, Type, object?> resolve)
+	{
+		if (mask.Skeleton.IsValid == false)
+		{
+			return null;
+		}
+
+		if (resolve(mask.Skeleton.NodeId, typeof(Skeleton)) is not Skeleton maskSkeleton)
+		{
+			throw new InvalidOperationException($"Mask '{node.Name}' targets skeleton {mask.Skeleton.NodeId}, which is not available.");
+		}
+
+		if (ReferenceEquals(maskSkeleton, EvaluationSkeleton) == false &&
+		    HumanoidRetarget.CanRetarget(maskSkeleton, EvaluationSkeleton, out var reason) == false)
+		{
+			throw new InvalidOperationException($"Mask '{node.Name}' targets another skeleton. {reason}");
+		}
+
+		return maskSkeleton;
+	}
+
+	private CompiledAnimationTransition CompileTransition(AnimationTransition transition)
+	{
+		var conditions = new CompiledAnimationCondition[transition.Conditions.Count];
+		var triggers = new List<int>();
+		for (var i = 0; i < conditions.Length; i++)
+		{
+			var condition = transition.Conditions[i];
+			var parameter = FindParameter(condition.Parameter, true);
+			conditions[i] = new CompiledAnimationCondition(parameter, condition.Comparison, condition.Value);
+			if (ParameterDefinitions[parameter].Type == AnimationParameterType.Trigger && triggers.Contains(parameter) == false)
+			{
+				triggers.Add(parameter);
+			}
+		}
+
+		var reason = transition.Conditions.Count > 0 ? transition.Conditions[0].Parameter : "Clip progress";
+
+		return new CompiledAnimationTransition(
+			transition.To,
+			transition.Duration,
+			transition.ExitTime,
+			conditions,
+			triggers.ToArray(),
+			reason);
 	}
 
 	private int FindParameter(string name, bool required = false)
@@ -287,6 +411,11 @@ public sealed class CompiledAnimationGraph
 			throw new InvalidOperationException($"Invalid playback or value for '{node.Name}'.");
 		}
 
+		if (Parameters[index] >= 0 && ParameterDefinitions[Parameters[index]].Type == AnimationParameterType.Trigger)
+		{
+			throw new InvalidOperationException($"'{node.Name}' reads trigger '{node.Parameter}'; triggers can only be tested by transition conditions.");
+		}
+
 		if (node.Kind == AnimationNodeKind.Select && (Parameters[index] < 0 || ParameterDefinitions[Parameters[index]].Type == AnimationParameterType.Float))
 		{
 			throw new InvalidOperationException("Select requires an integer or boolean parameter.");
@@ -306,9 +435,15 @@ public sealed class CompiledAnimationGraph
 		{
 			for (var i = 0; i < node.Thresholds.Count; i++)
 			{
-				if (float.IsFinite(node.Thresholds[i]) == false || node.Thresholds[i] < 0 || (i > 0 && node.Thresholds[i] <= node.Thresholds[i - 1]))
+				if (float.IsFinite(node.Thresholds[i]) == false || (i > 0 && node.Thresholds[i] <= node.Thresholds[i - 1]))
 				{
-					throw new InvalidOperationException("Locomotion thresholds must be finite, nonnegative and strictly increasing.");
+					throw new InvalidOperationException("Locomotion thresholds must be finite and strictly increasing.");
+				}
+
+				// Speed-matched thresholds are movement speeds, which divide the parameter.
+				if (node.SyncRate == AnimationSyncRate.MatchSpeed && node.Thresholds[i] < 0)
+				{
+					throw new InvalidOperationException("Speed-matched locomotion thresholds must be nonnegative.");
 				}
 			}
 		}
@@ -358,6 +493,92 @@ public sealed class CompiledAnimationGraph
 		new(CurveIndices.TryGetValue(name, out var index) ? index : throw new InvalidOperationException($"Unknown curve '{name}'."), Id);
 
 	public AnimationGraphInstance CreateInstance() => new(this);
+}
+
+/// <summary>A transition condition with its parameter resolved to an index.</summary>
+internal readonly record struct CompiledAnimationCondition(int Parameter, AnimationComparison Comparison, float Value);
+
+/// <summary>A state machine transition resolved against the program's parameters.</summary>
+internal sealed class CompiledAnimationTransition
+{
+	internal readonly int To;
+	internal readonly float Duration;
+	internal readonly float ExitTime;
+	internal readonly CompiledAnimationCondition[] Conditions;
+
+	/// <summary>The trigger parameters the conditions test, each once. Firing the transition consumes them.</summary>
+	internal readonly int[] Triggers;
+
+	/// <summary>What the state inspection reports as the reason for the change.</summary>
+	internal readonly string Reason;
+
+	internal CompiledAnimationTransition(
+		int to,
+		float duration,
+		float exitTime,
+		CompiledAnimationCondition[] conditions,
+		int[] triggers,
+		string reason)
+	{
+		To = to;
+		Duration = duration;
+		ExitTime = exitTime;
+		Conditions = conditions;
+		Triggers = triggers;
+		Reason = reason;
+	}
+}
+
+/// <summary>
+/// A state machine's transitions bucketed by the state they can leave, so evaluation only tests the current state's
+/// candidates. A flattened Unity layer can have hundreds of transitions and dozens of states.
+/// </summary>
+internal sealed class CompiledStateMachine
+{
+	/// <summary>
+	/// For each state, its own transitions and the any-state transitions, without those into the state itself, in
+	/// authored order, so the first match still wins as it does over the authored list.
+	/// </summary>
+	internal readonly CompiledAnimationTransition[][] Leaving;
+
+	/// <param name="authored">The node's transitions, already validated against <paramref name="stateCount"/>.</param>
+	/// <param name="compiled">The compiled form of each authored transition, at the same index.</param>
+	internal CompiledStateMachine(IReadOnlyList<AnimationTransition> authored, CompiledAnimationTransition[] compiled, int stateCount)
+	{
+		var buckets = new List<CompiledAnimationTransition>[stateCount];
+		for (var state = 0; state < stateCount; state++)
+		{
+			buckets[state] = [];
+		}
+
+		for (var i = 0; i < authored.Count; i++)
+		{
+			var transition = authored[i];
+			if (transition.From >= 0)
+			{
+				if (transition.To != transition.From)
+				{
+					buckets[transition.From].Add(compiled[i]);
+				}
+
+				continue;
+			}
+
+			for (var state = 0; state < stateCount; state++)
+			{
+				if (transition.To != state)
+				{
+					buckets[state].Add(compiled[i]);
+				}
+			}
+		}
+
+		Leaving = new CompiledAnimationTransition[stateCount][];
+		for (var state = 0; state < stateCount; state++)
+		{
+			Leaving[state] = buckets[state].ToArray();
+		}
+	}
 }
 
 internal sealed class BoundAnimationClip

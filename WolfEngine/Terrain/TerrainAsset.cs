@@ -1,138 +1,494 @@
+using System.Numerics;
 using WolfEngine.AssetPipeline;
 using WolfEngine.Rendering;
 
 namespace WolfEngine;
 
+/// <summary>
+/// A terrain: a grid of <see cref="TerrainTile"/>s and the settings every tile shares. One terrain entity draws the
+/// whole grid; on disk each tile is its own file next to the terrain, so people editing different tiles do not touch
+/// the same file. See docs/terrain.md.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The <c>.terrain</c> file holds the shared settings and the list of tile coordinates; each tile's heights and layer
+/// maps are in <c>&lt;name&gt;.tiles/&lt;coordinate&gt;.terraintile</c>. Terrains saved before tiles existed hold one
+/// heightmap and load as a single tile at <see cref="TerrainTileCoordinate.Origin"/> with identical heights.
+/// </para>
+/// <para>
+/// <see cref="TileSizeMeters"/>, <see cref="HeightScaleMeters"/> and <see cref="LayerSet"/> may be unset on a migrated
+/// terrain; the terrain component's <c>WorldSizeMeters</c>, <c>HeightScaleMeters</c> and <c>LayerSetAsset</c> then
+/// supply them, as they always did. A value set here wins over the component's.
+/// </para>
+/// </remarks>
 [RuntimeAsset(AssetType.Terrain, typeof(TerrainAsset), typeof(ITerrainAssetRuntimeResolver))]
 public sealed class TerrainAsset
 {
 	public const string FileExtension = ".terrain";
 
-	public TerrainAsset(
-		string name,
-		Texture heightmap,
-		Texture layerIndexMap,
-		Texture layerWeightMap)
+	/// <summary>The extension of a tile's height and layer file inside the terrain's tile folder.</summary>
+	public const string TileFileExtension = ".terraintile";
+
+	/// <summary>Appended to the terrain's file name, without its extension, to name the folder its tiles are in.</summary>
+	public const string TilesFolderSuffix = ".tiles";
+
+	private readonly Dictionary<TerrainTileCoordinate, TerrainTile> _tiles = new();
+	private TerrainTile[] _orderedTiles = [];
+	private Vector2 _tileSizeMeters;
+	private float _heightScaleMeters;
+	private AssetRef<TerrainLayerSet> _layerSet;
+
+	/// <summary>An empty terrain whose tiles will use the given resolutions.</summary>
+	public TerrainAsset(string name, int heightmapWidth, int heightmapHeight, int layerMapWidth, int layerMapHeight)
 	{
 		Name = name ?? throw new ArgumentNullException(nameof(name));
-		Heightmap = heightmap ?? throw new ArgumentNullException(nameof(heightmap));
-		LayerIndexMap = layerIndexMap ?? throw new ArgumentNullException(nameof(layerIndexMap));
-		LayerWeightMap = layerWeightMap ?? throw new ArgumentNullException(nameof(layerWeightMap));
-		Validate();
+		HeightmapWidth = Math.Max(heightmapWidth, 2);
+		HeightmapHeight = Math.Max(heightmapHeight, 2);
+		LayerMapWidth = Math.Max(layerMapWidth, 1);
+		LayerMapHeight = Math.Max(layerMapHeight, 1);
 	}
 
 	public string Name { get; }
-	public Texture Heightmap { get; private set; }
-	public Texture LayerIndexMap { get; private set; }
-	public Texture LayerWeightMap { get; private set; }
 
-	public int HeightmapWidth => Heightmap.Width;
-	public int HeightmapHeight => Heightmap.Height;
-	public int LayerMapWidth => LayerIndexMap.Width;
-	public int LayerMapHeight => LayerIndexMap.Height;
+	/// <summary>
+	/// The size of every tile along local X and Z, in metres, or zero when the terrain component's
+	/// <c>WorldSizeMeters</c> supplies it (a terrain migrated from the one-heightmap format).
+	/// </summary>
+	public Vector2 TileSizeMeters
+	{
+		get => _tileSizeMeters;
+		set
+		{
+			_tileSizeMeters = new Vector2(MathF.Max(value.X, 0.0f), MathF.Max(value.Y, 0.0f));
+			Revision++;
+		}
+	}
 
-	public void ApplyMaps(Texture heightmap, Texture layerIndexMap, Texture layerWeightMap)
+	/// <summary>Whether <see cref="TileSizeMeters"/> is set rather than taken from the terrain component.</summary>
+	public bool HasTileSize => _tileSizeMeters.X > 0.0f && _tileSizeMeters.Y > 0.0f;
+
+	/// <summary>
+	/// The height a heightmap value of 65535 stands for, in metres, or zero when the terrain component's
+	/// <c>HeightScaleMeters</c> supplies it.
+	/// </summary>
+	public float HeightScaleMeters
+	{
+		get => _heightScaleMeters;
+		set
+		{
+			_heightScaleMeters = MathF.Max(value, 0.0f);
+			Revision++;
+		}
+	}
+
+	/// <summary>The layers the layer maps index, or unset when the terrain component's <c>LayerSetAsset</c> supplies them.</summary>
+	public AssetRef<TerrainLayerSet> LayerSet
+	{
+		get => _layerSet;
+		set
+		{
+			_layerSet = value;
+			Revision++;
+		}
+	}
+
+	/// <summary>Height samples per tile along X, edge samples included. Every tile has this resolution.</summary>
+	public int HeightmapWidth { get; private set; }
+
+	/// <summary>Height samples per tile along Z, edge samples included.</summary>
+	public int HeightmapHeight { get; private set; }
+
+	/// <summary>Layer-map texels per tile along X.</summary>
+	public int LayerMapWidth { get; private set; }
+
+	/// <summary>Layer-map texels per tile along Z.</summary>
+	public int LayerMapHeight { get; private set; }
+
+	public int TileCount => _tiles.Count;
+
+	/// <summary>The tiles, row by row: ordered by Y, then X.</summary>
+	public IReadOnlyList<TerrainTile> Tiles => _orderedTiles;
+
+	/// <summary>
+	/// Changes whenever tiles are added or removed, the resolution changes or a shared setting is set, so a runtime can
+	/// tell its tile layout is stale. Height and layer edits do not change it; they change the tiles' textures.
+	/// </summary>
+	public int Revision { get; private set; }
+
+	public bool ContainsTile(TerrainTileCoordinate coordinate) => _tiles.ContainsKey(coordinate);
+
+	public bool TryGetTile(TerrainTileCoordinate coordinate, out TerrainTile tile)
+	{
+		return _tiles.TryGetValue(coordinate, out tile!);
+	}
+
+	public TerrainTile GetTile(TerrainTileCoordinate coordinate)
+	{
+		if (_tiles.TryGetValue(coordinate, out var tile) == false)
+		{
+			throw new KeyNotFoundException($"Terrain '{Name}' has no tile {coordinate}.");
+		}
+
+		return tile;
+	}
+
+	/// <summary>Adds a flat tile: every height zero and layer slot zero at full weight.</summary>
+	public TerrainTile AddTile(TerrainTileCoordinate coordinate)
+	{
+		var tile = TerrainTile.CreateFlat(Name, coordinate, HeightmapWidth, HeightmapHeight, LayerMapWidth, LayerMapHeight);
+		InsertTile(tile);
+
+		return tile;
+	}
+
+	/// <summary>Adds a tile holding copies of the given maps, which must match the terrain's resolutions.</summary>
+	public TerrainTile AddTile(TerrainTileCoordinate coordinate, Texture heightmap, Texture layerIndexMap, Texture layerWeightMap)
 	{
 		ArgumentNullException.ThrowIfNull(heightmap);
 		ArgumentNullException.ThrowIfNull(layerIndexMap);
 		ArgumentNullException.ThrowIfNull(layerWeightMap);
 
-		Heightmap.ApplyTextureData(
-			heightmap.Width,
-			heightmap.Height,
-			heightmap.IsSrgb,
-			heightmap.Format,
-			CloneMipLevels(heightmap.MipLevels));
-		LayerIndexMap.ApplyTextureData(
-			layerIndexMap.Width,
-			layerIndexMap.Height,
-			layerIndexMap.IsSrgb,
-			layerIndexMap.Format,
-			CloneMipLevels(layerIndexMap.MipLevels));
-		LayerWeightMap.ApplyTextureData(
-			layerWeightMap.Width,
-			layerWeightMap.Height,
-			layerWeightMap.IsSrgb,
-			layerWeightMap.Format,
-			CloneMipLevels(layerWeightMap.MipLevels));
-		Validate();
+		var tile = new TerrainTile(
+			coordinate,
+			RenameTexture(heightmap, TerrainTile.GetTextureName(Name, coordinate, "height")),
+			RenameTexture(layerIndexMap, TerrainTile.GetTextureName(Name, coordinate, "layer_indices")),
+			RenameTexture(layerWeightMap, TerrainTile.GetTextureName(Name, coordinate, "layer_weights")));
+		InsertTile(tile);
+
+		return tile;
 	}
 
+	/// <summary>Adds a tile a reader built, taking ownership of its textures rather than copying them.</summary>
+	internal void AddLoadedTile(TerrainTile tile)
+	{
+		ArgumentNullException.ThrowIfNull(tile);
+		InsertTile(tile);
+	}
+
+	/// <summary>Removes a tile. Its neighbours' shared edges keep their samples.</summary>
+	public bool RemoveTile(TerrainTileCoordinate coordinate)
+	{
+		if (_tiles.Remove(coordinate) == false)
+		{
+			return false;
+		}
+
+		RebuildOrder();
+		Revision++;
+
+		return true;
+	}
+
+	/// <summary>The smallest and largest tile coordinates, or false for a terrain without tiles.</summary>
+	public bool TryGetTileBounds(out TerrainTileCoordinate min, out TerrainTileCoordinate max)
+	{
+		min = default;
+		max = default;
+		if (_orderedTiles.Length == 0)
+		{
+			return false;
+		}
+
+		var minX = int.MaxValue;
+		var minY = int.MaxValue;
+		var maxX = int.MinValue;
+		var maxY = int.MinValue;
+		for (var i = 0; i < _orderedTiles.Length; i++)
+		{
+			var coordinate = _orderedTiles[i].Coordinate;
+			minX = Math.Min(minX, coordinate.X);
+			minY = Math.Min(minY, coordinate.Y);
+			maxX = Math.Max(maxX, coordinate.X);
+			maxY = Math.Max(maxY, coordinate.Y);
+		}
+
+		min = new TerrainTileCoordinate(minX, minY);
+		max = new TerrainTileCoordinate(maxX, maxY);
+
+		return true;
+	}
+
+	/// <summary>
+	/// The terrain's tile layout, with <paramref name="fallbackTileSizeMeters"/> standing in when
+	/// <see cref="TileSizeMeters"/> is unset. <see cref="TerrainComponent.ResolveTileLayout"/> supplies the component's.
+	/// </summary>
+	public TerrainTileLayout GetLayout(Vector2 fallbackTileSizeMeters)
+	{
+		return new TerrainTileLayout(
+			HasTileSize ? _tileSizeMeters : fallbackTileSizeMeters,
+			HeightmapWidth,
+			HeightmapHeight,
+			LayerMapWidth,
+			LayerMapHeight);
+	}
+
+	/// <summary>Resamples every tile to new resolutions. Shared edges stay identical, as each tile resamples its own edge samples.</summary>
 	public void ResizeMaps(int heightmapResolution, int layerMapResolution)
 	{
 		heightmapResolution = Math.Max(heightmapResolution, 2);
 		layerMapResolution = Math.Max(layerMapResolution, 1);
-		if (Heightmap.Width == heightmapResolution && Heightmap.Height == heightmapResolution &&
-		    LayerIndexMap.Width == layerMapResolution && LayerIndexMap.Height == layerMapResolution)
+		if (HeightmapWidth == heightmapResolution &&
+		    HeightmapHeight == heightmapResolution &&
+		    LayerMapWidth == layerMapResolution &&
+		    LayerMapHeight == layerMapResolution)
 		{
 			return;
 		}
 
-		var heightmap = CreateResampledHeightmap(Heightmap, heightmapResolution, heightmapResolution);
-		var (layerIndices, layerWeights) = CreateResampledLayerMaps(LayerIndexMap, LayerWeightMap, layerMapResolution, layerMapResolution);
-		ApplyMaps(heightmap, layerIndices, layerWeights);
+		for (var i = 0; i < _orderedTiles.Length; i++)
+		{
+			var tile = _orderedTiles[i];
+			var heightmap = CreateResampledHeightmap(tile.Heightmap, heightmapResolution, heightmapResolution);
+			var (layerIndices, layerWeights) = CreateResampledLayerMaps(tile.LayerIndexMap, tile.LayerWeightMap, layerMapResolution, layerMapResolution);
+			tile.ApplyMaps(heightmap, layerIndices, layerWeights);
+		}
+
+		HeightmapWidth = heightmapResolution;
+		HeightmapHeight = heightmapResolution;
+		LayerMapWidth = layerMapResolution;
+		LayerMapHeight = layerMapResolution;
+		Revision++;
 	}
 
-	public TerrainAssetSnapshot CaptureSnapshot(Guid assetId)
+	/// <summary>A copy of one tile, or a record that it does not exist.</summary>
+	public TerrainTileSnapshot CaptureTileSnapshot(Guid assetId, TerrainTileCoordinate coordinate)
 	{
-		return new TerrainAssetSnapshot(
-			assetId,
-			Name,
-			CloneTexture(Heightmap),
-			CloneTexture(LayerIndexMap),
-			CloneTexture(LayerWeightMap));
+		return _tiles.TryGetValue(coordinate, out var tile)
+			? tile.CaptureSnapshot(assetId)
+			: TerrainTileSnapshot.Absent(assetId, coordinate);
 	}
 
-	private void Validate()
+	/// <summary>Copies of every tile, row by row.</summary>
+	public IReadOnlyList<TerrainTileSnapshot> CaptureTileSnapshots(Guid assetId)
 	{
-		if (Heightmap.Format != TextureFormat.R16Unorm)
+		var snapshots = new TerrainTileSnapshot[_orderedTiles.Length];
+		for (var i = 0; i < _orderedTiles.Length; i++)
 		{
-			throw new InvalidOperationException("Terrain heightmap must use R16Unorm.");
+			snapshots[i] = _orderedTiles[i].CaptureSnapshot(assetId);
 		}
 
-		if (LayerIndexMap.Format != TextureFormat.Rgba8Uint)
-		{
-			throw new InvalidOperationException("Terrain layer index map must use Rgba8Uint.");
-		}
-
-		if (LayerWeightMap.Format != TextureFormat.Rgba8Unorm)
-		{
-			throw new InvalidOperationException("Terrain layer weight map must use Rgba8Unorm.");
-		}
-
-		if (Heightmap.MipLevels.Length != 1)
-		{
-			throw new InvalidOperationException("Terrain heightmap must contain only its top mip.");
-		}
-
-		if (LayerIndexMap.Width != LayerWeightMap.Width ||
-		    LayerIndexMap.Height != LayerWeightMap.Height ||
-		    LayerIndexMap.MipLevels.Length != LayerWeightMap.MipLevels.Length)
-		{
-			throw new InvalidOperationException("Terrain layer index and weight maps must have matching dimensions and mip counts.");
-		}
+		return snapshots;
 	}
 
+	/// <summary>
+	/// Puts tiles back as snapshots recorded them: replaces the maps of tiles that exist, adds missing ones and removes
+	/// tiles recorded as absent. Snapshots of other assets are ignored. When the snapshots change the resolution, as
+	/// undoing a resize does, the terrain takes the resolution of the tiles they hold.
+	/// </summary>
+	public void ApplyTileSnapshots(IReadOnlyList<TerrainTileSnapshot> snapshots)
+	{
+		ArgumentNullException.ThrowIfNull(snapshots);
+
+		var tileSetChanged = false;
+		for (var i = 0; i < snapshots.Count; i++)
+		{
+			var snapshot = snapshots[i];
+			if (snapshot.Exists == false)
+			{
+				tileSetChanged |= _tiles.Remove(snapshot.Coordinate);
+				continue;
+			}
+
+			HeightmapWidth = snapshot.Heightmap!.Width;
+			HeightmapHeight = snapshot.Heightmap.Height;
+			LayerMapWidth = snapshot.LayerIndexMap!.Width;
+			LayerMapHeight = snapshot.LayerIndexMap.Height;
+			if (_tiles.TryGetValue(snapshot.Coordinate, out var tile))
+			{
+				tile.ApplyMaps(snapshot.Heightmap, snapshot.LayerIndexMap, snapshot.LayerWeightMap!);
+				continue;
+			}
+
+			_tiles[snapshot.Coordinate] = new TerrainTile(
+				snapshot.Coordinate,
+				RenameTexture(snapshot.Heightmap, TerrainTile.GetTextureName(Name, snapshot.Coordinate, "height")),
+				RenameTexture(snapshot.LayerIndexMap, TerrainTile.GetTextureName(Name, snapshot.Coordinate, "layer_indices")),
+				RenameTexture(snapshot.LayerWeightMap!, TerrainTile.GetTextureName(Name, snapshot.Coordinate, "layer_weights")));
+			tileSetChanged = true;
+		}
+
+		if (tileSetChanged)
+		{
+			RebuildOrder();
+		}
+
+		Revision++;
+	}
+
+	/// <summary>
+	/// Reads a rectangle of the virtual heightfield (see <see cref="TerrainTileLayout"/>), row by row. Samples no tile
+	/// stores get <paramref name="missingValue"/>.
+	/// </summary>
+	/// <returns>How many samples a tile stored.</returns>
+	public int ReadHeightRegion(int globalX, int globalY, int width, int height, Span<ushort> destination, ushort missingValue = 0)
+	{
+		if (destination.Length < width * height)
+		{
+			throw new ArgumentException($"The buffer holds {destination.Length} samples; the region needs {width * height}.", nameof(destination));
+		}
+
+		destination.Slice(0, width * height).Fill(missingValue);
+		var found = new bool[width * height];
+		var foundCount = 0;
+		var spanX = HeightmapWidth - 1;
+		var spanY = HeightmapHeight - 1;
+		for (var i = 0; i < _orderedTiles.Length; i++)
+		{
+			var tile = _orderedTiles[i];
+			if (TryIntersectTileSamples(tile.Coordinate, spanX, spanY, globalX, globalY, width, height, out var region) == false)
+			{
+				continue;
+			}
+
+			var mip = tile.Heightmap.MipLevels[0];
+			for (var y = region.MinY; y <= region.MaxY; y++)
+			{
+				for (var x = region.MinX; x <= region.MaxX; x++)
+				{
+					var index = (y - globalY) * width + (x - globalX);
+					if (found[index])
+					{
+						continue;
+					}
+
+					var sampleX = x - tile.Coordinate.X * spanX;
+					var sampleY = y - tile.Coordinate.Y * spanY;
+					var offset = ((sampleY * mip.Width) + sampleX) * 2;
+					destination[index] = (ushort)(mip.Data[offset] | (mip.Data[offset + 1] << 8));
+					found[index] = true;
+					foundCount++;
+				}
+			}
+		}
+
+		return foundCount;
+	}
+
+	/// <summary>
+	/// Writes a rectangle of the virtual heightfield, row by row, into every tile that stores each sample, so the two
+	/// copies of a shared edge stay identical. Samples no tile stores are dropped.
+	/// </summary>
+	/// <returns>The tiles that changed, row by row.</returns>
+	public IReadOnlyList<TerrainTileCoordinate> WriteHeightRegion(int globalX, int globalY, int width, int height, ReadOnlySpan<ushort> source)
+	{
+		if (source.Length < width * height)
+		{
+			throw new ArgumentException($"The buffer holds {source.Length} samples; the region needs {width * height}.", nameof(source));
+		}
+
+		var touched = new List<TerrainTileCoordinate>();
+		var spanX = HeightmapWidth - 1;
+		var spanY = HeightmapHeight - 1;
+		for (var i = 0; i < _orderedTiles.Length; i++)
+		{
+			var tile = _orderedTiles[i];
+			if (TryIntersectTileSamples(tile.Coordinate, spanX, spanY, globalX, globalY, width, height, out var region) == false)
+			{
+				continue;
+			}
+
+			var regionWidth = region.MaxX - region.MinX + 1;
+			var regionHeight = region.MaxY - region.MinY + 1;
+			var values = new ushort[regionWidth * regionHeight];
+			for (var y = 0; y < regionHeight; y++)
+			{
+				for (var x = 0; x < regionWidth; x++)
+				{
+					values[y * regionWidth + x] = source[(region.MinY + y - globalY) * width + (region.MinX + x - globalX)];
+				}
+			}
+
+			tile.WriteHeights(
+				region.MinX - tile.Coordinate.X * spanX,
+				region.MinY - tile.Coordinate.Y * spanY,
+				regionWidth,
+				regionHeight,
+				values);
+			touched.Add(tile.Coordinate);
+		}
+
+		return touched;
+	}
+
+	/// <summary>
+	/// Writes a rectangle of the virtual layer map (see <see cref="TerrainTileLayout"/>), row by row, four index and
+	/// four weight bytes per texel. Texels no tile stores are dropped.
+	/// </summary>
+	/// <returns>The tiles that changed, row by row.</returns>
+	public IReadOnlyList<TerrainTileCoordinate> WriteLayerRegion(
+		int globalX,
+		int globalY,
+		int width,
+		int height,
+		ReadOnlySpan<byte> indices,
+		ReadOnlySpan<byte> weights)
+	{
+		if (indices.Length < width * height * 4 ||
+		    weights.Length < width * height * 4)
+		{
+			throw new ArgumentException($"The region needs {width * height * 4} index and weight bytes.");
+		}
+
+		var touched = new List<TerrainTileCoordinate>();
+		for (var i = 0; i < _orderedTiles.Length; i++)
+		{
+			var tile = _orderedTiles[i];
+			var tileMinX = tile.Coordinate.X * LayerMapWidth;
+			var tileMinY = tile.Coordinate.Y * LayerMapHeight;
+			var minX = Math.Max(globalX, tileMinX);
+			var minY = Math.Max(globalY, tileMinY);
+			var maxX = Math.Min(globalX + width - 1, tileMinX + LayerMapWidth - 1);
+			var maxY = Math.Min(globalY + height - 1, tileMinY + LayerMapHeight - 1);
+			if (minX > maxX ||
+			    minY > maxY)
+			{
+				continue;
+			}
+
+			var regionWidth = maxX - minX + 1;
+			var regionHeight = maxY - minY + 1;
+			var tileIndices = new byte[regionWidth * regionHeight * 4];
+			var tileWeights = new byte[regionWidth * regionHeight * 4];
+			for (var y = 0; y < regionHeight; y++)
+			{
+				var sourceOffset = ((minY + y - globalY) * width + (minX - globalX)) * 4;
+				indices.Slice(sourceOffset, regionWidth * 4).CopyTo(tileIndices.AsSpan(y * regionWidth * 4));
+				weights.Slice(sourceOffset, regionWidth * 4).CopyTo(tileWeights.AsSpan(y * regionWidth * 4));
+			}
+
+			tile.WriteLayers(minX - tileMinX, minY - tileMinY, regionWidth, regionHeight, tileIndices, tileWeights);
+			touched.Add(tile.Coordinate);
+		}
+
+		return touched;
+	}
+
+	/// <summary>A terrain with one flat tile at <see cref="TerrainTileCoordinate.Origin"/>.</summary>
 	public static TerrainAsset CreateDefault(string name, int heightmapWidth = 257, int heightmapHeight = 257, int layerMapWidth = 256, int layerMapHeight = 256)
 	{
-		heightmapWidth = Math.Max(heightmapWidth, 2);
-		heightmapHeight = Math.Max(heightmapHeight, 2);
-		layerMapWidth = Math.Max(layerMapWidth, 1);
-		layerMapHeight = Math.Max(layerMapHeight, 1);
+		var terrain = new TerrainAsset(name, heightmapWidth, heightmapHeight, layerMapWidth, layerMapHeight);
+		terrain.AddTile(TerrainTileCoordinate.Origin);
 
-		var heightData = new byte[heightmapWidth * heightmapHeight * 2];
-		var indices = new byte[layerMapWidth * layerMapHeight * 4];
-		var weights = new byte[layerMapWidth * layerMapHeight * 4];
-		for (var i = 0; i < layerMapWidth * layerMapHeight; i++)
-		{
-			weights[i * 4] = 255;
-		}
+		return terrain;
+	}
 
-		return new TerrainAsset(
-			name,
-			new Texture($"{name}:height", heightmapWidth, heightmapHeight, false, TextureFormat.R16Unorm, [new TextureMipData(heightmapWidth, heightmapHeight, heightData)]),
-			new Texture($"{name}:layer_indices", layerMapWidth, layerMapHeight, false, TextureFormat.Rgba8Uint, TerrainLayerMapUtility.GenerateLayerIndexMipChain(new TextureMipData(layerMapWidth, layerMapHeight, indices), new TextureMipData(layerMapWidth, layerMapHeight, weights))),
-			new Texture($"{name}:layer_weights", layerMapWidth, layerMapHeight, false, TextureFormat.Rgba8Unorm, TerrainLayerMapUtility.GenerateLayerWeightMipChain(new TextureMipData(layerMapWidth, layerMapHeight, indices), new TextureMipData(layerMapWidth, layerMapHeight, weights))));
+	/// <summary>
+	/// A terrain with one tile at <see cref="TerrainTileCoordinate.Origin"/> holding the given maps, which is what a
+	/// terrain saved before tiles existed loads as. The shared settings are left unset.
+	/// </summary>
+	public static TerrainAsset CreateSingleTile(string name, Texture heightmap, Texture layerIndexMap, Texture layerWeightMap)
+	{
+		ArgumentNullException.ThrowIfNull(heightmap);
+		ArgumentNullException.ThrowIfNull(layerIndexMap);
+
+		var terrain = new TerrainAsset(name, heightmap.Width, heightmap.Height, layerIndexMap.Width, layerIndexMap.Height);
+		terrain.InsertTile(new TerrainTile(
+			TerrainTileCoordinate.Origin,
+			heightmap,
+			layerIndexMap,
+			layerWeightMap));
+
+		return terrain;
 	}
 
 	public static Texture CloneTexture(Texture source)
@@ -144,6 +500,73 @@ public sealed class TerrainAsset
 			source.IsSrgb,
 			source.Format,
 			CloneMipLevels(source.MipLevels));
+	}
+
+	public static TextureMipData[] CloneMipLevels(TextureMipData[] mipLevels)
+	{
+		var clone = new TextureMipData[mipLevels.Length];
+		for (var i = 0; i < mipLevels.Length; i++)
+		{
+			var mip = mipLevels[i];
+			clone[i] = new TextureMipData(mip.Width, mip.Height, mip.Data.ToArray());
+		}
+
+		return clone;
+	}
+
+	private void InsertTile(TerrainTile tile)
+	{
+		if (_tiles.ContainsKey(tile.Coordinate))
+		{
+			throw new InvalidOperationException($"Terrain '{Name}' already has tile {tile.Coordinate}.");
+		}
+
+		if (tile.HeightmapWidth != HeightmapWidth ||
+		    tile.HeightmapHeight != HeightmapHeight ||
+		    tile.LayerMapWidth != LayerMapWidth ||
+		    tile.LayerMapHeight != LayerMapHeight)
+		{
+			throw new InvalidOperationException(
+				$"Tile {tile.Coordinate} is {tile.HeightmapWidth}x{tile.HeightmapHeight} heights and {tile.LayerMapWidth}x{tile.LayerMapHeight} layers; " +
+				$"terrain '{Name}' tiles are {HeightmapWidth}x{HeightmapHeight} and {LayerMapWidth}x{LayerMapHeight}.");
+		}
+
+		_tiles.Add(tile.Coordinate, tile);
+		RebuildOrder();
+		Revision++;
+	}
+
+	private void RebuildOrder()
+	{
+		var ordered = _tiles.Values.ToArray();
+		Array.Sort(ordered, (left, right) => TerrainTileCoordinate.CompareRowMajor(left.Coordinate, right.Coordinate));
+		_orderedTiles = ordered;
+	}
+
+	private static Texture RenameTexture(Texture source, string name)
+	{
+		return new Texture(name, source.Width, source.Height, source.IsSrgb, source.Format, CloneMipLevels(source.MipLevels));
+	}
+
+	private static bool TryIntersectTileSamples(
+		TerrainTileCoordinate tile,
+		int spanX,
+		int spanY,
+		int globalX,
+		int globalY,
+		int width,
+		int height,
+		out (int MinX, int MinY, int MaxX, int MaxY) region)
+	{
+		var tileMinX = tile.X * spanX;
+		var tileMinY = tile.Y * spanY;
+		region = (
+			Math.Max(globalX, tileMinX),
+			Math.Max(globalY, tileMinY),
+			Math.Min(globalX + width - 1, tileMinX + spanX),
+			Math.Min(globalY + height - 1, tileMinY + spanY));
+
+		return region.MinX <= region.MaxX && region.MinY <= region.MaxY;
 	}
 
 	private static Texture CreateResampledHeightmap(Texture source, int targetWidth, int targetHeight)
@@ -287,23 +710,4 @@ public sealed class TerrainAsset
 	}
 
 	private static float Lerp(float a, float b, float t) => a + (b - a) * t;
-
-	public static TextureMipData[] CloneMipLevels(TextureMipData[] mipLevels)
-	{
-		var clone = new TextureMipData[mipLevels.Length];
-		for (var i = 0; i < mipLevels.Length; i++)
-		{
-			var mip = mipLevels[i];
-			clone[i] = new TextureMipData(mip.Width, mip.Height, mip.Data.ToArray());
-		}
-
-		return clone;
-	}
 }
-
-public readonly record struct TerrainAssetSnapshot(
-	Guid AssetId,
-	string Name,
-	Texture Heightmap,
-	Texture LayerIndexMap,
-	Texture LayerWeightMap);

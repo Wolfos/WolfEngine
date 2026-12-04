@@ -147,7 +147,7 @@ public sealed class MaterialImporterTests
 		}
 
 		public void ReloadAssetDatabaseFromIndex() => throw new NotSupportedException();
-		public void RefreshAssetSource(string relativeSourcePath) => throw new NotSupportedException();
+		public AssetSourceImportStatus RefreshAssetSource(string relativeSourcePath) => throw new NotSupportedException();
 		public void SaveAssetDatabase(AssetDatabase database) => throw new NotSupportedException();
 		public AssetDatabase CloneCurrentAssetDatabase() => throw new NotSupportedException();
 		public bool TryGetAsset(Guid assetId, out AssetDatabaseEntry asset) => throw new NotSupportedException();

@@ -89,19 +89,28 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 			return false;
 		}
 
+		if (TryResolveStrokeTile(terrainAsset, out var tile) == false)
+		{
+			return false;
+		}
+
 		request = NormalizeStrokeRequest(in terrain, request);
-		var beforeSnapshot = terrainAsset.CaptureSnapshot(terrainAssetId);
+		var beforeSnapshot = tile.CaptureSnapshot(terrainAssetId);
 		if (request.SurfaceTarget == TerrainAuthoringSurfaceTarget.Heightmap)
 		{
-			var previewSet = _terrainBrushGpuExecutor.CreateStrokeResources(terrain.AuthoringPreviewHeightmap ?? terrainAsset.Heightmap, request.SurfaceTarget);
+			var currentPreview = terrain.AuthoringPreviewTile == tile.Coordinate
+				? terrain.AuthoringPreviewHeightmap
+				: null;
+			var previewSet = _terrainBrushGpuExecutor.CreateStrokeResources(currentPreview ?? tile.Heightmap, request.SurfaceTarget);
 			if (terrain.AuthoringPreviewHeightmap is not null)
 			{
 				_terrainTexturePreviewRegistry.UnregisterPreview(terrainAssetId, request.SurfaceTarget, terrain.AuthoringPreviewHeightmap);
 			}
 
+			terrain.AuthoringPreviewTile = tile.Coordinate;
 			terrain.AuthoringPreviewHeightmap = previewSet.CurrentPreviewTexture;
-			_terrainTexturePreviewRegistry.RegisterPreview(terrainAssetId, request.SurfaceTarget, previewSet.CurrentPreviewTexture);
-			_activeStroke = StrokeState.ForHeight(scene, terrainEntity, request, terrainAsset, terrainAssetId, beforeSnapshot, previewSet.CurrentPreviewTexture, previewSet.ScratchPreviewTexture);
+			_terrainTexturePreviewRegistry.RegisterPreview(terrainAssetId, tile.Coordinate, request.SurfaceTarget, previewSet.CurrentPreviewTexture);
+			_activeStroke = StrokeState.ForHeight(scene, terrainEntity, request, terrainAsset, tile, terrainAssetId, beforeSnapshot, previewSet.CurrentPreviewTexture, previewSet.ScratchPreviewTexture);
 			return true;
 		}
 
@@ -112,8 +121,29 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 
 		terrain.AuthoringPreviewLayerIndexMap = null;
 		terrain.AuthoringPreviewLayerWeightMap = null;
-		_activeStroke = StrokeState.ForLayerMaps(scene, terrainEntity, request, terrainAsset, terrainAssetId, beforeSnapshot);
+		_activeStroke = StrokeState.ForLayerMaps(scene, terrainEntity, request, terrainAsset, tile, terrainAssetId, beforeSnapshot);
 		return true;
+	}
+
+	/// <summary>
+	/// The tile a stroke paints: a terrain's only tile, or the origin tile of a larger grid, or its first. Strokes stay
+	/// inside that tile; brushes that cross tile edges come with the tile tools.
+	/// </summary>
+	private static bool TryResolveStrokeTile(TerrainAsset terrainAsset, out TerrainTile tile)
+	{
+		if (terrainAsset.TryGetTile(TerrainTileCoordinate.Origin, out tile))
+		{
+			return true;
+		}
+
+		if (terrainAsset.TileCount > 0)
+		{
+			tile = terrainAsset.Tiles[0];
+			return true;
+		}
+
+		tile = null!;
+		return false;
 	}
 
 	private static TerrainBrushStrokeRequest NormalizeStrokeRequest(in TerrainComponent terrain, TerrainBrushStrokeRequest request)
@@ -123,7 +153,7 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 			return request;
 		}
 
-		var layerCount = terrain.LayerSetAsset.Asset?.ResolvedLayerCount ?? 4;
+		var layerCount = terrain.ResolveLayerSet().Asset?.ResolvedLayerCount ?? 4;
 		var maxLayerIndex = Math.Clamp(layerCount, 0, TerrainLayerSet.MaxLayerCount);
 		var layerIndex = Math.Clamp(request.Settings.LayerIndex, 0, maxLayerIndex);
 		return request with
@@ -153,7 +183,7 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 		ref var terrain = ref world.GetComponent<TerrainComponent>(stroke.TerrainEntity);
 		var targetTexture = stroke.Request.SurfaceTarget == TerrainAuthoringSurfaceTarget.Heightmap
 			? stroke.CurrentPreviewTexture
-			: stroke.TerrainAsset.LayerWeightMap;
+			: stroke.Tile.LayerWeightMap;
 		if (targetTexture is null)
 		{
 			return;
@@ -167,7 +197,7 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 		}
 
 		if (strength <= 0.0f ||
-		    TryBuildBrushPlacement(in terrain, targetTexture.Width, targetTexture.Height, localPosition, radius, out var placement) == false)
+		    TryBuildBrushPlacement(in terrain, stroke.Tile.Coordinate, targetTexture.Width, targetTexture.Height, localPosition, radius, out var placement) == false)
 		{
 			return;
 		}
@@ -180,7 +210,7 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 
 		if (stroke.Request.Operation == TerrainBrushOperation.Flatten && stroke.FlattenHeightNormalized.HasValue == false)
 		{
-			stroke.FlattenHeightNormalized = SampleHeight(stroke.TerrainAsset.Heightmap, (int)MathF.Round(placement.CenterPixels.X), (int)MathF.Round(placement.CenterPixels.Y));
+			stroke.FlattenHeightNormalized = SampleHeight(stroke.Tile.Heightmap, (int)MathF.Round(placement.CenterPixels.X), (int)MathF.Round(placement.CenterPixels.Y));
 		}
 
 		stroke.AccumulateHeightDirtyRegion(CreateDirtyRegion(placement, targetTexture.Width, targetTexture.Height));
@@ -196,7 +226,7 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 		_terrainTexturePreviewRegistry.UnregisterPreview(stroke.TerrainAssetId, stroke.Request.SurfaceTarget, stroke.CurrentPreviewTexture!);
 		stroke.SwapHeightPreviewTextures();
 		terrain.AuthoringPreviewHeightmap = stroke.CurrentPreviewTexture;
-		_terrainTexturePreviewRegistry.RegisterPreview(stroke.TerrainAssetId, stroke.Request.SurfaceTarget, stroke.CurrentPreviewTexture!);
+		_terrainTexturePreviewRegistry.RegisterPreview(stroke.TerrainAssetId, stroke.Tile.Coordinate, stroke.Request.SurfaceTarget, stroke.CurrentPreviewTexture!);
 	}
 
 	public bool EndStroke()
@@ -223,34 +253,36 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 				previewTexture.Width,
 				previewTexture.Height,
 				ConvertHeightReadbackToR16(_terrainBrushGpuExecutor.ReadTopMip(previewTexture), previewTexture.Format, previewTexture.Width, previewTexture.Height));
-			stroke.TerrainAsset.Heightmap.ApplyTextureData(previewTexture.Width, previewTexture.Height, false, TextureFormat.R16Unorm, [topMip]);
-			_terrainBrushGpuExecutor.SynchronizePreviewTexture(previewTexture, stroke.TerrainAsset.Heightmap, stroke.Request.SurfaceTarget);
+			stroke.Tile.Heightmap.ApplyTextureData(previewTexture.Width, previewTexture.Height, false, TextureFormat.R16Unorm, [topMip]);
+			_terrainBrushGpuExecutor.SynchronizePreviewTexture(previewTexture, stroke.Tile.Heightmap, stroke.Request.SurfaceTarget);
+			terrain.AuthoringPreviewTile = stroke.Tile.Coordinate;
 			terrain.AuthoringPreviewHeightmap = previewTexture;
 			if (stroke.HeightDirtyRegion.HasValue)
 			{
-				TerrainRuntimeRegistry.MarkHeightmapEdited(world, stroke.TerrainEntity, stroke.HeightDirtyRegion.Value);
+				TerrainRuntimeRegistry.MarkHeightmapEdited(world, stroke.TerrainEntity, stroke.Tile.Coordinate, stroke.HeightDirtyRegion.Value);
 				foliageEdit = _foliageAuthoringService?.FollowHeightmapEdit(
 					stroke.Scene,
 					stroke.TerrainEntity,
-					stroke.BeforeSnapshot.Heightmap,
-					stroke.TerrainAsset.Heightmap,
+					stroke.Tile.Coordinate,
+					stroke.BeforeSnapshot.Heightmap!,
+					stroke.Tile.Heightmap,
 					stroke.HeightDirtyRegion.Value);
 			}
 		}
 		else
 		{
-			var baseIndices = stroke.TerrainAsset.LayerIndexMap.MipLevels[0];
-			var baseWeights = stroke.TerrainAsset.LayerWeightMap.MipLevels[0];
+			var baseIndices = stroke.Tile.LayerIndexMap.MipLevels[0];
+			var baseWeights = stroke.Tile.LayerWeightMap.MipLevels[0];
 			var mips = TerrainLayerMapUtility.GenerateLayerMipChain(baseIndices, baseWeights);
-			stroke.TerrainAsset.LayerIndexMap.ApplyTextureData(baseIndices.Width, baseIndices.Height, false, TextureFormat.Rgba8Uint, mips.Indices);
-			stroke.TerrainAsset.LayerWeightMap.ApplyTextureData(baseWeights.Width, baseWeights.Height, false, TextureFormat.Rgba8Unorm, mips.Weights);
+			stroke.Tile.LayerIndexMap.ApplyTextureData(baseIndices.Width, baseIndices.Height, false, TextureFormat.Rgba8Uint, mips.Indices);
+			stroke.Tile.LayerWeightMap.ApplyTextureData(baseWeights.Width, baseWeights.Height, false, TextureFormat.Rgba8Unorm, mips.Weights);
 			terrain.AuthoringPreviewLayerIndexMap = null;
 			terrain.AuthoringPreviewLayerWeightMap = null;
 		}
 
-		var afterSnapshot = stroke.TerrainAsset.CaptureSnapshot(stroke.TerrainAssetId);
+		var afterSnapshot = stroke.Tile.CaptureSnapshot(stroke.TerrainAssetId);
 		var snapshots = new[] { afterSnapshot };
-		_terrainAssetPersistenceService.RecordPendingTerrainAssetState(snapshots);
+		_terrainAssetPersistenceService.RecordPendingTerrainTileStates(snapshots);
 		_undoRedoService.BeginCapture("Terrain Stroke");
 		IEditorUndoRedoEntry edit = new TerrainAssetEditUndoRedoEntry("Terrain Stroke", [stroke.BeforeSnapshot], snapshots);
 		if (foliageEdit is not null)
@@ -282,10 +314,10 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 			}
 			else
 			{
-				stroke.TerrainAsset.ApplyMaps(
-					stroke.BeforeSnapshot.Heightmap,
-					stroke.BeforeSnapshot.LayerIndexMap,
-					stroke.BeforeSnapshot.LayerWeightMap);
+				stroke.Tile.ApplyMaps(
+					stroke.BeforeSnapshot.Heightmap!,
+					stroke.BeforeSnapshot.LayerIndexMap!,
+					stroke.BeforeSnapshot.LayerWeightMap!);
 				terrain.AuthoringPreviewLayerIndexMap = null;
 				terrain.AuthoringPreviewLayerWeightMap = null;
 			}
@@ -296,8 +328,8 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 
 	private static void ApplyLayerStamp(StrokeState stroke, BrushPlacement placement, float strength, TerrainBrushModifierState modifiers)
 	{
-		var indexMap = stroke.TerrainAsset.LayerIndexMap;
-		var weightMap = stroke.TerrainAsset.LayerWeightMap;
+		var indexMap = stroke.Tile.LayerIndexMap;
+		var weightMap = stroke.Tile.LayerWeightMap;
 		var indexMip = indexMap.MipLevels[0];
 		var weightMip = weightMap.MipLevels[0];
 		var targetLayer = (byte)Math.Clamp(stroke.Request.Settings.LayerIndex, 0, 255);
@@ -455,19 +487,26 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 		TerrainLayerMapUtility.NormalizePixel(indices, weights, pixelIndex);
 	}
 
+	/// <summary>Where a stamp lands in the stroke tile's texture, in texels, or false when it is off the tile.</summary>
 	private static bool TryBuildBrushPlacement(
 		in TerrainComponent terrain,
+		TerrainTileCoordinate tile,
 		int textureWidth,
 		int textureHeight,
 		Vector3 localPosition,
 		float radiusMeters,
 		out BrushPlacement placement)
 	{
-		var worldSize = terrain.GetResolvedWorldSize();
-		var halfWidth = worldSize.X * 0.5f;
-		var halfDepth = worldSize.Y * 0.5f;
-		var u = (localPosition.X + halfWidth) / Math.Max(worldSize.X, 0.001f);
-		var v = (localPosition.Z + halfDepth) / Math.Max(worldSize.Y, 0.001f);
+		if (terrain.TryResolveTileLayout(out var layout) == false)
+		{
+			placement = default;
+			return false;
+		}
+
+		var worldSize = layout.TileSizeMeters;
+		var tileMin = layout.GetTileMinCorner(tile);
+		var u = (localPosition.X - tileMin.X) / Math.Max(worldSize.X, 0.001f);
+		var v = (localPosition.Z - tileMin.Y) / Math.Max(worldSize.Y, 0.001f);
 		if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f)
 		{
 			placement = default;
@@ -532,12 +571,13 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 
 	private sealed class StrokeState
 	{
-		private StrokeState(EditorScene scene, Entity terrainEntity, TerrainBrushStrokeRequest request, TerrainAsset terrainAsset, Guid terrainAssetId, TerrainAssetSnapshot beforeSnapshot)
+		private StrokeState(EditorScene scene, Entity terrainEntity, TerrainBrushStrokeRequest request, TerrainAsset terrainAsset, TerrainTile tile, Guid terrainAssetId, TerrainTileSnapshot beforeSnapshot)
 		{
 			Scene = scene;
 			TerrainEntity = terrainEntity;
 			Request = request;
 			TerrainAsset = terrainAsset;
+			Tile = tile;
 			TerrainAssetId = terrainAssetId;
 			BeforeSnapshot = beforeSnapshot;
 			FlattenHeightNormalized = request.Settings.FlattenHeightNormalized;
@@ -547,25 +587,28 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 		public Entity TerrainEntity { get; }
 		public TerrainBrushStrokeRequest Request { get; }
 		public TerrainAsset TerrainAsset { get; }
+
+		/// <summary>The tile the stroke paints.</summary>
+		public TerrainTile Tile { get; }
 		public Guid TerrainAssetId { get; }
-		public TerrainAssetSnapshot BeforeSnapshot { get; }
+		public TerrainTileSnapshot BeforeSnapshot { get; }
 		public Texture? CurrentPreviewTexture { get; private set; }
 		public Texture? ScratchPreviewTexture { get; private set; }
 		public float? FlattenHeightNormalized { get; set; }
 		public TerrainHeightmapDirtyRegion? HeightDirtyRegion { get; private set; }
 
-		public static StrokeState ForHeight(EditorScene scene, Entity terrainEntity, TerrainBrushStrokeRequest request, TerrainAsset terrainAsset, Guid terrainAssetId, TerrainAssetSnapshot beforeSnapshot, Texture currentPreview, Texture scratchPreview)
+		public static StrokeState ForHeight(EditorScene scene, Entity terrainEntity, TerrainBrushStrokeRequest request, TerrainAsset terrainAsset, TerrainTile tile, Guid terrainAssetId, TerrainTileSnapshot beforeSnapshot, Texture currentPreview, Texture scratchPreview)
 		{
-			return new StrokeState(scene, terrainEntity, request, terrainAsset, terrainAssetId, beforeSnapshot)
+			return new StrokeState(scene, terrainEntity, request, terrainAsset, tile, terrainAssetId, beforeSnapshot)
 			{
 				CurrentPreviewTexture = currentPreview,
 				ScratchPreviewTexture = scratchPreview
 			};
 		}
 
-		public static StrokeState ForLayerMaps(EditorScene scene, Entity terrainEntity, TerrainBrushStrokeRequest request, TerrainAsset terrainAsset, Guid terrainAssetId, TerrainAssetSnapshot beforeSnapshot)
+		public static StrokeState ForLayerMaps(EditorScene scene, Entity terrainEntity, TerrainBrushStrokeRequest request, TerrainAsset terrainAsset, TerrainTile tile, Guid terrainAssetId, TerrainTileSnapshot beforeSnapshot)
 		{
-			return new StrokeState(scene, terrainEntity, request, terrainAsset, terrainAssetId, beforeSnapshot);
+			return new StrokeState(scene, terrainEntity, request, terrainAsset, tile, terrainAssetId, beforeSnapshot);
 		}
 
 		public void SwapHeightPreviewTextures()

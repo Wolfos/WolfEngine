@@ -1,0 +1,667 @@
+using System.Numerics;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using NSubstitute;
+using WolfEngine.AssetPipeline;
+using WolfEngine.ECS;
+using WolfEngine.Editor.Projects;
+using WolfEngine.Editor.UnityImport;
+using WolfEngine.Importing;
+using WolfEngine.Physics;
+using WolfEngine.Rendering;
+
+namespace WolfEngine.Editor.Tests;
+
+/// <summary>
+/// The built-in mappings of Unity colliders, lights and fog, and a scene import through the converter hook: a synthetic
+/// export of format 2 with a prefab placed twice, once with overrides, and loose objects referring to each other. The
+/// scene is saved and loaded again, so what is checked is what a project keeps.
+/// </summary>
+[TestFixture]
+public sealed class UnityComponentImportTests
+{
+	[Test]
+	public void BoxCollider_KeepsUnitysCentreWithHalfItsSize()
+	{
+		var plan = UnityPhysicsConversion.Describe(Box(center: [0.0f, 1.0f, 0.0f], size: [1.0f, 2.0f, -0.2f]), null)!;
+
+		var box = plan.CreateBox();
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(plan.Shape, Is.EqualTo(UnityColliderShape.Box));
+			Assert.That(box.HalfExtents, Is.EqualTo(new Vector3(0.5f, 1.0f, 0.1f)));
+			Assert.That(box.Center, Is.EqualTo(new Vector3(0.0f, 1.0f, 0.0f)));
+		});
+	}
+
+	[Test]
+	public void Capsule_AlongZ_StandsOnAnEntityTurnedOntoZWithTheCylindersHalfHeight()
+	{
+		var collider = new UnityColliderExport
+		{
+			Type = "Capsule",
+			Center = [0.0f, 0.5f, 0.0f],
+			Radius = 0.25f,
+			Height = 1.0f,
+			Direction = 2
+		};
+
+		var plan = UnityPhysicsConversion.Describe(collider, null)!;
+		var axis = Vector3.Transform(Vector3.UnitY, plan.Rotation);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(plan.NeedsOwnPose, Is.True);
+			Assert.That(plan.HalfHeight, Is.EqualTo(0.25f));
+			Assert.That(plan.CreateCapsule().Center, Is.EqualTo(Vector3.Zero));
+			Assert.That(Vector3.Distance(axis, Vector3.UnitZ), Is.LessThan(0.0001f));
+		});
+	}
+
+	[Test]
+	public void MeshCollider_IsAMeshWhenStaticAndTheBoxOfItsBoundsOnAMovingBody()
+	{
+		var collider = new UnityColliderExport
+		{
+			Type = "Mesh",
+			Mesh = "Rock_1234abcd_5",
+			Convex = true,
+			MeshBounds = new UnityBoundsExport
+			{
+				Center = [0.0f, 1.0f, 0.0f],
+				Size = [2.0f, 2.0f, 4.0f]
+			}
+		};
+
+		var still = UnityPhysicsConversion.Describe(collider, null)!;
+		var moving = UnityPhysicsConversion.Describe(collider, new UnityRigidbodyExport())!;
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(still.Shape, Is.EqualTo(UnityColliderShape.Mesh));
+			Assert.That(still.MeshKey, Is.EqualTo("Rock_1234abcd_5"));
+			Assert.That(moving.Shape, Is.EqualTo(UnityColliderShape.Box));
+			Assert.That(moving.HalfExtents, Is.EqualTo(new Vector3(1.0f, 1.0f, 2.0f)));
+			Assert.That(moving.Approximations, Is.Not.Empty);
+		});
+	}
+
+	[Test]
+	public void Trigger_WithoutARigidbody_IsAKinematicSensor_AndASolidColliderHasNoBody()
+	{
+		var trigger = UnityPhysicsConversion.Describe(Box(isTrigger: true), null)!;
+		var solid = UnityPhysicsConversion.Describe(Box(), null)!;
+		var dynamicBody = new UnityRigidbodyExport
+		{
+			Mass = 3.0f,
+			UseGravity = false
+		};
+
+		var sensor = UnityPhysicsConversion.DescribeBody(null, trigger);
+		var body = UnityPhysicsConversion.DescribeBody(dynamicBody, solid);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(sensor, Is.Not.Null);
+			Assert.That(sensor!.Value.IsSensor, Is.True);
+			Assert.That(sensor.Value.BodyType, Is.EqualTo(RigidbodyBodyType.Kinematic));
+			Assert.That(UnityPhysicsConversion.DescribeBody(null, solid), Is.Null);
+			Assert.That(body!.Value.BodyType, Is.EqualTo(RigidbodyBodyType.Dynamic));
+			Assert.That(body.Value.Mass, Is.EqualTo(3.0f));
+			Assert.That(body.Value.GravityFactor, Is.Zero);
+		});
+	}
+
+	[Test]
+	public void CollisionFilter_TakesUnitysLayerAndItsRowOfTheCollisionMatrix()
+	{
+		var physics = new UnityPhysicsLayersExport
+		{
+			LayerCollisionMasks = Enumerable.Repeat(-1, 32).ToList()
+		};
+		physics.LayerCollisionMasks[8] = 0b1_0000_0001;
+
+		var filter = UnityPhysicsConversion.DescribeFilter(8, physics);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(filter!.Value.Layer, Is.EqualTo(8u));
+			Assert.That(filter.Value.CollidesWith, Is.EqualTo(0b1_0000_0001u));
+			Assert.That(UnityPhysicsConversion.DescribeFilter(0, physics), Is.Null);
+		});
+	}
+
+	[Test]
+	public void PointLight_MatchesUnitysIlluminanceAtAQuarterOfItsRange()
+	{
+		var light = new UnityLocalLightExport
+		{
+			Type = "Point",
+			Intensity = 45.0f,
+			Range = 12.0f,
+			Color = [1.0f, 0.5f, 0.0f, 1.0f]
+		};
+
+		var plan = UnityLightConversion.Describe(light, 1.0f, out _)!;
+		var referenceDistance = 3.0f;
+		var unityIlluminance = 45.0f / (referenceDistance * referenceDistance);
+		var wolfIlluminance = plan.Light.Intensity * MathF.Pow(1.0f - (referenceDistance / 12.0f), 2.0f);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(plan.Light.Type, Is.EqualTo(LightType.Point));
+			Assert.That(plan.Light.Range, Is.EqualTo(12.0f));
+			Assert.That(wolfIlluminance, Is.EqualTo(unityIlluminance).Within(0.001f));
+
+			// Colours are sRGB in Unity and linear here.
+			Assert.That(plan.Light.Color.G, Is.EqualTo(0.214f).Within(0.001f));
+			Assert.That(plan.Approximations, Is.Empty);
+		});
+	}
+
+	[Test]
+	public void SpotAndAreaLights_BecomePointLightsEmittingTheSameFlux()
+	{
+		var spot = new UnityLocalLightExport
+		{
+			Type = "Spot",
+			Intensity = 100.0f,
+			SpotAngle = 120.0f,
+			Range = 10.0f
+		};
+		var area = new UnityLocalLightExport
+		{
+			Type = "Rectangle",
+			IntensityUnit = "Nits",
+			Intensity = 8.0f,
+			AreaSize = [2.0f, 0.5f],
+			Range = 10.0f
+		};
+
+		var spotPlan = UnityLightConversion.Describe(spot, 1.0f, out _)!;
+		var areaPlan = UnityLightConversion.Describe(area, 1.0f, out _)!;
+		var sun = UnityLightConversion.Describe(new UnityLocalLightExport { Type = "Directional" }, 1.0f, out var skipReason);
+
+		Assert.Multiple(() =>
+		{
+			// A 120° cone covers a quarter of the sphere.
+			Assert.That(spotPlan.LuminousIntensity, Is.EqualTo(25.0f).Within(0.001f));
+
+			// Flux π·L·A spread over 4π steradians.
+			Assert.That(areaPlan.LuminousIntensity, Is.EqualTo(2.0f).Within(0.001f));
+			Assert.That(spotPlan.Approximations, Is.Not.Empty);
+			Assert.That(areaPlan.Approximations, Is.Not.Empty);
+			Assert.That(sun, Is.Null);
+			Assert.That(skipReason, Is.Not.Null);
+		});
+	}
+
+	[Test]
+	public void DisabledLight_IsDark()
+	{
+		var light = new UnityLocalLightExport
+		{
+			Type = "Point",
+			Intensity = 45.0f,
+			Enabled = false
+		};
+
+		Assert.That(UnityLightConversion.Describe(light, 1.0f, out _)!.Light.Intensity, Is.Zero);
+	}
+
+	[Test]
+	public void FogVolume_HasOneOverTheMeanFreePathAsExtinctionAndFadesByTheMeanFace()
+	{
+		var fog = new UnityFogVolumeExport
+		{
+			Size = [10.0f, 4.0f, 10.0f],
+			Albedo = [0.5f, 0.6f, 0.7f, 1.0f],
+			MeanFreePath = 20.0f,
+			PositiveFade = [0.1f, 0.25f, 0.1f],
+			NegativeFade = [0.1f, 0.25f, 0.1f],
+			HasMask = true
+		};
+		var approximations = new List<string>();
+
+		var volume = UnityFogConversion.Convert(fog, approximations);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(volume.Size, Is.EqualTo(new Vector3(10.0f, 4.0f, 10.0f)));
+			Assert.That(volume.Extinction, Is.EqualTo(0.05f).Within(0.0001f));
+			Assert.That(volume.Albedo, Is.EqualTo(new Vector3(0.5f, 0.6f, 0.7f)));
+			Assert.That(volume.BlendDistance, Is.EqualTo(1.0f).Within(0.0001f));
+			Assert.That(approximations, Has.Count.EqualTo(1));
+		});
+	}
+
+	[Test]
+	public void References_ReadSceneObjectsAndAssetsApart()
+	{
+		using var document = JsonDocument.Parse("""
+			{
+				"scene": { "sceneObject": "s4", "type": "UnityEngine.BoxCollider", "componentIndex": 1 },
+				"asset": { "assetPath": "Assets/Game Data/Sword.asset", "key": "Sword_0a1b2c3d_11400000", "type": "Items.ItemData" },
+				"none": { "assetPath": null, "key": null, "type": null }
+			}
+			""");
+		var root = document.RootElement;
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(UnitySceneObjectReference.TryRead(root.GetProperty("scene"), out var scene), Is.True);
+			Assert.That(scene, Is.EqualTo(new UnitySceneObjectReference("s4", "UnityEngine.BoxCollider", 1)));
+			Assert.That(UnityAssetReference.TryRead(root.GetProperty("scene"), out _), Is.False);
+			Assert.That(UnityAssetReference.TryRead(root.GetProperty("asset"), out var asset), Is.True);
+			Assert.That(asset!.Key, Is.EqualTo("Sword_0a1b2c3d_11400000"));
+			Assert.That(UnityAssetReference.TryRead(root.GetProperty("none"), out _), Is.False);
+		});
+	}
+
+	[Test]
+	public void Import_RunsConvertersOnThePrefabAndOnOverriddenInstancesWithReferencesResolved()
+	{
+		using var environment = new ImportEnvironment();
+		var calls = new List<(string Type, UnityComponentSite Site)>();
+		var converters = new UnityComponentConverters()
+			.Register("Game.Door", context =>
+			{
+				calls.Add((context.TypeName, context.Site));
+				context.TryGetField("id", out var id);
+				context.TryGetField("hinge", out var hinge);
+				context.TryGetField("trigger", out var trigger);
+				context.TryGetField("lever", out var lever);
+				context.Set(new TestDoor
+				{
+					Id = id.GetString() ?? string.Empty,
+					Hinge = context.ResolveEntity(hinge),
+					Trigger = context.ResolveEntity(trigger),
+					Lever = lever.ValueKind == JsonValueKind.Object ? context.ResolveEntity(lever) : default
+				});
+			})
+			.Register("Game.Lever", context =>
+			{
+				calls.Add((context.TypeName, context.Site));
+				context.TryGetField("door", out var door);
+				context.Set(new TestLever
+				{
+					Door = context.ResolveEntity(door)
+				});
+			});
+
+		var report = environment.Import(converters);
+		var scene = environment.Load(report.SceneId);
+		var world = scene.World;
+		var doorA = Find(scene, "Door A");
+		var doorB = Find(scene, "Door B");
+		var lever = Find(scene, "Lever");
+		var hingeA = ChildNamed(world, doorA, "Hinge");
+		var hingeB = ChildNamed(world, doorB, "Hinge");
+
+		Assert.Multiple(() =>
+		{
+			// Once on the prefab, once on the instance that overrides the door, and once on the loose lever.
+			Assert.That(calls, Is.EquivalentTo(new[]
+			{
+				("Game.Door", UnityComponentSite.PrefabAsset),
+				("Game.Door", UnityComponentSite.PrefabInstance),
+				("Game.Lever", UnityComponentSite.SceneObject)
+			}));
+
+			var a = world.GetComponent<TestDoor>(doorA);
+			Assert.That(a.Id, Is.EqualTo("door-a"));
+			Assert.That(a.Hinge, Is.EqualTo(hingeA));
+			Assert.That(a.Trigger, Is.EqualTo(ChildNamed(world, hingeA, "Hinge Box Collider 2")));
+			Assert.That(a.Lever, Is.EqualTo(lever));
+
+			// Not overridden: the prefab's values, with its references to its own entities pointing into this instance.
+			var b = world.GetComponent<TestDoor>(doorB);
+			Assert.That(b.Id, Is.EqualTo("prefab-id"));
+			Assert.That(b.Hinge, Is.EqualTo(hingeB));
+
+			Assert.That(world.GetComponent<TestLever>(lever).Door, Is.EqualTo(doorA));
+		});
+	}
+
+	[Test]
+	public void Import_ConvertsBuiltInsAndKeepsUnitysHierarchyAndActiveState()
+	{
+		using var environment = new ImportEnvironment();
+
+		var report = environment.Import(null);
+		var scene = environment.Load(report.SceneId);
+		var world = scene.World;
+		var doorA = Find(scene, "Door A");
+		var doorB = Find(scene, "Door B");
+		var hingeA = ChildNamed(world, doorA, "Hinge");
+		var hingeB = ChildNamed(world, doorB, "Hinge");
+		var trigger = ChildNamed(world, hingeA, "Hinge Box Collider 2");
+		var torch = Find(scene, "Added Torch");
+		var lever = Find(scene, "Lever");
+		var group = Find(scene, "Group");
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(world.GetComponent<BoxCollider>(hingeA).HalfExtents, Is.EqualTo(new Vector3(0.5f, 1.0f, 0.1f)));
+			Assert.That(world.GetComponent<CollisionFilter>(hingeA).Layer, Is.EqualTo(8u));
+			Assert.That(world.HasComponent<Rigidbody>(hingeA), Is.False);
+			Assert.That(world.GetComponent<Rigidbody>(trigger).IsSensor, Is.True);
+			Assert.That(world.GetComponent<BoxCollider>(trigger).Center, Is.EqualTo(new Vector3(0.0f, 1.0f, 1.0f)));
+
+			// The instance doubles the prefab's light.
+			var prefabLight = world.GetComponent<Light>(hingeB);
+			var instanceLight = world.GetComponent<Light>(hingeA);
+			Assert.That(instanceLight.Type, Is.EqualTo(LightType.Point));
+			Assert.That(instanceLight.Intensity, Is.EqualTo(prefabLight.Intensity * 2.0f).Within(0.0001f));
+
+			// An object added under an instance hangs from the instance's entity.
+			Assert.That(world.GetComponent<Parent>(torch).Value, Is.EqualTo(hingeA));
+			Assert.That(world.GetComponent<Light>(torch).Type, Is.EqualTo(LightType.Point));
+
+			// A capsule along Z sits on an entity of its own.
+			Assert.That(world.HasComponent<CapsuleCollider>(lever), Is.False);
+			Assert.That(world.HasComponent<CapsuleCollider>(ChildNamed(world, lever, "Lever Capsule Collider 1")), Is.True);
+
+			// Door B hangs from the inactive Group, and the instance removed its hinge.
+			Assert.That(world.GetComponent<Parent>(doorB).Value, Is.EqualTo(group));
+			Assert.That(world.IsEnabled(group), Is.False);
+			Assert.That(world.IsEnabled(doorB), Is.False);
+			Assert.That(world.IsEnabled(hingeB), Is.False);
+			Assert.That(world.IsEnabled(doorA), Is.True);
+			Assert.That(world.GetComponent<LocalTransform>(doorA).LocalPosition, Is.EqualTo(new Vector3(5.0f, 0.0f, 0.0f)));
+
+			var components = report.Components;
+			Assert.That(components.SceneObjects, Is.EqualTo(3));
+			Assert.That(components.RemovedPrefabObjects, Is.EqualTo(1));
+			Assert.That(components.Lights, Is.EqualTo(new Dictionary<string, int> { ["Point"] = 1, ["Spot"] = 1 }));
+			Assert.That(components.Colliders, Is.EqualTo(new Dictionary<string, int> { ["Box"] = 2, ["Capsule"] = 1 }));
+			Assert.That(components.ConvertedGameComponents, Is.Empty);
+			Assert.That(components.UnconvertedGameComponents, Is.EqualTo(new Dictionary<string, int>
+			{
+				["Game.Door"] = 2,
+				["Game.Lever"] = 1,
+				["Game.Unknown"] = 2
+			}));
+			Assert.That(components.Approximations.Keys, Has.Some.Contains("Spot light became a point light"));
+		});
+	}
+
+	private static UnityColliderExport Box(float[]? center = null, float[]? size = null, bool isTrigger = false)
+	{
+		return new UnityColliderExport
+		{
+			Type = "Box",
+			Center = center ?? [0.0f, 0.0f, 0.0f],
+			Size = size ?? [1.0f, 1.0f, 1.0f],
+			IsTrigger = isTrigger
+		};
+	}
+
+	private static Entity Find(EditorScene scene, string name)
+	{
+		foreach (var entry in scene.World.View<NameComponent>())
+		{
+			if (entry.First.Name == name)
+			{
+				return entry.Entity;
+			}
+		}
+
+		throw new AssertionException($"No entity is named '{name}'.");
+	}
+
+	private static Entity ChildNamed(World world, Entity parent, string name)
+	{
+		var subtree = new List<Entity>();
+		CollectChildren(world, parent, subtree);
+		foreach (var entity in subtree)
+		{
+			if (world.HasComponent<NameComponent>(entity) && world.GetComponent<NameComponent>(entity).Name == name)
+			{
+				return entity;
+			}
+		}
+
+		throw new AssertionException($"No child of the entity is named '{name}'.");
+	}
+
+	private static void CollectChildren(World world, Entity parent, List<Entity> entities)
+	{
+		if (world.HasComponent<Children>(parent) == false) return;
+
+		var child = world.GetComponent<Children>(parent).First;
+		while (child.IsValid)
+		{
+			entities.Add(child);
+			child = world.HasComponent<Sibling>(child) ? world.GetComponent<Sibling>(child).Next : default;
+		}
+	}
+
+	private struct TestDoor : IEntityComponent
+	{
+		public string Id;
+		public Entity Hinge;
+		public Entity Trigger;
+		public Entity Lever;
+	}
+
+	private struct TestLever : IEntityComponent
+	{
+		public Entity Door;
+	}
+
+	/// <summary>A project with the services the importers take, and the fixture export beside it.</summary>
+	private sealed class ImportEnvironment : IDisposable
+	{
+		private readonly string _parent;
+		private readonly EditorProjectService _projectService;
+		private readonly EditorSceneFactory _sceneFactory;
+		private readonly UnitySceneImporter _importer;
+
+		public ImportEnvironment()
+		{
+			_parent = Path.Combine(Path.GetTempPath(), "unity-component-import-" + Guid.NewGuid().ToString("N"));
+			Directory.CreateDirectory(_parent);
+			var metadataStore = new AssetMetadataStore();
+			var typeResolver = new ProjectTypeCatalog(() => _projectService!);
+			var pipeline = new ProjectAssetPipelineService(
+				new AssetPipelineIndex(),
+				metadataStore,
+				Substitute.For<IImageLoader>(),
+				new DataAssetStore(),
+				new MaterialAssetStore(),
+				Substitute.For<IThreeDFileImporter>(),
+				Substitute.For<ITextureGpuCompressionService>(),
+				typeResolver);
+			_projectService = new EditorProjectService(pipeline, Substitute.For<IAssetInstanceRegistry>());
+			if (_projectService.CreateProject(_parent, "Project", out var errorMessage) == false)
+			{
+				throw new AssertionException(errorMessage);
+			}
+
+			_sceneFactory = new EditorSceneFactory(_projectService, pipeline, typeResolver);
+			var prefabCreator = new PrefabAssetCreator(
+				_projectService,
+				metadataStore,
+				pipeline,
+				new EditorSceneSnapshotService(typeResolver),
+				typeResolver);
+			var prefabImporter = new UnityPrefabImporter(_projectService, metadataStore, new MaterialAssetStore(), prefabCreator, _sceneFactory);
+			_importer = new UnitySceneImporter(
+				_projectService,
+				metadataStore,
+				pipeline,
+				new TerrainAssetCreator(_projectService, metadataStore, pipeline),
+				new DataAssetCreator(_projectService, new DataAssetStore(), metadataStore, pipeline),
+				_sceneFactory,
+				prefabImporter);
+			ExportFolder = Path.Combine(_parent, "Export");
+			UnityProject = Path.Combine(_parent, "UnityProject");
+			Directory.CreateDirectory(ExportFolder);
+			Directory.CreateDirectory(UnityProject);
+			File.WriteAllText(Path.Combine(ExportFolder, UnitySceneExport.SceneFileName), SceneFixture);
+		}
+
+		public string ExportFolder { get; }
+		public string UnityProject { get; }
+
+		public UnitySceneImportReport Import(UnityComponentConverters? converters)
+		{
+			return _importer.Import(new UnitySceneImportRequest(
+				ExportFolder,
+				"Assets/Imported",
+				"Dungeon",
+				UnityProject,
+				ComponentConverters: converters));
+		}
+
+		public EditorScene Load(Guid sceneId)
+		{
+			return _sceneFactory.Load(sceneId);
+		}
+
+		public void Dispose()
+		{
+			_projectService.CloseProject();
+			SqliteConnection.ClearAllPools();
+			Directory.Delete(_parent, recursive: true);
+		}
+	}
+
+	/// <summary>
+	/// A door prefab, whose hinge has a solid box, a trigger box and a point light, placed twice: Door A overrides the
+	/// door's id and refers to a loose lever, and doubles the light; Door B hangs from an inactive group and removed its
+	/// hinge. A torch with a spot light was added under Door A's hinge.
+	/// </summary>
+	private const string SceneFixture = """
+		{
+			"formatVersion": 2,
+			"unityVersion": "6000.0.69f1",
+			"scenePath": "Assets/Scenes/Test.unity",
+			"physics": {
+				"layerNames": [],
+				"layerCollisionMasks": [-1, -1, -1, -1, -1, -1, -1, -1, 257, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]
+			},
+			"prefabs": [
+				{
+					"path": "Assets/Door.prefab",
+					"guid": "d00r",
+					"nodes": [
+						{
+							"id": "d00r:0", "name": "Door", "parent": -1, "active": true,
+							"position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "layer": 0,
+							"components": [
+								{
+									"type": "Game.Door", "enabled": true,
+									"fields": {
+										"id": "prefab-id",
+										"hinge": { "sceneObject": "d00r:1", "type": "UnityEngine.Transform", "componentIndex": 0 },
+										"trigger": { "sceneObject": "d00r:1", "type": "UnityEngine.BoxCollider", "componentIndex": 1 },
+										"lever": { "assetPath": null, "key": null, "type": null }
+									}
+								},
+								{ "type": "Game.Unknown", "enabled": true, "fields": {} }
+							],
+							"colliders": [], "otherComponents": []
+						},
+						{
+							"id": "d00r:1", "name": "Hinge", "parent": 0, "active": true,
+							"position": [1, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "layer": 8,
+							"components": [],
+							"colliders": [
+								{ "type": "Box", "enabled": true, "isTrigger": false, "center": [0, 1, 0], "layer": 8, "size": [1, 2, 0.2] },
+								{ "type": "Box", "enabled": true, "isTrigger": true, "center": [0, 1, 1], "layer": 8, "size": [2, 2, 2] }
+							],
+							"light": { "type": "Point", "enabled": true, "color": [1, 1, 1, 1], "intensity": 45, "intensityUnit": "Candela", "range": 12 },
+							"otherComponents": []
+						}
+					]
+				}
+			],
+			"prefabInstances": [
+				{
+					"id": "s1", "parent": null, "name": "Door A", "prefabPath": "Assets/Door.prefab",
+					"position": [5, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+					"nodes": [
+						{
+							"id": "s1", "prefabNode": 0, "parent": -1, "name": "Door A", "active": true,
+							"position": [5, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "transformOverridden": true,
+							"components": [
+								{
+									"type": "Game.Door", "enabled": true, "overridden": true,
+									"fields": {
+										"id": "door-a",
+										"hinge": { "sceneObject": "s2", "type": "UnityEngine.Transform", "componentIndex": 0 },
+										"trigger": { "sceneObject": "s2", "type": "UnityEngine.BoxCollider", "componentIndex": 1 },
+										"lever": { "sceneObject": "s0", "type": "Game.Lever", "componentIndex": 0 }
+									}
+								},
+								{ "type": "Game.Unknown", "enabled": true, "fields": {} }
+							],
+							"colliders": []
+						},
+						{
+							"id": "s2", "prefabNode": 1, "parent": 0, "name": "Hinge", "active": true,
+							"position": [1, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "layer": 8,
+							"components": [],
+							"colliders": [
+								{ "type": "Box", "enabled": true, "isTrigger": false, "center": [0, 1, 0], "layer": 8, "size": [1, 2, 0.2] },
+								{ "type": "Box", "enabled": true, "isTrigger": true, "center": [0, 1, 1], "layer": 8, "size": [2, 2, 2] }
+							],
+							"light": { "type": "Point", "enabled": true, "color": [1, 1, 1, 1], "intensity": 90, "intensityUnit": "Candela", "range": 12, "overridden": true }
+						}
+					]
+				},
+				{
+					"id": "s4", "parent": "s3", "name": "Door B", "prefabPath": "Assets/Door.prefab",
+					"position": [-5, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+					"nodes": [
+						{
+							"id": "s4", "prefabNode": 0, "parent": -1, "name": "Door B", "active": true,
+							"position": [-5, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "transformOverridden": true,
+							"components": [
+								{
+									"type": "Game.Door", "enabled": true,
+									"fields": {
+										"id": "prefab-id",
+										"hinge": { "sceneObject": null, "type": "UnityEngine.Transform", "componentIndex": 0 },
+										"trigger": { "sceneObject": null, "type": "UnityEngine.BoxCollider", "componentIndex": 1 },
+										"lever": { "assetPath": null, "key": null, "type": null }
+									}
+								},
+								{ "type": "Game.Unknown", "enabled": true, "fields": {} }
+							],
+							"colliders": []
+						}
+					]
+				}
+			],
+			"sceneObjects": [
+				{
+					"id": "s0", "parent": null, "name": "Lever", "active": true,
+					"position": [0, 0, 3], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+					"components": [
+						{ "type": "Game.Lever", "enabled": true, "fields": { "door": { "sceneObject": "s1", "type": "Game.Door", "componentIndex": 0 } } }
+					],
+					"colliders": [
+						{ "type": "Capsule", "enabled": true, "isTrigger": false, "center": [0, 0.5, 0], "layer": 0, "radius": 0.25, "height": 1, "direction": 2 }
+					]
+				},
+				{
+					"id": "s3", "parent": null, "name": "Group", "active": false,
+					"position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+					"components": [], "colliders": []
+				},
+				{
+					"id": "s5", "parent": "s2", "name": "Added Torch", "active": true,
+					"position": [0, 2, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+					"components": [], "colliders": [],
+					"light": { "type": "Spot", "enabled": true, "color": [1, 0.8, 0.6, 1], "intensity": 800, "intensityUnit": "Candela", "range": 20, "spotAngle": 60 }
+				}
+			],
+			"meshes": [],
+			"materials": []
+		}
+		""";
+}

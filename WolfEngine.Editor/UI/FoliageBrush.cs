@@ -82,10 +82,9 @@ internal sealed class FoliageBrush
 
 		var radius = _settings.RadiusMeters;
 		var radiusSquared = (double)radius * radius;
-		var halfSize = surface.ResolvedWorldSize * 0.5f;
 		var extent = new Vector2(radius);
-		var minOffset = Vector2.Max(-halfSize - center, -extent);
-		var maxOffset = Vector2.Min(halfSize - center, extent);
+		var minOffset = Vector2.Max(surface.LocalAreaMin - center, -extent);
+		var maxOffset = Vector2.Min(surface.LocalAreaMax - center, extent);
 		var expectedCount = GetBrushArea(radius, minOffset, maxOffset) * _settings.Density / 100.0;
 		var target = (int)Math.Floor(expectedCount);
 		if (_random.NextDouble() < expectedCount - target)

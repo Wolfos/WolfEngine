@@ -169,7 +169,7 @@ public sealed class FoliageAuthoringServiceTests
 		foliage.SetInstances([onGround, sunk, outside]);
 		var before = Pack(foliage);
 		var terrainAsset = fixture.TerrainAsset;
-		var heightsBefore = terrainAsset.Heightmap.MipLevels[0].Data.ToArray();
+		var heightsBefore = terrainAsset.GetTile(TerrainTileCoordinate.Origin).Heightmap.MipLevels[0].Data.ToArray();
 		var sculpt = fixture.CreateTerrainAuthoring();
 
 		Assert.That(
@@ -198,7 +198,7 @@ public sealed class FoliageAuthoringServiceTests
 
 		Assert.That(fixture.History.Undo(), Is.True);
 		Assert.That(fixture.History.CanUndo, Is.False);
-		Assert.That(terrainAsset.Heightmap.MipLevels[0].Data, Is.EqualTo(heightsBefore));
+		Assert.That(terrainAsset.GetTile(TerrainTileCoordinate.Origin).Heightmap.MipLevels[0].Data, Is.EqualTo(heightsBefore));
 		Assert.That(Pack(foliage), Is.EqualTo(before));
 
 		Assert.That(fixture.History.Redo(), Is.True);
@@ -341,7 +341,7 @@ public sealed class FoliageAuthoringServiceTests
 		/// <summary>Replaces the heightmap with a ramp rising along X, as if it had been sculpted.</summary>
 		public void SetSlopedHeightmap()
 		{
-			var heightmap = TerrainAsset.Heightmap;
+			var heightmap = TerrainAsset.GetTile(TerrainTileCoordinate.Origin).Heightmap;
 			var data = new byte[heightmap.Width * heightmap.Height * 2];
 			for (var y = 0; y < heightmap.Height; y++)
 			{

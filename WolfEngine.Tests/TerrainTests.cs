@@ -182,7 +182,7 @@ public sealed class TerrainTests
 		var leftRevision = runtime.RayTracingChunks[0].GeometryRevision;
 		var rightRevision = runtime.RayTracingChunks[1].GeometryRevision;
 
-		runtime.MarkHeightmapEdited(new TerrainHeightmapDirtyRegion(0, 0, 2, 5, 9, 5));
+		runtime.MarkHeightmapEdited(TerrainTileCoordinate.Origin, new TerrainHeightmapDirtyRegion(0, 0, 2, 5, 9, 5));
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
 
 		Assert.That(runtime.RayTracingChunks[0].GeometryRevision, Is.EqualTo(leftRevision + 1));
@@ -333,7 +333,7 @@ public sealed class TerrainTests
 
 		Assert.That(runtime.RuntimeVersion, Is.EqualTo(baselineVersion));
 		Assert.That(records, Has.Count.EqualTo(1));
-		Assert.That(records[0].Surface.Heightmap, Is.SameAs(component.AuthoringPreviewHeightmap));
+		Assert.That(records[0].Surface.TileSet.Tiles[0].Heightmap, Is.SameAs(component.AuthoringPreviewHeightmap));
 	}
 
 	[Test]
@@ -673,7 +673,7 @@ public sealed class TerrainTests
 			isSrgb: false,
 			TextureFormat.Rgba8Unorm,
 			layerMips.Weights);
-		return new TerrainAsset(heightTexture.Name, heightmap, layerIndexMap, layerWeightMap);
+		return TerrainAsset.CreateSingleTile(heightTexture.Name, heightmap, layerIndexMap, layerWeightMap);
 	}
 
 	private sealed class TestAssetRegistry : IAssetInstanceRegistry, IDisposable

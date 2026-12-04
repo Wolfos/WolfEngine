@@ -38,7 +38,7 @@ public sealed class TerrainAuthoringServiceTests
 		service.AppendStamp(Vector3.Zero, 1.0f, new TerrainBrushModifierState(false));
 		service.CancelStroke();
 
-		Assert.That(ReadR16(terrainAsset.Heightmap.MipLevels[0].Data, 0), Is.EqualTo(10));
+		Assert.That(ReadR16(Origin(terrainAsset).Heightmap.MipLevels[0].Data, 0), Is.EqualTo(10));
 		ref var terrain = ref scene.World.GetComponent<TerrainComponent>(GetTerrainEntity(scene));
 		Assert.That(terrain.AuthoringPreviewHeightmap, Is.Null);
 	}
@@ -65,7 +65,7 @@ public sealed class TerrainAuthoringServiceTests
 		Assert.That(service.EndStroke(), Is.True);
 
 		var centerPixel = (2 * 5) + 2;
-		Assert.That(ReadR16(terrainAsset.Heightmap.MipLevels[0].Data, centerPixel), Is.GreaterThan(10));
+		Assert.That(ReadR16(Origin(terrainAsset).Heightmap.MipLevels[0].Data, centerPixel), Is.GreaterThan(10));
 		Assert.That(interactionState.IsSceneDirty, Is.True);
 		ref var terrain = ref scene.World.GetComponent<TerrainComponent>(GetTerrainEntity(scene));
 		Assert.That(terrain.AuthoringPreviewHeightmap, Is.Not.Null);
@@ -113,18 +113,18 @@ public sealed class TerrainAuthoringServiceTests
 		service.EndStroke();
 
 		var centerPixel = (2 * 5) + 2;
-		var paintedHeight = ReadR16(terrainAsset.Heightmap.MipLevels[0].Data, centerPixel);
+		var paintedHeight = ReadR16(Origin(terrainAsset).Heightmap.MipLevels[0].Data, centerPixel);
 		ref var terrain = ref scene.World.GetComponent<TerrainComponent>(terrainEntity);
 		var retainedPreview = terrain.AuthoringPreviewHeightmap;
 		Assert.That(paintedHeight, Is.GreaterThan(10));
 		Assert.That(retainedPreview, Is.Not.Null);
 
 		Assert.That(undoRedo.Undo(), Is.True);
-		Assert.That(ReadR16(terrainAsset.Heightmap.MipLevels[0].Data, centerPixel), Is.EqualTo(10));
+		Assert.That(ReadR16(Origin(terrainAsset).Heightmap.MipLevels[0].Data, centerPixel), Is.EqualTo(10));
 		Assert.That(ReadHalf(retainedPreview!.MipLevels[0].Data, centerPixel * 8), Is.EqualTo(10 / 65535.0f).Within(0.00001f));
 
 		Assert.That(undoRedo.Redo(), Is.True);
-		Assert.That(ReadR16(terrainAsset.Heightmap.MipLevels[0].Data, centerPixel), Is.EqualTo(paintedHeight));
+		Assert.That(ReadR16(Origin(terrainAsset).Heightmap.MipLevels[0].Data, centerPixel), Is.EqualTo(paintedHeight));
 		Assert.That(ReadHalf(retainedPreview.MipLevels[0].Data, centerPixel * 8), Is.EqualTo(paintedHeight / 65535.0f).Within(0.0001f));
 	}
 
@@ -205,24 +205,24 @@ public sealed class TerrainAuthoringServiceTests
 		service.EndStroke();
 
 		var centerOffset = ((2 * 5) + 2) * 4;
-		var paintedSlot = Array.IndexOf(terrainAsset.LayerIndexMap.MipLevels[0].Data, (byte)2, centerOffset, 4);
+		var paintedSlot = Array.IndexOf(Origin(terrainAsset).LayerIndexMap.MipLevels[0].Data, (byte)2, centerOffset, 4);
 		Assert.That(paintedSlot, Is.GreaterThanOrEqualTo(centerOffset));
-		Assert.That(terrainAsset.LayerWeightMap.MipLevels[0].Data[paintedSlot], Is.EqualTo(255));
+		Assert.That(Origin(terrainAsset).LayerWeightMap.MipLevels[0].Data[paintedSlot], Is.EqualTo(255));
 		var weightSum =
-			terrainAsset.LayerWeightMap.MipLevels[0].Data[centerOffset] +
-			terrainAsset.LayerWeightMap.MipLevels[0].Data[centerOffset + 1] +
-			terrainAsset.LayerWeightMap.MipLevels[0].Data[centerOffset + 2] +
-			terrainAsset.LayerWeightMap.MipLevels[0].Data[centerOffset + 3];
+			Origin(terrainAsset).LayerWeightMap.MipLevels[0].Data[centerOffset] +
+			Origin(terrainAsset).LayerWeightMap.MipLevels[0].Data[centerOffset + 1] +
+			Origin(terrainAsset).LayerWeightMap.MipLevels[0].Data[centerOffset + 2] +
+			Origin(terrainAsset).LayerWeightMap.MipLevels[0].Data[centerOffset + 3];
 		Assert.That(weightSum, Is.EqualTo(255));
 		for (var i = 0; i < 4; i++)
 		{
 			if (centerOffset + i != paintedSlot)
 			{
-				Assert.That(terrainAsset.LayerWeightMap.MipLevels[0].Data[centerOffset + i], Is.EqualTo(0));
+				Assert.That(Origin(terrainAsset).LayerWeightMap.MipLevels[0].Data[centerOffset + i], Is.EqualTo(0));
 			}
 		}
 
-		Assert.That(terrainAsset.LayerWeightMap.MipLevels.Length, Is.GreaterThan(1));
+		Assert.That(Origin(terrainAsset).LayerWeightMap.MipLevels.Length, Is.GreaterThan(1));
 	}
 
 	[Test]
@@ -246,10 +246,10 @@ public sealed class TerrainAuthoringServiceTests
 		service.EndStroke();
 
 		var centerOffset = ((2 * 5) + 2) * 4;
-		var paintedSlot = Array.IndexOf(terrainAsset.LayerIndexMap.MipLevels[0].Data, (byte)1, centerOffset, 4);
+		var paintedSlot = Array.IndexOf(Origin(terrainAsset).LayerIndexMap.MipLevels[0].Data, (byte)1, centerOffset, 4);
 		Assert.That(paintedSlot, Is.GreaterThanOrEqualTo(centerOffset));
-		Assert.That(terrainAsset.LayerWeightMap.MipLevels[0].Data[paintedSlot], Is.EqualTo(128));
-		Assert.That(terrainAsset.LayerWeightMap.MipLevels[0].Data[centerOffset], Is.EqualTo(127));
+		Assert.That(Origin(terrainAsset).LayerWeightMap.MipLevels[0].Data[paintedSlot], Is.EqualTo(128));
+		Assert.That(Origin(terrainAsset).LayerWeightMap.MipLevels[0].Data[centerOffset], Is.EqualTo(127));
 	}
 
 	[Test]
@@ -272,7 +272,7 @@ public sealed class TerrainAuthoringServiceTests
 		service.AppendStamp(Vector3.Zero, 1.0f, new TerrainBrushModifierState(false));
 
 		var centerOffset = ((2 * 5) + 2) * 4;
-		var paintedSlot = Array.IndexOf(terrainAsset.LayerIndexMap.MipLevels[0].Data, (byte)1, centerOffset, 4);
+		var paintedSlot = Array.IndexOf(Origin(terrainAsset).LayerIndexMap.MipLevels[0].Data, (byte)1, centerOffset, 4);
 		Assert.That(paintedSlot, Is.GreaterThanOrEqualTo(centerOffset));
 		ref var terrain = ref scene.World.GetComponent<TerrainComponent>(GetTerrainEntity(scene));
 		Assert.That(terrain.AuthoringPreviewLayerIndexMap, Is.Null);
@@ -300,9 +300,9 @@ public sealed class TerrainAuthoringServiceTests
 		service.CancelStroke();
 
 		var centerOffset = ((2 * 5) + 2) * 4;
-		Assert.That(Array.IndexOf(terrainAsset.LayerIndexMap.MipLevels[0].Data, (byte)1, centerOffset, 4), Is.EqualTo(-1));
-		Assert.That(terrainAsset.LayerIndexMap.MipLevels[0].Data[centerOffset], Is.EqualTo(0));
-		Assert.That(terrainAsset.LayerWeightMap.MipLevels[0].Data[centerOffset], Is.EqualTo(255));
+		Assert.That(Array.IndexOf(Origin(terrainAsset).LayerIndexMap.MipLevels[0].Data, (byte)1, centerOffset, 4), Is.EqualTo(-1));
+		Assert.That(Origin(terrainAsset).LayerIndexMap.MipLevels[0].Data[centerOffset], Is.EqualTo(0));
+		Assert.That(Origin(terrainAsset).LayerWeightMap.MipLevels[0].Data[centerOffset], Is.EqualTo(255));
 	}
 
 	[Test]
@@ -326,9 +326,9 @@ public sealed class TerrainAuthoringServiceTests
 		service.EndStroke();
 
 		var cornerOffset = 0;
-		Assert.That(terrainAsset.LayerIndexMap.MipLevels[0].Data[cornerOffset], Is.EqualTo(0));
-		Assert.That(terrainAsset.LayerWeightMap.MipLevels[0].Data[cornerOffset], Is.EqualTo(255));
-		Assert.That(terrainAsset.LayerWeightMap.MipLevels[0].Data[cornerOffset + 1], Is.EqualTo(0));
+		Assert.That(Origin(terrainAsset).LayerIndexMap.MipLevels[0].Data[cornerOffset], Is.EqualTo(0));
+		Assert.That(Origin(terrainAsset).LayerWeightMap.MipLevels[0].Data[cornerOffset], Is.EqualTo(255));
+		Assert.That(Origin(terrainAsset).LayerWeightMap.MipLevels[0].Data[cornerOffset + 1], Is.EqualTo(0));
 	}
 
 	[Test]
@@ -354,10 +354,10 @@ public sealed class TerrainAuthoringServiceTests
 		service.EndStroke();
 
 		var centerOffset = ((2 * 5) + 2) * 4;
-		var clampedSlot = Array.IndexOf(terrainAsset.LayerIndexMap.MipLevels[0].Data, (byte)2, centerOffset, 4);
+		var clampedSlot = Array.IndexOf(Origin(terrainAsset).LayerIndexMap.MipLevels[0].Data, (byte)2, centerOffset, 4);
 		Assert.That(clampedSlot, Is.GreaterThanOrEqualTo(centerOffset));
-		Assert.That(terrainAsset.LayerWeightMap.MipLevels[0].Data[clampedSlot], Is.GreaterThan(0));
-		Assert.That(Array.IndexOf(terrainAsset.LayerIndexMap.MipLevels[0].Data, (byte)3, centerOffset, 4), Is.EqualTo(-1));
+		Assert.That(Origin(terrainAsset).LayerWeightMap.MipLevels[0].Data[clampedSlot], Is.GreaterThan(0));
+		Assert.That(Array.IndexOf(Origin(terrainAsset).LayerIndexMap.MipLevels[0].Data, (byte)3, centerOffset, 4), Is.EqualTo(-1));
 	}
 
 	private static ITerrainAuthoringService CreateService(
@@ -419,12 +419,14 @@ public sealed class TerrainAuthoringServiceTests
 			new TextureMipData(width, height, indices),
 			new TextureMipData(width, height, weights));
 
-		return new TerrainAsset(
+		return TerrainAsset.CreateSingleTile(
 			name,
 			new Texture($"{name}:height", width, height, false, TextureFormat.R16Unorm, [new TextureMipData(width, height, heightData)]),
 			new Texture($"{name}:indices", width, height, false, TextureFormat.Rgba8Uint, layerMips.Indices),
 			new Texture($"{name}:weights", width, height, false, TextureFormat.Rgba8Unorm, layerMips.Weights));
 	}
+
+	private static TerrainTile Origin(TerrainAsset terrainAsset) => terrainAsset.GetTile(TerrainTileCoordinate.Origin);
 
 	private static ushort ReadR16(byte[] data, int pixelIndex)
 	{
@@ -446,9 +448,9 @@ public sealed class TerrainAuthoringServiceTests
 
 	private sealed class TestTerrainAssetPersistenceService : ITerrainAssetPersistenceService
 	{
-		public readonly Dictionary<Guid, TerrainAssetSnapshot> States = new();
+		public readonly Dictionary<Guid, TerrainTileSnapshot> States = new();
 
-		public void RecordPendingTerrainAssetState(IReadOnlyList<TerrainAssetSnapshot> snapshots)
+		public void RecordPendingTerrainTileStates(IReadOnlyList<TerrainTileSnapshot> snapshots)
 		{
 			for (var i = 0; i < snapshots.Count; i++)
 			{
@@ -456,13 +458,13 @@ public sealed class TerrainAuthoringServiceTests
 			}
 		}
 
-		public void ApplyTerrainAssetStates(IReadOnlyList<TerrainAssetSnapshot> snapshots)
+		public void ApplyTerrainTileStates(IReadOnlyList<TerrainTileSnapshot> snapshots)
 		{
 			for (var i = 0; i < snapshots.Count; i++)
 			{
 				var snapshot = snapshots[i];
 				var terrainAsset = AssetDatabase.GetInstance<TerrainAsset>(snapshot.AssetId);
-				terrainAsset?.ApplyMaps(snapshot.Heightmap, snapshot.LayerIndexMap, snapshot.LayerWeightMap);
+				terrainAsset?.ApplyTileSnapshots([snapshot]);
 				States[snapshot.AssetId] = snapshot;
 			}
 		}

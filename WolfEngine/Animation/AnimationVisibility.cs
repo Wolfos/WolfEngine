@@ -57,9 +57,13 @@ internal sealed class AnimationVisibility
 				continue;
 			}
 
+			// The last drawn pose's bounds are in the space the skin is drawn in; the bind pose's are a fallback until one is
+			// drawn, and miss a mesh whose units differ from its rig's.
 			var mesh = renderer.Mesh ?? (renderer.MeshAsset.IsValid ? renderer.MeshAsset.Asset : null);
-			if (mesh is null || world.TryGetCurrentWorldMatrix(entry.Entity, out var transform) == false ||
-				Outside(mesh.BoundingSphere.Center, mesh.BoundingSphere.Radius * MathF.Max(2, renderer.BoundsExpansion), transform) == false)
+			var bounds = renderer.TryGetPoseBounds(out var poseBounds) ? poseBounds : mesh?.BoundingSphere;
+			if (bounds is not { } sphere ||
+				world.TryGetCurrentWorldMatrix(entry.Entity, out var transform) == false ||
+				Outside(sphere.Center, sphere.Radius * MathF.Max(2, renderer.BoundsExpansion), transform) == false)
 			{
 				_visible.Add(animatorEntity);
 			}

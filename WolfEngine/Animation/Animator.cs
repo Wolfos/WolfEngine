@@ -27,6 +27,14 @@ public struct Animator : IEntityComponent, IJsonOnDeserialized
 	[JsonIgnore] internal uint LastRenderedPoseGeneration;
 	[JsonIgnore] public string? Diagnostic { get; internal set; }
 
+	/// <summary>The diagnostic last written to the log, so each failure is reported once rather than every frame.</summary>
+	[JsonIgnore] internal string? ReportedDiagnostic;
+
+	// The assets that last failed to compile together, so a failing Animator is not compiled again every frame.
+	[JsonIgnore] private Skeleton? _failedSkeleton;
+	[JsonIgnore] private AnimationGraph? _failedGraph;
+	[JsonIgnore] private AnimationSet? _failedClips;
+
 	private static readonly AnimationNode Rest = new() { Kind = AnimationNodeKind.BindPose };
 	private static readonly AnimationNode RestOutput = new() { Kind = AnimationNodeKind.Output, Inputs = [Rest.Id] };
 	private static readonly AnimationGraph RestGraph = new() { Nodes = [Rest, RestOutput], Output = RestOutput.Id };
@@ -84,6 +92,14 @@ public struct Animator : IEntityComponent, IJsonOnDeserialized
 			return true;
 		}
 
+		if (Diagnostic is not null &&
+		    ReferenceEquals(_failedSkeleton, skeleton) &&
+		    ReferenceEquals(_failedGraph, graph) &&
+		    ReferenceEquals(_failedClips, clips))
+		{
+			return false;
+		}
+
 		try
 		{
 			var program = AnimationGraphCompiler.GetOrCompile(graph, skeleton, clips, Resolve);
@@ -99,11 +115,17 @@ public struct Animator : IEntityComponent, IJsonOnDeserialized
 			BindPosePrepared = false;
 			Bindings = null;
 			Diagnostic = null;
+			_failedSkeleton = null;
+			_failedGraph = null;
+			_failedClips = null;
 			return true;
 		}
 		catch (InvalidOperationException exception)
 		{
 			Diagnostic = exception.Message;
+			_failedSkeleton = skeleton;
+			_failedGraph = graph;
+			_failedClips = clips;
 			return false;
 		}
 	}
@@ -129,6 +151,10 @@ public struct Animator : IEntityComponent, IJsonOnDeserialized
 		PoseGeneration = 0;
 		LastRenderedPoseGeneration = 0;
 		Diagnostic = null;
+		ReportedDiagnostic = null;
+		_failedSkeleton = null;
+		_failedGraph = null;
+		_failedClips = null;
 	}
 }
 

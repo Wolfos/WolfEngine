@@ -100,6 +100,15 @@ public sealed class GpuDrawDatabase
 		TouchMesh(entity, mesh, material, worldTransform, persistent: false, default, GpuDrawRole.Draw, 0);
 	}
 
+	/// <summary>
+	/// Draws a mesh this sync with culling bounds of its own, in the mesh's local space, instead of the mesh's: for a mesh
+	/// whose vertices move, such as a skinned instance, whose bind-pose bounds say little about where its pose is.
+	/// </summary>
+	public void TouchMesh(Entity entity, Mesh mesh, Material material, in Matrix4x4 worldTransform, in BoundingSphere localBounds)
+	{
+		TouchMesh(entity, mesh, material, worldTransform, persistent: false, default, GpuDrawRole.Draw, 0, localBounds);
+	}
+
 	public void TouchPersistentMesh(
 		Entity entity,
 		Mesh mesh,
@@ -224,6 +233,7 @@ public sealed class GpuDrawDatabase
 		}
 	}
 
+	/// <param name="localBounds">Culling bounds in the mesh's local space that replace the mesh's own; null for the mesh's.</param>
 	private void TouchMesh(
 		Entity entity,
 		Mesh mesh,
@@ -232,7 +242,8 @@ public sealed class GpuDrawDatabase
 		bool persistent,
 		in GpuDrawLod lod,
 		GpuDrawRole role,
-		int subdrawId)
+		int subdrawId,
+		BoundingSphere? localBounds = null)
 	{
 		var key = new DrawRecordKey(_currentWorldId, entity, subdrawId);
 		if (_records.TryGetValue(key, out var record) && record.Role != role)
@@ -243,12 +254,12 @@ public sealed class GpuDrawDatabase
 		if (_records.TryGetValue(key, out record))
 		{
 			SetPersistence(key, persistent);
-			ApplyChanges(key, record, GpuDrawKind.Mesh, mesh, material, worldTransform, lod);
+			ApplyChanges(key, record, GpuDrawKind.Mesh, mesh, material, worldTransform, lod, localBounds);
 			record.LastSeenStamp = _syncStamp;
 			return;
 		}
 
-		var newRecord = CreateRecord(key, GpuDrawKind.Mesh, mesh, material, worldTransform);
+		var newRecord = CreateRecord(key, GpuDrawKind.Mesh, mesh, material, worldTransform, localBounds);
 		newRecord.Lod = lod;
 		newRecord.Role = role;
 		_records.Add(key, newRecord);
@@ -595,7 +606,8 @@ public sealed class GpuDrawDatabase
 		Mesh mesh,
 		Material material,
 		in Matrix4x4 worldTransform,
-		in GpuDrawLod lod = default)
+		in GpuDrawLod lod = default,
+		BoundingSphere? localBounds = null)
 	{
 		if (record.DrawKind != drawKind)
 		{
@@ -612,6 +624,9 @@ public sealed class GpuDrawDatabase
 		var materialResourceChanged = materialChanged == false && record.MaterialResourceRevision != material.ResourceRevision;
 		var uploadStale = _transformHistory.IsUploadStale(key, uploadPreviousWorld, worldTransform);
 		var lodChanged = record.Lod.Equals(lod) == false;
+		var boundsChanged = localBounds is { } bounds
+			? record.HasBoundsOverride == false || BoundsEqual(record.LocalBoundsOverride, bounds) == false
+			: record.HasBoundsOverride;
 
 		// The record mirrors what the instance table should hold even when nothing is uploaded, because a
 		// full GPU state refresh re-uploads straight from the records.
@@ -619,9 +634,15 @@ public sealed class GpuDrawDatabase
 		record.World = worldTransform;
 		record.Lod = lod;
 
-		if ((transformChanged || meshChanged || materialChanged || materialResourceChanged || uploadStale || lodChanged) == false)
+		if ((transformChanged || meshChanged || materialChanged || materialResourceChanged || uploadStale || lodChanged || boundsChanged) == false)
 		{
 			return;
+		}
+
+		if (boundsChanged)
+		{
+			record.HasBoundsOverride = localBounds.HasValue;
+			record.LocalBoundsOverride = localBounds ?? default;
 		}
 
 		if (meshChanged)
@@ -643,7 +664,7 @@ public sealed class GpuDrawDatabase
 			record.MaterialResourceRevision = material.ResourceRevision;
 		}
 
-		if (transformChanged || meshChanged)
+		if (transformChanged || meshChanged || boundsChanged)
 		{
 			ComputeBounds(record, mesh);
 		}
@@ -675,8 +696,8 @@ public sealed class GpuDrawDatabase
 				material).WithLod(record.Lod).WithRole(record.Role));
 		}
 
-		// Group membership lives in the instance data, which a transform update rewrites.
-		if (uploadStale || lodChanged)
+		// Group membership and bounds live in the instance data, which a transform update rewrites.
+		if (uploadStale || lodChanged || (boundsChanged && meshChanged == false))
 		{
 			_updates.Add(GpuDrawUpdate.CreateTransformUpdate(
 				record.DrawKind,
@@ -1024,6 +1045,11 @@ public sealed class GpuDrawDatabase
 		_handles.ReleaseMaterial(material);
 	}
 
+	private static bool BoundsEqual(in BoundingSphere a, in BoundingSphere b)
+	{
+		return a.Center == b.Center && a.Radius == b.Radius;
+	}
+
 	private static void ComputeBounds(DrawRecord record, Mesh mesh)
 	{
 		var bounds = record.HasBoundsOverride ? record.LocalBoundsOverride : mesh.BoundingSphere;
@@ -1055,12 +1081,8 @@ public sealed class GpuDrawDatabase
 
 	private static bool TerrainSurfaceEquals(in TerrainDrawSurface left, in TerrainDrawSurface right)
 	{
-		if (!ReferenceEquals(left.Heightmap, right.Heightmap) ||
-		    left.HeightmapResourceRevision != right.HeightmapResourceRevision ||
-		    !ReferenceEquals(left.LayerIndexMap, right.LayerIndexMap) ||
-		    left.LayerIndexMapResourceRevision != right.LayerIndexMapResourceRevision ||
-		    !ReferenceEquals(left.LayerWeightMap, right.LayerWeightMap) ||
-		    left.LayerWeightMapResourceRevision != right.LayerWeightMapResourceRevision ||
+		// A terrain makes a new tile set whenever any tile's textures change, so the reference stands for all of them.
+		if (ReferenceEquals(left.TileSet, right.TileSet) == false ||
 		    MathF.Abs(left.HeightScale - right.HeightScale) > 0.0001f ||
 		    left.LayerCount != right.LayerCount ||
 		    MathF.Abs(left.HeightBlendSharpness - right.HeightBlendSharpness) > 0.0001f ||
@@ -1091,7 +1113,8 @@ public sealed class GpuDrawDatabase
 	{
 		return left.ChunkIndex == right.ChunkIndex &&
 		       left.ResolutionInQuads == right.ResolutionInQuads &&
-		       left.GeometryRevision == right.GeometryRevision;
+		       left.GeometryRevision == right.GeometryRevision &&
+		       left.Tile == right.Tile;
 	}
 
 	private static bool TerrainLayerEquals(in TerrainResolvedLayer left, in TerrainResolvedLayer right)

@@ -27,7 +27,8 @@ cbuffer DetailGenerateParams : register(b12)
 {
     // The main camera, in the terrain's local space.
     float4 localCamera;
-    // x, y: the terrain's size along local X and Z. z: its height scale. w: largest axis scale of its transform.
+    // x, y: the size of one terrain tile along local X and Z. z: the height scale. w: largest axis scale of the
+    // terrain's transform.
     float4 terrainSize;
     // The type's bounds in its own space: centre and radius.
     float4 typeBounds;
@@ -107,22 +108,6 @@ float DetailClumpNoise(float2 position, uint salt)
     return saturate(coarse * 0.65f + fine * 0.35f);
 }
 
-float3 ComputeDetailTerrainNormal(Texture2D<float4> heightmap, uint width, uint height, float2 uv, float heightScale)
-{
-    float2 texel = float2(
-        width > 1 ? 1.0f / (width - 1) : 0.0f,
-        height > 1 ? 1.0f / (height - 1) : 0.0f);
-    float left = SampleTerrainHeightBicubic(heightmap, width, height, uv - float2(texel.x, 0.0f), heightScale);
-    float right = SampleTerrainHeightBicubic(heightmap, width, height, uv + float2(texel.x, 0.0f), heightScale);
-    float down = SampleTerrainHeightBicubic(heightmap, width, height, uv - float2(0.0f, texel.y), heightScale);
-    float up = SampleTerrainHeightBicubic(heightmap, width, height, uv + float2(0.0f, texel.y), heightScale);
-    float spacingX = terrainSize.x / max(width - 1, 1);
-    float spacingZ = terrainSize.y / max(height - 1, 1);
-    float3 tangentX = float3(max(spacingX * 2.0f, 0.001f), right - left, 0.0f);
-    float3 tangentZ = float3(0.0f, up - down, max(spacingZ * 2.0f, 0.001f));
-    return normalize(cross(tangentZ, tangentX));
-}
-
 // Hamilton product: the rotation b, then a.
 float4 MultiplyQuaternions(float4 a, float4 b)
 {
@@ -177,23 +162,22 @@ DetailPlant EvaluateCandidate(int2 cell)
 
     float spacing = grid.x;
     float2 local = (float2(cell) + float2(DetailHashToUnit(hash0), DetailHashToUnit(hash1))) * spacing;
-    float2 uv = local / terrainSize.xy + 0.5f;
-    if (any(uv < 0.0f) || any(uv > 1.0f))
-    {
-        return plant;
-    }
-
     if (IsPackedHandleValid(terrainMaterialHandle) == false)
     {
         return plant;
     }
 
+    // Candidates cover the camera's window; only those on a tile that exists grow.
     GpuTerrainMaterialData terrainData = g_TerrainMaterialTable[GetHandleIndex(terrainMaterialHandle)];
-    Texture2D<float4> heightmap = GetTexture(terrainData.heightmapHandle);
-    uint heightmapWidth = 1;
-    uint heightmapHeight = 1;
-    heightmap.GetDimensions(heightmapWidth, heightmapHeight);
-    float terrainHeight = SampleTerrainHeightBicubic(heightmap, heightmapWidth, heightmapHeight, uv, terrainData.heightScale);
+    int2 tile = GetTerrainTileAt(terrainData, local);
+    if (LoadTerrainTileEntry(g_TerrainLayerTable, terrainData, tile).present == false)
+    {
+        return plant;
+    }
+
+    float2 uv = (local - GetTerrainTileMinCorner(terrainData, tile)) / GetTerrainTileSize(terrainData);
+    TerrainHeightNeighborhood heights = LoadTerrainHeightNeighborhood(g_TerrainLayerTable, terrainData, tile);
+    float terrainHeight = SampleTerrainHeightTiled(heights, uv);
     float3 position = float3(local.x, terrainHeight, local.y);
 
     // Distance thinning, measured in world metres as the cull measures its distances.
@@ -205,15 +189,14 @@ DetailPlant EvaluateCandidate(int2 cell)
         return plant;
     }
 
-    float3 normal = ComputeDetailTerrainNormal(heightmap, heightmapWidth, heightmapHeight, uv, terrainData.heightScale);
+    float3 normal = ComputeTerrainNormalTiled(heights, uv, GetTerrainTileSize(terrainData));
     float slopeDegrees = degrees(acos(saturate(normal.y)));
-    TerrainLayerBlend blend = SampleTerrainLayerBlend(
-        GetTexture(terrainData.layerIndexMapHandle),
-        GetTexture(terrainData.layerWeightMapHandle),
+    TerrainLayerBlend blend = SampleTerrainLayerBlendTiled(
         g_TerrainLayerTable,
+        terrainData,
+        tile,
         uv,
-        normal,
-        terrainData);
+        normal);
     float4 weights = NormalizeTerrainLayerWeights(blend.weights);
 
     // Density blends by layer weight; the rest of the entry comes from the layer contributing the most.

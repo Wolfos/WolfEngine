@@ -27,8 +27,18 @@ public interface IEditorProjectService
 	AssetDatabaseRefreshResult ReloadAssetDatabase();
 	void ReloadAssetDatabaseFromIndex();
 	void ReloadAssetMounts() { }
-	void RefreshAssetSource(string relativeSourcePath);
-	void RefreshAssetSource(string relativeSourcePath, Guid preservedRuntimeAssetId) => RefreshAssetSource(relativeSourcePath);
+
+	/// <summary>Imports one source again and updates the current asset database and the assets that depend on it.</summary>
+	/// <returns>
+	/// What happened to the source. <see cref="AssetSourceImportStatus.Deferred"/> means the pipeline lacks a service the
+	/// source needs, as in a tool without a renderer; see <see cref="IProjectAssetPipelineService.GetDeferredSources"/>.
+	/// </returns>
+	AssetSourceImportStatus RefreshAssetSource(string relativeSourcePath);
+
+	/// <inheritdoc cref="RefreshAssetSource(string)"/>
+	AssetSourceImportStatus RefreshAssetSource(string relativeSourcePath, Guid preservedRuntimeAssetId) =>
+		RefreshAssetSource(relativeSourcePath);
+
 	void SaveAssetDatabase(AssetDatabase database);
 	AssetDatabase CloneCurrentAssetDatabase();
 	bool TryGetAsset(Guid assetId, out AssetDatabaseEntry asset);
@@ -300,12 +310,12 @@ public sealed class EditorProjectService : IEditorProjectService
 		_assetInstanceRegistry.InvalidateAssets(ExpandCatalogInvalidationClosure(changed));
 	}
 
-	public void RefreshAssetSource(string relativeSourcePath)
+	public AssetSourceImportStatus RefreshAssetSource(string relativeSourcePath)
 	{
-		RefreshAssetSource(relativeSourcePath, Guid.Empty);
+		return RefreshAssetSource(relativeSourcePath, Guid.Empty);
 	}
 
-	public void RefreshAssetSource(string relativeSourcePath, Guid preservedRuntimeAssetId)
+	public AssetSourceImportStatus RefreshAssetSource(string relativeSourcePath, Guid preservedRuntimeAssetId)
 	{
 		if (HasOpenProject == false)
 		{
@@ -319,7 +329,7 @@ public sealed class EditorProjectService : IEditorProjectService
 			.Select(asset => asset.Id)
 			.ToHashSet();
 
-		_assetPipelineService.ReimportSource(_projectRootPath!, normalizedRelativePath);
+		var status = _assetPipelineService.ReimportSource(_projectRootPath!, normalizedRelativePath);
 		var database = _assetPipelineService.LoadDatabase(_projectRootPath!);
 		var currentNodeIds = database.Assets
 			.Where(asset => string.Equals(asset.RelativeSourcePath, normalizedRelativePath, StringComparison.OrdinalIgnoreCase))
@@ -336,6 +346,8 @@ public sealed class EditorProjectService : IEditorProjectService
 				.ToArray();
 		}
 		_assetInstanceRegistry.InvalidateAssets(invalidatedNodeIds);
+
+		return status;
 	}
 
 	public void SaveAssetDatabase(AssetDatabase database)

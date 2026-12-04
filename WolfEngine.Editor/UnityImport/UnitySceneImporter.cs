@@ -12,11 +12,28 @@ namespace WolfEngine.Editor.UnityImport;
 
 /// <param name="ExportFolder">The folder the Unity exporter wrote, holding <c>scene.json</c>.</param>
 /// <param name="TargetFolder">Project folder, under Assets, that the imported assets are written to.</param>
-/// <param name="SceneName">Name of the new scene, saved as <c>Assets/Scenes/Name/Name.scene.json</c>.</param>
+/// <param name="SceneName">
+/// Name of the new scene, saved as <c>Assets/Scenes/Name/Name.scene.json</c> unless <paramref name="ScenePath"/> is given.
+/// </param>
 /// <param name="UnityProjectPath">The Unity project the export came from, which its textures are read from.</param>
 /// <param name="RenderConfigPath">Optional project path of a RenderConfig for the scene's world settings.</param>
 /// <param name="LightIntensityScale">Multiplies Unity light intensities, whose units differ from WolfEngine's.</param>
-/// <param name="PlacePrefabInstances">Converts the prefabs the scene places and places them, as well as the terrain.</param>
+/// <param name="PlacePrefabInstances">
+/// Converts the prefabs the scene places and places them, and the scene's other objects, as well as the terrain.
+/// </param>
+/// <param name="ComponentConverters">
+/// A game's converters for its own components and its asset resolver; see <see cref="IUnityComponentConverter"/>. Null
+/// converts the built-in components only and reports every game component.
+/// </param>
+/// <param name="LocalLightIntensityScale">
+/// WolfEngine point light intensity per lux Unity's light gives at a quarter of its range; see
+/// <see cref="UnityLightConversion"/>. It stands for the difference in exposure between the two engines.
+/// </param>
+/// <param name="ScenePath">
+/// Project path of the new scene file, such as <c>Assets/Scenes/Dungeons/Crypt/Crypt.scene.json</c> to follow the Unity
+/// scene's folders. Its cells are saved in the same folder, so give each scene a folder of its own. Null saves it as
+/// <c>Assets/Scenes/&lt;SceneName&gt;/&lt;SceneName&gt;.scene.json</c>.
+/// </param>
 public sealed record UnitySceneImportRequest(
 	string ExportFolder,
 	string TargetFolder,
@@ -24,7 +41,17 @@ public sealed record UnitySceneImportRequest(
 	string UnityProjectPath,
 	string? RenderConfigPath = null,
 	float LightIntensityScale = 2.5f,
-	bool PlacePrefabInstances = true);
+	bool PlacePrefabInstances = true,
+	UnityComponentConverters? ComponentConverters = null,
+	float LocalLightIntensityScale = UnitySceneImportRequest.DefaultLocalLightIntensityScale,
+	string? ScenePath = null)
+{
+	/// <summary>
+	/// The default <see cref="LocalLightIntensityScale"/>: a guess, not yet matched against Unity's renders, that puts a
+	/// 45 cd torch with a 12 m range at about 1.8, near WolfEngine's daylight sun.
+	/// </summary>
+	public const float DefaultLocalLightIntensityScale = 0.2f;
+}
 
 /// <param name="UnresolvedTreePrefabs">Unity tree prefabs that could not be converted, and their tree counts.</param>
 /// <param name="ConvertedPrefabs">Unity prefab paths and the WolfEngine prefabs they were converted to.</param>
@@ -34,6 +61,8 @@ public sealed record UnitySceneImportRequest(
 /// Overrides Unity placements made to their prefabs, other than static flags, counted per kind. Placements keep only
 /// their transform, so these are what the import leaves out.
 /// </param>
+/// <param name="TerrainCount">Terrain entities created: Unity terrains on one grid become the tiles of one.</param>
+/// <param name="Terrains">Each terrain created, with the Unity terrains it was made from.</param>
 /// <param name="DiscardedLayerWeight">Mean layer weight per texel beyond the four layers a texel holds, from 0 to 1.</param>
 /// <param name="DetailFits">
 /// Per Unity detail prototype converted to detail foliage, how its painted density was fitted to the layers.
@@ -41,10 +70,14 @@ public sealed record UnitySceneImportRequest(
 /// <param name="SkippedDetailPrototypes">Detail prototypes not converted, with why.</param>
 /// <param name="RiversImported">Water surfaces rebuilt as rivers.</param>
 /// <param name="LakesImported">Water surfaces rebuilt as lakes.</param>
+/// <param name="Components">
+/// What the scene's nodes held and what became of it, counted per object in the scene, prefab contents included.
+/// </param>
 public sealed record UnitySceneImportReport(
 	Guid SceneId,
 	string ScenePath,
 	int TerrainCount,
+	IReadOnlyList<UnityTerrainImportSummary> Terrains,
 	int LayerCount,
 	int TreesImported,
 	int TreesSkipped,
@@ -59,7 +92,31 @@ public sealed record UnitySceneImportReport(
 	IReadOnlyList<string> SkippedDetailPrototypes,
 	int RiversImported,
 	int LakesImported,
+	UnitySceneComponentReport Components,
 	IReadOnlyList<string> Warnings);
+
+/// <summary>The components of a scene's objects, counted once per object in the scene, and what the import did with them.</summary>
+/// <param name="SceneObjects">GameObjects imported that are not part of a prefab instance's prefab.</param>
+/// <param name="InactiveObjects">Scene objects and prefab instance objects that are inactive in Unity, imported disabled.</param>
+/// <param name="RemovedPrefabObjects">Prefab objects a placed instance removed, imported disabled.</param>
+/// <param name="ConvertedGameComponents">Game components a registered converter handled, per Unity type.</param>
+/// <param name="UnconvertedGameComponents">Game components no converter is registered for, per Unity type.</param>
+/// <param name="Lights">Lights other than directional ones, per Unity type; all import as point lights.</param>
+/// <param name="Colliders">Colliders, per type.</param>
+/// <param name="FogVolumes">HDRP local volumetric fogs, imported as fog volumes.</param>
+/// <param name="SkippedReflectionProbes">Reflection probes, which are not imported since DDGI lights the scene.</param>
+/// <param name="Approximations">What converting components approximated, per kind, counted per conversion.</param>
+public sealed record UnitySceneComponentReport(
+	int SceneObjects,
+	int InactiveObjects,
+	int RemovedPrefabObjects,
+	IReadOnlyDictionary<string, int> ConvertedGameComponents,
+	IReadOnlyDictionary<string, int> UnconvertedGameComponents,
+	IReadOnlyDictionary<string, int> Lights,
+	IReadOnlyDictionary<string, int> Colliders,
+	int FogVolumes,
+	int SkippedReflectionProbes,
+	IReadOnlyDictionary<string, int> Approximations);
 
 /// <param name="ExportFolder">The folder the Unity exporter wrote, holding <c>scene.json</c>.</param>
 /// <param name="TargetFolder">Project folder, under Assets, that the water materials and textures are written to.</param>
@@ -79,6 +136,37 @@ public sealed record UnityWaterImportReport(
 	int ReplacedBodies,
 	IReadOnlyList<string> Warnings);
 
+/// <summary>A WolfEngine terrain made from one or more Unity terrains; see <see cref="UnityTerrainGrouping"/>.</summary>
+/// <param name="Name">The terrain asset's name.</param>
+/// <param name="UnityTerrains">The Unity terrains it was made from, one per tile.</param>
+/// <param name="TileMin">The smallest tile coordinate.</param>
+/// <param name="TileMax">The largest tile coordinate.</param>
+/// <param name="TileWidthMeters">The size of a tile along X.</param>
+/// <param name="TileLengthMeters">The size of a tile along Z.</param>
+/// <param name="HeightmapResolution">Height samples per tile side.</param>
+/// <param name="LayerMapResolution">Layer map texels per tile side.</param>
+/// <param name="Layers">Distinct layers across its tiles.</param>
+/// <param name="ResampledAlphamaps">Tiles whose Unity alphamap was smaller than the terrain's layer maps, and was resampled.</param>
+/// <param name="LargestEdgeStepMeters">
+/// The largest height difference between tiles at a sample they share, before the import made them meet at the mean.
+/// </param>
+/// <param name="HeightsReencoded">Whether the Unity terrains differed in height or height range, so heights were re-encoded.</param>
+/// <param name="Trees">Terrain trees placed as foliage.</param>
+public sealed record UnityTerrainImportSummary(
+	string Name,
+	IReadOnlyList<string> UnityTerrains,
+	TerrainTileCoordinate TileMin,
+	TerrainTileCoordinate TileMax,
+	float TileWidthMeters,
+	float TileLengthMeters,
+	int HeightmapResolution,
+	int LayerMapResolution,
+	int Layers,
+	int ResampledAlphamaps,
+	float LargestEdgeStepMeters,
+	bool HeightsReencoded,
+	int Trees);
+
 /// <summary>How a Unity detail prototype became detail foliage.</summary>
 /// <param name="Densities">Plants per square metre on each layer, by layer name, for the layers that grow it.</param>
 /// <param name="PaintedPlants">Plants Unity placed across the terrain.</param>
@@ -93,9 +181,16 @@ public sealed record UnityDetailPrototypeReport(
 
 /// <summary>
 /// Imports a scene exported from Unity with WolfEngine.UnityExporter into the open project: each terrain with its
-/// layers, layer maps and trees, the prefab instances it places, the directional lights and the main camera, as a new
-/// scene. The prefabs are converted from the export by <see cref="UnityPrefabImporter"/>.
+/// layers, layer maps and trees, the prefab instances it places and its other objects, the directional lights and the
+/// main camera, as a new scene. The prefabs are converted from the export by <see cref="UnityPrefabImporter"/>.
 /// </summary>
+/// <remarks>
+/// From export format 2 the scene keeps Unity's hierarchy: every object becomes an entity under its Unity parent, a
+/// prefab instance becomes a linked WolfEngine prefab instance, and what the instance overrides is applied over it.
+/// Colliders, local lights, fog volumes and game components (through <see cref="UnitySceneImportRequest.ComponentConverters"/>)
+/// are converted on every object. It runs headless as well as in the editor: it needs the project services its
+/// constructor takes, not the editor's UI.
+/// </remarks>
 public sealed class UnitySceneImporter
 {
 	private readonly IEditorProjectService _projectService;
@@ -143,7 +238,8 @@ public sealed class UnitySceneImporter
 		var context = new ImportContext(request, export, targetFolder);
 		var scene = _sceneFactory.New();
 		scene.Name = request.SceneName;
-		scene.RelativeAssetPath = $"Assets/Scenes/{request.SceneName}/{request.SceneName}{EditorSceneAssetFile.FileExtension}";
+		scene.RelativeAssetPath = request.ScenePath ??
+			$"Assets/Scenes/{request.SceneName}/{request.SceneName}{EditorSceneAssetFile.FileExtension}";
 		if (File.Exists(_projectService.GetAbsolutePath(scene.RelativeAssetPath)))
 		{
 			throw new InvalidOperationException($"A scene already exists at '{scene.RelativeAssetPath}'.");
@@ -168,20 +264,25 @@ public sealed class UnitySceneImporter
 			.Select(prototype => prototype.Prefab)
 			.OfType<string>()
 			.ToHashSet(StringComparer.Ordinal);
-		context.ConvertedPrefabs = _prefabImporter.Import(
-			export,
-			request.UnityProjectPath,
-			targetFolder,
-			prefabPaths,
-			context.Warnings,
-			groundCoverPrefabPaths);
+		var foliagePrefabPaths = export.Terrains
+			.SelectMany(terrain => terrain.TreePrototypes)
+			.Select(prototype => prototype.Prefab)
+			.OfType<string>()
+			.Concat(groundCoverPrefabPaths)
+			.ToHashSet(StringComparer.Ordinal);
+		context.ConvertedPrefabs = _prefabImporter.Import(context.Session, prefabPaths, groundCoverPrefabPaths, foliagePrefabPaths);
+		UnityPrefabImporter.ReportMaterialApproximations(context.Session);
 
-		foreach (var terrain in export.Terrains)
+		foreach (var group in UnityTerrainGrouping.Group(export.Terrains))
 		{
-			ImportTerrain(context, scene, terrain);
+			ImportTerrain(context, scene, group);
 		}
 
-		if (request.PlacePrefabInstances)
+		if (request.PlacePrefabInstances && export.FormatVersion >= 2)
+		{
+			ImportHierarchy(context, scene);
+		}
+		else if (request.PlacePrefabInstances)
 		{
 			PlacePrefabInstances(context, scene);
 		}
@@ -196,7 +297,8 @@ public sealed class UnitySceneImporter
 		return new UnitySceneImportReport(
 			scene.AssetId,
 			scene.RelativeAssetPath,
-			export.Terrains.Count,
+			context.Terrains.Count,
+			context.Terrains,
 			context.LayerCount,
 			context.TreesImported,
 			context.UnresolvedTreePrefabs.Values.Sum(),
@@ -211,37 +313,118 @@ public sealed class UnitySceneImporter
 			context.SkippedDetailPrototypes,
 			context.RiversImported,
 			context.LakesImported,
+			CreateComponentReport(context),
 			context.Warnings);
 	}
 
-	private void ImportTerrain(ImportContext context, EditorScene scene, UnityTerrainExport terrain)
+	/// <summary>
+	/// Imports a group of Unity terrains as one terrain entity whose tiles they are: one layer set for all their layers,
+	/// one terrain asset with a tile per Unity terrain, and their trees.
+	/// </summary>
+	private void ImportTerrain(ImportContext context, EditorScene scene, UnityTerrainGroup group)
 	{
-		var name = SanitizeFileName(string.IsNullOrWhiteSpace(terrain.Name) ? "Terrain" : terrain.Name);
+		var name = SanitizeFileName(group.Name);
 		var terrainFolder = $"{context.TargetFolder}/Terrain";
-		var layerSetId = ImportLayerSet(context, terrain, name, terrainFolder);
+		var layers = UnityTerrainLayerUnion.Create(group.Tiles.Select(tile => tile.Terrain));
+		var layerSetId = ImportLayerSet(context, group, layers, name, terrainFolder);
+		var layerSet = new AssetRef<TerrainLayerSet> { NodeId = layerSetId };
 
-		var terrainAsset = UnityTerrainConversion.CreateTerrainAsset(
+		var terrainAsset = new TerrainAsset(
 			name,
-			terrain,
-			context.Export.ReadHeights(terrain),
-			context.Export.ReadAlphamaps(terrain),
-			out var discardedWeight);
-		context.DiscardedLayerWeight = MathF.Max(context.DiscardedLayerWeight, discardedWeight);
+			group.HeightmapResolution,
+			group.HeightmapResolution,
+			group.AlphamapResolution,
+			group.AlphamapResolution)
+		{
+			TileSizeMeters = group.TileSizeMeters,
+			HeightScaleMeters = group.HeightScaleMeters,
+			LayerSet = layerSet
+		};
+		var (resampled, edgeStep) = AddTerrainTiles(context, group, layers, terrainAsset);
 		var terrainAssetId = RequireCreated(_terrainAssetCreator.CreateTerrainAsset(terrainFolder, terrainAsset), $"terrain '{name}'");
-		var foliageId = ImportTrees(context, terrain, name, terrainFolder);
+		var trees = ImportTrees(context, group, name, terrainFolder, out var foliageId);
 
-		var entity = scene.World.CreateEntity(name, UnityTerrainConversion.GetEntityPosition(terrain), Quaternion.Identity, Vector3.One);
+		var entity = scene.World.CreateEntity(name, group.EntityPosition, Quaternion.Identity, Vector3.One);
 		var component = new TerrainComponent();
 		component.ApplyDefaultValues(scene.World, entity);
-		UnityTerrainConversion.ApplyTo(ref component, terrain);
+		UnityTerrainGrouping.ApplyTo(ref component, group);
 		component.TerrainAsset = new AssetRef<TerrainAsset> { NodeId = terrainAssetId };
-		component.LayerSetAsset = new AssetRef<TerrainLayerSet> { NodeId = layerSetId };
+		component.LayerSetAsset = layerSet;
 		if (foliageId != Guid.Empty)
 		{
 			component.Foliage = new AssetRef<TerrainFoliage> { NodeId = foliageId };
 		}
 
 		scene.World.AddComponent(entity, component);
+
+		terrainAsset.TryGetTileBounds(out var tileMin, out var tileMax);
+		context.Terrains.Add(new UnityTerrainImportSummary(
+			name,
+			group.Tiles.Select(tile => tile.Terrain.Name).ToList(),
+			tileMin,
+			tileMax,
+			group.TileSizeMeters.X,
+			group.TileSizeMeters.Y,
+			group.HeightmapResolution,
+			group.AlphamapResolution,
+			layers.Layers.Count,
+			resampled,
+			edgeStep,
+			group.ReencodesHeights,
+			trees));
+	}
+
+	/// <summary>
+	/// Adds a tile per Unity terrain: heights in the group's range with shared edges made to meet, and layer maps in the
+	/// group's layer set and resolution.
+	/// </summary>
+	/// <returns>How many alphamaps were resampled, and the largest step between tiles at a shared sample, in metres.</returns>
+	private static (int Resampled, float EdgeStepMeters) AddTerrainTiles(
+		ImportContext context,
+		UnityTerrainGroup group,
+		UnityTerrainLayerUnion layers,
+		TerrainAsset terrainAsset)
+	{
+		var heights = new Dictionary<TerrainTileCoordinate, ushort[]>();
+		foreach (var tile in group.Tiles)
+		{
+			heights.Add(tile.Coordinate, UnityTerrainGrouping.ConvertHeights(group, tile.Terrain, context.Export.ReadHeights(tile.Terrain)));
+		}
+
+		var edgeStep = UnityTerrainGrouping.JoinSharedEdges(heights, group.HeightmapResolution) / 65535.0f * group.HeightScaleMeters;
+		if (edgeStep > 0.0f)
+		{
+			context.Warnings.Add($"Terrain '{group.Name}': neighbouring Unity terrains differ by up to {edgeStep:0.###} m along a shared edge; both sides now meet at the mean.");
+		}
+
+		if (group.ReencodesHeights)
+		{
+			context.Warnings.Add($"Terrain '{group.Name}': its Unity terrains differ in height or height range, so heights were re-encoded into {group.HeightScaleMeters:0.##} m from {group.BaseHeight:0.##} m.");
+		}
+
+		var resampled = 0;
+		foreach (var tile in group.Tiles)
+		{
+			var terrain = tile.Terrain;
+			var alphamaps = context.Export.ReadAlphamaps(terrain);
+			if (terrain.AlphamapResolution != group.AlphamapResolution)
+			{
+				alphamaps = UnityTerrainConversion.ResampleAlphamaps(alphamaps, terrain.AlphamapResolution, terrain.Layers.Count, group.AlphamapResolution);
+				resampled++;
+				context.Warnings.Add($"Terrain '{group.Name}': '{terrain.Name}' has a {terrain.AlphamapResolution}² alphamap; it was resampled to the other tiles' {group.AlphamapResolution}².");
+			}
+
+			var (indices, weights) = UnityTerrainConversion.PackLayerMaps(
+				alphamaps,
+				group.AlphamapResolution,
+				terrain.Layers.Count,
+				layers.GetRemap(terrain),
+				out var discardedWeight);
+			context.DiscardedLayerWeight = MathF.Max(context.DiscardedLayerWeight, discardedWeight);
+			UnityTerrainConversion.AddTile(terrainAsset, tile.Coordinate, heights[tile.Coordinate], indices, weights);
+		}
+
+		return (resampled, edgeStep);
 	}
 
 	/// <summary>
@@ -294,38 +477,344 @@ public sealed class UnitySceneImporter
 		}
 	}
 
+	/// <summary>
+	/// Rebuilds Unity's hierarchy from an export of format 2. Every scene object becomes an entity and every prefab
+	/// instance a linked prefab instance, each under its Unity parent with its local transform. Then what each instance
+	/// overrides is applied, the scene objects' components are converted, the game's converters run, and each entity is
+	/// enabled as Unity's activeInHierarchy would be.
+	/// </summary>
+	private void ImportHierarchy(ImportContext context, EditorScene scene)
+	{
+		var world = scene.World;
+		var session = context.Session;
+		var map = new UnityNodeEntityMap();
+		var nodeActive = new Dictionary<Entity, bool>();
+		var sceneObjects = new List<(UnitySceneObjectExport Node, Entity Entity)>();
+		var instances = new List<(UnityPrefabInstanceExport Instance, UnityPrefabExport Prefab, Entity[] Entities)>();
+		var prefabsByPath = context.Export.Prefabs.ToDictionary(prefab => prefab.Path, StringComparer.Ordinal);
+
+		foreach (var node in context.Export.SceneObjects)
+		{
+			var entity = world.CreateEntity(
+				string.IsNullOrWhiteSpace(node.Name) ? "GameObject" : node.Name,
+				UnitySpace.ToVector3(node.Position),
+				UnitySpace.ToQuaternion(node.Rotation),
+				UnitySpace.ToVector3(node.Scale));
+			map.AddNode(node.Id, entity);
+			nodeActive[entity] = node.Active;
+			sceneObjects.Add((node, entity));
+			if (node.Renderer is { Enabled: true } renderer)
+			{
+				_prefabImporter.AddRenderers(session, scene, entity, node.Name, renderer, null);
+			}
+		}
+
+		foreach (var instance in context.Export.PrefabInstances)
+		{
+			if (TryPlaceInstance(context, scene, instance, prefabsByPath, map, nodeActive, out var prefab, out var entities))
+			{
+				instances.Add((instance, prefab, entities));
+			}
+		}
+
+		foreach (var (node, entity) in sceneObjects)
+		{
+			SetParent(context, world, entity, node.Parent, node.Name, map);
+		}
+
+		foreach (var (instance, _, entities) in instances)
+		{
+			SetParent(context, world, entities[0], instance.Parent, instance.Name, map);
+		}
+
+		var nodes = new UnityNodeComponentConversion(_prefabImporter.GetMeshes);
+		foreach (var (node, entity) in sceneObjects)
+		{
+			nodes.AddBuiltIns(session, world, entity, node, map);
+		}
+
+		foreach (var (instance, prefab, entities) in instances)
+		{
+			for (var i = 0; i < instance.Nodes.Count; i++)
+			{
+				var node = instance.Nodes[i];
+				if (entities[i] != default && (uint)node.PrefabNode < (uint)prefab.Nodes.Count)
+				{
+					nodes.ApplyInstanceBuiltIns(session, world, entities[i], node, prefab.Nodes[node.PrefabNode], map);
+				}
+			}
+		}
+
+		var resolver = new UnityReferenceResolver(session, map, _prefabImporter.GetMeshes);
+		foreach (var (node, entity) in sceneObjects)
+		{
+			UnityNodeComponentConversion.RunConverters(session, world, entity, node, UnityComponentSite.SceneObject, resolver, _ => true);
+		}
+
+		foreach (var (instance, _, entities) in instances)
+		{
+			for (var i = 0; i < instance.Nodes.Count; i++)
+			{
+				if (entities[i] != default)
+				{
+					UnityNodeComponentConversion.RunConverters(
+						session,
+						world,
+						entities[i],
+						instance.Nodes[i],
+						UnityComponentSite.PrefabInstance,
+						resolver,
+						component => component.Overridden || component.Added);
+				}
+			}
+		}
+
+		var all = new List<Entity>();
+		world.GetAllEntities(all);
+		UnityNodeComponentConversion.ApplyActiveStates(world, nodeActive, all);
+		context.SceneObjectsImported = sceneObjects.Count;
+		context.InactiveObjects = nodeActive.Count(entry => entry.Value == false) - context.RemovedPrefabObjects;
+	}
+
+	/// <summary>
+	/// Instantiates the instance's converted prefab and maps the instance's nodes, and the components its prefab put on
+	/// entities of their own, to the instance's entities. Each node takes the instance's name; the root takes the
+	/// instance's local transform, and every other node the instance's own where the instance overrides it. Prefab nodes
+	/// the instance removed are disabled.
+	/// </summary>
+	private bool TryPlaceInstance(
+		ImportContext context,
+		EditorScene scene,
+		UnityPrefabInstanceExport instance,
+		IReadOnlyDictionary<string, UnityPrefabExport> prefabsByPath,
+		UnityNodeEntityMap map,
+		Dictionary<Entity, bool> nodeActive,
+		out UnityPrefabExport prefab,
+		out Entity[] entities)
+	{
+		entities = [];
+		prefab = null!;
+		if (context.ConvertedPrefabs.TryGetValue(instance.PrefabPath, out var converted) == false ||
+		    prefabsByPath.TryGetValue(instance.PrefabPath, out prefab!) == false ||
+		    instance.Nodes.Count == 0)
+		{
+			Skip(context, "not converted", instance.PrefabPath);
+			return false;
+		}
+
+		var world = scene.World;
+		var root = _assetPipelineService.InstantiatePrefab(_projectService.ProjectRootPath!, converted.PrefabId, scene);
+		if (root == default)
+		{
+			Skip(context, "empty prefab", instance.PrefabPath);
+			return false;
+		}
+
+		var subtree = new List<Entity>();
+		UnityNodeComponentConversion.CollectSubtree(world, root, subtree);
+		var byPrefabEntity = new Dictionary<Guid, Entity>();
+		foreach (var entity in subtree)
+		{
+			if (scene.EntityPrefabSourcePaths.TryGetValue(entity, out var sourcePath) && sourcePath.Count > 0)
+			{
+				byPrefabEntity[sourcePath[0].PrefabEntityId] = entity;
+			}
+		}
+
+		entities = new Entity[instance.Nodes.Count];
+		var placedNodes = new HashSet<int>();
+		for (var i = 0; i < instance.Nodes.Count; i++)
+		{
+			var node = instance.Nodes[i];
+			var prefabEntityId = (uint)node.PrefabNode < (uint)converted.NodeEntityIds.Count
+				? converted.NodeEntityIds[node.PrefabNode]
+				: Guid.Empty;
+			if (byPrefabEntity.TryGetValue(prefabEntityId, out var entity) == false)
+			{
+				continue;
+			}
+
+			entities[i] = entity;
+			placedNodes.Add(node.PrefabNode);
+			map.AddNode(node.Id, entity);
+			nodeActive[entity] = node.Active;
+			if (string.IsNullOrEmpty(node.Name) == false &&
+			    world.HasComponent<NameComponent>(entity) &&
+			    string.Equals(world.GetComponent<NameComponent>(entity).Name, node.Name, StringComparison.Ordinal) == false)
+			{
+				world.GetComponent<NameComponent>(entity).Name = node.Name;
+			}
+			if (i == 0 || node.TransformOverridden)
+			{
+				world.SetLocalTransform(
+					entity,
+					UnitySpace.ToVector3(node.Position),
+					UnitySpace.ToQuaternion(node.Rotation),
+					UnitySpace.ToVector3(node.Scale));
+			}
+
+			foreach (var ((prefabNode, type, index), componentEntityId) in converted.ComponentEntityIds)
+			{
+				if (prefabNode == node.PrefabNode &&
+				    node.Id is { } nodeId &&
+				    byPrefabEntity.TryGetValue(componentEntityId, out var componentEntity))
+				{
+					map.AddComponent(new UnityComponentSlot(nodeId, type, index), componentEntity);
+				}
+			}
+		}
+
+		if (entities[0] == default)
+		{
+			entities[0] = root;
+		}
+
+		for (var prefabNode = 0; prefabNode < converted.NodeEntityIds.Count; prefabNode++)
+		{
+			if (placedNodes.Contains(prefabNode) == false &&
+			    byPrefabEntity.TryGetValue(converted.NodeEntityIds[prefabNode], out var removed))
+			{
+				nodeActive[removed] = false;
+				context.RemovedPrefabObjects++;
+			}
+		}
+
+		context.PrefabInstancesPlaced++;
+
+		return true;
+	}
+
+	private static void SetParent(ImportContext context, World world, Entity entity, string? parentId, string name, UnityNodeEntityMap map)
+	{
+		if (parentId is null) return;
+
+		if (map.TryGetNode(parentId, out var parent) == false)
+		{
+			context.Warnings.Add($"'{name}' hangs from node '{parentId}', which was not imported; it is placed at the scene root.");
+			return;
+		}
+
+		world.SetParent(entity, parent);
+	}
+
+	/// <summary>
+	/// Counts what the scene's objects held, once per object: scene objects and the objects of each placed instance,
+	/// with the instance's values.
+	/// </summary>
+	private static UnitySceneComponentReport CreateComponentReport(ImportContext context)
+	{
+		var converted = new SortedDictionary<string, int>(StringComparer.Ordinal);
+		var unconverted = new SortedDictionary<string, int>(StringComparer.Ordinal);
+		var lights = new SortedDictionary<string, int>(StringComparer.Ordinal);
+		var colliders = new SortedDictionary<string, int>(StringComparer.Ordinal);
+		var fogVolumes = 0;
+		var converters = context.Request.ComponentConverters;
+		var nodes = context.Export.SceneObjects
+			.Cast<UnityNodeExport>()
+			.Concat(context.Export.PrefabInstances.SelectMany(instance => instance.Nodes));
+		foreach (var node in nodes)
+		{
+			foreach (var component in node.Components)
+			{
+				var counts = converters is not null && converters.TryGet(component.Type, out _) ? converted : unconverted;
+				counts[component.Type] = counts.GetValueOrDefault(component.Type) + 1;
+			}
+
+			foreach (var collider in node.Colliders)
+			{
+				colliders[collider.Type] = colliders.GetValueOrDefault(collider.Type) + 1;
+			}
+
+			if (node.Light is { } light && string.Equals(light.Type, "Directional", StringComparison.Ordinal) == false)
+			{
+				lights[light.Type] = lights.GetValueOrDefault(light.Type) + 1;
+			}
+
+			if (node.FogVolume is not null)
+			{
+				fogVolumes++;
+			}
+		}
+
+		return new UnitySceneComponentReport(
+			context.SceneObjectsImported,
+			Math.Max(context.InactiveObjects, 0),
+			context.RemovedPrefabObjects,
+			converted,
+			unconverted,
+			lights,
+			colliders,
+			fogVolumes,
+			context.Export.Skipped?.ReflectionProbes ?? 0,
+			new SortedDictionary<string, int>(context.Session.Approximations, StringComparer.Ordinal));
+	}
+
 	private static void Skip(ImportContext context, string reason, string prefabPath)
 	{
 		var key = $"{reason}: {Path.GetFileName(prefabPath)}";
 		context.SkippedPrefabInstances[key] = context.SkippedPrefabInstances.GetValueOrDefault(key) + 1;
 	}
 
-	private Guid ImportLayerSet(ImportContext context, UnityTerrainExport terrain, string terrainName, string terrainFolder)
+	private Guid ImportLayerSet(
+		ImportContext context,
+		UnityTerrainGroup group,
+		UnityTerrainLayerUnion layers,
+		string terrainName,
+		string terrainFolder)
 	{
 		var layerSet = new TerrainLayerSet
 		{
-			ActiveLayerCount = Math.Max(terrain.Layers.Count, 1),
+			ActiveLayerCount = Math.Max(layers.Layers.Count, 1),
 			Layers = []
 		};
-		foreach (var layer in terrain.Layers)
+		foreach (var layer in layers.Layers)
 		{
 			layerSet.Layers.Add(ImportLayer(context, layer, $"{terrainFolder}/Textures"));
 		}
 
-		var biomes = ImportDetailBiomes(context, terrain, terrainName, terrainFolder);
+		var biomes = ImportDetailBiomes(context, group, layers, terrainName, terrainFolder);
 		for (var i = 0; i < biomes.Length; i++)
 		{
 			layerSet.Layers[i].Biome = biomes[i];
 		}
 
-		context.LayerCount += terrain.Layers.Count;
+		context.LayerCount += layers.Layers.Count;
 
 		return RequireCreated(
 			_dataAssetCreator.CreateDataAsset(typeof(TerrainLayerSet), terrainFolder, $"{terrainName} Layers", layerSet),
 			$"the layer set of '{terrainName}'");
 	}
 
+	/// <summary>
+	/// A layer set entry for a Unity terrain layer. A layer several terrains use, such as a tiled terrain and a background
+	/// terrain, converts its textures once; each layer set gets its own entry, since biomes are per terrain.
+	/// </summary>
 	private TerrainLayerDefinition ImportLayer(ImportContext context, UnityTerrainLayerExport layer, string textureFolder)
+	{
+		var key = string.IsNullOrEmpty(layer.Asset) ? $"{layer.Name}\n{layer.DiffuseTexture}" : layer.Asset;
+		if (layer.Missing == false && context.ConvertedLayers.TryGetValue(key, out var converted))
+		{
+			return new TerrainLayerDefinition
+			{
+				Name = converted.Name,
+				Scale = converted.Scale,
+				Albedo = converted.Albedo,
+				Normal = converted.Normal,
+				Orm = converted.Orm,
+				Height = converted.Height
+			};
+		}
+
+		var definition = ConvertLayer(context, layer, textureFolder);
+		if (layer.Missing == false)
+		{
+			context.ConvertedLayers.Add(key, definition);
+		}
+
+		return definition;
+	}
+
+	private TerrainLayerDefinition ConvertLayer(ImportContext context, UnityTerrainLayerExport layer, string textureFolder)
 	{
 		var definition = new TerrainLayerDefinition
 		{
@@ -441,123 +930,185 @@ public sealed class UnitySceneImporter
 		return (byte)Math.Clamp((int)MathF.Round(remapped * 255.0f), 0, 255);
 	}
 
-	private Guid ImportTrees(ImportContext context, UnityTerrainExport terrain, string terrainName, string terrainFolder)
+	/// <summary>
+	/// Places every tile's terrain trees as foliage of the terrain, in its entity's space. Tree prototypes are matched
+	/// across tiles by prefab, so each prefab is one foliage type.
+	/// </summary>
+	/// <returns>The trees placed.</returns>
+	private int ImportTrees(
+		ImportContext context,
+		UnityTerrainGroup group,
+		string terrainName,
+		string terrainFolder,
+		out Guid foliageId)
 	{
-		if (terrain.Trees.Count == 0) return Guid.Empty;
-
+		foliageId = Guid.Empty;
 		var foliage = new TerrainFoliage();
-		var typeIndices = new int[terrain.TreePrototypes.Count];
-		for (var i = 0; i < terrain.TreePrototypes.Count; i++)
+		var typeIndicesByPrefab = new Dictionary<string, int>(StringComparer.Ordinal);
+		var instances = new List<FoliageInstance>();
+		foreach (var tile in group.Tiles)
 		{
-			typeIndices[i] = -1;
-			var prefabPath = terrain.TreePrototypes[i].Prefab;
-			if (string.IsNullOrWhiteSpace(prefabPath))
+			var terrain = tile.Terrain;
+			if (terrain.Trees.Count == 0)
 			{
 				continue;
 			}
 
-			if (context.ConvertedPrefabs.TryGetValue(prefabPath, out var converted) == false ||
-			    _projectService.TryGetAsset(converted.PrefabId, out var prefab) == false)
+			var typeIndices = new int[terrain.TreePrototypes.Count];
+			for (var i = 0; i < terrain.TreePrototypes.Count; i++)
 			{
-				continue;
+				typeIndices[i] = ResolveTreeType(context, foliage, typeIndicesByPrefab, terrain.TreePrototypes[i].Prefab);
 			}
 
-			typeIndices[i] = foliage.Types.Count;
-			foliage.Types.Add(GetOrCreateFoliageType(context, prefab));
+			foreach (var tree in terrain.Trees)
+			{
+				var typeIndex = (uint)tree.Prototype < (uint)typeIndices.Length ? typeIndices[tree.Prototype] : -1;
+				if (typeIndex < 0)
+				{
+					var prefabPath = (uint)tree.Prototype < (uint)terrain.TreePrototypes.Count
+						? terrain.TreePrototypes[tree.Prototype].Prefab ?? "(no prefab)"
+						: $"(prototype {tree.Prototype})";
+					context.UnresolvedTreePrefabs[prefabPath] = context.UnresolvedTreePrefabs.GetValueOrDefault(prefabPath) + 1;
+					continue;
+				}
+
+				instances.Add(UnityTerrainGrouping.CreateTreeInstance(group, tile, tree, typeIndex));
+			}
 		}
 
-		var size = terrain.GetSize();
-		var instances = new List<FoliageInstance>(terrain.Trees.Count);
-		foreach (var tree in terrain.Trees)
-		{
-			var typeIndex = (uint)tree.Prototype < (uint)typeIndices.Length ? typeIndices[tree.Prototype] : -1;
-			if (typeIndex < 0)
-			{
-				var prefabPath = (uint)tree.Prototype < (uint)terrain.TreePrototypes.Count
-					? terrain.TreePrototypes[tree.Prototype].Prefab ?? "(no prefab)"
-					: $"(prototype {tree.Prototype})";
-				context.UnresolvedTreePrefabs[prefabPath] = context.UnresolvedTreePrefabs.GetValueOrDefault(prefabPath) + 1;
-				continue;
-			}
-
-			instances.Add(UnityTerrainConversion.CreateTreeInstance(tree, size, typeIndex));
-		}
-
-		if (foliage.Types.Count == 0) return Guid.Empty;
+		if (foliage.Types.Count == 0 || instances.Count == 0) return 0;
 
 		foliage.SetInstances(instances);
 		context.TreesImported += instances.Count;
-
-		return RequireCreated(
+		foliageId = RequireCreated(
 			_dataAssetCreator.CreateDataAsset(typeof(TerrainFoliage), terrainFolder, $"{terrainName} Foliage", foliage),
 			$"the foliage of '{terrainName}'");
+
+		return instances.Count;
+	}
+
+	/// <summary>The foliage type index drawing a tree prototype's prefab, adding the type on first use, or -1 when it did not convert.</summary>
+	private int ResolveTreeType(
+		ImportContext context,
+		TerrainFoliage foliage,
+		Dictionary<string, int> typeIndicesByPrefab,
+		string? prefabPath)
+	{
+		if (string.IsNullOrWhiteSpace(prefabPath)) return -1;
+		if (typeIndicesByPrefab.TryGetValue(prefabPath, out var known)) return known;
+
+		var index = -1;
+		if (context.ConvertedPrefabs.TryGetValue(prefabPath, out var converted) &&
+		    _projectService.TryGetAsset(converted.PrefabId, out var prefab))
+		{
+			index = foliage.Types.Count;
+			foliage.Types.Add(GetOrCreateFoliageType(context, prefab));
+		}
+
+		typeIndicesByPrefab.Add(prefabPath, index);
+
+		return index;
 	}
 
 	/// <summary>
-	/// Converts the terrain's mesh detail prototypes into detail foliage types, fits each one's painted density to the
-	/// layers, and writes a biome per layer that grows anything. Unity's detail maps themselves are not kept.
+	/// Converts the tiles' mesh detail prototypes into detail foliage types, fits each one's painted density to the
+	/// terrain's layers over every tile that paints it, and writes a biome per layer that grows anything. Unity's detail
+	/// maps themselves are not kept.
 	/// </summary>
-	/// <returns>Per layer, its biome, or an empty reference for a layer that grows no detail.</returns>
+	/// <remarks>
+	/// Prototypes are matched across tiles by prefab. A biome grows on its layer wherever the layer is, so a plant Unity
+	/// painted on some tiles only also grows on the others where they have its layers; the summary says how many tiles
+	/// painted it.
+	/// </remarks>
+	/// <returns>Per layer set entry, its biome, or an empty reference for a layer that grows no detail.</returns>
 	private AssetRef<FoliageBiome>[] ImportDetailBiomes(
 		ImportContext context,
-		UnityTerrainExport terrain,
+		UnityTerrainGroup group,
+		UnityTerrainLayerUnion layers,
 		string terrainName,
 		string terrainFolder)
 	{
-		var biomes = new AssetRef<FoliageBiome>[terrain.Layers.Count];
-		var details = context.Export.ReadDetails(terrain);
-		if (details.Length == 0 || terrain.Layers.Count == 0)
+		var layerCount = layers.Layers.Count;
+		var biomes = new AssetRef<FoliageBiome>[layerCount];
+		if (layerCount == 0) return biomes;
+
+		var fits = new Dictionary<string, DetailFitInProgress>(StringComparer.Ordinal);
+		var skipped = new HashSet<string>(StringComparer.Ordinal);
+		foreach (var tile in group.Tiles)
 		{
-			return biomes;
+			var terrain = tile.Terrain;
+			if (terrain.Layers.Count == 0) continue;
+
+			var details = context.Export.ReadDetails(terrain);
+			if (details.Length == 0) continue;
+
+			var size = terrain.GetSize();
+			var terrainArea = size.X * size.Z;
+			var cellArea = terrainArea / ((float)terrain.DetailResolution * terrain.DetailResolution);
+			var coverage = string.Equals(terrain.DetailScatterMode, "CoverageMode", StringComparison.Ordinal);
+			var planeSize = terrain.DetailResolution * terrain.DetailResolution;
+			UnityDetailBlocks? blocks = null;
+			for (var prototypeIndex = 0; prototypeIndex < terrain.DetailPrototypes.Count; prototypeIndex++)
+			{
+				var prototype = terrain.DetailPrototypes[prototypeIndex];
+				var label = prototype.Prefab ?? prototype.Texture ?? $"(prototype {prototypeIndex})";
+				if (prototype.UsePrototypeMesh == false || string.IsNullOrWhiteSpace(prototype.Prefab))
+				{
+					skipped.Add($"{label}: grass billboards are not supported; only mesh detail converts");
+					continue;
+				}
+
+				if (fits.TryGetValue(prototype.Prefab, out var fit) == false)
+				{
+					if (context.ConvertedPrefabs.TryGetValue(prototype.Prefab, out var converted) == false ||
+					    _projectService.TryGetAsset(converted.PrefabId, out var prefab) == false)
+					{
+						skipped.Add($"{label}: the prefab did not convert");
+						continue;
+					}
+
+					fit = new DetailFitInProgress(prototype, prefab, new UnityDetailFitAccumulator(layerCount));
+					fits.Add(prototype.Prefab, fit);
+				}
+
+				blocks ??= UnityDetailConversion.MeasureBlocks(
+					context.Export.ReadAlphamaps(terrain),
+					terrain.AlphamapResolution,
+					terrain.Layers.Count,
+					layers.GetRemap(terrain).ToArray(),
+					layerCount,
+					terrain.DetailResolution,
+					terrainArea);
+				fit.Accumulator.Add(
+					blocks,
+					details.AsSpan(prototypeIndex * planeSize, planeSize),
+					GetDetailDensityPerValue(terrain, prototype, cellArea, coverage));
+				fit.Tiles++;
+				fit.Distance = MathF.Max(fit.Distance, terrain.DetailObjectDistance);
+			}
 		}
 
-		var alphamaps = context.Export.ReadAlphamaps(terrain);
-		var size = terrain.GetSize();
-		var terrainArea = size.X * size.Z;
-		var cellArea = terrainArea / ((float)terrain.DetailResolution * terrain.DetailResolution);
-		var coverage = string.Equals(terrain.DetailScatterMode, "CoverageMode", StringComparison.Ordinal);
-		var planeSize = terrain.DetailResolution * terrain.DetailResolution;
-		var entries = new List<FoliageBiomeEntry>[terrain.Layers.Count];
+		context.SkippedDetailPrototypes.AddRange(skipped.Order(StringComparer.Ordinal));
+
+		var entries = new List<FoliageBiomeEntry>[layerCount];
 		for (var i = 0; i < entries.Length; i++)
 		{
 			entries[i] = [];
 		}
 
-		for (var prototypeIndex = 0; prototypeIndex < terrain.DetailPrototypes.Count; prototypeIndex++)
+		foreach (var (prefabPath, inProgress) in fits)
 		{
-			var prototype = terrain.DetailPrototypes[prototypeIndex];
-			var label = prototype.Prefab ?? prototype.Texture ?? $"(prototype {prototypeIndex})";
-			if (prototype.UsePrototypeMesh == false || string.IsNullOrWhiteSpace(prototype.Prefab))
-			{
-				context.SkippedDetailPrototypes.Add($"{label}: grass billboards are not supported; only mesh detail converts");
-				continue;
-			}
-
-			if (context.ConvertedPrefabs.TryGetValue(prototype.Prefab, out var converted) == false ||
-			    _projectService.TryGetAsset(converted.PrefabId, out var prefab) == false)
-			{
-				context.SkippedDetailPrototypes.Add($"{label}: the prefab did not convert");
-				continue;
-			}
-
-			var densityPerValue = GetDetailDensityPerValue(terrain, prototype, cellArea, coverage);
-			var fit = UnityDetailConversion.Fit(
-				alphamaps,
-				terrain.AlphamapResolution,
-				terrain.Layers.Count,
-				details.AsSpan(prototypeIndex * planeSize, planeSize),
-				terrain.DetailResolution,
-				densityPerValue,
-				terrainArea);
+			var fit = inProgress.Accumulator.Solve();
+			var label = group.Tiles.Count > 1 ? $"{prefabPath} ({inProgress.Tiles} of {group.Tiles.Count} tiles)" : prefabPath;
 			if (fit.PaintedPlants <= 0.0)
 			{
 				context.SkippedDetailPrototypes.Add($"{label}: not painted anywhere");
 				continue;
 			}
 
-			var type = GetOrCreateDetailFoliageType(context, prefab, terrain.DetailObjectDistance);
+			var type = GetOrCreateDetailFoliageType(context, inProgress.Prefab, inProgress.Distance);
 			var densities = new Dictionary<string, float>(StringComparer.Ordinal);
-			for (var layer = 0; layer < terrain.Layers.Count; layer++)
+			for (var layer = 0; layer < layerCount; layer++)
 			{
 				var density = fit.Densities[layer];
 				if (density < MinimumDetailDensity)
@@ -565,8 +1116,8 @@ public sealed class UnitySceneImporter
 					continue;
 				}
 
-				densities[terrain.Layers[layer].Name] = density;
-				entries[layer].Add(CreateBiomeEntry(prototype, type, density));
+				densities[layers.Layers[layer].Name] = density;
+				entries[layer].Add(CreateBiomeEntry(inProgress.Prototype, type, density));
 			}
 
 			context.DetailFits.Add(new UnityDetailPrototypeReport(
@@ -577,14 +1128,14 @@ public sealed class UnitySceneImporter
 				fit.RelativeError));
 		}
 
-		for (var layer = 0; layer < terrain.Layers.Count; layer++)
+		for (var layer = 0; layer < layerCount; layer++)
 		{
 			if (entries[layer].Count == 0)
 			{
 				continue;
 			}
 
-			var layerName = SanitizeFileName(string.IsNullOrWhiteSpace(terrain.Layers[layer].Name) ? $"Layer {layer}" : terrain.Layers[layer].Name);
+			var layerName = SanitizeFileName(string.IsNullOrWhiteSpace(layers.Layers[layer].Name) ? $"Layer {layer}" : layers.Layers[layer].Name);
 			var biome = new FoliageBiome
 			{
 				Entries = entries[layer]
@@ -596,6 +1147,26 @@ public sealed class UnitySceneImporter
 		}
 
 		return biomes;
+	}
+
+	/// <summary>One detail prototype's fit across the tiles that paint it, by prefab.</summary>
+	private sealed class DetailFitInProgress
+	{
+		public DetailFitInProgress(UnityDetailPrototypeExport prototype, AssetDatabaseEntry prefab, UnityDetailFitAccumulator accumulator)
+		{
+			Prototype = prototype;
+			Prefab = prefab;
+			Accumulator = accumulator;
+		}
+
+		/// <summary>The prototype as the first tile that paints it has it, which gives the plant's size range.</summary>
+		public UnityDetailPrototypeExport Prototype { get; }
+		public AssetDatabaseEntry Prefab { get; }
+		public UnityDetailFitAccumulator Accumulator { get; }
+		public int Tiles { get; set; }
+
+		/// <summary>The farthest any of its tiles draws detail.</summary>
+		public float Distance { get; set; }
 	}
 
 	/// <summary>Below this many plants per square metre a fitted layer density is noise from the fit, and dropped.</summary>
@@ -829,7 +1400,12 @@ public sealed class UnitySceneImporter
 		{
 			if (string.Equals(light.Type, "Directional", StringComparison.Ordinal) == false)
 			{
-				context.Warnings.Add($"Light '{light.Name}' is a {light.Type} light; only directional lights are imported so far.");
+				// From format 2 other lights come with the node they sit on.
+				if (context.Export.FormatVersion < 2)
+				{
+					context.Warnings.Add($"Light '{light.Name}' is a {light.Type} light; this export format carries only directional lights.");
+				}
+
 				continue;
 			}
 
@@ -904,7 +1480,7 @@ public sealed class UnitySceneImporter
 			return null;
 		}
 
-		return RgbaImage.Load(path);
+		return UnityImageFiles.TryLoad(path, unityAssetPath, context.Warnings, out var image) ? image : null;
 	}
 
 	private AssetRef<Texture> WriteTexture(RgbaImage image, string relativePath, TextureSemantic semantic)
@@ -933,11 +1509,29 @@ public sealed class UnitySceneImporter
 		return cleaned.Length == 0 ? "Imported" : cleaned;
 	}
 
-	private sealed class ImportContext(UnitySceneImportRequest request, UnitySceneExport export, string targetFolder)
+	private sealed class ImportContext
 	{
-		public UnitySceneImportRequest Request { get; } = request;
-		public UnitySceneExport Export { get; } = export;
-		public string TargetFolder { get; } = targetFolder;
+		public ImportContext(UnitySceneImportRequest request, UnitySceneExport export, string targetFolder)
+		{
+			Request = request;
+			Export = export;
+			TargetFolder = targetFolder;
+			Session = UnityPrefabImporter.CreateSession(
+				export,
+				request.UnityProjectPath,
+				targetFolder,
+				Warnings,
+				request.ComponentConverters,
+				request.LocalLightIntensityScale);
+		}
+
+		public UnitySceneImportRequest Request { get; }
+		public UnitySceneExport Export { get; }
+		public string TargetFolder { get; }
+		public UnityImportSession Session { get; }
+		public int SceneObjectsImported { get; set; }
+		public int InactiveObjects { get; set; }
+		public int RemovedPrefabObjects { get; set; }
 		public Dictionary<Guid, AssetRef<FoliageType>> FoliageTypesByPrefab { get; } = new();
 		public Dictionary<Guid, AssetRef<FoliageType>> DetailTypesByPrefab { get; } = new();
 		public List<UnityDetailPrototypeReport> DetailFits { get; } = [];
@@ -950,6 +1544,10 @@ public sealed class UnitySceneImporter
 		public int PrefabInstancesPlaced { get; set; }
 		public List<string> Warnings { get; } = [];
 		public int LayerCount { get; set; }
+		public List<UnityTerrainImportSummary> Terrains { get; } = [];
+
+		/// <summary>Terrain layers converted so far, by Unity layer asset, so a layer shared by terrains writes its textures once.</summary>
+		public Dictionary<string, TerrainLayerDefinition> ConvertedLayers { get; } = new(StringComparer.Ordinal);
 		public int TreesImported { get; set; }
 		public int RiversImported { get; set; }
 		public int LakesImported { get; set; }

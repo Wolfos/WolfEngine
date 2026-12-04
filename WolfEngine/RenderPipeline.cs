@@ -486,13 +486,23 @@ public class RenderPipeline : IRenderPipeline
                             ? transform.LocalToWorld * world.GetComponent<WorldTransform>(animatorEntity).WorldToLocal
                             : transform.LocalToWorld;
                         skinnedRenderer.PrepareSkinningPalette(skinningMatrices, previousSkinningMatrices, animator.PoseGeneration, meshToAnimator);
+						var hasPoseBounds = skinnedRenderer.UpdatePoseBounds(sourceMesh);
                         paletteTicks += System.Diagnostics.Stopwatch.GetTimestamp() - paletteStart;
                         var snapshotStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         snapshot.AddSkinning(sourceMesh, instanceMesh, skinnedRenderer.LocalSkinningMatrices,
                             skinnedRenderer.PreviousLocalSkinningMatrices, skinnedRenderer.LocalPoseGeneration);
 						snapshotTicks += System.Diagnostics.Stopwatch.GetTimestamp() - snapshotStart;
                         var drawStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                        gpuDrawDatabase.TouchMesh(entry.Entity, instanceMesh, material, transform.LocalToWorld);
+						// Bounds fitted to the pose being drawn, since the bind pose's say little about it.
+						if (hasPoseBounds && skinnedRenderer.TryGetPoseBounds(out var poseBounds))
+						{
+							gpuDrawDatabase.TouchMesh(entry.Entity, instanceMesh, material, transform.LocalToWorld, poseBounds);
+						}
+						else
+						{
+							gpuDrawDatabase.TouchMesh(entry.Entity, instanceMesh, material, transform.LocalToWorld);
+						}
+
                         drawTicks += System.Diagnostics.Stopwatch.GetTimestamp() - drawStart;
 					}
                     FrameProfiler.Instance.RecordElapsed("Skin palette conversion", paletteTicks);
@@ -672,7 +682,7 @@ public class RenderPipeline : IRenderPipeline
 		Vector3 cameraOrigin)
 	{
 		if (terrain.Material is not { } terrainMaterial ||
-		    terrain.LayerSetAsset.Asset is not { } layerSet ||
+		    terrain.ResolveLayerSet().Asset is not { } layerSet ||
 		    _terrainDetailRuntimeCache.Resolve(layerSet, _renderGraph) is not { } detail ||
 		    detail.ChunkCount == 0 ||
 		    Matrix4x4.Invert(localToWorld, out var worldToLocal) == false)
@@ -686,7 +696,7 @@ public class RenderPipeline : IRenderPipeline
 			detail,
 			localToWorld,
 			terrainMaterial,
-			terrain.GetResolvedWorldSize(),
+			terrain.GetResolvedTileSize(),
 			terrain.GetResolvedHeightScale(),
 			Vector3.Transform(cameraOrigin, worldToLocal));
 	}

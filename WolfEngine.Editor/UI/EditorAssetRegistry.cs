@@ -261,7 +261,7 @@ public sealed class TerrainEditorAssetHandler : IEditorAssetHandler
 	{
 		return asset.TryGetSummary<TerrainAssetSummary>(out var summary) == false
 			? "Terrain"
-			: $"Terrain | H {summary.HeightmapWidth}x{summary.HeightmapHeight} | L {summary.LayerMapWidth}x{summary.LayerMapHeight}";
+			: $"Terrain | {summary.TileCount} {(summary.TileCount == 1 ? "tile" : "tiles")} | H {summary.HeightmapWidth}x{summary.HeightmapHeight} | L {summary.LayerMapWidth}x{summary.LayerMapHeight}";
 	}
 
 	public IReadOnlyList<EditorAssetCreateMenuItem> GetCreateMenuItems()

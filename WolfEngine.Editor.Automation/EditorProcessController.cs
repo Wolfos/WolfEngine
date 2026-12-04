@@ -97,9 +97,19 @@ public sealed class EditorProcessController : IAsyncDisposable
 		CancellationToken cancellationToken) =>
 		GetRunningEditor().SetEditorCameraAsync(position, target, lens, cancellationToken);
 
-	public async Task<CreatedEntity> CreateEntityAsync(string? name, CancellationToken cancellationToken)
+	public async Task<CreatedEntity> CreateEntityAsync(string? name, string? preset, CancellationToken cancellationToken)
 	{
-		var entity = await GetRunningEditor().CreateEntityAsync(name, cancellationToken).ConfigureAwait(false);
+		var creationPreset = EntityCreationPreset.Empty;
+		if (string.IsNullOrWhiteSpace(preset) == false &&
+			Enum.TryParse(preset, ignoreCase: true, out creationPreset) == false)
+		{
+			var presets = string.Join(", ", Enum.GetNames<EntityCreationPreset>());
+			throw new InvalidOperationException($"Unknown preset '{preset}'. Presets: {presets}.");
+		}
+
+		var entity = await GetRunningEditor()
+			.CreateEntityAsync(name, creationPreset, cancellationToken)
+			.ConfigureAwait(false);
 		return new CreatedEntity(entity.EntityId, entity.Name);
 	}
 
@@ -135,6 +145,35 @@ public sealed class EditorProcessController : IAsyncDisposable
 			: null;
 		return GetRunningEditor().InstantiateModelAsync(assetName, spawnPosition, uniformScale, cancellationToken);
 	}
+
+	public Task<InstantiatedModelResult> InstantiatePrefabAsync(
+		string prefabPath,
+		float? x,
+		float? y,
+		float? z,
+		CancellationToken cancellationToken)
+	{
+		System.Numerics.Vector3? spawnPosition = x.HasValue || y.HasValue || z.HasValue
+			? new System.Numerics.Vector3(x ?? 0.0f, y ?? 0.0f, z ?? 0.0f)
+			: null;
+		return GetRunningEditor().InstantiatePrefabAsync(prefabPath, spawnPosition, cancellationToken);
+	}
+
+	public Task<EntityEnabledResult> SetEntityEnabledAsync(
+		string entityId,
+		bool enabled,
+		IReadOnlyList<string>? childNames,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().SetEntityEnabledAsync(ParseEntityId(entityId), enabled, childNames, cancellationToken);
+
+	public Task SetEntityPositionAsync(string entityId, System.Numerics.Vector3 position, CancellationToken cancellationToken) =>
+		GetRunningEditor().SetEntityPositionAsync(ParseEntityId(entityId), position, cancellationToken);
+
+	public Task<string> AddComponentAsync(string entityId, string componentType, CancellationToken cancellationToken) =>
+		GetRunningEditor().AddComponentAsync(ParseEntityId(entityId), componentType, cancellationToken);
+
+	public Task<SceneSaveResult> SaveSceneAsync(string? scenePath, CancellationToken cancellationToken) =>
+		GetRunningEditor().SaveSceneAsync(scenePath, cancellationToken);
 
 	public Task<AnimationStateResult> GetAnimationStateAsync(CancellationToken cancellationToken) =>
 		GetRunningEditor().GetAnimationStateAsync(cancellationToken);
@@ -410,6 +449,16 @@ public sealed class EditorProcessController : IAsyncDisposable
 	public Task<RayTracingSceneStateResult> GetRayTracingSceneStateAsync(CancellationToken cancellationToken) =>
 		GetRunningEditor().GetRayTracingSceneStateAsync(cancellationToken);
 
+	public Task<PhysicsRaycastResult> RaycastAsync(
+		System.Numerics.Vector3 origin,
+		System.Numerics.Vector3 direction,
+		float maxDistance,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().RaycastAsync(origin, direction, maxDistance, cancellationToken);
+
+	public Task<SceneComponentCountsResult> GetSceneComponentCountsAsync(CancellationToken cancellationToken) =>
+		GetRunningEditor().GetSceneComponentCountsAsync(cancellationToken);
+
 	public Task<FoliageStateResult> GetFoliageStateAsync(CancellationToken cancellationToken) =>
 		GetRunningEditor().GetFoliageStateAsync(cancellationToken);
 
@@ -555,6 +604,16 @@ public sealed class EditorProcessController : IAsyncDisposable
 			}
 			await Task.Delay(10, cancellationToken).ConfigureAwait(false);
 		}
+	}
+
+	private static Guid ParseEntityId(string entityId)
+	{
+		if (Guid.TryParse(entityId, out var parsedId) == false)
+		{
+			throw new InvalidOperationException("entity_id must be a GUID.");
+		}
+
+		return parsedId;
 	}
 
 	private EditorRemoteAutomationController GetRunningEditor()

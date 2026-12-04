@@ -41,6 +41,7 @@ public sealed partial class EditorRemoteAutomationController
 	private readonly UnitySceneImporter _unitySceneImporter;
 	private readonly IProjectAssetPipelineService _assetPipelineService;
 	private readonly IPrefabAssetCreator _prefabAssetCreator;
+	private readonly IProjectTypeCatalog _projectTypeCatalog;
 	private readonly IRenderer _renderer;
 	private readonly EditorFrameCoordinator _editorFrameCoordinator;
 	private readonly RenderFrameCoordinator _renderFrameCoordinator;
@@ -63,6 +64,7 @@ public sealed partial class EditorRemoteAutomationController
 	private readonly Rendering.Shaders.EngineShaderOptions _engineShaderOptions;
 	private readonly Rendering.Shaders.IShaderProvider _shaderProvider;
 	private readonly Rendering.BindlessResourceRegistry _bindlessRegistry;
+	private readonly Physics.RigidbodySystem _rigidbodySystem;
 
 	public EditorRemoteAutomationController(
 		string projectPath,
@@ -81,6 +83,7 @@ public sealed partial class EditorRemoteAutomationController
 		UnitySceneImporter unitySceneImporter,
 		IProjectAssetPipelineService assetPipelineService,
 		IPrefabAssetCreator prefabAssetCreator,
+		IProjectTypeCatalog projectTypeCatalog,
 		IRenderer renderer,
 		EditorFrameCoordinator editorFrameCoordinator,
 		RenderFrameCoordinator renderFrameCoordinator,
@@ -100,8 +103,10 @@ public sealed partial class EditorRemoteAutomationController
 		Rendering.Splash.SplashScreen splashScreen,
 		Rendering.Shaders.EngineShaderOptions engineShaderOptions,
 		Rendering.Shaders.IShaderProvider shaderProvider,
-		Rendering.BindlessResourceRegistry bindlessRegistry)
+		Rendering.BindlessResourceRegistry bindlessRegistry,
+		Physics.RigidbodySystem rigidbodySystem)
 	{
+		_rigidbodySystem = rigidbodySystem ?? throw new ArgumentNullException(nameof(rigidbodySystem));
 		_splashScreen = splashScreen;
 		_engineShaderOptions = engineShaderOptions;
 		_shaderProvider = shaderProvider;
@@ -131,6 +136,7 @@ public sealed partial class EditorRemoteAutomationController
 		_unitySceneImporter = unitySceneImporter ?? throw new ArgumentNullException(nameof(unitySceneImporter));
 		_assetPipelineService = assetPipelineService;
 		_prefabAssetCreator = prefabAssetCreator;
+		_projectTypeCatalog = projectTypeCatalog;
 		_renderer = renderer;
 		_editorFrameCoordinator = editorFrameCoordinator;
 		_renderFrameCoordinator = renderFrameCoordinator;
@@ -650,14 +656,17 @@ public sealed partial class EditorRemoteAutomationController
 	}
 
 	/// <summary>
-	/// Creates an empty entity through scene authoring, the way the hierarchy's Create menu does: undoable
-	/// in the authoring scene, unrecorded in the Play-mode runtime scene.
+	/// Creates an entity from one of the hierarchy Create menu's presets through scene authoring, the way that menu
+	/// does: undoable in the authoring scene, unrecorded in the Play-mode runtime scene.
 	/// </summary>
-	public Task<(Guid EntityId, string Name)> CreateEntityAsync(string? name, CancellationToken cancellationToken) =>
+	public Task<(Guid EntityId, string Name)> CreateEntityAsync(
+		string? name,
+		EntityCreationPreset preset,
+		CancellationToken cancellationToken) =>
 		Enqueue(() =>
 		{
 			var scene = _playSession.ActiveScene;
-			var created = _sceneAuthoring.CreateEntity(scene, EntityCreationPreset.Empty, Vector3.Zero, name);
+			var created = _sceneAuthoring.CreateEntity(scene, preset, Vector3.Zero, name);
 			ThrowIfRefused(created.RefusalReason);
 
 			var entity = created.Value;
@@ -704,58 +713,19 @@ public sealed partial class EditorRemoteAutomationController
 			var placed = _sceneAuthoring.Instantiate(scene, model.Id, spawnPosition);
 			ThrowIfRefused(placed.RefusalReason);
 
-			var world = scene.World;
-			var rootEntity = placed.Value.Root;
-			if (Math.Abs(uniformScale - 1.0f) > float.Epsilon)
-			{
-				var edit = _sceneAuthoring.BeginTransformEdit(scene, [rootEntity]);
-				edit.SetLocalScale(rootEntity, new Vector3(uniformScale, uniformScale, uniformScale));
-				edit.Commit();
-			}
-
-			var skinnedMeshRendererCount = 0;
-			var animatorCount = 0;
-			var meshLodLevelCounts = new List<int>();
-			foreach (var entity in placed.Value.Entities)
-			{
-				if (world.HasComponent<SkinnedMeshRenderer>(entity))
-				{
-					skinnedMeshRendererCount++;
-				}
-
-				if (world.HasComponent<Animator>(entity))
-				{
-					animatorCount++;
-				}
-
-				if (world.HasComponent<MeshRenderer>(entity))
-				{
-					var meshRenderer = world.GetComponent<MeshRenderer>(entity);
-					meshRenderer.TryValidate();
-					meshLodLevelCounts.Add(meshRenderer.Mesh?.LodLevelCount ?? 0);
-				}
-			}
-
-			return new InstantiatedModelResult(
-				model.Name,
-				model.Id,
-				scene.EntityIds[rootEntity],
-				skinnedMeshRendererCount,
-				animatorCount,
-				_editorFrameCoordinator.CompletedSequence,
-				meshLodLevelCounts.Count,
-				meshLodLevelCounts);
+			return SummarizePlacement(scene, model, placed.Value, uniformScale);
 		}, cancellationToken);
 
 	/// <summary>
-	/// Reports what every animator in the authoring scene is actually doing. The bind-pose offset is
-	/// the useful number: it is zero when a character is posed at rest, so a non-zero value is
+	/// Reports what every animator in the active scene, the Play-mode scene while playing, is actually doing. The
+	/// bind-pose offset is the useful number: it is zero when a character is posed at rest, so a non-zero value is
 	/// positive evidence that clip data reached the skinning matrices.
 	/// </summary>
 	public Task<AnimationStateResult> GetAnimationStateAsync(CancellationToken cancellationToken) =>
 		Enqueue(() =>
 		{
-			var world = _sceneWorkspace.CurrentScene.World;
+			var scene = _playSession.ActiveScene;
+			var world = scene.World;
 			var animators = new List<AnimatorStateResult>();
 
 			foreach (var entry in world.View<Animator>())
@@ -781,7 +751,7 @@ public sealed partial class EditorRemoteAutomationController
                     matched = instance.Program.Clips.Where(c => c is not null).Sum(c => c!.BoneSlots.Count(slot => slot >= 0));
 
 				animators.Add(new AnimatorStateResult(
-					_sceneSnapshotService.EnsurePersistentEntityId(_sceneWorkspace.CurrentScene, entry.Entity),
+					_sceneSnapshotService.EnsurePersistentEntityId(scene, entry.Entity),
 					world.HasComponent<NameComponent>(entry.Entity)
 						? world.GetComponent<NameComponent>(entry.Entity).Name
 						: string.Empty,
@@ -794,7 +764,10 @@ public sealed partial class EditorRemoteAutomationController
 					instance?.Time ?? 0,
 					clip?.Duration ?? 0.0f,
 					instance?.Playing ?? false,
-					maxOffset));
+					maxOffset)
+				{
+					Diagnostic = animator.Diagnostic
+				});
 			}
 
 			var skinnedRendererCount = 0;
@@ -1975,6 +1948,23 @@ public sealed partial class EditorRemoteAutomationController
                 case AnimationParameterType.Integer:
                     if (!float.IsFinite(value) || value != MathF.Truncate(value)) throw new InvalidOperationException("Integer parameter requires an integer value.");
                     instance.SetInteger(handle, checked((int)value)); break;
+
+                case AnimationParameterType.Trigger:
+                    if (value is not (0 or 1))
+                    {
+                        throw new InvalidOperationException("Trigger parameter requires 1 to set it or 0 to reset it.");
+                    }
+
+                    if (value == 1)
+                    {
+                        instance.SetTrigger(handle);
+                    }
+                    else
+                    {
+                        instance.ResetTrigger(handle);
+                    }
+
+                    break;
             }
             return InspectAnimation(instance, null);
         }, token);

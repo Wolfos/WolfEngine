@@ -9,6 +9,11 @@ public sealed class AnimationGraphInstance
 	private readonly Pose[] _poses;
 	private readonly Pose[] _transitionPoses;
 	private readonly Pose _defaults;
+
+	/// <summary>The graph's output retargeted onto the animator's skeleton; null without retargeting.</summary>
+	private readonly Pose? _retargeted;
+
+	private readonly HumanoidRetargetScratch? _retargetScratch;
 	private readonly float[] _times;
 	private readonly float[] _previousTimes;
 	private readonly float[] _weights;
@@ -39,7 +44,10 @@ public sealed class AnimationGraphInstance
 	private bool _seeking;
 
 	public CompiledAnimationGraph Program => _graph;
+
+	/// <summary>The evaluated pose of the program's <see cref="CompiledAnimationGraph.Skeleton"/>, retargeted when the clips were made for another.</summary>
 	public Pose Output { get; }
+
 	public bool Playing { get; set; } = true;
 	public float Speed { get; set; } = 1;
 	public IReadOnlyList<AnimationPresentationMarker> Markers => _markers;
@@ -82,7 +90,12 @@ public sealed class AnimationGraphInstance
 		_contributions = new(count);
 		_inspections = new(count);
 		_defaults = CreatePose();
-		Output = CreatePose();
+		Output = CreateOutputPose();
+		if (graph.Retarget is { } retarget)
+		{
+			_retargeted = CreateOutputPose();
+			_retargetScratch = retarget.CreateScratch();
+		}
 
 		for (var i = 0; i < count; i++)
 		{
@@ -101,10 +114,22 @@ public sealed class AnimationGraphInstance
 		}
 	}
 
+	/// <summary>A pose of the skeleton clips are evaluated on.</summary>
 	private Pose CreatePose()
 	{
-		var pose = new Pose(_graph.Skeleton.BoneCount, _graph.TransformBindings.Length, _graph.PropertyBindings.Length + _graph.CurveNames.Length);
-		pose.SetToBindPose(_graph.Skeleton);
+		return CreatePose(_graph.EvaluationSkeleton);
+	}
+
+	/// <summary>A pose of the animator's skeleton.</summary>
+	private Pose CreateOutputPose()
+	{
+		return CreatePose(_graph.Skeleton);
+	}
+
+	private Pose CreatePose(Skeleton skeleton)
+	{
+		var pose = new Pose(skeleton.BoneCount, _graph.TransformBindings.Length, _graph.PropertyBindings.Length + _graph.CurveNames.Length);
+		pose.SetToBindPose(skeleton);
 		return pose;
 	}
 
@@ -142,6 +167,24 @@ public sealed class AnimationGraphInstance
 		Validate(handle, AnimationParameterType.Integer);
 		_integers[handle.Index] = value;
 		_parameters[handle.Index] = value;
+	}
+
+	/// <summary>
+	/// Sets a trigger. It stays set, even while no transition can take it yet, until a state machine transition whose
+	/// conditions test it fires, which consumes it, or until <see cref="ResetTrigger"/>. Setting it again before then
+	/// requests nothing more.
+	/// </summary>
+	public void SetTrigger(AnimationParameterHandle handle)
+	{
+		Validate(handle, AnimationParameterType.Trigger);
+		_parameters[handle.Index] = 1;
+	}
+
+	/// <summary>Withdraws a trigger that no transition has consumed yet.</summary>
+	public void ResetTrigger(AnimationParameterHandle handle)
+	{
+		Validate(handle, AnimationParameterType.Trigger);
+		_parameters[handle.Index] = 0;
 	}
 
 	public int GetInteger(AnimationParameterHandle handle)
@@ -259,6 +302,12 @@ public sealed class AnimationGraphInstance
 		AccumulateWeights(_graph.Output, 1);
 
 		var pose = _poses[_graph.Output];
+		if (_graph.Retarget is { } retarget)
+		{
+			retarget.Apply(pose, _retargeted!, _retargetScratch!);
+			pose = _retargeted!;
+		}
+
 		var changed = Same(Output, pose) == false;
 		Output.CopyFrom(pose);
 
@@ -380,7 +429,9 @@ public sealed class AnimationGraphInstance
 		var speed = Math.Clamp(Value(index), node.Thresholds[0], node.Thresholds[^1]);
 		Bracket(index, speed, out var a, out var b, out var weight);
 
-		var frequency = Frequency(a) * (1 - weight) + Frequency(b) * weight;
+		var frequency = node.SyncRate == AnimationSyncRate.BlendedLength
+			? BlendedLengthFrequency()
+			: Frequency(a) * (1 - weight) + Frequency(b) * weight;
 		if (wasActive == false && node.RestartOnActivation && _seeking == false)
 		{
 			_times[index] = node.StartTime;
@@ -422,6 +473,27 @@ public sealed class AnimationGraphInstance
 
 			return 0;
 		}
+
+		// Unity's blend tree timing: one cycle takes the blend-weighted average of the clips' lengths.
+		float BlendedLengthFrequency()
+		{
+			var length = Length(a) * (1 - weight);
+			if (weight > 0)
+			{
+				length += Length(b) * weight;
+			}
+
+			return length > 0 && float.IsFinite(length) ? 1 / length : 0;
+		}
+
+		// Seconds per cycle at the clip's node and set speeds; infinite for a clip that does not advance.
+		float Length(int position)
+		{
+			var bound = _graph.Clips[inputs[position]]!;
+			var rate = _graph.Nodes[inputs[position]].Speed * bound.PlaybackSpeed;
+
+			return rate > 0 ? bound.Clip.Duration / rate : float.PositiveInfinity;
+		}
 	}
 
 	private void Bracket(int index, float value, out int a, out int b, out float weight)
@@ -454,39 +526,40 @@ public sealed class AnimationGraphInstance
 			_started[index] = true;
 		}
 
-		var offset = 0;
-		foreach (var transition in node.Transitions)
+		// Only the current state's candidates are tested, in authored order; the first match wins.
+		var current = _states[index];
+		var progress = 0.0f;
+		var progressKnown = false;
+		foreach (var transition in _graph.StateMachines[index]!.Leaving[current])
 		{
-			var matches = (transition.From < 0 || transition.From == _states[index]) && transition.To != _states[index];
-			if (transition.ExitTime >= 0)
-			{
-				matches &= Progress(inputs[_states[index]]) >= transition.ExitTime;
-			}
-
-			foreach (var condition in transition.Conditions)
-			{
-				var value = _parameters[_graph.ConditionParameters[index][offset++]];
-				matches &= condition.Comparison switch
-				{
-					AnimationComparison.Equal => value == condition.Value,
-					AnimationComparison.NotEqual => value != condition.Value,
-					AnimationComparison.Less => value < condition.Value,
-					AnimationComparison.LessOrEqual => value <= condition.Value,
-					AnimationComparison.Greater => value > condition.Value,
-					AnimationComparison.GreaterOrEqual => value >= condition.Value,
-					_ => false
-				};
-			}
-
-			if (matches == false)
+			if (ConditionsHold(transition.Conditions) == false)
 			{
 				continue;
+			}
+
+			if (transition.ExitTime >= 0)
+			{
+				if (progressKnown == false)
+				{
+					progress = Progress(inputs[current]);
+					progressKnown = true;
+				}
+
+				if (progress < transition.ExitTime)
+				{
+					continue;
+				}
+			}
+
+			foreach (var trigger in transition.Triggers)
+			{
+				_parameters[trigger] = 0;
 			}
 
 			_transitionPoses[index].CopyFrom(_poses[index]);
 			_states[index] = transition.To;
 			_blendTimes[index] = transition.Duration;
-			_transitionReasons[index] = transition.Conditions.Count > 0 ? transition.Conditions[0].Parameter : "Clip progress";
+			_transitionReasons[index] = transition.Reason;
 
 			// Capture the currently blended pose on interruption; old states no longer emit events.
 			_previousTimes[index] = transition.Duration;
@@ -503,6 +576,31 @@ public sealed class AnimationGraphInstance
 		{
 			_poses[index].CopyFrom(_poses[inputs[_states[index]]]);
 		}
+	}
+
+	private bool ConditionsHold(CompiledAnimationCondition[] conditions)
+	{
+		foreach (var condition in conditions)
+		{
+			var value = _parameters[condition.Parameter];
+			var holds = condition.Comparison switch
+			{
+				AnimationComparison.Equal => value == condition.Value,
+				AnimationComparison.NotEqual => value != condition.Value,
+				AnimationComparison.Less => value < condition.Value,
+				AnimationComparison.LessOrEqual => value <= condition.Value,
+				AnimationComparison.Greater => value > condition.Value,
+				AnimationComparison.GreaterOrEqual => value >= condition.Value,
+				_ => false
+			};
+
+			if (holds == false)
+			{
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	private float Progress(int index)
@@ -523,7 +621,9 @@ public sealed class AnimationGraphInstance
 			AnimationNodeKind.StateMachine => Progress(inputs[_states[index]]),
 			AnimationNodeKind.Select => Progress(inputs[Math.Clamp((int)Value(index), 0, inputs.Length - 1)]),
 			AnimationNodeKind.Blend or AnimationNodeKind.MaskedBlend => Value(index) >= 1 ? Progress(inputs[1]) : Progress(inputs[0]),
-			AnimationNodeKind.Locomotion1D => _syncTimes[index],
+
+			// A locomotion node's clock is the normalized phase its clips share.
+			AnimationNodeKind.Locomotion1D => _times[index],
 			_ => Progress(inputs[0])
 		};
 	}

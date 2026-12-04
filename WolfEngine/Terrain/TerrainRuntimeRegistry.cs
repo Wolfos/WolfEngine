@@ -25,7 +25,7 @@ internal static class TerrainRuntimeRegistry
 		}
 	}
 
-	public static void MarkHeightmapEdited(World world, Entity entity, in TerrainHeightmapDirtyRegion dirtyRegion)
+	public static void MarkHeightmapEdited(World world, Entity entity, TerrainTileCoordinate tile, in TerrainHeightmapDirtyRegion dirtyRegion)
 	{
 		ArgumentNullException.ThrowIfNull(world);
 		if (dirtyRegion.IsEmpty)
@@ -42,7 +42,7 @@ internal static class TerrainRuntimeRegistry
 				RuntimeByKey.Add(key, runtime);
 			}
 
-			runtime.MarkHeightmapEdited(dirtyRegion);
+			runtime.MarkHeightmapEdited(tile, dirtyRegion);
 		}
 	}
 
@@ -63,11 +63,17 @@ internal static class TerrainRuntimeRegistry
 
 			for (var i = 0; i < keysToRemove.Count; i++)
 			{
-				if (RuntimeByKey.Remove(keysToRemove[i], out var runtime)) removed.Add(runtime);
+				if (RuntimeByKey.Remove(keysToRemove[i], out var runtime))
+				{
+					removed.Add(runtime);
+				}
 			}
 		}
 		// GPU release may dispatch to the renderer; never hold the registry lock across that call.
-		foreach (var runtime in removed) runtime.ReleaseRenderResources();
+		foreach (var runtime in removed)
+		{
+			runtime.ReleaseRenderResources();
+		}
 	}
 
 	private readonly record struct TerrainRuntimeKey(World World, Entity Entity)

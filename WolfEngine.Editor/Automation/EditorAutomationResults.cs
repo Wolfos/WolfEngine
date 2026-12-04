@@ -167,7 +167,11 @@ public sealed record AnimatorStateResult(
 	float Duration,
 	bool Playing,
 	/// <summary>Largest translation difference between the current skinning matrices and the bind pose.</summary>
-	float MaxBoneOffsetFromBindPose);
+	float MaxBoneOffsetFromBindPose)
+{
+	/// <summary>Why the animator's graph could not compile or bind, or null when it is running.</summary>
+	public string? Diagnostic { get; init; }
+}
 
 public sealed record SkinnedRendererStateResult(
 	string EntityName,
