@@ -64,17 +64,19 @@ struct VSInput
 struct VSOutput
 {
     float4 position : SV_Position;
-    float3 localPosition : TEXCOORD0;
-    nointerpolation float3 toViewer : TEXCOORD1;
+    // The pixel's view ray, in impostor space; see ImpostorCardVertex.
+    float3 rayOrigin : TEXCOORD0;
+    float3 rayDirection : TEXCOORD1;
     nointerpolation uint instanceId : TEXCOORD2;
     nointerpolation uint packedFrames : TEXCOORD3;
     nointerpolation float3 weights : TEXCOORD4;
-    float4 framePlane01 : TEXCOORD5;
-    float2 framePlane2 : TEXCOORD6;
-    float3 planeDistance : TEXCOORD7;
-    nointerpolation float3 inverseFacing : TEXCOORD8;
-    nointerpolation float4 parallax01 : TEXCOORD9;
-    nointerpolation float2 parallax2 : TEXCOORD10;
+    // The same ray in each selected frame's basis.
+    float3 frameOrigin0 : TEXCOORD5;
+    float3 frameOrigin1 : TEXCOORD6;
+    float3 frameOrigin2 : TEXCOORD7;
+    float3 frameRay0 : TEXCOORD8;
+    float3 frameRay1 : TEXCOORD9;
+    float3 frameRay2 : TEXCOORD10;
 };
 
 uint ResolveMaterialIndex(uint materialHandle)
@@ -121,23 +123,23 @@ VSOutput vertexShader(VSInput input)
     float3 viewerLocal = mul(cameraPosition - origin, InvertImpostorBasis(basis));
     ImpostorCardVertex card = BuildImpostorCardVertex(viewerLocal, true, input.uv, layout);
 
-    float4 worldPosition = mul(float4(card.localPosition, 1.0f), instanceData.world);
+    float4 worldPosition = mul(float4(card.rayOrigin, 1.0f), instanceData.world);
     worldPosition.xyz -= cameraPosition;
     float4 clip = mul(worldPosition, unjitteredViewProjection);
     output.position = clip;
     // Left-handed perspective projection: view-space Z equals clip W.
     output.position.xy += currentJitterNdc * clip.w;
-    output.localPosition = card.localPosition;
-    output.toViewer = card.toViewer;
+    output.rayOrigin = card.rayOrigin;
+    output.rayDirection = card.rayDirection;
     output.instanceId = instanceId;
     output.packedFrames = card.packedFrames;
     output.weights = card.weights;
-    output.framePlane01 = float4(card.framePlane0, card.framePlane1);
-    output.framePlane2 = card.framePlane2;
-    output.planeDistance = card.planeDistance;
-    output.inverseFacing = card.inverseFacing;
-    output.parallax01 = card.parallax01;
-    output.parallax2 = card.parallax2;
+    output.frameOrigin0 = card.frameOrigin0;
+    output.frameOrigin1 = card.frameOrigin1;
+    output.frameOrigin2 = card.frameOrigin2;
+    output.frameRay0 = card.frameRay0;
+    output.frameRay1 = card.frameRay1;
+    output.frameRay2 = card.frameRay2;
     return output;
 }
 
@@ -183,10 +185,11 @@ PSOutput fragmentShader(VSOutput input)
         GetSelectedImpostorFrame(input.packedFrames, 1u),
         GetSelectedImpostorFrame(input.packedFrames, 2u)
     };
-    float2 framePlanes[3] = { input.framePlane01.xy, input.framePlane01.zw, input.framePlane2 };
-    float2 parallaxes[3] = { input.parallax01.xy, input.parallax01.zw, input.parallax2 };
-    float planeDistances[3] = { input.planeDistance.x, input.planeDistance.y, input.planeDistance.z };
-    float inverseFacings[3] = { input.inverseFacing.x, input.inverseFacing.y, input.inverseFacing.z };
+    ImpostorFrameRay rays[3] = {
+        IntersectImpostorFrame(input.frameOrigin0, input.frameRay0),
+        IntersectImpostorFrame(input.frameOrigin1, input.frameRay1),
+        IntersectImpostorFrame(input.frameOrigin2, input.frameRay2)
+    };
     float weights[3] = { input.weights.x, input.weights.y, input.weights.z };
     float2 atlasUvs[3];
     float4 albedo = float4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -198,8 +201,7 @@ PSOutput fragmentShader(VSOutput input)
             sampler,
             materialMipBias,
             frames[i],
-            framePlanes[i],
-            parallaxes[i],
+            rays[i],
             layout);
         float4 albedoSample = albedoTexture.SampleBias(sampler, atlasUvs[i], materialMipBias);
         albedo += albedoSample * weights[i];
@@ -216,8 +218,8 @@ PSOutput fragmentShader(VSOutput input)
 
     float3 localNormal = float3(0.0f, 0.0f, 0.0f);
     float3 orm = float3(0.0f, 0.0f, 0.0f);
-    float rayDepth = 0.0f;
-    float rayDepthWeight = 0.0f;
+    float rayParameter = 0.0f;
+    float rayParameterWeight = 0.0f;
     float strongestWeight = -1.0f;
     float shadingCode = 0.0f;
     for (uint j = 0u; j < 3u; j++)
@@ -227,8 +229,8 @@ PSOutput fragmentShader(VSOutput input)
         localNormal += (normalSample.rgb * 2.0f - 1.0f) * weights[j];
         orm += ormSample.rgb * weights[j];
         float coverageWeight = weights[j] * coverage[j];
-        rayDepth += GetImpostorRayDepth(normalSample.a, planeDistances[j], inverseFacings[j]) * coverageWeight;
-        rayDepthWeight += coverageWeight;
+        rayParameter += GetImpostorRayParameter(normalSample.a, rays[j]) * coverageWeight;
+        rayParameterWeight += coverageWeight;
         if (weights[j] > strongestWeight)
         {
             strongestWeight = weights[j];
@@ -236,8 +238,8 @@ PSOutput fragmentShader(VSOutput input)
         }
     }
 
-    rayDepth = rayDepthWeight > 1e-5f ? rayDepth / rayDepthWeight : 0.0f;
-    float3 surfaceLocal = input.localPosition - input.toViewer * rayDepth;
+    rayParameter = rayParameterWeight > 1e-5f ? rayParameter / rayParameterWeight : 0.0f;
+    float3 surfaceLocal = input.rayOrigin + input.rayDirection * rayParameter;
     float3 surfaceWorld = mul(float4(surfaceLocal, 1.0f), instanceData.world).xyz;
     float3 previousSurfaceWorld = mul(float4(surfaceLocal, 1.0f), instanceData.previousWorld).xyz;
     float4 currentClip = mul(float4(surfaceWorld - cameraPosition, 1.0f), unjitteredViewProjection);
