@@ -21,8 +21,10 @@ namespace WolfEngine.Editor.UnityImport;
 /// given.
 /// </param>
 /// <param name="LightIntensityScale">
-/// Multiplies directional light intensities. HDRP gives them in lux, which is what a WolfEngine directional light's
-/// intensity is, so the default is one; see <see cref="UnityLightConversion"/>.
+/// Multiplies directional light intensities, which HDRP gives in lux, to bring them to WolfEngine's scale. The default,
+/// <see cref="UnityLightConversion.DaylightIntensityScale"/>, suits a daylight scene; give a scene Unity shows at
+/// another exposure <see cref="UnityLightConversion.GetIntensityScale"/> of its EV100, and the same to
+/// <paramref name="LocalLightIntensityScale"/>.
 /// </param>
 /// <param name="PlacePrefabInstances">
 /// Converts the prefabs the scene places and places them, and the scene's other objects, as well as the terrain.
@@ -32,8 +34,8 @@ namespace WolfEngine.Editor.UnityImport;
 /// converts the built-in components only and reports every game component.
 /// </param>
 /// <param name="LocalLightIntensityScale">
-/// Multiplies the point light intensity <see cref="UnityLightConversion"/> computes, which already matches Unity's
-/// illuminance in lux; one keeps it physically matched.
+/// Multiplies the point light intensity <see cref="UnityLightConversion"/> computes, which matches Unity's illuminance
+/// in lux. Keep it equal to <paramref name="LightIntensityScale"/> so lamps stay as bright against the sun as in Unity.
 /// </param>
 /// <param name="ScenePath">
 /// Project path of the new scene file, such as <c>Assets/Scenes/Dungeons/Crypt/Crypt.scene.json</c> to follow the Unity
@@ -55,7 +57,7 @@ public sealed record UnitySceneImportRequest(
 	string SceneName,
 	string UnityProjectPath,
 	string? RenderConfigPath = null,
-	float LightIntensityScale = 1.0f,
+	float LightIntensityScale = UnityLightConversion.DaylightIntensityScale,
 	bool PlacePrefabInstances = true,
 	UnityComponentConverters? ComponentConverters = null,
 	float LocalLightIntensityScale = UnitySceneImportRequest.DefaultLocalLightIntensityScale,
@@ -64,10 +66,10 @@ public sealed record UnitySceneImportRequest(
 	RenderConfig? RenderConfig = null)
 {
 	/// <summary>
-	/// The default <see cref="LocalLightIntensityScale"/>. WolfEngine lights are in physical units, lux for the
-	/// illuminance a light gives, and auto exposure meters them as HDRP does, so no scale is needed.
+	/// The default <see cref="LocalLightIntensityScale"/>, the same daylight scale as the default
+	/// <see cref="LightIntensityScale"/>.
 	/// </summary>
-	public const float DefaultLocalLightIntensityScale = 1.0f;
+	public const float DefaultLocalLightIntensityScale = UnityLightConversion.DaylightIntensityScale;
 
 	/// <summary>The file name, without extension, of the render config written for <see cref="RenderConfig"/>.</summary>
 	public string RenderConfigName => $"{SceneName} Render Config";

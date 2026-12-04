@@ -237,22 +237,46 @@ public sealed record UnityLocalLightPlan(Light Light, float LuminousIntensity, I
 /// luminance times its area over four (its flux, π·L·A, spread over 4π).
 /// </para>
 /// <para>
-/// WolfEngine lights are in photometric units, like HDRP's: a light's intensity times its falloff is the illuminance, in
-/// lux, it gives a surface facing it, and auto exposure meters the result in HDRP's EV100 (see docs/auto-exposure.md).
-/// A directional light's intensity is its illuminance, so HDRP's lux carry over unchanged.
+/// WolfEngine lights are photometric, like HDRP's: a light's intensity times its falloff is the illuminance it gives a
+/// surface facing it, and auto exposure meters the result in HDRP's EV100 (see docs/auto-exposure.md). The scale differs.
+/// HDRP shows a scene at the exposure of its EV100, a sunny day at about <see cref="DaylightEv100"/>; WolfEngine scenes
+/// are lit for an exposure of about one, EV100 0, with a sun of 1 to 4. Multiplying every light of a scene by
+/// <see cref="GetIntensityScale"/> of the EV100 Unity shows it at, and lowering its exposure limits by as many stops,
+/// keeps the image and brings the lights to WolfEngine's scale: <see cref="DaylightIntensityScale"/> makes a
+/// 100,000 lux sun 3.
 /// </para>
 /// <para>
 /// A point light falls off as (1 − d/range)², with no inverse square, so no intensity matches Unity's I/d² at every
 /// distance. The conversion matches it at a quarter of the range, which is also where a least-squares fit in stops
 /// over the range puts the match: from 15% of the range out the light is within about a stop of Unity's, a stop
 /// brighter around half the range and darker close in, four stops at 5%. Rooms lit by such lights fall off more gently
-/// than in Unity. <c>intensityScale</c> multiplies the result; one keeps it matched.
+/// than in Unity. <c>intensityScale</c> multiplies the result: the scene's <see cref="GetIntensityScale"/>, or one to keep
+/// HDRP's values.
 /// </para>
 /// </remarks>
 public static class UnityLightConversion
 {
 	/// <summary>Where along the range the converted light matches Unity's illuminance, as a share of the range.</summary>
 	public const float ReferenceDistanceFraction = 0.25f;
+
+	/// <summary>The EV100 HDRP shows a sunlit scene at: full sun on a bright surface, the "sunny 16" exposure.</summary>
+	public const float DaylightEv100 = 15.0f;
+
+	/// <summary>
+	/// <see cref="GetIntensityScale"/> of <see cref="DaylightEv100"/>: the scale for a daylight scene, which puts a
+	/// 106,000 lux sun at 3.2. The import's default for every light.
+	/// </summary>
+	public const float DaylightIntensityScale = 1.0f / 32768.0f;
+
+	/// <summary>
+	/// The factor that brings the photometric lights of a scene Unity shows at <paramref name="ev100"/> to WolfEngine's
+	/// scale, where that scene shows at EV100 0: two to the minus <paramref name="ev100"/>. A scene at a fixed EV100 of 0,
+	/// as a torch-lit dungeon, keeps HDRP's values.
+	/// </summary>
+	public static float GetIntensityScale(float ev100)
+	{
+		return MathF.Pow(2.0f, -ev100);
+	}
 
 	/// <returns>Null, with <paramref name="skipReason"/>, for a light WolfEngine has nothing like.</returns>
 	public static UnityLocalLightPlan? Describe(UnityLocalLightExport light, float intensityScale, out string? skipReason)
