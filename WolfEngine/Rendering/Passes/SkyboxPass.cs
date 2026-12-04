@@ -205,7 +205,8 @@ public sealed class SkyboxPass
 				MipCount = 1,
 				BaseSize = sky.Environment?.Descriptor.Width ?? EnvironmentWidth,
 				RotationRadians = 0.0f,
-				Intensity = 1.0f
+				Intensity = 1.0f,
+				Tint = sky.Config.Tint
 			};
 		}
 
@@ -223,7 +224,8 @@ public sealed class SkyboxPass
 			MipCount = hdri.MipCount,
 			BaseSize = hdri.Width,
 			RotationRadians = hdriConfig.RotationDegrees * (MathF.PI / 180.0f),
-			Intensity = MathF.Max(hdriConfig.Intensity, 0.0f)
+			Intensity = MathF.Max(hdriConfig.Intensity, 0.0f),
+			Tint = sky.Config.Tint
 		};
 	}
 
@@ -506,7 +508,9 @@ public sealed class SkyboxPass
 	{
 		var current = sky.Config;
 		var generated = sky.GeneratedConfig;
-		if (current.Mode != generated.Mode || current.LightingQuality != generated.LightingQuality)
+		if (current.Mode != generated.Mode ||
+		    current.LightingQuality != generated.LightingQuality ||
+		    ColorsDiffer(current.Tint, generated.Tint))
 		{
 			return true;
 		}

@@ -117,6 +117,7 @@ public class RenderPipeline : IRenderPipeline
 	private readonly Dictionary<GpuDrawDatabase, bool> _gpuHardeningStressByDatabase = new();
 	private readonly List<Entity> _dirtyWorldTransformRemovalScratch = new();
 	private readonly List<PendingDetailFoliage> _pendingDetailFoliage = new();
+	private readonly List<ActiveRenderVolume> _activeRenderVolumes = new();
 	private readonly VfxService? _vfx;
 	private int _stressFrame;
 
@@ -182,7 +183,7 @@ public class RenderPipeline : IRenderPipeline
 				snapshot = _renderGraph.TryGetViewBinding(RenderViewId.Primary, out var world, out var generation)
 					? frameSnapshot.BindView(RenderViewId.Primary, world, generation)
 					: frameSnapshot.GetOrCreateView(RenderViewId.Primary);
-				PrepareViewSnapshot(snapshot, camera, cameraWorldTransform, config);
+				PrepareViewSnapshot(snapshot, camera, cameraWorldTransform, config, worlds);
 			}
 
 			PopulateSnapshot(snapshot, cameraWorldTransform, config, worlds);
@@ -250,7 +251,8 @@ public class RenderPipeline : IRenderPipeline
 					snapshot,
 					submission.Camera,
 					submission.CameraWorldTransform,
-					submission.Config);
+					submission.Config,
+					[worlds[i]]);
 				PopulateSnapshot(
 					snapshot,
 					submission.CameraWorldTransform,
@@ -307,10 +309,14 @@ public class RenderPipeline : IRenderPipeline
 		RenderViewSnapshot snapshot,
 		Camera camera,
 		WorldTransform cameraWorldTransform,
-		RenderConfig config)
+		RenderConfig config,
+		IReadOnlyList<World> worlds)
 	{
 		snapshot.SetCamera(camera, cameraWorldTransform);
 		snapshot.SetConfig(config);
+		ApplyRenderVolumes(snapshot.Config, cameraWorldTransform.LocalToWorld.Translation, worlds);
+		// Everything below reads the resolved settings, since a volume can change the colour grading table.
+		config = snapshot.Config;
 
 		var lookupTableRef = config.ColorGrading.LookupTable;
 		var lookupTable = lookupTableRef.IsValid ? lookupTableRef.Asset : null;
@@ -331,6 +337,30 @@ public class RenderPipeline : IRenderPipeline
 		}
 
 		snapshot.SetSkyHdri(hdri);
+	}
+
+	/// <summary>
+	/// Blends the render volumes around the camera into the snapshot's copy of the config. Without volumes the
+	/// config is the scene's as it stands. See docs/render-volumes.md.
+	/// </summary>
+	private void ApplyRenderVolumes(RenderConfig resolvedConfig, Vector3 cameraPosition, IReadOnlyList<World> worlds)
+	{
+		using (FrameProfiler.Instance.Measure("Resolve render volumes"))
+		{
+			_activeRenderVolumes.Clear();
+			for (var i = 0; i < (worlds?.Count ?? 0); i++)
+			{
+				if (worlds![i] is { } world)
+				{
+					RenderVolumeResolver.Collect(world, cameraPosition, _activeRenderVolumes);
+				}
+			}
+
+			if (_activeRenderVolumes.Count > 0)
+			{
+				RenderVolumeResolver.Resolve(resolvedConfig, _activeRenderVolumes);
+			}
+		}
 	}
 
 	private void PopulateSnapshot(

@@ -27,13 +27,17 @@ public sealed class TonemappingPass
 		_execute = Execute;
 	}
 
-	/// <summary>Adds the Tonemapping node: the bloom composite, or the resolved scene colour without bloom, to display range.</summary>
+	/// <summary>
+	/// Adds the Tonemapping node: the bloom composite, or the resolved scene colour without bloom, to display range,
+	/// at the view's exposure (see <see cref="AutoExposurePass"/>).
+	/// </summary>
 	internal void AddNodes(RenderGraph graph, in RenderViewResources resources)
 	{
 		graph.AddPass("Tonemapping", PassKind.Compute)
 			.ReadTexture(
 				resources.BloomCompositeSceneColor.IsValid ? resources.BloomCompositeSceneColor : resources.ResolvedSceneColor,
 				ResourceState.ShaderResource)
+			.ReadTexture(resources.Exposure, ResourceState.ShaderResource)
 			.WriteTexture(resources.TonemappedLinearSceneColor, ResourceState.UnorderedAccess)
 			.SetExecute(_execute);
 	}
@@ -92,6 +96,7 @@ public sealed class TonemappingPass
 		{
 			Pipeline = pipeline,
 			InputHandle = _bindlessRegistry.GetTextureHandle(input),
+			ExposureHandle = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.Exposure)),
 			OutputHandle = _bindlessRegistry.RegisterRwTexture(output),
 			LinearSampler = _linearSampler,
 			RenderSize = resources.FramebufferSize,
@@ -118,13 +123,13 @@ public sealed class TonemappingPass
 		bindlessWriter.SetUInt("outputHandle", config.OutputHandle.Value);
 		bindlessWriter.SetUInt("samplerHandle", config.LinearSampler.Value);
 		bindlessWriter.SetUInt("lutHandle", config.LookupTableHandle.Value);
+		bindlessWriter.SetUInt("exposureHandle", config.ExposureHandle.Value);
 		commandList.SetComputeConstants(bindlessWriter.RegisterIndex, bindlessWriter.AsBytes());
 
 		var settingsWriter = _kernels[index].Writer("TonemappingSettings");
 		settingsWriter.Clear();
 		settingsWriter.SetUInt("renderSizeX", (uint)Math.Max(config.RenderSize.X, 1));
 		settingsWriter.SetUInt("renderSizeY", (uint)Math.Max(config.RenderSize.Y, 1));
-		settingsWriter.SetFloat("exposure", MathF.Max(config.Settings.Exposure, 0.0f));
 		var lutSize = (float)Math.Max(config.LookupTableSize, 2);
 		var domainExtent = Vector3.Max(config.LookupTableDomainMax - config.LookupTableDomainMin, new Vector3(1e-6f));
 		settingsWriter.SetFloat("lutContribution", config.LookupTableContribution);

@@ -75,6 +75,7 @@ public sealed class BloomPass
 		var firstLevel = downsample[0];
 		graph.AddPass("Bloom Prefilter", PassKind.Compute)
 			.ReadTexture(resolved, ResourceState.ShaderResource)
+			.ReadTexture(resources.Exposure, ResourceState.ShaderResource)
 			.WriteTexture(firstLevel, ResourceState.UnorderedAccess)
 			.SetExecute(context => Execute(context, Stage.Prefilter, resolved, firstLevel, default));
 
@@ -180,12 +181,18 @@ public sealed class BloomPass
 		var source = context.GetTexture(sourceHandle);
 		var output = context.GetTexture(outputHandle);
 		var secondary = secondaryHandle.IsValid ? context.GetTexture(secondaryHandle) : null;
+		// Only the prefilter reads the exposure. With auto exposure its threshold applies to the image as displayed.
+		var exposure = stage == Stage.Prefilter
+			? _bindlessRegistry.GetTextureHandle(context.GetTexture(context.ViewState.FrameResources.Exposure))
+			: DescriptorHandle.Invalid;
 		return new BloomPassConfig
 		{
 			Pipeline = pipeline,
 			SourceHandle = _bindlessRegistry.GetTextureHandle(source),
 			SecondaryHandle = secondary is null ? DescriptorHandle.Invalid : _bindlessRegistry.GetTextureHandle(secondary),
 			OutputHandle = _bindlessRegistry.RegisterRwTexture(output),
+			ExposureHandle = exposure,
+			ThresholdOnExposedImage = context.ViewState.FrameResources.Config.AutoExposure.Enabled,
 			LinearSampler = _linearSampler,
 			SourceSize = new Int2(source.Descriptor.Width, source.Descriptor.Height),
 			SecondarySize = secondary is null ? Int2.Zero : new Int2(secondary.Descriptor.Width, secondary.Descriptor.Height),
@@ -205,6 +212,7 @@ public sealed class BloomPass
 		bindless.SetUInt("secondaryHandle", config.SecondaryHandle.Value);
 		bindless.SetUInt("outputHandle", config.OutputHandle.Value);
 		bindless.SetUInt("samplerHandle", config.LinearSampler.Value);
+		bindless.SetUInt("exposureHandle", config.ExposureHandle.Value);
 		commandList.SetComputeConstants(bindless.RegisterIndex, bindless.AsBytes());
 
 		var settings = _kernels[index].Writer("BloomSettings");
@@ -220,6 +228,7 @@ public sealed class BloomPass
 		settings.SetFloat("scatter", Math.Clamp(config.Settings.Scatter, 0.0f, 1.0f));
 		settings.SetFloat("intensity", MathF.Max(config.Settings.Intensity, 0.0f));
 		settings.SetVector3("tint", Vector3.Max(config.Settings.Tint, Vector3.Zero));
+		settings.SetUInt("thresholdOnExposedImage", config.ThresholdOnExposedImage ? 1u : 0u);
 		commandList.SetComputeConstants(settings.RegisterIndex, settings.AsBytes());
 
 		var groups = _kernels[index].ThreadGroupSize;

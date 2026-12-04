@@ -177,7 +177,7 @@ public sealed class VolumetricFogPass
 	{
 		var fog = resources.Config.VolumetricFog;
 		var grid = ComputeGrid(resources.SceneFramebufferSize, fog);
-		var binning = VolumetricFogBinner.Build(context.SceneData, grid, fog.MaxDistance);
+		var binning = VolumetricFogBinner.Build(context.SceneData, grid, fog.MaxDistance, fog.LocalVolumeDensityScale);
 		gpuDrawResources.EnsureFogVolumeCapacity(device, binning.Volumes.Length, binning.CellHeaders.Length, binning.VolumeIndices.Length);
 		Write(gpuDrawResources.FogVolumeBuffer, binning.Volumes);
 		Write(gpuDrawResources.FogCellHeaderBuffer, binning.CellHeaders);

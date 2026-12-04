@@ -307,6 +307,7 @@ public sealed class RenderViewSnapshot
 		Config.Wind = config.Wind;
 		Config.AntiAliasing = config.AntiAliasing;
 		Config.Tonemapping = config.Tonemapping;
+		Config.AutoExposure = config.AutoExposure;
 		Config.ColorGrading = config.ColorGrading;
 		Config.Bloom = config.Bloom;
 		Config.Decals = config.Decals;

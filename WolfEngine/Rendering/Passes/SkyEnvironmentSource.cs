@@ -24,6 +24,9 @@ internal readonly struct SkyEnvironmentSource
 	public float RotationRadians { get; init; }
 	public float Intensity { get; init; }
 
+	/// <summary><see cref="SkyConfig.Tint"/>: multiplies the radiance read, per channel.</summary>
+	public ColorRGBA Tint { get; init; }
+
 	public SkyEnvironmentBinding Resolve(RenderGraphContext context, BindlessResourceRegistry bindlessRegistry)
 	{
 		var handle = DescriptorHandle.Invalid;
@@ -42,7 +45,8 @@ internal readonly struct SkyEnvironmentSource
 			(uint)Math.Max(MipCount, 1),
 			(uint)Math.Max(BaseSize, 1),
 			RotationRadians,
-			handle.IsValid ? Intensity : 0.0f);
+			handle.IsValid ? Intensity : 0.0f,
+			Tint);
 	}
 }
 
@@ -53,9 +57,10 @@ public readonly record struct SkyEnvironmentBinding(
 	uint MipCount,
 	uint BaseSize,
 	float RotationRadians,
-	float Intensity)
+	float Intensity,
+	ColorRGBA Tint)
 {
-	public static SkyEnvironmentBinding None => new(DescriptorHandle.Invalid, false, 1, 1, 0.0f, 0.0f);
+	public static SkyEnvironmentBinding None => new(DescriptorHandle.Invalid, false, 1, 1, 0.0f, 0.0f, ColorRGBA.White);
 
 	/// <summary>Writes the binding into the shader's <c>SkyEnvironment skyEnvironment</c> constant.</summary>
 	internal void Write(ShaderPropertyWriter writer)
@@ -67,5 +72,8 @@ public readonly record struct SkyEnvironmentBinding(
 		writer.SetFloat("skyEnvironment.yawCos", MathF.Cos(RotationRadians));
 		writer.SetFloat("skyEnvironment.yawSin", MathF.Sin(RotationRadians));
 		writer.SetFloat("skyEnvironment.intensity", Intensity);
+		writer.SetFloat("skyEnvironment.tintR", MathF.Max(Tint.R, 0.0f));
+		writer.SetFloat("skyEnvironment.tintG", MathF.Max(Tint.G, 0.0f));
+		writer.SetFloat("skyEnvironment.tintB", MathF.Max(Tint.B, 0.0f));
 	}
 }

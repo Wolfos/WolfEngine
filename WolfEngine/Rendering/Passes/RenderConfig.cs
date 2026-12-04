@@ -36,11 +36,23 @@ public class RenderConfig: IDataAsset
 	[JsonPropertyName("TemporalAntiAliasing")]
 	public AntiAliasingConfig AntiAliasing { get; set; } = new();
 	public TonemappingConfig Tonemapping { get; set; } = new();
+
+	/// <summary>Exposure picked from the scene's brightness each frame. See docs/auto-exposure.md.</summary>
+	public AutoExposureConfig AutoExposure { get; set; } = new();
 	public ColorGradingConfig ColorGrading { get; set; } = new();
 	public BloomConfig Bloom { get; set; } = new();
 	public DecalConfig Decals { get; set; } = new();
 	public MeshLodConfig MeshLod { get; set; } = new();
 	public MotionVectorDebugConfig MotionVectorDebug { get; set; } = new();
+
+	/// <summary>
+	/// A copy of every setting, for tools that resolve render volumes without changing the asset. Every member is a
+	/// value type, so a member-wise copy shares nothing with this config.
+	/// </summary>
+	public RenderConfig Clone()
+	{
+		return (RenderConfig)MemberwiseClone();
+	}
 }
 
 /// <summary>How meshes with levels of detail pick a level. See docs/mesh-lod.md.</summary>
@@ -94,6 +106,7 @@ public struct VolumetricFogConfig
 	private int _sliceCount = 64;
 	private float _historyWeight = 0.9f;
 	private float _shadowDimming;
+	private float _localVolumeDensityScale = 1.0f;
 
 	public VolumetricFogConfig()
 	{
@@ -111,6 +124,16 @@ public struct VolumetricFogConfig
 	{
 		readonly get => _shadowDimming;
 		set => _shadowDimming = float.IsFinite(value) ? Math.Clamp(value, 0.0f, 1.0f) : 0.0f;
+	}
+
+	/// <summary>
+	/// Multiplies the extinction of every <see cref="FogVolume"/>, so a render volume can thicken or clear local fog
+	/// without editing each one. Zero hides local fog; the global fog above is unaffected.
+	/// </summary>
+	public float LocalVolumeDensityScale
+	{
+		readonly get => _localVolumeDensityScale;
+		set => _localVolumeDensityScale = float.IsFinite(value) ? Math.Max(value, 0.0f) : 1.0f;
 	}
 
 	public float MaxDistance { get; set; } = 250.0f;
@@ -454,7 +477,125 @@ public struct TonemappingConfig
 	}
 
 	public TonemappingMode Mode { get; set; } = TonemappingMode.Aces;
+
+	/// <summary>
+	/// Linear multiplier applied to the scene before tonemapping while <see cref="AutoExposureConfig.Enabled"/> is off.
+	/// </summary>
 	public float Exposure { get; set; } = 1.0f;
+}
+
+/// <summary>
+/// Histogram-based automatic exposure. Each frame a histogram of the scene's log luminance is built before temporal
+/// resolve, the darkest and brightest pixels are dropped, and the average of the rest is metered as an EV100. The
+/// exposure eases toward it at the adaptation speeds, so walking out of a dungeon into daylight dims over a moment
+/// rather than in one frame. Off uses <see cref="TonemappingConfig.Exposure"/>. Render volumes can override every
+/// setting. See docs/auto-exposure.md.
+/// </summary>
+public struct AutoExposureConfig
+{
+	public const float MinSupportedEv100 = -10.0f;
+	public const float MaxSupportedEv100 = 22.0f;
+
+	private float _minEv100 = -4.0f;
+	private float _maxEv100 = 18.0f;
+	private float _compensation;
+	private float _adaptationSpeedUp = 3.0f;
+	private float _adaptationSpeedDown = 1.0f;
+	private float _lowPercentile = 0.5f;
+	private float _highPercentile = 0.95f;
+
+	public AutoExposureConfig()
+	{
+	}
+
+	public bool Enabled { get; set; } = false;
+
+	/// <summary>
+	/// Darkest EV100 the meter settles on. A scene darker than this is shown darker instead of being brightened
+	/// further, which keeps a night or a dungeon dark.
+	/// </summary>
+	public float MinEv100
+	{
+		readonly get => _minEv100;
+		set => _minEv100 = float.IsFinite(value) ? Math.Clamp(value, MinSupportedEv100, MaxSupportedEv100) : -4.0f;
+	}
+
+	/// <summary>Brightest EV100 the meter settles on. Full sunlight on a bright surface meters around 15.</summary>
+	public float MaxEv100
+	{
+		readonly get => _maxEv100;
+		set => _maxEv100 = float.IsFinite(value) ? Math.Clamp(value, MinSupportedEv100, MaxSupportedEv100) : 18.0f;
+	}
+
+	/// <summary>Stops added to the metered exposure. Positive brightens the image.</summary>
+	public float Compensation
+	{
+		readonly get => _compensation;
+		set => _compensation = float.IsFinite(value) ? Math.Clamp(value, -10.0f, 10.0f) : 0.0f;
+	}
+
+	/// <summary>
+	/// How quickly exposure follows the scene getting brighter, as the rate of an exponential approach per second.
+	/// Eyes adapt to light faster than to dark, so this is usually higher than <see cref="AdaptationSpeedDown"/>.
+	/// Zero holds the exposure.
+	/// </summary>
+	public float AdaptationSpeedUp
+	{
+		readonly get => _adaptationSpeedUp;
+		set => _adaptationSpeedUp = float.IsFinite(value) ? Math.Clamp(value, 0.0f, 100.0f) : 3.0f;
+	}
+
+	/// <summary>How quickly exposure follows the scene getting darker, as <see cref="AdaptationSpeedUp"/> does.</summary>
+	public float AdaptationSpeedDown
+	{
+		readonly get => _adaptationSpeedDown;
+		set => _adaptationSpeedDown = float.IsFinite(value) ? Math.Clamp(value, 0.0f, 100.0f) : 1.0f;
+	}
+
+	/// <summary>Fraction of the darkest pixels the meter ignores, in 0..1.</summary>
+	public float LowPercentile
+	{
+		readonly get => _lowPercentile;
+		set => _lowPercentile = float.IsFinite(value) ? Math.Clamp(value, 0.0f, 0.99f) : 0.5f;
+	}
+
+	/// <summary>
+	/// Fraction of pixels below which the meter averages, in 0..1. Pixels above it, such as the sun or a lamp, are
+	/// ignored so they do not darken the rest of the frame.
+	/// </summary>
+	public float HighPercentile
+	{
+		readonly get => _highPercentile;
+		set => _highPercentile = float.IsFinite(value) ? Math.Clamp(value, 0.01f, 1.0f) : 0.95f;
+	}
+}
+
+/// <summary>
+/// Conversions between EV100 and the linear multiplier the tonemapper applies, matching the definitions HDRP uses so
+/// exposure values carry over from Unity scenes. See docs/auto-exposure.md.
+/// </summary>
+public static class ExposureMath
+{
+	/// <summary>log2(100 / 12.5): the EV100 of a scene whose average luminance is one.</summary>
+	public const float Ev100AtUnitLuminance = 3.0f;
+
+	/// <summary>The linear exposure that maps a scene metered at <paramref name="ev100"/> to mid grey.</summary>
+	public static float Ev100ToExposure(float ev100)
+	{
+		return 1.0f / (1.2f * MathF.Pow(2.0f, ev100));
+	}
+
+	/// <summary>The EV100 at which <see cref="Ev100ToExposure"/> returns <paramref name="exposure"/>.</summary>
+	public static float ExposureToEv100(float exposure)
+	{
+		return -MathF.Log2(1.2f * MathF.Max(exposure, 1e-12f));
+	}
+
+	/// <summary>The EV100 a scene of average luminance <paramref name="luminance"/> meters at.</summary>
+	public static float LuminanceToEv100(float luminance)
+	{
+		return MathF.Log2(MathF.Max(luminance, 1e-12f)) + Ev100AtUnitLuminance;
+	}
 }
 
 /// <summary>

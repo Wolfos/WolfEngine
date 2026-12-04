@@ -18,8 +18,20 @@ struct SkyEnvironment
     float yawSin;
     /// Multiplies the texture's radiance. Zero means there is no sky to read, as with an unloaded HDRI.
     float intensity;
-    float padding;
+    /// SkyConfig.Tint, per channel. Separate scalars rather than a float3 so D3D12 and Metal pack it the same.
+    float tintR;
+    float tintG;
+    float tintB;
+    float padding0;
+    float padding1;
 };
+
+/// SkyConfig.Tint, which multiplies every sky radiance a view reads, including the procedural sky drawn behind the
+/// scene from the atmosphere's sky-view LUT.
+float3 SkyTint(SkyEnvironment sky)
+{
+    return float3(sky.tintR, sky.tintG, sky.tintB);
+}
 
 float3 RotateSkyDirection(SkyEnvironment sky, float3 dir)
 {
@@ -49,7 +61,7 @@ float3 SampleSky(SkyEnvironment sky, uint samplerHandle, float3 dir, float lod)
         radiance = GetTexture(sky.handle).SampleLevel(linearSampler, DirToEnvUV(skyDir), lod).rgb;
     }
 
-    return radiance * sky.intensity;
+    return radiance * sky.intensity * SkyTint(sky);
 }
 
 /// Solid angle of one top-mip texel of the sky texture around dir.

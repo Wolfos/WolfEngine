@@ -82,6 +82,7 @@ public static class EngineShaderPrograms
 	public static readonly ShaderProgramId Fsr3Accumulate = Id("fsr3-accumulate");
 	public static readonly ShaderProgramId Fsr3Clear = Id("fsr3-clear");
 	public static readonly ShaderProgramId Tonemapping = Id("tonemapping");
+	public static readonly ShaderProgramId AutoExposure = Id("auto-exposure");
 	public static readonly ShaderProgramId Bloom = Id("bloom");
 	public static readonly ShaderProgramId ColorPyramid = Id("color-pyramid");
 	public static readonly ShaderProgramId CasSharpen = Id("cas-sharpen");
@@ -175,6 +176,7 @@ public sealed class EngineShaderCatalog
 			D(EngineShaderPrograms.Fsr3Accumulate, "ThirdParty/Fsr3/fsr3_accumulate.compute.slang"),
 			D(EngineShaderPrograms.Fsr3Clear, "ThirdParty/Fsr3/fsr3_clear.compute.slang"),
 			D(EngineShaderPrograms.Tonemapping, "PostProcess/tonemapping.compute.slang"),
+			D(EngineShaderPrograms.AutoExposure, "PostProcess/auto_exposure.compute.slang"),
 			D(EngineShaderPrograms.Bloom, "PostProcess/bloom.compute.slang"),
 			D(EngineShaderPrograms.ColorPyramid, "PostProcess/color_pyramid.compute.slang"),
 			D(EngineShaderPrograms.CasSharpen, "ThirdParty/FfxCas/cas_sharpen.compute.slang"),
@@ -428,6 +430,7 @@ public sealed class EngineShaderCatalog
 		if (id == EngineShaderPrograms.Fsr3Accumulate) return ["Fsr3AccumulateCS"];
 		if (id == EngineShaderPrograms.Fsr3Clear) return ["Fsr3ClearFloatCS", "Fsr3ClearUintCS"];
 		if (id == EngineShaderPrograms.Tonemapping) return ["TonemappingAces", "TonemappingAgX", "TonemappingPbrNeutral"];
+		if (id == EngineShaderPrograms.AutoExposure) return ["AutoExposureClearCS", "AutoExposureHistogramCS", "AutoExposureAdaptCS"];
 		if (id == EngineShaderPrograms.Bloom) return ["BloomPrefilterCS", "BloomDownsampleCS", "BloomUpsampleCS", "BloomCompositeCS"];
 		if (id == EngineShaderPrograms.ColorPyramid) return ["ColorPyramidCopyCS", "ColorPyramidDownsampleCS"];
 		if (id == EngineShaderPrograms.CasSharpen) return ["CasSharpenCS"];

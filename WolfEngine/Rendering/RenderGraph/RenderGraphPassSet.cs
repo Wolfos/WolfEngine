@@ -54,6 +54,7 @@ internal sealed class RenderGraphPassSet
 		TemporalAntiAliasingPass = new(shaderSource, bindlessResourceRegistry);
 		TemporalHistoryStorePass = new(shaderSource, bindlessResourceRegistry);
 		Fsr3Pass = new(shaderSource, bindlessResourceRegistry);
+		AutoExposurePass = new(shaderSource, bindlessResourceRegistry);
 		TransparentForwardPass = new(shaderSource, bindlessResourceRegistry, drawRecords, gpuDrawResources);
 		WaterPass = new(shaderSource, bindlessResourceRegistry);
 		BloomPass = new(shaderSource, bindlessResourceRegistry);
@@ -101,6 +102,7 @@ internal sealed class RenderGraphPassSet
 	public TemporalAntiAliasingPass TemporalAntiAliasingPass { get; }
 	public TemporalHistoryStorePass TemporalHistoryStorePass { get; }
 	public Fsr3Pass Fsr3Pass { get; }
+	public AutoExposurePass AutoExposurePass { get; }
 	public TransparentForwardPass TransparentForwardPass { get; }
 	public WaterPass WaterPass { get; }
 	public BloomPass BloomPass { get; }

@@ -13,11 +13,16 @@ internal static class VolumetricFogBinner
 {
 	public const int MacroCellSize = 4;
 
+	/// <param name="localVolumeDensityScale">
+	/// Multiplies every volume's extinction; see <see cref="VolumetricFogConfig.LocalVolumeDensityScale"/>.
+	/// </param>
 	public static VolumetricFogBinningResult Build(
 		SceneDrawData sceneData,
 		Int3 froxelGrid,
-		float maxDistance)
+		float maxDistance,
+		float localVolumeDensityScale = 1.0f)
 	{
+		var densityScale = float.IsFinite(localVolumeDensityScale) ? MathF.Max(localVolumeDensityScale, 0.0f) : 1.0f;
 		var cellGrid = new Int3(
 			DivideRoundUp(froxelGrid.X, MacroCellSize),
 			DivideRoundUp(froxelGrid.Y, MacroCellSize),
@@ -49,7 +54,7 @@ internal static class VolumetricFogBinner
 			var volumeIndex = (uint)volumes.Count;
 			volumes.Add(new GpuFogVolumeData(
 				worldToLocal,
-				new Vector4(Vector3.Max(volume.Albedo, Vector3.Zero), MathF.Max(volume.Extinction, 0.0f)),
+				new Vector4(Vector3.Max(volume.Albedo, Vector3.Zero), MathF.Max(volume.Extinction, 0.0f) * densityScale),
 				new Vector4(Math.Clamp(volume.Anisotropy, -0.95f, 0.95f), normalizedBlend, (float)volume.Shape, 0.0f)));
 
 			var minCell = new Int3(min.X / MacroCellSize, min.Y / MacroCellSize, min.Z / MacroCellSize);

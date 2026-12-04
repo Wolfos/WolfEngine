@@ -45,15 +45,18 @@ Transparent Forward [Graphics] view=0
   read  R2 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R3 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R0 (imported texture 1x1 Rgba16Float) ShaderResource
+Auto Exposure [Compute] view=0
+  write R13 (imported texture 1x1 Rgba16Float) UnorderedAccess
 Tonemapping [Compute] view=0
   read  R11 (transient texture 64x32 Rgba16Float) ShaderResource
-  write R13 (transient texture 64x32 Rgba16Float) UnorderedAccess
+  read  R13 (imported texture 1x1 Rgba16Float) ShaderResource
+  write R14 (transient texture 64x32 Rgba16Float) UnorderedAccess
 Copy To Final [Compute] view=0
-  read  R13 (transient texture 64x32 Rgba16Float) ShaderResource
-  write R14 (imported texture 1x1 Rgba16Float) UnorderedAccess
+  read  R14 (transient texture 64x32 Rgba16Float) ShaderResource
+  write R15 (imported texture 1x1 Rgba16Float) UnorderedAccess
 Selection Outline [Graphics] view=0
   read  R9 (transient texture 64x32 D32Float) ShaderResource
-  write R14 (imported texture 1x1 Rgba16Float) RenderTarget
-UI Handoff [Graphics] view=shared
   write R15 (imported texture 1x1 Rgba16Float) RenderTarget
-  read  R14 (imported texture 1x1 Rgba16Float) ShaderResource
+UI Handoff [Graphics] view=shared
+  write R16 (imported texture 1x1 Rgba16Float) RenderTarget
+  read  R15 (imported texture 1x1 Rgba16Float) ShaderResource
