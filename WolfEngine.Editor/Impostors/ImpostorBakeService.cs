@@ -8,6 +8,7 @@ using WolfEngine.AssetPipeline;
 using WolfEngine.Editor.Projects;
 using WolfEngine.Editor.Tooling.Imaging;
 using WolfEngine.Editor.Tooling.Impostors;
+using WolfEngine.Editor.UnityImport;
 using WolfEngine.Importing;
 
 namespace WolfEngine.Editor.Impostors;
@@ -611,7 +612,7 @@ public sealed class ImpostorBakeService
 		WriteBytesIfChanged(absolutePath, EncodePng(image));
 
 		var metaPath = AssetFileExtensions.GetMetaPath(absolutePath);
-		var metadata = LoadOrCreateMetadata(metaPath, AssetImporterIds.Texture, AssetType.Texture2D, Path.GetFileNameWithoutExtension(relativePath));
+		var metadata = LoadOrCreateMetadata(relativePath, AssetImporterIds.Texture, AssetType.Texture2D, Path.GetFileNameWithoutExtension(relativePath));
 		var settings = metadata.TryGetImportSettings<TextureImportSettings>(out var existing) ? existing : new TextureImportSettings();
 		settings.TextureSemantic = semantic;
 		settings.PreserveAlphaCoverage = alphaCoverageCutoff > 0.0f;
@@ -643,7 +644,7 @@ public sealed class ImpostorBakeService
 		_materialAssetStore.SaveAsset(absolutePath, material);
 
 		var metaPath = AssetFileExtensions.GetMetaPath(absolutePath);
-		var metadata = LoadOrCreateMetadata(metaPath, AssetImporterIds.Material, AssetType.Material, Path.GetFileName(relativePath)[..^MaterialAsset.FileExtension.Length]);
+		var metadata = LoadOrCreateMetadata(relativePath, AssetImporterIds.Material, AssetType.Material, Path.GetFileName(relativePath)[..^MaterialAsset.FileExtension.Length]);
 		_metadataStore.Save(metaPath, metadata);
 		_projectService.RefreshAssetSource(relativePath);
 
@@ -664,8 +665,14 @@ public sealed class ImpostorBakeService
 		return metadata.SubAssets.Count > 0 ? metadata.SubAssets[0].NodeId : Guid.Empty;
 	}
 
-	private AssetSourceMetaFile LoadOrCreateMetadata(string metaPath, string importerId, AssetType type, string name)
+	/// <summary>
+	/// The meta file already beside a source, which keeps its ids and settings, or a new one whose ids derive from the
+	/// path through <see cref="UnityImportIds"/>, so a bake into an empty folder, such as a Unity re-import that cleared
+	/// it, writes the same ids every time.
+	/// </summary>
+	private AssetSourceMetaFile LoadOrCreateMetadata(string relativePath, string importerId, AssetType type, string name)
 	{
+		var metaPath = AssetFileExtensions.GetMetaPath(_projectService.GetAbsolutePath(relativePath));
 		if (File.Exists(metaPath))
 		{
 			var existing = _metadataStore.Load(metaPath);
@@ -675,22 +682,7 @@ public sealed class ImpostorBakeService
 			}
 		}
 
-		return new AssetSourceMetaFile
-		{
-			SourceId = Guid.NewGuid(),
-			ImporterId = importerId,
-			ImporterVersion = 1,
-			SubAssets =
-			[
-				new AssetSubAssetManifestEntry
-				{
-					Key = "main",
-					NodeId = Guid.NewGuid(),
-					Type = type,
-					Name = name
-				}
-			]
-		};
+		return UnityImportIds.CreateMetadata(_projectService, _metadataStore, relativePath, importerId, type, name);
 	}
 
 	private static byte[] EncodePng(RgbaImage image)
