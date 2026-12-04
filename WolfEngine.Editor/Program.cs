@@ -191,6 +191,7 @@ public static class Program
 		services.AddSingleton<MaterialImporterWindow>();
 		services.AddSingleton<ProfilerWindow>();
 		services.AddSingleton<NavigationWindow>();
+		services.AddSingleton<CoroutinesWindow>();
 		services.AddSingleton(provider => new LogWindow(
 			provider.GetRequiredService<IEditorLogStore>(),
 			provider.GetRequiredService<IIconManager>()));
