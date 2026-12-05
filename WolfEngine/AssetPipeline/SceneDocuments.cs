@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 
 namespace WolfEngine;
 
@@ -13,6 +14,26 @@ public sealed class SceneManifestDocument
 	public int Version { get; set; } = CurrentVersion;
 	public Guid GlobalCellId { get; set; }
 	public List<SceneSpatialCellDocument> SpatialCells { get; set; } = [];
+
+	/// <summary>
+	/// The side of the square grid the spatial cells lie on, in metres, or 0 when the scene declares none. Cell (X, Y)
+	/// holds the content placed over world X from X × size to (X + 1) × size and world Z from Y × size to (Y + 1) × size,
+	/// so a cell streamer can tell from its coordinates where a cell is without loading it. See
+	/// <see cref="GetSpatialCellBounds"/>.
+	/// </summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public float SpatialCellSizeMeters { get; set; }
+
+	/// <summary>
+	/// The world XZ rectangle spatial cell (<paramref name="x"/>, <paramref name="y"/>) covers on a grid of
+	/// <paramref name="cellSizeMeters"/>: the minimum and maximum world X and Z. See <see cref="SpatialCellSizeMeters"/>.
+	/// </summary>
+	public static (Vector2 Min, Vector2 Max) GetSpatialCellBounds(int x, int y, float cellSizeMeters)
+	{
+		var min = new Vector2(x * cellSizeMeters, y * cellSizeMeters);
+
+		return (min, min + new Vector2(cellSizeMeters, cellSizeMeters));
+	}
 
 	/// <summary>
 	/// The scene's <see cref="ECS.SceneEntityTarget"/> entities. The build fills this in when it cooks the manifest;

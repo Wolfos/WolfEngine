@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using WolfEngine.AssetPipeline;
 using WolfEngine.Mathematics;
 
@@ -12,6 +13,10 @@ public sealed class EditorSceneAssetFile
 	public int Version { get; set; } = CurrentVersion;
 	public Guid GlobalCellId { get; set; }
 	public List<SceneSpatialCellFileEntry> SpatialCells { get; set; } = [];
+
+	/// <summary>See <see cref="SceneManifestDocument.SpatialCellSizeMeters"/>. Not written while 0.</summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public float SpatialCellSizeMeters { get; set; }
 
 	public static string GlobalCellNodeKey => "cell:global";
 

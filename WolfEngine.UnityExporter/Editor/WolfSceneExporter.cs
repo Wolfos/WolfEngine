@@ -77,17 +77,74 @@ namespace WolfEngine.UnityExporter
 
 		public static string Export(Scene scene, string outputFolder)
 		{
+			return Export(scene, outputFolder, null);
+		}
+
+		/// <summary>
+		/// Exports <paramref name="scene"/> together with <paramref name="additionalScenePaths"/>, scenes a game loads over
+		/// it, such as an open world's streamed chunks, into one <c>scene.json</c>. Their prefabs, meshes and materials are
+		/// written once with the scene's own.
+		/// </summary>
+		/// <remarks>
+		/// Each additional scene's hierarchy is exported as the scene's is, and its objects at the root carry the scene's
+		/// path as <c>scene</c>, listed in <c>additionalScenes[]</c> with its GUID. Their ids start with the scene's GUID,
+		/// since Unity's object ids are only unique within one file. Only the hierarchy is taken from them: their terrains,
+		/// directional lights, cameras, loose mesh objects, water surfaces and Crest water are not exported. Scenes that
+		/// were not open are opened for the export and closed after it.
+		/// </remarks>
+		public static string Export(Scene scene, string outputFolder, IReadOnlyList<string> additionalScenePaths)
+		{
 			if (scene.IsValid() == false || scene.isLoaded == false)
 			{
 				throw new InvalidOperationException("The scene to export is not loaded.");
 			}
 
+			var opened = new List<Scene>();
+			try
+			{
+				var additionalScenes = new List<Scene>();
+				foreach (var path in additionalScenePaths ?? Array.Empty<string>())
+				{
+					var additional = SceneManager.GetSceneByPath(path);
+					if (additional.IsValid() == false || additional.isLoaded == false)
+					{
+						additional = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+						opened.Add(additional);
+					}
+
+					additionalScenes.Add(additional);
+				}
+
+				return Export(scene, additionalScenes, outputFolder);
+			}
+			finally
+			{
+				foreach (var additional in opened)
+				{
+					EditorSceneManager.CloseScene(additional, true);
+				}
+			}
+		}
+
+		private static string Export(Scene scene, IReadOnlyList<Scene> additionalScenes, string outputFolder)
+		{
 			Directory.CreateDirectory(outputFolder);
 			var collector = new SceneCollector();
 			foreach (var root in scene.GetRootGameObjects())
 			{
 				collector.Visit(root, null);
 			}
+
+			foreach (var additional in additionalScenes)
+			{
+				collector.BeginAdditionalScene(additional.path, AssetDatabase.AssetPathToGUID(additional.path));
+				foreach (var root in additional.GetRootGameObjects())
+				{
+					collector.Visit(root, null);
+				}
+			}
+
+			collector.EndAdditionalScene();
 
 			var prefabs = new PrefabAssetExporter();
 			prefabs.Warnings.AddRange(collector.Warnings);
@@ -98,6 +155,17 @@ namespace WolfEngine.UnityExporter
 			json.Write("unityVersion", Application.unityVersion);
 			json.Write("scenePath", scene.path);
 			json.Write("coordinateSystem", "unity: left-handed, +Y up, +Z forward, metres");
+
+			json.BeginArray("additionalScenes");
+			foreach (var additional in additionalScenes)
+			{
+				json.BeginObject();
+				json.Write("path", additional.path);
+				json.Write("guid", AssetDatabase.AssetPathToGUID(additional.path));
+				json.EndObject();
+			}
+
+			json.EndArray();
 
 			json.BeginArray("terrains");
 			for (var i = 0; i < collector.Terrains.Count; i++)
@@ -191,7 +259,8 @@ namespace WolfEngine.UnityExporter
 			       $"{collector.MeshObjects.Count} mesh objects, {collector.WaterSurfaces.Count} water surfaces, " +
 			       $"{crest.Splines} Crest splines, {crest.Oceans} Crest oceans, " +
 			       $"{collector.Lights.Count} lights, {collector.Cameras.Count} cameras, " +
-			       $"{collector.InactiveObjectCount} inactive objects, written to {outputFolder}";
+			       $"{collector.InactiveObjectCount} inactive objects, {additionalScenes.Count} additional scenes, " +
+			       $"written to {outputFolder}";
 		}
 
 		private static void WriteTerrain(ExportJsonWriter json, Terrain terrain, int index, string outputFolder)
@@ -398,6 +467,11 @@ namespace WolfEngine.UnityExporter
 			json.BeginObject();
 			json.Write("id", placement.Id);
 			json.Write("parent", placement.ParentId);
+			if (placement.Scene != null)
+			{
+				json.Write("scene", placement.Scene);
+			}
+
 			json.Write("name", placement.Root.name);
 			json.Write("active", placement.Root.activeSelf);
 			json.Write("prefabPath", placement.PrefabPath);
@@ -443,6 +517,11 @@ namespace WolfEngine.UnityExporter
 			json.BeginObject();
 			json.Write("id", sceneObject.Id);
 			json.Write("parent", sceneObject.ParentId);
+			if (sceneObject.Scene != null)
+			{
+				json.Write("scene", sceneObject.Scene);
+			}
+
 			json.Write("name", gameObject.name);
 			json.Write("active", gameObject.activeSelf);
 			WriteLocalTransform(json, gameObject.transform);
@@ -648,6 +727,9 @@ namespace WolfEngine.UnityExporter
 			public GameObject Root;
 			public string Id;
 			public string ParentId;
+
+			/// <summary>The additional scene the instance is in, at its root; null in the exported scene or below the root.</summary>
+			public string Scene;
 			public string PrefabPath;
 			public int OverrideCount;
 			public List<string> OverrideKinds = new List<string>();
@@ -671,6 +753,9 @@ namespace WolfEngine.UnityExporter
 			public GameObject GameObject;
 			public string Id;
 			public string ParentId;
+
+			/// <summary>The additional scene the object is in, at its root; null in the exported scene or below the root.</summary>
+			public string Scene;
 		}
 
 		/// <summary>
@@ -695,6 +780,24 @@ namespace WolfEngine.UnityExporter
 			private readonly Dictionary<GameObject, string> _ids = new Dictionary<GameObject, string>();
 			private readonly HashSet<string> _assigned = new HashSet<string>(StringComparer.Ordinal);
 			private readonly Dictionary<string, Dictionary<Transform, int>> _prefabNodeIndices = new Dictionary<string, Dictionary<Transform, int>>();
+			private string _additionalScene;
+			private string _idPrefix = string.Empty;
+
+			/// <summary>
+			/// Visits that follow are of an additional scene: their objects at the root record its path, their ids start
+			/// with its GUID, and only their hierarchy is collected.
+			/// </summary>
+			public void BeginAdditionalScene(string path, string guid)
+			{
+				_additionalScene = path;
+				_idPrefix = (string.IsNullOrEmpty(guid) ? path : guid) + "/";
+			}
+
+			public void EndAdditionalScene()
+			{
+				_additionalScene = null;
+				_idPrefix = string.Empty;
+			}
 
 			/// <summary>The id of an exported scene object, or null for one outside the scene.</summary>
 			public string GetId(GameObject gameObject)
@@ -709,7 +812,7 @@ namespace WolfEngine.UnityExporter
 					InactiveObjectCount++;
 				}
 
-				if (gameObject.activeInHierarchy)
+				if (gameObject.activeInHierarchy && _additionalScene == null)
 				{
 					CollectComponents(gameObject);
 				}
@@ -723,6 +826,7 @@ namespace WolfEngine.UnityExporter
 					var placement = CreatePlacement(gameObject, prefabPath);
 					placement.Id = Assign(gameObject);
 					placement.ParentId = parentId;
+					placement.Scene = parentId == null ? _additionalScene : null;
 					PrefabInstances.Add(placement);
 					VisitInstance(placement, gameObject.transform, -1, indices);
 					return;
@@ -738,7 +842,8 @@ namespace WolfEngine.UnityExporter
 				{
 					GameObject = gameObject,
 					Id = id,
-					ParentId = parentId
+					ParentId = parentId,
+					Scene = parentId == null ? _additionalScene : null
 				});
 				foreach (Transform child in gameObject.transform)
 				{
@@ -790,15 +895,16 @@ namespace WolfEngine.UnityExporter
 			/// Gives the object its export id: Unity's own id for it, its <see cref="GlobalObjectId"/>'s file id together
 			/// with the file id of the prefab instance it is part of, if any. It stays the same from one export to the
 			/// next however the scene around the object changes, so the entities an importer derives from it keep their
-			/// ids too. An object without one, which only an unsaved scene has, is numbered instead.
+			/// ids too. An object without one, which only an unsaved scene has, is numbered instead. In an additional
+			/// scene the id starts with that scene's GUID, since file ids are only unique within one file.
 			/// </summary>
 			private string Assign(GameObject gameObject)
 			{
 				var globalId = GlobalObjectId.GetGlobalObjectIdSlow(gameObject);
-				var id = globalId.targetObjectId != 0
+				var id = _idPrefix + (globalId.targetObjectId != 0
 					? "g" + globalId.targetObjectId.ToString("x", System.Globalization.CultureInfo.InvariantCulture) +
 					  "_" + globalId.targetPrefabId.ToString("x", System.Globalization.CultureInfo.InvariantCulture)
-					: "s" + _ids.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+					: "s" + _ids.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
 				if (_assigned.Add(id) == false)
 				{
 					id += "_" + _ids.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);

@@ -55,6 +55,11 @@ namespace WolfEngine.Editor.UnityImport;
 /// Files of Crest water from scenes the game loads together with this one, such as an open world's streamed chunks,
 /// written by the exporter's <c>CrestWaterExporter.ExportScenes</c>. Their rivers and lakes are added to this scene.
 /// </param>
+/// <param name="Cells">
+/// Which spatial cell each of the export's additional scenes (<see cref="UnitySceneExport.AdditionalScenes"/>) goes into,
+/// and the size of the cell grid. Null puts their content in the global cell. Each additional scene's objects go under an
+/// entity named after the scene either way.
+/// </param>
 public sealed record UnitySceneImportRequest(
 	string ExportFolder,
 	string TargetFolder,
@@ -68,7 +73,8 @@ public sealed record UnitySceneImportRequest(
 	string? ScenePath = null,
 	bool Replace = false,
 	RenderConfig? RenderConfig = null,
-	IReadOnlyList<string>? AdditionalCrestWaterFiles = null)
+	IReadOnlyList<string>? AdditionalCrestWaterFiles = null,
+	UnitySceneCellLayout? Cells = null)
 {
 	/// <summary>
 	/// The default <see cref="LocalLightIntensityScale"/>, the same daylight scale as the default
@@ -79,6 +85,35 @@ public sealed record UnitySceneImportRequest(
 	/// <summary>The file name, without extension, of the render config written for <see cref="RenderConfig"/>.</summary>
 	public string RenderConfigName => $"{SceneName} Render Config";
 }
+
+/// <summary>
+/// The spatial cells a Unity scene import puts the export's additional scenes in: a game whose open world streams scenes
+/// over a main scene, such as chunks on a grid, keeps each one as a cell of the imported scene.
+/// </summary>
+/// <param name="CellSizeMeters">
+/// The side of a cell, saved as the scene's <see cref="SceneManifestDocument.SpatialCellSizeMeters"/>: cell (X, Y)
+/// covers world X from X × size to (X + 1) × size, and Z likewise from Y × size.
+/// </param>
+/// <param name="CellsByScene">The cell coordinates of each additional scene, by its Unity path.</param>
+public sealed record UnitySceneCellLayout(float CellSizeMeters, IReadOnlyDictionary<string, Int2> CellsByScene);
+
+/// <summary>What one of the export's additional scenes became; see <see cref="UnitySceneImportRequest.Cells"/>.</summary>
+/// <param name="ScenePath">Its Unity path.</param>
+/// <param name="Cell">The spatial cell it went into, or null for the global cell.</param>
+/// <param name="PrefabInstances">Prefab instances placed from it, nested ones included.</param>
+/// <param name="SceneObjects">Its other GameObjects.</param>
+/// <param name="Entities">Entities in its part of the scene, the group entity named after it included.</param>
+/// <param name="RootsOutsideCell">
+/// Objects at its root placed outside its cell's bounds. They still load with the cell; a streamer that loads cells by
+/// distance shows them only when the cell is loaded.
+/// </param>
+public sealed record UnityAdditionalSceneReport(
+	string ScenePath,
+	Int2? Cell,
+	int PrefabInstances,
+	int SceneObjects,
+	int Entities,
+	int RootsOutsideCell);
 
 /// <param name="UnresolvedTreePrefabs">Unity tree prefabs that could not be converted, and their tree counts.</param>
 /// <param name="ConvertedPrefabs">Unity prefab paths and the WolfEngine prefabs they were converted to.</param>
@@ -101,6 +136,7 @@ public sealed record UnitySceneImportRequest(
 /// What the scene's nodes held and what became of it, counted per object in the scene, prefab contents included.
 /// </param>
 /// <param name="CrestWater">What became of the scene's Crest water; see <see cref="UnityCrestWaterConversion"/>.</param>
+/// <param name="AdditionalScenes">What each of the export's additional scenes became, in export order.</param>
 public sealed record UnitySceneImportReport(
 	Guid SceneId,
 	string ScenePath,
@@ -122,7 +158,8 @@ public sealed record UnitySceneImportReport(
 	int LakesImported,
 	UnitySceneComponentReport Components,
 	IReadOnlyList<string> Warnings,
-	UnityCrestWaterImportSummary? CrestWater = null);
+	UnityCrestWaterImportSummary? CrestWater = null,
+	IReadOnlyList<UnityAdditionalSceneReport>? AdditionalScenes = null);
 
 /// <summary>What a scene's Crest water became.</summary>
 /// <param name="Rivers">Splines imported as rivers, by name.</param>
@@ -250,6 +287,9 @@ public sealed class UnitySceneImporter
 {
 	private const string MetaExtension = ".meta";
 
+	/// <summary>The folder beside a scene file that the editor saves its spatial cells in.</summary>
+	private const string SpatialCellFolderName = "cells";
+
 	private readonly IEditorProjectService _projectService;
 	private readonly IAssetMetadataStore _metadataStore;
 	private readonly IProjectAssetPipelineService _assetPipelineService;
@@ -354,6 +394,7 @@ public sealed class UnitySceneImporter
 		AddLights(context, scene);
 		AddMainCamera(context, scene);
 		AddWorldSettings(context, scene);
+		AssignAdditionalSceneCells(context, scene);
 
 		UnityImportIds.AssignEntityIds(scene, scene.RelativeAssetPath, context.NodeKeys);
 		_sceneFactory.Save(scene);
@@ -383,7 +424,8 @@ public sealed class UnitySceneImporter
 			context.LakesImported,
 			CreateComponentReport(context),
 			context.Warnings,
-			context.CrestWater);
+			context.CrestWater,
+			context.AdditionalScenes.Select(group => group.Report).ToList());
 	}
 
 	/// <summary>
@@ -568,6 +610,7 @@ public sealed class UnitySceneImporter
 		var sceneObjects = new List<(UnitySceneObjectExport Node, Entity Entity)>();
 		var instances = new List<(UnityPrefabInstanceExport Instance, UnityPrefabExport Prefab, Entity[] Entities)>();
 		var prefabsByPath = context.Export.Prefabs.ToDictionary(prefab => prefab.Path, StringComparer.Ordinal);
+		CreateAdditionalSceneGroups(context, scene);
 
 		foreach (var node in context.Export.SceneObjects)
 		{
@@ -581,7 +624,14 @@ public sealed class UnitySceneImporter
 			sceneObjects.Add((node, entity));
 			if (node.Renderer is { Enabled: true } renderer)
 			{
-				_prefabImporter.AddRenderers(session, scene, entity, node.Name, renderer, null);
+				if (IsUnityImpostorCard(context.Export, renderer))
+				{
+					session.Approximate("Unity impostor card on a scene object left out; its level-0 renderers draw at every distance");
+				}
+				else
+				{
+					_prefabImporter.AddRenderers(session, scene, entity, node.Name, renderer, null);
+				}
 			}
 		}
 
@@ -595,12 +645,14 @@ public sealed class UnitySceneImporter
 
 		foreach (var (node, entity) in sceneObjects)
 		{
-			SetParent(context, world, entity, node.Parent, node.Name, map);
+			SetParent(context, world, entity, node.Parent, node.Scene, node.Name, map);
+			context.SceneObjectEntities.Add(entity);
 		}
 
 		foreach (var (instance, _, entities) in instances)
 		{
-			SetParent(context, world, entities[0], instance.Parent, instance.Name, map);
+			SetParent(context, world, entities[0], instance.Parent, instance.Scene, instance.Name, map);
+			context.InstanceRootEntities.Add(entities[0]);
 		}
 
 		var nodes = new UnityNodeComponentConversion(_prefabImporter.GetMeshes);
@@ -765,9 +817,28 @@ public sealed class UnitySceneImporter
 		return true;
 	}
 
-	private static void SetParent(ImportContext context, World world, Entity entity, string? parentId, string name, UnityNodeEntityMap map)
+	/// <summary>
+	/// Hangs the entity from its Unity parent; an object at the root of an additional scene, from that scene's group
+	/// entity.
+	/// </summary>
+	private static void SetParent(
+		ImportContext context,
+		World world,
+		Entity entity,
+		string? parentId,
+		string? additionalScene,
+		string name,
+		UnityNodeEntityMap map)
 	{
-		if (parentId is null) return;
+		if (parentId is null)
+		{
+			if (additionalScene is not null)
+			{
+				world.SetParent(entity, GetAdditionalSceneGroup(context, world, additionalScene).Entity);
+			}
+
+			return;
+		}
 
 		if (map.TryGetNode(parentId, out var parent) == false)
 		{
@@ -776,6 +847,162 @@ public sealed class UnitySceneImporter
 		}
 
 		world.SetParent(entity, parent);
+	}
+
+	/// <summary>
+	/// An entity per additional scene of the export, named after the scene and at the origin, which the scene's root
+	/// objects go under, so their local transforms stay their world transforms. Its id derives from the scene's GUID.
+	/// </summary>
+	private static void CreateAdditionalSceneGroups(ImportContext context, EditorScene scene)
+	{
+		foreach (var additional in context.Export.AdditionalScenes)
+		{
+			var group = GetAdditionalSceneGroup(context, scene.World, additional.Path);
+			if (string.IsNullOrEmpty(additional.Guid) == false)
+			{
+				context.NodeKeys[group.Entity] = $"scene:{additional.Guid}";
+			}
+		}
+	}
+
+	private static AdditionalSceneGroup GetAdditionalSceneGroup(ImportContext context, World world, string scenePath)
+	{
+		foreach (var existing in context.AdditionalScenes)
+		{
+			if (string.Equals(existing.ScenePath, scenePath, StringComparison.Ordinal))
+			{
+				return existing;
+			}
+		}
+
+		var entity = world.CreateEntity(
+			Path.GetFileNameWithoutExtension(scenePath),
+			Vector3.Zero,
+			Quaternion.Identity,
+			Vector3.One);
+		var group = new AdditionalSceneGroup(scenePath, entity);
+		context.NodeKeys[entity] = $"scene:{scenePath}";
+		context.AdditionalScenes.Add(group);
+
+		return group;
+	}
+
+	/// <summary>
+	/// Puts each additional scene's group entity and everything under it in the spatial cell
+	/// <see cref="UnitySceneImportRequest.Cells"/> gives the scene, or leaves it in the global cell, and reports what
+	/// each scene became.
+	/// </summary>
+	private static void AssignAdditionalSceneCells(ImportContext context, EditorScene scene)
+	{
+		var layout = context.Request.Cells;
+		if (layout is not null)
+		{
+			scene.SpatialCellSizeMeters = layout.CellSizeMeters;
+		}
+
+		var world = scene.World;
+		var rootPositions = GetAdditionalSceneRootPositions(context);
+		foreach (var group in context.AdditionalScenes)
+		{
+			Int2? cell = null;
+			if (layout is not null && layout.CellsByScene.TryGetValue(group.ScenePath, out var coordinates))
+			{
+				cell = coordinates;
+			}
+			else if (layout is not null)
+			{
+				context.Warnings.Add($"'{group.ScenePath}' has no cell in the layout; its content is in the global cell.");
+			}
+
+			var subtree = new List<Entity>();
+			UnityNodeComponentConversion.CollectSubtree(world, group.Entity, subtree);
+			if (cell is { } key)
+			{
+				if (scene.SpatialCells.ContainsKey(key) == false)
+				{
+					scene.SpatialCells[key] = new Cell();
+				}
+
+				foreach (var entity in subtree)
+				{
+					scene.EntityCellKeys[entity] = SceneCellKey.Spatial(key);
+				}
+			}
+
+			var outside = 0;
+			if (cell is { } bounds && layout is not null)
+			{
+				var (min, max) = SceneManifestDocument.GetSpatialCellBounds(bounds.X, bounds.Y, layout.CellSizeMeters);
+				foreach (var position in rootPositions.GetValueOrDefault(group.ScenePath) ?? [])
+				{
+					if (position.X < min.X || position.X >= max.X || position.Z < min.Y || position.Z >= max.Y)
+					{
+						outside++;
+					}
+				}
+			}
+
+			group.Report = new UnityAdditionalSceneReport(
+				group.ScenePath,
+				cell,
+				subtree.Count(context.InstanceRootEntities.Contains),
+				subtree.Count(context.SceneObjectEntities.Contains),
+				subtree.Count,
+				outside);
+		}
+	}
+
+	/// <summary>
+	/// Whether a scene object's renderer draws a Unity impostor. Prefab impostor levels are rebaked
+	/// (<see cref="UnityImpostorConversion"/>), but a scene object's level of detail group is not exported, so its
+	/// impostor would draw as a white card over its own level-0 meshes at every distance.
+	/// </summary>
+	private static bool IsUnityImpostorCard(UnitySceneExport export, UnityRendererExport renderer)
+	{
+		foreach (var key in renderer.Materials)
+		{
+			var material = export.Materials.FirstOrDefault(candidate => candidate.Key == key);
+			if (UnityImpostorConversion.IsUnityImpostor(material))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>The world positions of the objects at the root of each additional scene, by scene path.</summary>
+	private static Dictionary<string, List<Vector3>> GetAdditionalSceneRootPositions(ImportContext context)
+	{
+		var positions = new Dictionary<string, List<Vector3>>(StringComparer.Ordinal);
+		foreach (var node in context.Export.SceneObjects)
+		{
+			if (node.Scene is not null && node.Parent is null)
+			{
+				Add(node.Scene, UnitySpace.ToVector3(node.Position));
+			}
+		}
+
+		foreach (var instance in context.Export.PrefabInstances)
+		{
+			if (instance.Scene is not null && instance.Parent is null)
+			{
+				Add(instance.Scene, UnitySpace.ToVector3(instance.Position));
+			}
+		}
+
+		return positions;
+
+		void Add(string scenePath, Vector3 position)
+		{
+			if (positions.TryGetValue(scenePath, out var list) == false)
+			{
+				list = [];
+				positions.Add(scenePath, list);
+			}
+
+			list.Add(position);
+		}
 	}
 
 	/// <summary>
@@ -1763,7 +1990,7 @@ public sealed class UnitySceneImporter
 		}
 	}
 
-	/// <summary>The files under the target folder and the scene's own: its file and its cells beside it.</summary>
+	/// <summary>The files under the target folder and the scene's own: its file and its cells beside it and in <c>cells/</c>.</summary>
 	private IEnumerable<string> EnumerateImportFiles(ImportContext context, string scenePath)
 	{
 		var files = new SortedSet<string>(StringComparer.Ordinal);
@@ -1778,6 +2005,11 @@ public sealed class UnitySceneImporter
 		if (Directory.Exists(sceneFolder))
 		{
 			files.UnionWith(Directory.EnumerateFiles(sceneFolder, $"*{Cell.FileExtension}*", SearchOption.TopDirectoryOnly));
+			var spatialCellFolder = Path.Combine(sceneFolder, SpatialCellFolderName);
+			if (Directory.Exists(spatialCellFolder))
+			{
+				files.UnionWith(Directory.EnumerateFiles(spatialCellFolder, $"*{Cell.FileExtension}*", SearchOption.TopDirectoryOnly));
+			}
 		}
 
 		files.Add(absoluteScene);
@@ -1851,5 +2083,28 @@ public sealed class UnitySceneImporter
 
 		/// <summary>The Unity export id of each entity made from a Unity object, which its id derives from.</summary>
 		public Dictionary<Entity, string> NodeKeys { get; } = new();
+
+		/// <summary>The group entity of each of the export's additional scenes, in the order they were met.</summary>
+		public List<AdditionalSceneGroup> AdditionalScenes { get; } = [];
+
+		/// <summary>The root entities of the placed prefab instances, for counting them per additional scene.</summary>
+		public HashSet<Entity> InstanceRootEntities { get; } = [];
+
+		/// <summary>The entities made from scene objects, for counting them per additional scene.</summary>
+		public HashSet<Entity> SceneObjectEntities { get; } = [];
+	}
+
+	private sealed class AdditionalSceneGroup
+	{
+		public AdditionalSceneGroup(string scenePath, Entity entity)
+		{
+			ScenePath = scenePath;
+			Entity = entity;
+			Report = new UnityAdditionalSceneReport(scenePath, null, 0, 0, 0, 0);
+		}
+
+		public string ScenePath { get; }
+		public Entity Entity { get; }
+		public UnityAdditionalSceneReport Report { get; set; }
 	}
 }
