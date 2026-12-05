@@ -22,6 +22,8 @@ public sealed partial class TerrainAssetEditor
 	private readonly IPropertyDrawerRegistry _propertyDrawers;
 	private readonly IEditorSceneWorkspace _sceneWorkspace;
 	private readonly TerrainFoliageAssetService _foliageAssets;
+	private readonly IIconManager _icons;
+	private readonly IAssetSelectionService _assetSelectionService;
 	private PendingResize? _pendingResize;
 	private Vector2 _editedTileSize;
 	private float _editedHeightScale;
@@ -32,14 +34,19 @@ public sealed partial class TerrainAssetEditor
 		IEditorInteractionState interactionState,
 		IPropertyDrawerRegistry propertyDrawers,
 		IEditorSceneWorkspace sceneWorkspace,
-		TerrainFoliageAssetService foliageAssets)
+		TerrainFoliageAssetService foliageAssets,
+		IIconManager icons,
+		IAssetSelectionService assetSelectionService)
 	{
+
 		_terrainAssetPersistenceService = terrainAssetPersistenceService ?? throw new ArgumentNullException(nameof(terrainAssetPersistenceService));
 		_undoRedoService = undoRedoService ?? throw new ArgumentNullException(nameof(undoRedoService));
 		_interactionState = interactionState ?? throw new ArgumentNullException(nameof(interactionState));
 		_propertyDrawers = propertyDrawers ?? throw new ArgumentNullException(nameof(propertyDrawers));
 		_sceneWorkspace = sceneWorkspace ?? throw new ArgumentNullException(nameof(sceneWorkspace));
 		_foliageAssets = foliageAssets ?? throw new ArgumentNullException(nameof(foliageAssets));
+		_icons = icons ?? throw new ArgumentNullException(nameof(icons));
+		_assetSelectionService = assetSelectionService ?? throw new ArgumentNullException(nameof(assetSelectionService));
 	}
 
 	public void Draw(AssetDatabaseEntry asset)
@@ -72,6 +79,12 @@ public sealed partial class TerrainAssetEditor
 
 		ImGui.SeparatorText("Foliage types");
 		DrawFoliageTypes(asset.Id, terrainAsset);
+	}
+
+	/// <summary>The button beside an asset field that selects the asset. Icons load after construction, so made per draw.</summary>
+	private AssetLinkSelectionButton CreateAssetLinkButton()
+	{
+		return new AssetLinkSelectionButton(_icons.Get("search"), assetId => _assetSelectionService.Select(assetId));
 	}
 
 	/// <summary>Greyed help text that wraps to the panel's width instead of running past it.</summary>
@@ -136,7 +149,7 @@ public sealed partial class TerrainAssetEditor
 		}
 
 		var layerSet = terrainAsset.LayerSet;
-		if (_propertyDrawers.DrawAssetRef("Layer set", ref layerSet))
+		if (_propertyDrawers.DrawAssetRef("Layer set", ref layerSet, CreateAssetLinkButton()))
 		{
 			ApplySettings(assetId, terrainAsset, TerrainSharedSettings.From(terrainAsset) with
 			{
