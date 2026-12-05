@@ -127,6 +127,33 @@ public sealed class ImpostorBakeServiceTests
 	}
 
 	[Test]
+	public void BakeOverAReadOnlyAtlas_FailsWithoutWritingAnything()
+	{
+		WritePrefab(withBillboard: false);
+		_service.BakePrefab(PrefabPath, SmallOptions());
+		var albedoPath = Path.Combine(_root, "Assets/Trees/Impostors/Tree_Impostor_Albedo.png");
+		File.SetAttributes(albedoPath, File.GetAttributes(albedoPath) | FileAttributes.ReadOnly);
+		var before = SnapshotFiles();
+
+		try
+		{
+			var exception = Assert.Throws<InvalidOperationException>(() => _service.BakePrefab(PrefabPath, new ImpostorBakeOptions
+			{
+				FramesPerSide = 6,
+				AtlasResolution = 128,
+				Supersampling = 1
+			}));
+
+			Assert.That(exception!.Message, Does.Contain("Tree_Impostor_Albedo.png"));
+			Assert.That(SnapshotFiles(), Is.EqualTo(before), "A bake that can't write every file should write none.");
+		}
+		finally
+		{
+			File.SetAttributes(albedoPath, File.GetAttributes(albedoPath) & ~FileAttributes.ReadOnly);
+		}
+	}
+
+	[Test]
 	public void BakeOverABillboard_KeepsItsEntityAndLevelAndMovesItToTheBounds()
 	{
 		WritePrefab(withBillboard: true);

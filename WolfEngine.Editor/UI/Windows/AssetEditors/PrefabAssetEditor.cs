@@ -96,7 +96,7 @@ public sealed class PrefabAssetEditor
 				_notifications.ReportError(warning);
 			}
 		}
-		catch (Exception exception) when (exception is InvalidOperationException or IOException or ArgumentException)
+		catch (Exception exception) when (exception is InvalidOperationException or IOException or ArgumentException or UnauthorizedAccessException)
 		{
 			_notifications.ReportError($"Could not bake the impostor: {exception.Message}");
 		}

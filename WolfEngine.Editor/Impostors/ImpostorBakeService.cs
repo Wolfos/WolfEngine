@@ -160,6 +160,13 @@ public sealed class ImpostorBakeService
 			throw new InvalidOperationException($"Prefab '{relativePath}' has no level-0 mesh renderer to bake an impostor from.");
 		}
 
+		ThrowIfReadOnly(
+			relativePath,
+			$"{folder}/{baseName}_Albedo.png",
+			$"{folder}/{baseName}_NormalDepth.png",
+			$"{folder}/{baseName}_Orm.png",
+			materialPath);
+
 		var result = ImpostorBaker.Bake(renderers, new ImpostorBakeSettings
 		{
 			FramesPerSide = options.FramesPerSide,
@@ -750,6 +757,38 @@ public sealed class ImpostorBakeService
 		}
 
 		return UnityImportIds.CreateMetadata(_projectService, _metadataStore, relativePath, importerId, type, name);
+	}
+
+	/// <summary>
+	/// Fails before anything is written when a file the bake would overwrite is read-only, so a bake never stops halfway
+	/// with some of its files new and some old. Git LFS checks lockable files out read-only until they are locked.
+	/// </summary>
+	private void ThrowIfReadOnly(params string[] relativePaths)
+	{
+		var readOnly = new List<string>();
+		foreach (var relativePath in relativePaths)
+		{
+			var absolutePath = _projectService.GetAbsolutePath(relativePath);
+			if (File.Exists(absolutePath) &&
+			    File.GetAttributes(absolutePath).HasFlag(FileAttributes.ReadOnly))
+			{
+				readOnly.Add(relativePath);
+			}
+
+			var metaPath = AssetFileExtensions.GetMetaPath(absolutePath);
+			if (File.Exists(metaPath) &&
+			    File.GetAttributes(metaPath).HasFlag(FileAttributes.ReadOnly))
+			{
+				readOnly.Add(AssetFileExtensions.GetRelativeMetaPath(relativePath));
+			}
+		}
+
+		if (readOnly.Count == 0) return;
+
+		throw new InvalidOperationException(
+			$"{readOnly.Count} file(s) the bake would overwrite are read-only: {string.Join(", ", readOnly)}. " +
+			"Git LFS checks lockable files out read-only until they are locked; lock them with 'git lfs lock <path>' " +
+			"(or make them writable) and bake again. Nothing was written.");
 	}
 
 	private static byte[] EncodePng(RgbaImage image)
