@@ -6,10 +6,11 @@ using WolfEngine.Editor.Projects;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>
-/// The asset editor for a terrain: the settings its tiles share and their resolutions. Tiles themselves are added and
+/// The asset editor for a terrain: the settings its tiles share, their resolutions and the foliage types its placed
+/// foliage uses. Tiles themselves are added and
 /// removed with the terrain tool's tile mode in the scene view. See docs/terrain.md.
 /// </summary>
-public sealed class TerrainAssetEditor
+public sealed partial class TerrainAssetEditor
 {
 	private static readonly int[] HeightmapResolutionOptions = [129, 257, 513, 1025, 2049, 4097];
 	private static readonly int[] LayerMapResolutionOptions = [128, 256, 512, 1024, 2048, 4096, 8192];
@@ -20,6 +21,7 @@ public sealed class TerrainAssetEditor
 	private readonly IEditorInteractionState _interactionState;
 	private readonly IPropertyDrawerRegistry _propertyDrawers;
 	private readonly IEditorSceneWorkspace _sceneWorkspace;
+	private readonly TerrainFoliageAssetService _foliageAssets;
 	private PendingResize? _pendingResize;
 	private Vector2 _editedTileSize;
 	private float _editedHeightScale;
@@ -29,13 +31,15 @@ public sealed class TerrainAssetEditor
 		IEditorUndoRedoService undoRedoService,
 		IEditorInteractionState interactionState,
 		IPropertyDrawerRegistry propertyDrawers,
-		IEditorSceneWorkspace sceneWorkspace)
+		IEditorSceneWorkspace sceneWorkspace,
+		TerrainFoliageAssetService foliageAssets)
 	{
 		_terrainAssetPersistenceService = terrainAssetPersistenceService ?? throw new ArgumentNullException(nameof(terrainAssetPersistenceService));
 		_undoRedoService = undoRedoService ?? throw new ArgumentNullException(nameof(undoRedoService));
 		_interactionState = interactionState ?? throw new ArgumentNullException(nameof(interactionState));
 		_propertyDrawers = propertyDrawers ?? throw new ArgumentNullException(nameof(propertyDrawers));
 		_sceneWorkspace = sceneWorkspace ?? throw new ArgumentNullException(nameof(sceneWorkspace));
+		_foliageAssets = foliageAssets ?? throw new ArgumentNullException(nameof(foliageAssets));
 	}
 
 	public void Draw(AssetDatabaseEntry asset)
@@ -65,6 +69,9 @@ public sealed class TerrainAssetEditor
 			resolution => RequestResize(asset.Id, terrainAsset, terrainAsset.HeightmapWidth, resolution));
 		DrawHint("Heightmaps count edge samples, which neighbouring tiles share (1025 samples span 1024 cells).");
 		DrawResizeConfirmation();
+
+		ImGui.SeparatorText("Foliage types");
+		DrawFoliageTypes(asset.Id, terrainAsset);
 	}
 
 	/// <summary>Greyed help text that wraps to the panel's width instead of running past it.</summary>

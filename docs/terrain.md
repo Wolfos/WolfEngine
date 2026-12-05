@@ -168,6 +168,11 @@ zero or unset defers to each terrain component) and the resolution per tile. Cha
 tile, keeping shared edges identical, and asks first when the terrain has more than one tile. Each change is one undo
 step. The terrain component's inspector shows a field the asset overrides as read-only.
 
+The editor also lists the foliage types the terrain's placed foliage uses, in index order, with how many instances
+each has (see [foliage.md](foliage.md)). A type can be added, replaced by another type (its instances keep their index,
+so they draw as the new type) or removed, which deletes its instances and moves later types up, after asking when it
+has any. Each is one undo step, saved with the terrain header and the tiles whose foliage changed.
+
 ### Validating with automation
 
 `WolfEngine.Editor.Automation` drives the same paths: `set_terrain_tool` selects a terrain and a tool (Tiles shows the
