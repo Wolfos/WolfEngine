@@ -503,7 +503,7 @@ public sealed partial class EditorAutomationTools
 			renderConfigPath,
 			cancellationToken);
 
-	[McpServerTool(Name = "import_unity_water"), Description("Add the water of a Unity export to an existing scene, replacing any water bodies it has, save it, and open it. Rivers are rebuilt from the water tool's surface strips and lakes from their outlines, with Water materials converted from the export. Returns the rivers and lakes imported and what was approximated.")]
+	[McpServerTool(Name = "import_unity_water"), Description("Add the water of a Unity export to an existing scene, replacing any water bodies it has, save it, and open it. Rivers are rebuilt from the water tool's surface strips and lakes from their outlines, with Water materials converted from the export; Crest water becomes an ocean and a river or lake per spline that sets the water's height. Returns the rivers, lakes and ocean imported and what was skipped and approximated.")]
 	public Task<UnityWaterImportResult> ImportUnityWater(
 		[Description("Folder the Unity exporter wrote, holding scene.json.")] string exportFolder,
 		[Description("The Unity project the export came from; its textures are read from there.")] string unityProjectPath,

@@ -32,7 +32,8 @@ namespace WolfEngine.UnityExporter
 	/// terrain layer of alphamap resolution squared bytes, same row order) and <c>terrain_N_details.u16</c> (one plane per
 	/// detail prototype of detail resolution squared little-endian 16-bit values, as <c>GetDetailLayer</c> returns them,
 	/// same row order). WolfEngine grows detail from terrain layers, so the importer reads the detail maps only to fit
-	/// each layer's density.
+	/// each layer's density. <c>crestWater</c> holds the scene's Crest ocean and water splines; see
+	/// <see cref="CrestWaterExporter"/>.
 	/// </remarks>
 	public static class WolfSceneExporter
 	{
@@ -138,6 +139,7 @@ namespace WolfEngine.UnityExporter
 			}
 
 			json.EndArray();
+			var crest = CrestWaterExporter.Write(json, "crestWater", scene);
 
 			json.BeginArray("lights");
 			foreach (var light in collector.Lights)
@@ -187,6 +189,7 @@ namespace WolfEngine.UnityExporter
 			       $"{prefabs.MeshCount} meshes, {prefabs.MaterialCount} materials, " +
 			       $"{prefabs.Warnings.Count + prefabs.Components.Warnings.Count} warnings, " +
 			       $"{collector.MeshObjects.Count} mesh objects, {collector.WaterSurfaces.Count} water surfaces, " +
+			       $"{crest.Splines} Crest splines, {crest.Oceans} Crest oceans, " +
 			       $"{collector.Lights.Count} lights, {collector.Cameras.Count} cameras, " +
 			       $"{collector.InactiveObjectCount} inactive objects, written to {outputFolder}";
 		}

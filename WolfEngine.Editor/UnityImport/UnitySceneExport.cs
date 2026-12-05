@@ -36,6 +36,9 @@ public sealed class UnitySceneExport
 	public UnityPhysicsLayersExport? Physics { get; set; }
 	public UnitySceneSkipExport? Skipped { get; set; }
 	public List<UnityWaterSurfaceExport> WaterSurfaces { get; set; } = [];
+
+	/// <summary>The scene's Crest ocean and water splines; null in an export written before Crest was exported.</summary>
+	public UnityCrestWaterExport? CrestWater { get; set; }
 	public List<UnityLightExport> Lights { get; set; } = [];
 	public List<UnityCameraExport> Cameras { get; set; } = [];
 	public List<UnityPrefabExport> Prefabs { get; set; } = [];
