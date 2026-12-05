@@ -136,7 +136,29 @@ R.A.M. builds rivers and lakes as meshes, from splines and outlines kept in its 
   - Absorption is estimated from the deep colour: the channels it has least of are absorbed most.
   - Swamp shaders absorb three times as strongly.
 
-`import_unity_scene` adds the water. `import_unity_water` adds or replaces only the water in an existing scene. Neither makes an ocean yet.
+`import_unity_scene` adds the water. `import_unity_water` adds or replaces only the water in an existing scene.
+
+### Crest
+
+Crest 4 draws one surface everywhere, at the `OceanRenderer`'s sea level, and the terrain hides it wherever the ground is higher. A spline with a height input sets the surface's height over a ribbon along it: each point at its own height, the ribbon `radius × radiusMultiplier` wide. A flow input moves the water along the spline at each point's flow velocity, a foam input adds each point's foam amount, and a wave shape on the spline adds local waves.
+
+**Export.** The exporter's `CrestWaterExporter` writes a scene's Crest water as `crestWater` in `scene.json`, reading Crest by type name and serialized field, so it needs no reference to the package:
+- **The ocean:** sea level, wind speed and the ocean material's colours and textures.
+- **Wave shapes not on a spline,** which move the whole ocean, and the spectra they use.
+- **Every spline:** its points in world space, in the order Crest reads them, with each point's radius multiplier, flow velocity, foam amount and wave weight where it has them; closed, offset and radius; and the inputs on it.
+
+`CrestWaterExporter.ExportScenes` writes the Crest water of other scenes to a file of its own, for scenes a game loads together with the one it exports, such as an open world's streamed chunks. Give it to the import as `AdditionalCrestWaterFiles`.
+
+**Import.** `UnityCrestWaterConversion`:
+- **The ocean** becomes an ocean body at the sea level. Its eight waves get the spectrum's energy at the shape's wind speed, so the surface varies as much as Crest's, and the longest is in the spectrum's longest octave with energy. Crest heads its waves 0° toward +X; the direction is turned to WolfEngine's.
+- **A spline with a height input** becomes a river along its points, as wide as Crest's ribbon. The points stay where they are, since the height input puts the water at their height, so a river runs downhill as in Crest. Flow speeds come from the flow input and foam from the foam input; without the input, the river is still or has no foam, as in Crest. A point without data takes Crest's default: 2 m/s of flow and full foam. A left or right ribbon is moved so the points are its centre. Negative flow reverses the river.
+- **A level, still spline** (no flow, points within 5 cm of one height) becomes a lake instead. Its outline is the ribbon's edge, built the way Crest builds it: a cubic curve through the points, sampled every `16 / 2^(subdivisions + 1)` metres, offset, held where it would run backwards and smoothed, then thinned to 10 cm. A ribbon that crosses itself would make a broken outline, so that spline stays a river without flow.
+- **A spline without an enabled height input** draws no surface of its own; it only feeds flow, foam or waves to the water around it. It is skipped and reported, as are inactive splines.
+- **One material.** Crest draws all its water with the ocean's material, so the import makes one Water material from it for every body: the base scatter colour, the depth fog density as absorption (both as the shader receives them, linear), the normal map and foam texture.
+
+The report lists what it skipped and approximated: local wave shapes on rivers and lakes are not drawn (the material's ripples stand in), per-point foam without a foam input, Crest's spectrum gravity scale, and its subsurface scattering, caustics and foam bubbles.
+
+**Where it differs.** Crest's ribbon follows a cubic curve with its own tangents; a river follows a Catmull-Rom curve through the same points, so between points the two can differ by a little. Crest's surface at the ribbon's edge meets the sea level beside it; a river's mesh simply ends, under the terrain or the shore fade. Where a river runs into a lake or the sea at another height, Crest blends the two heights over the ribbon's feather; the bodies overlap and meet at a visible edge. Crest's normal map grows with its level of detail, so it never repeats visibly; the Water material's tiles at one size and reads as a grid far away.
 
 ## Automation
 

@@ -548,6 +548,54 @@ public sealed class UnityComponentImportTests
 		});
 	}
 
+	[Test]
+	public void Import_TurnsCrestWaterIntoAnOceanRiversAndLakes_WithStableIds()
+	{
+		using var environment = new ImportEnvironment();
+		var chunkFile = environment.WriteCrestFixture();
+
+		var first = environment.Import(null, replace: true, crestWaterFiles: [chunkFile]);
+		var scene = environment.Load(first.SceneId);
+		var world = scene.World;
+		var river = Find(scene, "River");
+		var lake = Find(scene, "Pond (Chunk 1, 1)");
+		var ocean = Find(scene, "Sea");
+		var firstIds = new[] { scene.EntityIds[river], scene.EntityIds[lake], scene.EntityIds[ocean] };
+		var firstFiles = environment.ReadImportedFiles();
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(first.RiversImported, Is.EqualTo(1));
+			Assert.That(first.LakesImported, Is.EqualTo(1));
+			Assert.That(first.CrestWater!.Ocean, Is.EqualTo("Sea at 16.8 m"));
+			Assert.That(first.CrestWater.Skipped, Has.Count.EqualTo(1));
+			Assert.That(first.CrestWater.Skipped[0], Does.Contain("Foam trail"));
+
+			Assert.That(world.GetComponent<WaterBody>(river).Kind, Is.EqualTo(WaterBodyKind.River));
+			Assert.That(world.GetComponent<Spline>(river).Points![1], Is.EqualTo(new Vector3(0.0f, 20.0f, 50.0f)));
+			Assert.That(world.GetComponent<WaterBody>(lake).Kind, Is.EqualTo(WaterBodyKind.Lake));
+			Assert.That(world.GetComponent<LocalTransform>(lake).LocalPosition.Y, Is.EqualTo(19.0f));
+			Assert.That(world.GetComponent<WaterBody>(ocean).Kind, Is.EqualTo(WaterBodyKind.Ocean));
+			Assert.That(world.GetComponent<LocalTransform>(ocean).LocalPosition.Y, Is.EqualTo(16.8f));
+
+			// All three are drawn with the one Water material made from Crest's ocean material, as in Crest.
+			var material = world.GetComponent<WaterBody>(ocean).Material.NodeId;
+			Assert.That(material, Is.Not.EqualTo(Guid.Empty));
+			Assert.That(world.GetComponent<WaterBody>(river).Material.NodeId, Is.EqualTo(material));
+			Assert.That(world.GetComponent<WaterBody>(lake).Material.NodeId, Is.EqualTo(material));
+		});
+
+		var second = environment.Import(null, replace: true, crestWaterFiles: [chunkFile]);
+		var again = environment.Load(second.SceneId);
+		var secondIds = new[] { again.EntityIds[Find(again, "River")], again.EntityIds[Find(again, "Pond (Chunk 1, 1)")], again.EntityIds[Find(again, "Sea")] };
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(secondIds, Is.EqualTo(firstIds));
+			Assert.That(environment.ReadImportedFiles(), Is.EqualTo(firstFiles));
+		});
+	}
+
 	private static UnityColliderExport Box(float[]? center = null, float[]? size = null, bool isTrigger = false)
 	{
 		return new UnityColliderExport
@@ -667,7 +715,10 @@ public sealed class UnityComponentImportTests
 		public string ExportFolder { get; }
 		public string UnityProject { get; }
 
-		public UnitySceneImportReport Import(UnityComponentConverters? converters, bool replace = false)
+		public UnitySceneImportReport Import(
+			UnityComponentConverters? converters,
+			bool replace = false,
+			IReadOnlyList<string>? crestWaterFiles = null)
 		{
 			return _importer.Import(new UnitySceneImportRequest(
 				ExportFolder,
@@ -676,7 +727,62 @@ public sealed class UnityComponentImportTests
 				UnityProject,
 				ComponentConverters: converters,
 				ScenePath: "Assets/Imported/Dungeon.scene.json",
-				Replace: replace));
+				Replace: replace,
+				AdditionalCrestWaterFiles: crestWaterFiles));
+		}
+
+		/// <summary>
+		/// Adds Crest water to the fixture: an ocean at 16.8 m, a flowing river and a spline that only feeds foam; and
+		/// writes a chunk scene's file with a level, still pond. Returns the chunk file's path.
+		/// </summary>
+		public string WriteCrestFixture()
+		{
+			var scene = System.Text.Json.Nodes.JsonNode.Parse(SceneFixture)!.AsObject();
+			scene["crestWater"] = System.Text.Json.Nodes.JsonNode.Parse("""
+				{
+					"formatVersion": 1,
+					"ocean": { "id": "g5_0", "name": "Sea", "active": true, "seaLevel": 16.8, "globalWindSpeedKmh": 20, "material": "Assets/Crest/Ocean High.mat", "materialProperties": {} },
+					"waves": [],
+					"splines": [
+						{
+							"id": "g6_0", "name": "River", "active": true, "closed": false, "offset": "Center", "radius": 20, "subdivisions": 1,
+							"inputs": [ { "type": "Crest.RegisterHeightInput", "kind": "height", "enabled": true }, { "type": "Crest.RegisterFlowInput", "kind": "flow", "enabled": true } ],
+							"points": [ { "position": [0, 30, 0], "flowVelocity": 1 }, { "position": [0, 20, 50] } ]
+						},
+						{
+							"id": "g7_0", "name": "Foam trail", "active": true, "closed": false, "offset": "Center", "radius": 20, "subdivisions": 1,
+							"inputs": [ { "type": "Crest.RegisterFoamInput", "kind": "foam", "enabled": true } ],
+							"points": [ { "position": [0, 0, 0] }, { "position": [0, 0, 10] } ]
+						}
+					],
+					"spectra": []
+				}
+				""");
+			File.WriteAllText(Path.Combine(ExportFolder, UnitySceneExport.SceneFileName), scene.ToJsonString());
+
+			var chunkFile = Path.Combine(ExportFolder, "chunk-crest-water.json");
+			File.WriteAllText(chunkFile, """
+				{
+					"formatVersion": 1,
+					"scenes": [
+						{
+							"scenePath": "Assets/Scenes/Chunks/Chunk 1, 1.unity",
+							"crestWater": {
+								"formatVersion": 1, "ocean": null, "waves": [], "spectra": [],
+								"splines": [
+									{
+										"id": "g6_0", "name": "Pond", "active": true, "closed": false, "offset": "Center", "radius": 20, "subdivisions": 1,
+										"inputs": [ { "type": "Crest.RegisterHeightInput", "kind": "height", "enabled": true } ],
+										"points": [ { "position": [100, 19, 0] }, { "position": [130, 19, 0] } ]
+									}
+								]
+							}
+						}
+					]
+				}
+				""");
+
+			return chunkFile;
 		}
 
 		/// <summary>Every file under the import's folder, by its path there, with its content.</summary>

@@ -51,6 +51,10 @@ namespace WolfEngine.Editor.UnityImport;
 /// Optional render config for the scene's world settings, written as <c>&lt;SceneName&gt; Render Config.data.json</c> in
 /// <paramref name="TargetFolder"/>.
 /// </param>
+/// <param name="AdditionalCrestWaterFiles">
+/// Files of Crest water from scenes the game loads together with this one, such as an open world's streamed chunks,
+/// written by the exporter's <c>CrestWaterExporter.ExportScenes</c>. Their rivers and lakes are added to this scene.
+/// </param>
 public sealed record UnitySceneImportRequest(
 	string ExportFolder,
 	string TargetFolder,
@@ -63,7 +67,8 @@ public sealed record UnitySceneImportRequest(
 	float LocalLightIntensityScale = UnitySceneImportRequest.DefaultLocalLightIntensityScale,
 	string? ScenePath = null,
 	bool Replace = false,
-	RenderConfig? RenderConfig = null)
+	RenderConfig? RenderConfig = null,
+	IReadOnlyList<string>? AdditionalCrestWaterFiles = null)
 {
 	/// <summary>
 	/// The default <see cref="LocalLightIntensityScale"/>, the same daylight scale as the default
@@ -90,11 +95,12 @@ public sealed record UnitySceneImportRequest(
 /// Per Unity detail prototype converted to detail foliage, how its painted density was fitted to the layers.
 /// </param>
 /// <param name="SkippedDetailPrototypes">Detail prototypes not converted, with why.</param>
-/// <param name="RiversImported">Water surfaces rebuilt as rivers.</param>
-/// <param name="LakesImported">Water surfaces rebuilt as lakes.</param>
+/// <param name="RiversImported">Water surfaces and Crest splines rebuilt as rivers.</param>
+/// <param name="LakesImported">Water surfaces and Crest splines rebuilt as lakes.</param>
 /// <param name="Components">
 /// What the scene's nodes held and what became of it, counted per object in the scene, prefab contents included.
 /// </param>
+/// <param name="CrestWater">What became of the scene's Crest water; see <see cref="UnityCrestWaterConversion"/>.</param>
 public sealed record UnitySceneImportReport(
 	Guid SceneId,
 	string ScenePath,
@@ -115,7 +121,26 @@ public sealed record UnitySceneImportReport(
 	int RiversImported,
 	int LakesImported,
 	UnitySceneComponentReport Components,
-	IReadOnlyList<string> Warnings);
+	IReadOnlyList<string> Warnings,
+	UnityCrestWaterImportSummary? CrestWater = null);
+
+/// <summary>What a scene's Crest water became.</summary>
+/// <param name="Rivers">Splines imported as rivers, by name.</param>
+/// <param name="Lakes">Splines imported as lakes, by name.</param>
+/// <param name="Ocean">The ocean body's name and sea level, or null without one.</param>
+/// <param name="Skipped">Splines that make no water body, each with why.</param>
+/// <param name="Approximations">What was approximated or left out, per kind, naming the splines.</param>
+public sealed record UnityCrestWaterImportSummary(
+	IReadOnlyList<string> Rivers,
+	IReadOnlyList<string> Lakes,
+	string? Ocean,
+	IReadOnlyList<string> Skipped,
+	IReadOnlyList<string> Approximations)
+{
+	public static UnityCrestWaterImportSummary Empty { get; } = new([], [], null, [], []);
+
+	public bool IsEmpty => Rivers.Count == 0 && Lakes.Count == 0 && Ocean is null && Skipped.Count == 0;
+}
 
 /// <summary>The components of a scene's objects, counted once per object in the scene, and what the import did with them.</summary>
 /// <param name="SceneObjects">GameObjects imported that are not part of a prefab instance's prefab.</param>
@@ -147,19 +172,24 @@ public sealed record UnitySceneComponentReport(
 /// <param name="TargetFolder">Project folder, under Assets, that the water materials and textures are written to.</param>
 /// <param name="SceneId">The scene to add the water to. Water bodies already in it are replaced.</param>
 /// <param name="UnityProjectPath">The Unity project the export came from, which its textures are read from.</param>
+/// <param name="AdditionalCrestWaterFiles">See <see cref="UnitySceneImportRequest.AdditionalCrestWaterFiles"/>.</param>
 public sealed record UnityWaterImportRequest(
 	string ExportFolder,
 	string TargetFolder,
 	Guid SceneId,
-	string UnityProjectPath);
+	string UnityProjectPath,
+	IReadOnlyList<string>? AdditionalCrestWaterFiles = null);
 
 /// <param name="ReplacedBodies">Water bodies the scene had before, which the import removed.</param>
+/// <param name="OceansImported">Crest oceans imported as ocean bodies: none or one.</param>
 public sealed record UnityWaterImportReport(
 	Guid SceneId,
 	int RiversImported,
 	int LakesImported,
 	int ReplacedBodies,
-	IReadOnlyList<string> Warnings);
+	IReadOnlyList<string> Warnings,
+	int OceansImported = 0,
+	UnityCrestWaterImportSummary? CrestWater = null);
 
 /// <summary>A WolfEngine terrain made from one or more Unity terrains; see <see cref="UnityTerrainGrouping"/>.</summary>
 /// <param name="Name">The terrain asset's name.</param>
@@ -320,6 +350,7 @@ public sealed class UnitySceneImporter
 		}
 
 		AddWaterBodies(context, scene);
+		AddCrestWater(context, scene);
 		AddLights(context, scene);
 		AddMainCamera(context, scene);
 		AddWorldSettings(context, scene);
@@ -351,7 +382,8 @@ public sealed class UnitySceneImporter
 			context.RiversImported,
 			context.LakesImported,
 			CreateComponentReport(context),
-			context.Warnings);
+			context.Warnings,
+			context.CrestWater);
 	}
 
 	/// <summary>
@@ -1361,7 +1393,12 @@ public sealed class UnitySceneImporter
 		var export = UnitySceneExport.Load(request.ExportFolder);
 		var targetFolder = ProjectPathUtility.NormalizeAssetsFolderPath(request.TargetFolder);
 		var context = new ImportContext(
-			new UnitySceneImportRequest(request.ExportFolder, targetFolder, string.Empty, request.UnityProjectPath),
+			new UnitySceneImportRequest(
+				request.ExportFolder,
+				targetFolder,
+				string.Empty,
+				request.UnityProjectPath,
+				AdditionalCrestWaterFiles: request.AdditionalCrestWaterFiles),
 			export,
 			targetFolder);
 		var scene = _sceneFactory.Load(request.SceneId);
@@ -1378,6 +1415,7 @@ public sealed class UnitySceneImporter
 		}
 
 		AddWaterBodies(context, scene);
+		AddCrestWater(context, scene);
 		_sceneFactory.Save(scene);
 
 		return new UnityWaterImportReport(
@@ -1385,6 +1423,114 @@ public sealed class UnitySceneImporter
 			context.RiversImported,
 			context.LakesImported,
 			existing.Count,
+			context.Warnings,
+			context.CrestWater.Ocean is null ? 0 : 1,
+			context.CrestWater);
+	}
+
+	/// <summary>
+	/// Adds the scene's Crest water and that of <see cref="UnitySceneImportRequest.AdditionalCrestWaterFiles"/>: an
+	/// ocean body for the ocean and a river or lake for each spline that sets the water's height, all drawn with one
+	/// Water material made from Crest's ocean material, as Crest draws them. See <see cref="UnityCrestWaterConversion"/>.
+	/// </summary>
+	private void AddCrestWater(ImportContext context, EditorScene scene)
+	{
+		var sources = new List<(UnityCrestWaterExport Water, string? Label)>();
+		if (context.Export.CrestWater is { IsEmpty: false } own)
+		{
+			sources.Add((own, null));
+		}
+
+		foreach (var file in context.Request.AdditionalCrestWaterFiles ?? [])
+		{
+			foreach (var sceneWater in UnityCrestWaterFile.Load(file).Scenes)
+			{
+				sources.Add((sceneWater.CrestWater, Path.GetFileNameWithoutExtension(sceneWater.ScenePath)));
+			}
+		}
+
+		if (sources.Count == 0)
+		{
+			return;
+		}
+
+		var rivers = new List<string>();
+		var lakes = new List<string>();
+		var skipped = new List<string>();
+		var notes = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
+		string? oceanName = null;
+		Guid? materialId = null;
+		var materialOcean = sources.Select(source => source.Water.Ocean).FirstOrDefault(ocean => ocean is not null);
+		foreach (var (water, label) in sources)
+		{
+			var plan = UnityCrestWaterConversion.Describe(water, label, notes);
+			skipped.AddRange(plan.Skipped);
+			if (plan.Bodies.Count == 0 && plan.Ocean is null)
+			{
+				continue;
+			}
+
+			materialId ??= ImportCrestMaterial(context, materialOcean);
+			foreach (var body in plan.Bodies)
+			{
+				var entity = scene.World.CreateEntity(body.Body.Name, body.Body.Origin, Quaternion.Identity, Vector3.One);
+				UnityWaterConversion.AddBody(scene.World, entity, body.Body, materialId.Value);
+				context.NodeKeys[entity] = body.Key;
+				if (body.Body.Kind == WaterBodyKind.River)
+				{
+					context.RiversImported++;
+					rivers.Add(body.Body.Name);
+				}
+				else
+				{
+					context.LakesImported++;
+					lakes.Add(body.Body.Name);
+				}
+			}
+
+			if (plan.Ocean is not null && label is null)
+			{
+				var ocean = scene.World.CreateEntity(
+					plan.Ocean.Name,
+					new Vector3(0.0f, plan.Ocean.SeaLevel, 0.0f),
+					Quaternion.Identity,
+					Vector3.One);
+				scene.World.AddComponent(ocean, new WaterBody
+				{
+					Kind = WaterBodyKind.Ocean,
+					Material = new AssetRef<Material> { NodeId = materialId.Value },
+					Ocean = plan.Ocean.Waves
+				});
+				context.NodeKeys[ocean] = plan.Ocean.Key;
+				oceanName = string.Create(
+					System.Globalization.CultureInfo.InvariantCulture,
+					$"{plan.Ocean.Name} at {plan.Ocean.SeaLevel:0.###} m");
+			}
+			else if (plan.Ocean is not null)
+			{
+				skipped.Add($"Crest ocean '{plan.Ocean.Name}' in {label}: a world has one ocean, the imported scene's");
+			}
+		}
+
+		var approximations = UnityCrestWaterConversion.FormatApproximations(notes);
+		context.CrestWater = new UnityCrestWaterImportSummary(rivers, lakes, oceanName, skipped, approximations);
+	}
+
+	/// <summary>
+	/// The Water material Crest's water is drawn with, from the ocean's material, or from Crest's defaults when no scene
+	/// has an ocean.
+	/// </summary>
+	private Guid ImportCrestMaterial(ImportContext context, UnityCrestOceanExport? ocean)
+	{
+		var name = ocean?.Material is { } path ? Path.GetFileNameWithoutExtension(path) : "Crest Water";
+		var properties = ocean?.MaterialProperties ?? new Dictionary<string, System.Text.Json.JsonElement>(StringComparer.Ordinal);
+		var plan = UnityCrestWaterConversion.DescribeMaterial(name, properties);
+
+		return _prefabImporter.ImportWaterMaterial(
+			context.Export,
+			context.Request.UnityProjectPath,
+			context.TargetFolder,
+			plan,
 			context.Warnings);
 	}
 
@@ -1700,6 +1846,7 @@ public sealed class UnitySceneImporter
 		public int TreesImported { get; set; }
 		public int RiversImported { get; set; }
 		public int LakesImported { get; set; }
+		public UnityCrestWaterImportSummary CrestWater { get; set; } = UnityCrestWaterImportSummary.Empty;
 		public float DiscardedLayerWeight { get; set; }
 
 		/// <summary>The Unity export id of each entity made from a Unity object, which its id derives from.</summary>

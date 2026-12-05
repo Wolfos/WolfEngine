@@ -138,6 +138,7 @@ Beside it, per terrain:
   - Water tools such as R.A.M. keep their splines in their own components, which a package without the tool lacks. The exporter writes each surface drawn with a `/Water/` shader as world-space mesh data instead.
   - Rivers are rebuilt from the surface's rows and lakes from their outlines, as water bodies with Water materials. See `water.md`.
   - The Forest demo has 4 rivers, two of them with waterfalls, and 8 lakes and swamps. Its other R.A.M. splines are roads, which are not imported: their meshes live inside the scene file and have no mesh asset.
+  - Crest 4 water is exported from its own components (`crestWater` in `scene.json`): the ocean becomes an ocean body with waves fitted to its spectrum, and each spline with a height input a river, or a lake when it is level and still. Splines that only feed flow, foam or waves are skipped and reported. Water from scenes streamed in with the imported one, such as an open world's chunks, comes from a separate file (`UnitySceneImportRequest.AdditionalCrestWaterFiles`). See `water.md`.
 
 ## Game components
 

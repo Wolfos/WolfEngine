@@ -523,12 +523,14 @@ public sealed class UnityPrefabImporter
 		var relativePath = $"{session.TargetFolder}/Materials/{fileName}{MaterialAsset.FileExtension}";
 		var absolutePath = _projectService.GetAbsolutePath(relativePath);
 		var metaPath = AssetFileExtensions.GetMetaPath(absolutePath);
-		if (File.Exists(absolutePath) && File.Exists(metaPath))
+		var existingId = Guid.Empty;
+		if (File.Exists(metaPath))
 		{
 			var existing = _metadataStore.Load(metaPath).SubAssets.FirstOrDefault(entry => entry.Type == AssetType.Material);
-			if (existing is not null && existing.NodeId != Guid.Empty)
+			existingId = existing?.NodeId ?? Guid.Empty;
+			if (File.Exists(absolutePath) && existingId != Guid.Empty)
 			{
-				return existing.NodeId;
+				return existingId;
 			}
 		}
 
@@ -542,7 +544,9 @@ public sealed class UnityPrefabImporter
 		material.Textures.Albedo = WriteTexture(session, plan.FoamPath, "Foam", TextureSemantic.BaseColor, image => image);
 
 		Directory.CreateDirectory(Path.GetDirectoryName(absolutePath)!);
-		var nodeId = Guid.NewGuid();
+
+		// A replacing import deletes the files it wrote and keeps their meta files, so the material keeps its id.
+		var nodeId = existingId != Guid.Empty ? existingId : Guid.NewGuid();
 		_materialAssetStore.SaveAsset(absolutePath, material);
 		_metadataStore.Save(metaPath, CreateMaterialMetadata(fileName, nodeId));
 		_projectService.RefreshAssetSource(relativePath);
