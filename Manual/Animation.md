@@ -38,13 +38,65 @@ instance.SetBool(dead, isDead);
 
 A trigger parameter is a one-shot request: `SetTrigger` sets it, and it stays set until a state machine transition whose conditions test it fires, which clears it. `ResetTrigger` withdraws it. Only transition conditions can test triggers.
 
-Use `AnimationActionHandles` and `SetAction` for externally timed actions. The input contains integer kind, variant and sequence ID plus normalized time. Increment the sequence for another occurrence of the same action. Animation follows gameplay's phase; presentation markers do not confer damage or projectile authority. Consume `Markers` after evaluation and before the next evaluation replaces the queue. Resolve a curve handle with `Program.GetCurve` and read it with `GetCurve`.
+Use `AnimationActionHandles` and `SetAction` for externally timed actions. The input contains integer kind, variant and sequence ID plus normalized time. Increment the sequence for another occurrence of the same action. Animation follows gameplay's phase; presentation markers do not confer damage or projectile authority. Consume `Markers` after evaluation and before the next evaluation replaces the queue. Resolve a curve handle with `Program.GetCurve` and read it with `GetCurve` (see Gameplay curves and markers).
 
 Graph nodes include bind pose, clip, two-pose blend, integer/bool selection, synchronized 1D locomotion, state machine, weighted bone-mask blend, scalar-curve remap and output. State inputs are pose subgraphs; transitions use typed parameter comparisons and clip progress. Authored node speed multiplies clip-wrapper playback speed. Looping, start time and restart policy belong to clip nodes. Non-looping clips hold the final pose.
 
 Locomotion thresholds represent actual movement speeds. Walk and run share normalized phase and adjust playback frequency with measured speed. Use in-place assets and inspect displacement rather than relying on filenames. Set the node's **Phase rate** to **Blend clip lengths** (`AnimationSyncRate.BlendedLength`) for Unity blend tree timing instead: the clips still share a phase, but it advances over their blend-weighted average length whatever the parameter, thresholds are plain blend positions that may be negative, and a clip that does not loop holds its last pose. Clip sets substitute slots within a compatible rig family, or between humanoid skeletons through retargeting; missing slots or incompatible rigs produce diagnostics before playback.
 
 Bone channels default to bind pose. Entity-transform and scalar-property channels default to captured target values. Channels blend by binding identity, independent of imported track order. Extend `AnimationPropertyBindings.Register<T>` with typed component getters/setters for additional property targets; unresolved targets report diagnostics.
+
+## Gameplay curves and markers
+
+Clips can carry gameplay flags as well as poses: a curve says what holds while the clip plays (can the character walk, is a combo window open), and a marker says what happens at a moment (a hit lands, a sound plays). Gameplay reads both after each evaluation.
+
+### Curves
+
+`Program.GetCurve(name)` resolves a handle and `GetCurve(handle)` reads the blended value. A curve a clip does not have samples as 0, so name a flag so that 0 is its neutral value: `BlockWalk`, not `CanWalk`. A curve then falls back to neutral as its clip blends out, with no reset code and no way to stay latched after a transition the clip missed.
+
+`GetCurveWeight(handle)` gives how much of the value comes from clips that have the curve, from 0 to 1. A flag whose neutral value is not 0 can use it, for example `weight > 0 ? value : defaultValue`. There is deliberately no per-curve default value: one would have to be agreed by every clip and graph that uses the name, and 0 with a weight covers the same cases without that.
+
+Where two poses meet, a Blend or Mask Blend node combines each curve by its **Curve blend** mode (`AnimationNode.CurveBlend`), and **Curve overrides** (`CurveBlendOverrides`) set another mode for named curves:
+
+| Mode | What it does |
+| --- | --- |
+| Blend by weight (`BlendByWeight`, the default) | Lerps between the two inputs. A side without the curve counts as 0, so a full-weight layer without the curve clears it. |
+| Use base when missing (`UseBaseWhenMissing`) | Blends by the overlay's presence: a layer without the curve keeps the base's value, a layer with it blends in by its weight. Unity layers behave this way, and the Unity controller import gives layer nodes this mode. |
+| Override (`Override`) | The overlay replaces the base by its presence times the blend weight. |
+| Max (`Max`) | The larger of the two where the overlay has the curve, else the base. For flags that any layer may raise. |
+
+Within a state machine the outgoing and incoming states blend by weight, so a flag eases out over a transition just as the pose does. Step curves (constant interpolation) keep their value between keys, which suits windows such as a combo window that opens and closes at set times.
+
+### Markers
+
+`instance.Markers` lists the markers the last evaluation crossed, as `AnimationPresentationMarker`s. Each has its name, the node and clip time it came from, a sequence number, the weight it fired at and the clip's payload: `IntValue`, `FloatValue` and `StringValue`. The weight is the share the marker's clip had of its blend; for a state fading in it is the share faded in so far, so an attack whose hit lands early in a transition reports that.
+
+A marker's `MinimumWeight` (0 to 1, set in the Clip Inspector) silences it below that weight: a footstep from a clip at 10% of a locomotion blend can stay quiet while the clip at 90% sounds. A marker with a minimum weight of 0 fires whenever its clip has any weight.
+
+```csharp
+var walk = instance.Program.GetCurve("BlockWalk");
+var window = instance.Program.GetCurve("ComboWindow");
+// After the animation system has run:
+var canWalk = instance.GetCurve(walk) < 0.5f;
+var comboOpen = instance.GetCurve(window) > 0.5f;
+foreach (var marker in instance.Markers)
+{
+	if (marker.Name == "Hit")
+	{
+		DealDamage(combo: marker.IntValue);
+	}
+}
+```
+
+### Culling
+
+`Animator.Culling` (`AnimatorCullingMode`) chooses what an animator does while visibility culling stops it from posing its bones:
+
+- **Advance clock** (`AdvanceClock`, the default): time moves on, and transitions, curves and markers wait until it is visible again. Use it for animators that only present.
+- **Update gameplay** (`UpdateGameplay`): time moves on and the animator still evaluates its transitions, curves, markers and root motion every frame, without sampling or blending bones (`EvaluateGameplay`). Use it for characters whose gameplay reads curves or markers, so a character off screen still finishes its attack and lands its hit. When it comes back into view it poses at once and delivers only markers it has not delivered.
+- **Always animate** (`AlwaysAnimate`): never culled. Use it when something reads the bones themselves, such as weapon sweeps traced against the pose.
+
+Animators whose clips drive entity transforms or component properties are never culled, since what they drive is visible on its own.
 
 ## Retargeting
 

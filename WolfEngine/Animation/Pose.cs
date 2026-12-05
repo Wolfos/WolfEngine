@@ -79,6 +79,7 @@ public sealed class Pose
 		Bones = new BoneTransform[boneCount];
 		Transforms = new BoneTransform[transformCount];
 		Values = new float[valueCount];
+		ValueWeights = new float[valueCount];
 	}
 
 	/// <summary>Local transforms indexed by skeleton bone index.</summary>
@@ -89,6 +90,13 @@ public sealed class Pose
 
 	/// <summary>Scalar property values, indexed by property track.</summary>
 	public float[] Values { get; }
+
+	/// <summary>
+	/// How much of each of <see cref="Values"/> comes from clips that animate it, from 0 to 1: 1 where every
+	/// contributing clip has the track or curve, 0 where none does and the value is the default. Blending interpolates
+	/// it like the value, and curve blend modes read it to tell a curve a pose lacks from one that is 0.
+	/// </summary>
+	public float[] ValueWeights { get; }
 
 	public int BoneCount => Bones.Length;
 
@@ -107,6 +115,7 @@ public sealed class Pose
 		}
 
 		Array.Clear(Values);
+		Array.Clear(ValueWeights);
 	}
 
 	public void CopyFrom(Pose other)
@@ -114,7 +123,16 @@ public sealed class Pose
 		ArgumentNullException.ThrowIfNull(other);
 		Array.Copy(other.Bones, Bones, Math.Min(other.Bones.Length, Bones.Length));
 		Array.Copy(other.Transforms, Transforms, Math.Min(other.Transforms.Length, Transforms.Length));
-		Array.Copy(other.Values, Values, Math.Min(other.Values.Length, Values.Length));
+		CopyValuesFrom(other);
+	}
+
+	/// <summary>Copies <see cref="Values"/> and <see cref="ValueWeights"/> only, leaving bones and transforms as they are.</summary>
+	public void CopyValuesFrom(Pose other)
+	{
+		ArgumentNullException.ThrowIfNull(other);
+		var count = Math.Min(other.Values.Length, Values.Length);
+		Array.Copy(other.Values, Values, count);
+		Array.Copy(other.ValueWeights, ValueWeights, count);
 	}
 
 	/// <summary>
@@ -144,10 +162,92 @@ public sealed class Pose
 			destination.Transforms[i] = weight == 0 ? a.Transforms[i] : weight == 1 ? b.Transforms[i] : BoneTransform.Lerp(a.Transforms[i], b.Transforms[i], weight);
 		}
 
+		BlendValues(a, b, weight, destination);
+	}
+
+	/// <summary>
+	/// Blends <see cref="Values"/> and <see cref="ValueWeights"/> only, each value by its mode in
+	/// <paramref name="modes"/>, or by <see cref="AnimationCurveBlendMode.BlendByWeight"/> where that is empty.
+	/// </summary>
+	public static void BlendValues(Pose a, Pose b, float weight, Pose destination, ReadOnlySpan<AnimationCurveBlendMode> modes = default)
+	{
+		ArgumentNullException.ThrowIfNull(a);
+		ArgumentNullException.ThrowIfNull(b);
+		ArgumentNullException.ThrowIfNull(destination);
+
 		var valueCount = Math.Min(destination.Values.Length, Math.Min(a.Values.Length, b.Values.Length));
+		if (modes.IsEmpty == false && modes.Length < valueCount)
+		{
+			throw new ArgumentException("Modes must cover every blended value.", nameof(modes));
+		}
+
 		for (var i = 0; i < valueCount; i++)
 		{
-			destination.Values[i] = weight == 0 ? a.Values[i] : weight == 1 ? b.Values[i] : float.Lerp(a.Values[i], b.Values[i], weight);
+			var mode = modes.IsEmpty ? AnimationCurveBlendMode.BlendByWeight : modes[i];
+			BlendValue(
+				mode,
+				a.Values[i],
+				a.ValueWeights[i],
+				b.Values[i],
+				b.ValueWeights[i],
+				weight,
+				out destination.Values[i],
+				out destination.ValueWeights[i]);
+		}
+	}
+
+	/// <summary>
+	/// Combines one value of a base pose with an overlay's under <paramref name="mode"/>. A pose's value is already scaled
+	/// by its weight, since a clip without the curve contributes 0, so the overlay's own value where it has the curve is
+	/// <paramref name="overlay"/> / <paramref name="overlayWeight"/>.
+	/// </summary>
+	public static void BlendValue(
+		AnimationCurveBlendMode mode,
+		float baseValue,
+		float baseWeight,
+		float overlay,
+		float overlayWeight,
+		float weight,
+		out float value,
+		out float valueWeight)
+	{
+		if (weight <= 0)
+		{
+			value = baseValue;
+			valueWeight = baseWeight;
+			return;
+		}
+
+		switch (mode)
+		{
+			case AnimationCurveBlendMode.UseBaseWhenMissing:
+			{
+				var share = weight * overlayWeight;
+				value = baseValue * (1 - share) + overlay * weight;
+				valueWeight = baseWeight * (1 - share) + share;
+				break;
+			}
+
+			case AnimationCurveBlendMode.Override:
+			{
+				value = baseValue * (1 - overlayWeight) + overlay;
+				valueWeight = baseWeight * (1 - overlayWeight) + overlayWeight;
+				break;
+			}
+
+			case AnimationCurveBlendMode.Max:
+			{
+				value = overlayWeight > 0 ? MathF.Max(baseValue, overlay) : baseValue;
+				valueWeight = MathF.Max(baseWeight, overlayWeight);
+				break;
+			}
+
+			default:
+			{
+				value = weight >= 1 ? overlay : float.Lerp(baseValue, overlay, weight);
+				valueWeight = weight >= 1 ? overlayWeight : float.Lerp(baseWeight, overlayWeight, weight);
+				break;
+			}
 		}
 	}
 

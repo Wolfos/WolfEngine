@@ -145,6 +145,39 @@ internal static class AnimationClipMetadataEditor
 				changed = true;
 			}
 
+			var intValue = marker.IntValue;
+			if (ImGui.InputInt("Int payload", ref intValue))
+			{
+				marker.IntValue = intValue;
+				changed = true;
+			}
+
+			var floatValue = marker.FloatValue;
+			if (ImGui.InputFloat("Float payload", ref floatValue) && float.IsFinite(floatValue))
+			{
+				marker.FloatValue = floatValue;
+				changed = true;
+			}
+
+			var stringValue = marker.StringValue;
+			if (ImGui.InputText("String payload", ref stringValue, 256))
+			{
+				marker.StringValue = stringValue;
+				changed = true;
+			}
+
+			var minimumWeight = marker.MinimumWeight;
+			if (ImGui.SliderFloat("Minimum weight", ref minimumWeight, 0, 1))
+			{
+				marker.MinimumWeight = Math.Clamp(minimumWeight, 0, 1);
+				changed = true;
+			}
+
+			if (ImGui.IsItemHovered())
+			{
+				ImGui.SetTooltip("The share of the output the clip needs for the marker to fire.");
+			}
+
 			var remove = ImGui.Button("Remove marker");
 			ImGui.PopID();
 			if (remove)

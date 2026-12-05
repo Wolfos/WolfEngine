@@ -206,6 +206,9 @@ public sealed class UnityClipEventExport
 	public string? StringParameter { get; set; }
 	public int IntParameter { get; set; }
 	public float FloatParameter { get; set; }
+
+	/// <summary>The project path of the event's object parameter, such as a sound, or null without one.</summary>
+	public string? ObjectParameter { get; set; }
 }
 
 /// <summary>

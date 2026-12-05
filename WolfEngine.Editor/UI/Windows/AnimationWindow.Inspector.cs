@@ -59,6 +59,11 @@ public sealed partial class AnimationWindow
 				}
 			}
 
+			if (node.Kind is AnimationNodeKind.Blend or AnimationNodeKind.MaskedBlend)
+			{
+				DrawCurveBlend(node);
+			}
+
 			if (node.Kind is AnimationNodeKind.Clip or AnimationNodeKind.StateMachine)
 			{
 				var restart = node.RestartOnActivation;
@@ -264,6 +269,46 @@ public sealed partial class AnimationWindow
 			AnimationSyncRate.BlendedLength => "Blend clip lengths",
 			_ => rate.ToString()
 		};
+	}
+
+	/// <summary>The node's curve blend mode and the curves that override it.</summary>
+	private static void DrawCurveBlend(AnimationNode node)
+	{
+		var mode = node.CurveBlend;
+		if (EditorUIUtility.EnumCombo("Curve blend", ref mode))
+		{
+			node.CurveBlend = mode;
+		}
+
+		for (var i = 0; i < node.CurveBlendOverrides.Count; i++)
+		{
+			ImGui.PushID("curveBlend" + i);
+			var curveOverride = node.CurveBlendOverrides[i];
+			var curve = curveOverride.Curve;
+			if (EditorUIUtility.InputText("Curve", ref curve, 128))
+			{
+				curveOverride.Curve = curve;
+			}
+
+			var overrideMode = curveOverride.Mode;
+			if (EditorUIUtility.EnumCombo("Blend", ref overrideMode))
+			{
+				curveOverride.Mode = overrideMode;
+			}
+
+			var remove = ImGui.Button("Remove curve override");
+			ImGui.PopID();
+			if (remove)
+			{
+				node.CurveBlendOverrides.RemoveAt(i);
+				break;
+			}
+		}
+
+		if (ImGui.Button("+ Curve override"))
+		{
+			node.CurveBlendOverrides.Add(new AnimationCurveBlendOverride { Curve = "Curve", Mode = node.CurveBlend });
+		}
 	}
 
 	private static void DrawSyncRate(AnimationNode node)

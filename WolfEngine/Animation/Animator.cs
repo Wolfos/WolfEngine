@@ -5,12 +5,35 @@ using WolfEngine.ECS;
 
 namespace WolfEngine.Animation;
 
+/// <summary>What an <see cref="Animator"/> does while none of its meshes is visible to the main camera.</summary>
+public enum AnimatorCullingMode
+{
+	/// <summary>
+	/// Advance the clock only. No transition runs, curves keep their last values and markers are skipped, including on
+	/// the frame the animator becomes visible again. The cheapest mode, for animators gameplay doesn't read.
+	/// </summary>
+	AdvanceClock,
+
+	/// <summary>
+	/// Keep what gameplay reads up to date: transitions run, and curves, markers and root motion are evaluated every
+	/// frame, but no bone is sampled or skinned (see <see cref="AnimationGraphInstance.EvaluateGameplay"/>). For characters
+	/// whose curves and markers drive gameplay, such as an enemy attacking from behind the camera.
+	/// </summary>
+	UpdateGameplay,
+
+	/// <summary>Evaluate fully, visible or not: for gameplay that reads bone poses offscreen, such as weapon sweeps.</summary>
+	AlwaysAnimate
+}
+
 /// <summary>One graph instance shared by every mesh on a character rig.</summary>
 public struct Animator : IEntityComponent, IJsonOnDeserialized
 {
 	public AssetRef<Skeleton> SkeletonAsset;
 	public AssetRef<AnimationGraph> GraphAsset;
 	public AssetRef<AnimationSet> ClipSetAsset;
+
+	/// <summary>What the animator does while it is offscreen.</summary>
+	public AnimatorCullingMode Culling;
 
 	[JsonIgnore] internal Skeleton? Skeleton;
 	[JsonIgnore] internal AnimationGraph? Graph;
