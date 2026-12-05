@@ -28,6 +28,14 @@ public sealed class UnitySceneExport
 	public int FormatVersion { get; set; }
 	public string UnityVersion { get; set; } = string.Empty;
 	public string ScenePath { get; set; } = string.Empty;
+
+	/// <summary>
+	/// Scenes exported together with this one, such as an open world's streamed chunks: their prefab instances and scene
+	/// objects at the root name them in <see cref="UnityPrefabInstanceExport.Scene"/> and
+	/// <see cref="UnitySceneObjectExport.Scene"/>. Only their hierarchy is exported, not their terrains, directional
+	/// lights, cameras or water.
+	/// </summary>
+	public List<UnityAdditionalSceneExport> AdditionalScenes { get; set; } = [];
 	public List<UnityTerrainExport> Terrains { get; set; } = [];
 	public List<UnityPrefabInstanceExport> PrefabInstances { get; set; } = [];
 
@@ -232,6 +240,12 @@ public sealed class UnityPrefabInstanceExport
 
 	/// <summary>Id of the scene object or instance node the instance hangs from; null at the scene root. Format 2.</summary>
 	public string? Parent { get; set; }
+
+	/// <summary>
+	/// The path of the <see cref="UnitySceneExport.AdditionalScenes"/> scene the instance is in, on an instance at the
+	/// root of that scene; null in the exported scene itself and below the root.
+	/// </summary>
+	public string? Scene { get; set; }
 	public string Name { get; set; } = string.Empty;
 	public bool Active { get; set; } = true;
 	public string PrefabPath { get; set; } = string.Empty;
@@ -287,7 +301,20 @@ public sealed class UnitySceneObjectExport : UnityNodeExport
 {
 	/// <summary>Id of the parent scene object or instance node; null at the scene root.</summary>
 	public string? Parent { get; set; }
+
+	/// <summary>See <see cref="UnityPrefabInstanceExport.Scene"/>.</summary>
+	public string? Scene { get; set; }
 	public UnityRendererExport? Renderer { get; set; }
+}
+
+/// <summary>A scene exported together with the exported one; see <see cref="UnitySceneExport.AdditionalScenes"/>.</summary>
+public sealed class UnityAdditionalSceneExport
+{
+	/// <summary>Its path in the Unity project, such as <c>Assets/Scenes/Chunks/Chunk 17, 16.unity</c>.</summary>
+	public string Path { get; set; } = string.Empty;
+
+	/// <summary>Its Unity GUID, which its objects' ids start with.</summary>
+	public string? Guid { get; set; }
 }
 
 /// <summary>An object of a prefab instance that comes from its prefab.</summary>

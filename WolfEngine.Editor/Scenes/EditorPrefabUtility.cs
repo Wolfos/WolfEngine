@@ -78,7 +78,27 @@ internal static class EditorPrefabUtility
 			return false;
 		}
 
-		return TryResolvePrefabSourceEntity(projectService, savedEntity.PrefabSourcePath[0], new HashSet<Guid>(), out sourceEntity);
+		return TryResolvePrefabSourceEntity(projectService, savedEntity.PrefabSourcePath[0], new HashSet<Guid>(), null, out sourceEntity);
+	}
+
+	/// <summary>
+	/// Resolves the prefab entity <paramref name="savedEntity"/> is an instance of, reading each prefab file once per
+	/// <paramref name="cache"/>. A scene load resolves every instance entity, so without a cache it would parse a prefab
+	/// once for each of its entities in each of its instances.
+	/// </summary>
+	public static bool TryResolvePrefabSourceEntity(
+		IEditorProjectService projectService,
+		SavedEntity savedEntity,
+		PrefabSourceCache cache,
+		out SavedEntity sourceEntity)
+	{
+		if (savedEntity.PrefabSourcePath.Count == 0)
+		{
+			sourceEntity = null!;
+			return false;
+		}
+
+		return TryResolvePrefabSourceEntity(projectService, savedEntity.PrefabSourcePath[0], new HashSet<Guid>(), cache, out sourceEntity);
 	}
 
 	public static SavedEntity MergePrefabSourceEntity(SavedEntity savedEntity, SavedEntity sourceEntity)
@@ -416,6 +436,7 @@ internal static class EditorPrefabUtility
 		IEditorProjectService projectService,
 		SavedPrefabLink sourceLink,
 		HashSet<Guid> prefabAssetStack,
+		PrefabSourceCache? cache,
 		out SavedEntity sourceEntity)
 	{
 		sourceEntity = null!;
@@ -432,9 +453,10 @@ internal static class EditorPrefabUtility
 			throw new InvalidOperationException($"Cyclic prefab nesting detected while resolving prefab '{sourceLink.PrefabAssetId}'.");
 		}
 
-		var prefabFile = PrefabAssetFile.Load(projectService.GetAbsoluteAssetPath(
-			sourceLink.PrefabAssetId, prefabAsset.RelativeAssetPath));
-		var source = prefabFile.Entities.FirstOrDefault(entity => entity.EntityId == sourceLink.PrefabEntityId);
+		var absolutePath = projectService.GetAbsoluteAssetPath(sourceLink.PrefabAssetId, prefabAsset.RelativeAssetPath);
+		var source = cache is null
+			? PrefabAssetFile.Load(absolutePath).Entities.FirstOrDefault(entity => entity.EntityId == sourceLink.PrefabEntityId)
+			: cache.Find(sourceLink.PrefabAssetId, absolutePath, sourceLink.PrefabEntityId);
 		if (source is null)
 		{
 			prefabAssetStack.Remove(sourceLink.PrefabAssetId);
@@ -443,7 +465,7 @@ internal static class EditorPrefabUtility
 
 		sourceEntity = CloneEntity(source);
 		if (sourceEntity.PrefabSourcePath.Count > 0 &&
-		    TryResolvePrefabSourceEntity(projectService, sourceEntity.PrefabSourcePath[0], prefabAssetStack, out var nestedSource))
+		    TryResolvePrefabSourceEntity(projectService, sourceEntity.PrefabSourcePath[0], prefabAssetStack, cache, out var nestedSource))
 		{
 			sourceEntity = MergePrefabSourceEntity(sourceEntity, nestedSource);
 		}
@@ -455,5 +477,31 @@ internal static class EditorPrefabUtility
 	private static string SerializeValue<T>(T value)
 	{
 		return JsonSerializer.Serialize(value, AssetJson.SerializerOptions);
+	}
+}
+
+/// <summary>
+/// The entities of the prefab files read while resolving prefab instances, by prefab asset and entity id. Resolved
+/// entities are cloned before use, so the cached ones are never changed. Use one per operation, such as a scene load or
+/// save, since it does not see prefab files change.
+/// </summary>
+internal sealed class PrefabSourceCache
+{
+	private readonly Dictionary<Guid, Dictionary<Guid, SavedEntity>> _entitiesByPrefab = new();
+
+	public SavedEntity? Find(Guid prefabAssetId, string absolutePath, Guid prefabEntityId)
+	{
+		if (_entitiesByPrefab.TryGetValue(prefabAssetId, out var entities) == false)
+		{
+			entities = new Dictionary<Guid, SavedEntity>();
+			foreach (var entity in PrefabAssetFile.Load(absolutePath).Entities)
+			{
+				entities.TryAdd(entity.EntityId, entity);
+			}
+
+			_entitiesByPrefab[prefabAssetId] = entities;
+		}
+
+		return entities.GetValueOrDefault(prefabEntityId);
 	}
 }

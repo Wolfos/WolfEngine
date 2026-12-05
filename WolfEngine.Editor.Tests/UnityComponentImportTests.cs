@@ -7,6 +7,7 @@ using WolfEngine.ECS;
 using WolfEngine.Editor.Projects;
 using WolfEngine.Editor.UnityImport;
 using WolfEngine.Importing;
+using WolfEngine.Mathematics;
 using WolfEngine.Physics;
 using WolfEngine.Rendering;
 using WolfEngine.Rendering.Passes;
@@ -596,6 +597,97 @@ public sealed class UnityComponentImportTests
 		});
 	}
 
+	[Test]
+	public void Import_PutsEachAdditionalSceneInItsCell_WithStableIds()
+	{
+		using var environment = new ImportEnvironment();
+		environment.WriteAdditionalSceneFixture();
+		var cell = new Int2(1, 0);
+		var layout = new UnitySceneCellLayout(200.0f, new Dictionary<string, Int2>
+		{
+			["Assets/Scenes/Chunks/Chunk 16, 15.unity"] = cell
+		});
+
+		var first = environment.Import(null, replace: true, cells: layout);
+		var scene = environment.Load(first.SceneId);
+		var world = scene.World;
+		var group = Find(scene, "Chunk 16, 15");
+		var chunkDoor = Find(scene, "Chunk Door");
+		var hinge = ChildNamed(world, chunkDoor, "Hinge");
+		var rock = Find(scene, "Rock");
+		var stray = Find(scene, "Stray");
+		var doorA = Find(scene, "Door A");
+		var firstIds = new[] { scene.EntityIds[group], scene.EntityIds[chunkDoor], scene.EntityIds[hinge], scene.EntityIds[rock] };
+		var firstFiles = environment.ReadImportedFiles();
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(first.AdditionalScenes, Has.Count.EqualTo(1));
+			var report = first.AdditionalScenes![0];
+			Assert.That(report.ScenePath, Is.EqualTo("Assets/Scenes/Chunks/Chunk 16, 15.unity"));
+			Assert.That(report.Cell, Is.EqualTo(cell));
+			Assert.That(report.PrefabInstances, Is.EqualTo(1));
+			Assert.That(report.SceneObjects, Is.EqualTo(3), "Rock, its impostor child and the stray rock.");
+			Assert.That(report.RootsOutsideCell, Is.EqualTo(1), "The stray rock lies east of the chunk.");
+
+			// The chunk's roots hang from an entity named after its scene, at the origin, so they keep their world transforms.
+			Assert.That(world.GetComponent<Parent>(chunkDoor).Value, Is.EqualTo(group));
+			Assert.That(world.GetComponent<Parent>(rock).Value, Is.EqualTo(group));
+			Assert.That(world.GetComponent<LocalTransform>(chunkDoor).LocalPosition, Is.EqualTo(new Vector3(250.0f, 0.0f, 50.0f)));
+
+			// The chunk's content is in its cell, prefab contents included; the main scene's stays global.
+			Assert.That(scene.SpatialCellSizeMeters, Is.EqualTo(200.0f));
+			Assert.That(scene.SpatialCellIds.Keys, Is.EquivalentTo(new[] { cell }));
+			foreach (var entity in new[] { group, chunkDoor, hinge, rock, stray })
+			{
+				Assert.That(scene.EntityCellKeys[entity], Is.EqualTo(SceneCellKey.Spatial(cell)));
+			}
+
+			Assert.That(scene.EntityCellKeys[doorA], Is.EqualTo(SceneCellKey.Global));
+			Assert.That(File.Exists(environment.GetAbsolutePath("Assets/Imported/cells/1_0.cell.json")), Is.True);
+
+			// A scene object's level of detail group is not exported, so its Unity impostor card is left out rather than
+			// drawn white over the rock at every distance.
+			Assert.That(world.HasComponent<MeshRenderer>(ChildNamed(world, rock, "Impostor")), Is.False);
+			Assert.That(first.Components.Approximations.Keys, Has.Some.StartsWith("Unity impostor card on a scene object"));
+		});
+
+		var second = environment.Import(null, replace: true, cells: layout);
+		var again = environment.Load(second.SceneId);
+		var againHinge = ChildNamed(again.World, Find(again, "Chunk Door"), "Hinge");
+		var secondIds = new[]
+		{
+			again.EntityIds[Find(again, "Chunk 16, 15")],
+			again.EntityIds[Find(again, "Chunk Door")],
+			again.EntityIds[againHinge],
+			again.EntityIds[Find(again, "Rock")]
+		};
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(secondIds, Is.EqualTo(firstIds));
+			Assert.That(environment.ReadImportedFiles(), Is.EqualTo(firstFiles));
+		});
+	}
+
+	[Test]
+	public void Import_WithoutACellLayout_KeepsAdditionalScenesInTheGlobalCell()
+	{
+		using var environment = new ImportEnvironment();
+		environment.WriteAdditionalSceneFixture();
+
+		var report = environment.Import(null);
+		var scene = environment.Load(report.SceneId);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(report.AdditionalScenes![0].Cell, Is.Null);
+			Assert.That(scene.SpatialCellIds, Is.Empty);
+			Assert.That(scene.SpatialCellSizeMeters, Is.EqualTo(0.0f));
+			Assert.That(scene.World.GetComponent<Parent>(Find(scene, "Chunk Door")).Value, Is.EqualTo(Find(scene, "Chunk 16, 15")));
+		});
+	}
+
 	private static UnityColliderExport Box(float[]? center = null, float[]? size = null, bool isTrigger = false)
 	{
 		return new UnityColliderExport
@@ -718,7 +810,8 @@ public sealed class UnityComponentImportTests
 		public UnitySceneImportReport Import(
 			UnityComponentConverters? converters,
 			bool replace = false,
-			IReadOnlyList<string>? crestWaterFiles = null)
+			IReadOnlyList<string>? crestWaterFiles = null,
+			UnitySceneCellLayout? cells = null)
 		{
 			return _importer.Import(new UnitySceneImportRequest(
 				ExportFolder,
@@ -728,7 +821,63 @@ public sealed class UnityComponentImportTests
 				ComponentConverters: converters,
 				ScenePath: "Assets/Imported/Dungeon.scene.json",
 				Replace: replace,
-				AdditionalCrestWaterFiles: crestWaterFiles));
+				AdditionalCrestWaterFiles: crestWaterFiles,
+				Cells: cells));
+		}
+
+		/// <summary>
+		/// Adds a chunk scene exported with the fixture, <c>Chunk 16, 15</c> over (200, 0) to (400, 200): a door placed in
+		/// it, a rock, and a stray rock east of the chunk. Their ids start with the chunk's GUID, and the door's own ids
+		/// repeat Door A's, as file ids in another scene may.
+		/// </summary>
+		public void WriteAdditionalSceneFixture()
+		{
+			var scene = System.Text.Json.Nodes.JsonNode.Parse(SceneFixture)!.AsObject();
+			scene["additionalScenes"] = System.Text.Json.Nodes.JsonNode.Parse("""
+				[ { "path": "Assets/Scenes/Chunks/Chunk 16, 15.unity", "guid": "c4a1" } ]
+				""");
+			scene["prefabInstances"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse("""
+				{
+					"id": "c4a1/s1", "parent": null, "scene": "Assets/Scenes/Chunks/Chunk 16, 15.unity", "name": "Chunk Door", "prefabPath": "Assets/Door.prefab",
+					"position": [250, 0, 50], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+					"nodes": [
+						{
+							"id": "c4a1/s1", "prefabNode": 0, "parent": -1, "name": "Chunk Door", "active": true,
+							"position": [250, 0, 50], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "transformOverridden": true,
+							"components": [], "colliders": []
+						},
+						{
+							"id": "c4a1/s2", "prefabNode": 1, "parent": 0, "name": "Hinge", "active": true,
+							"position": [1, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "layer": 8,
+							"components": [], "colliders": []
+						}
+					]
+				}
+				"""));
+			var sceneObjects = scene["sceneObjects"]!.AsArray();
+			sceneObjects.Add(System.Text.Json.Nodes.JsonNode.Parse("""
+				{
+					"id": "c4a1/s0", "parent": null, "scene": "Assets/Scenes/Chunks/Chunk 16, 15.unity", "name": "Rock", "active": true,
+					"position": [390, 3, 10], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "components": [], "colliders": []
+				}
+				"""));
+			sceneObjects.Add(System.Text.Json.Nodes.JsonNode.Parse("""
+				{
+					"id": "c4a1/s3", "parent": null, "scene": "Assets/Scenes/Chunks/Chunk 16, 15.unity", "name": "Stray", "active": true,
+					"position": [420, 3, 10], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "components": [], "colliders": []
+				}
+				"""));
+			sceneObjects.Add(System.Text.Json.Nodes.JsonNode.Parse("""
+				{
+					"id": "c4a1/s4", "parent": "c4a1/s0", "name": "Impostor", "active": true,
+					"position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "components": [], "colliders": [],
+					"renderer": { "enabled": true, "mesh": "Rock_Impostor_mesh", "materials": [ "Assets/Impostors/Rock_Impostor.asset" ] }
+				}
+				"""));
+			scene["materials"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse("""
+				{ "key": "Assets/Impostors/Rock_Impostor.asset", "name": "Rock_Impostor", "shader": "Hidden/Amplify Impostors/Octahedron Impostor HDRP" }
+				"""));
+			File.WriteAllText(Path.Combine(ExportFolder, UnitySceneExport.SceneFileName), scene.ToJsonString());
 		}
 
 		/// <summary>

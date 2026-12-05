@@ -41,3 +41,7 @@ _Avoid_: entity operations, scene editing (when meaning only these structural ch
 **Component edit**:
 One continuous change to one component on a set of entities, such as a gizmo drag or dragging an inspector field, that becomes a single undo step when it is committed. A transform edit is a component edit of the transform.
 _Avoid_: component capture, gizmo edit, field edit (when meaning the whole interaction)
+
+**Cell**:
+One file of a scene's entities. Every scene has a global cell, which always loads, and may have spatial cells, each at integer coordinates on the scene's cell grid; when the scene declares a cell size, cell (X, Y) covers world X from X × size and world Z from Y × size, one size across. Cells are where a streamer will load and unload placed content; the terrain stays in the global cell.
+_Avoid_: chunk (that is Unity's or a game's term for what imports as a cell), sector, tile (that is a terrain's)

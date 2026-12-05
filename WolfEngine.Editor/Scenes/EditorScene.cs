@@ -14,6 +14,12 @@ public class EditorScene
 	public Cell GlobalCell { get; set; } = new();
 	public Dictionary<Int2, Cell> SpatialCells { get; set; } = new();
 	public Dictionary<Int2, Guid> SpatialCellIds { get; set; } = new();
+
+	/// <summary>
+	/// The side of the grid the spatial cells lie on, in metres, or 0 for none; saved in the scene file. See
+	/// <see cref="SceneManifestDocument.SpatialCellSizeMeters"/>.
+	/// </summary>
+	public float SpatialCellSizeMeters { get; set; }
 	public Dictionary<Entity, SceneCellKey> EntityCellKeys { get; set; } = new();
 	public Dictionary<Entity, Guid> EntityIds { get; set; } = new();
 	public Dictionary<Entity, List<SavedPrefabLink>> EntityPrefabSourcePaths { get; set; } = new();

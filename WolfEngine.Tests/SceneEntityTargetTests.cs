@@ -199,6 +199,7 @@ public sealed class SceneEntityTargetTests
 		var manifest = new SceneManifestDocument
 		{
 			GlobalCellId = globalCellId,
+			SpatialCellSizeMeters = 200.0f,
 			SpatialCells =
 			[
 				new SceneSpatialCellDocument
@@ -242,7 +243,20 @@ public sealed class SceneEntityTargetTests
 		var roundTripped = JsonSerializer.Deserialize(cooked, EngineJsonContext.Default.SceneManifestDocument)!;
 		Assert.That(roundTripped.SpatialCells[0].X, Is.EqualTo(2), "Cooking keeps the cell coordinates.");
 		Assert.That(roundTripped.SpatialCells[0].Y, Is.EqualTo(-1));
+		Assert.That(roundTripped.SpatialCellSizeMeters, Is.EqualTo(200.0f), "Cooking keeps the cell grid.");
 		Assert.That(directory.GetTargets(new AssetRef<SceneAsset> { NodeId = Guid.NewGuid() }), Is.Empty);
+	}
+
+	[Test]
+	public void SpatialCellBounds_SpanOneCellSizeFromTheCoordinatesTimesTheSize()
+	{
+		var (min, max) = SceneManifestDocument.GetSpatialCellBounds(2, -1, 200.0f);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(min, Is.EqualTo(new Vector2(400.0f, -200.0f)));
+			Assert.That(max, Is.EqualTo(new Vector2(600.0f, 0.0f)));
+		});
 	}
 
 	[Test]
