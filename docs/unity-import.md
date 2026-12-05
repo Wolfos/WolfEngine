@@ -133,6 +133,10 @@ Beside it, per terrain:
   - A volume blending by `Multiply` or `Min` scales the fog already there instead of adding its own: HDRP multiplies the density in its box by one over its mean free path, so a mean free path of 5 m thins the fog to a fifth. WolfEngine fog volumes only add fog, so such a volume is left out and reported with its factor. Converting it as 0.2/m of fog would fill its box. A game can apply the factor to the scene's global fog (BCAB does).
 - **Reflection probes** are counted and skipped: DDGI covers them.
 - **Camera:** the main camera becomes a camera entity, which drives the view in Play mode.
+- **Animation** (`UnityClipImporter`, `UnityAnimatorControllerConversion`; see `Manual/Animation.md`):
+  - A clip's events become markers named after their function, with the event's int, float and string parameters as the marker's `IntValue`, `FloatValue` and `StringValue`. An object parameter, such as an `AudioClip`, is exported as its asset path (`objectParameter`) and becomes the string payload when the event has no string; an event with both keeps the string and is reported.
+  - An animator controller's layers become Blend or Mask Blend nodes whose curves blend by `UseBaseWhenMissing`, as Unity layers do: a layer whose clip lacks a curve leaves the base layer's value alone.
+  - Animator parameters that gameplay flags were kept in, set by StateMachineBehaviours, have no WolfEngine equivalent. A game converts them into clip curves and markers itself; BCAB's `BcabImport` does, and its README lists the rules.
 
 - **Water:**
   - Water tools such as R.A.M. keep their splines in their own components, which a package without the tool lacks. The exporter writes each surface drawn with a `/Water/` shader as world-space mesh data instead.
