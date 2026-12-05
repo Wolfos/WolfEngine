@@ -70,7 +70,7 @@ internal static class UnityImpostorConversion
 
 				session.Approximate("Unity impostor rebaked as a WolfEngine impostor");
 			}
-			catch (Exception exception) when (exception is InvalidOperationException or IOException or ArgumentException)
+			catch (Exception exception) when (exception is InvalidOperationException or IOException or ArgumentException or UnauthorizedAccessException)
 			{
 				session.Warnings.Add($"Prefab '{prefab.Path}': its Unity impostor could not be rebaked ({exception.Message}); it stays a card.");
 			}
