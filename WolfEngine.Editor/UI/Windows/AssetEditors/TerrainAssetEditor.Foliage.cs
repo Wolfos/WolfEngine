@@ -23,6 +23,7 @@ public sealed partial class TerrainAssetEditor
 		var foliage = terrainAsset.Foliage;
 		var editable = _foliageAssets.CanEdit(assetId);
 		var counts = GetFoliageTypeInstanceCounts(foliage);
+		var assetLinkButton = CreateAssetLinkButton();
 
 		ImGui.BeginDisabled(editable == false);
 
@@ -45,7 +46,7 @@ public sealed partial class TerrainAssetEditor
 				ImGui.TableNextColumn();
 				var type = foliage.Types[i];
 				var count = i < counts.Length ? counts[i] : 0;
-				if (_propertyDrawers.DrawAssetRef($"Type {i + 1}: {count:N0} placed", ref type))
+				if (_propertyDrawers.DrawAssetRef($"Type {i + 1}: {count:N0} placed", ref type, assetLinkButton))
 				{
 					ReplaceFoliageType(assetId, foliage, i, type);
 				}
