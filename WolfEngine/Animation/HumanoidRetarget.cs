@@ -263,7 +263,7 @@ public sealed class HumanoidRetarget
 		destination.Bones[_targetHips].Position = Vector3.Transform(targetHips, _targetHipsParentInverse);
 
 		Array.Copy(source.Transforms, destination.Transforms, Math.Min(source.Transforms.Length, destination.Transforms.Length));
-		Array.Copy(source.Values, destination.Values, Math.Min(source.Values.Length, destination.Values.Length));
+		destination.CopyValuesFrom(source);
 	}
 
 	/// <summary>The pose a skeleton's animation is measured from: its rig's reference pose, or its bind pose.</summary>

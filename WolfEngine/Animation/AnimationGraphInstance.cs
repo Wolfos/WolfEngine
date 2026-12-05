@@ -23,6 +23,9 @@ public sealed class AnimationGraphInstance
 	/// <summary>Each node's share of the root motion: <see cref="_weights"/>, less what transitions and masks hold back.</summary>
 	private readonly float[] _rootMotionWeights;
 
+	/// <summary>Each node's share of the output for its markers: <see cref="_weights"/>, less what transitions hold back.</summary>
+	private readonly float[] _markerWeights;
+
 	/// <summary>The clip time each clip node's root motion runs from and to in the current evaluation.</summary>
 	private readonly float[] _rootMotionFrom;
 
@@ -55,6 +58,9 @@ public sealed class AnimationGraphInstance
 	private float _pendingDelta;
 	private bool _emitMarkers;
 	private bool _seeking;
+
+	/// <summary>Set during <see cref="EvaluateGameplay"/>: clip and blend nodes skip bones and animated transforms.</summary>
+	private bool _gameplayOnly;
 
 	public CompiledAnimationGraph Program => _graph;
 
@@ -104,6 +110,7 @@ public sealed class AnimationGraphInstance
 		_previousTimes = new float[count];
 		_weights = new float[count];
 		_rootMotionWeights = new float[count];
+		_markerWeights = new float[count];
 		_rootMotionFrom = new float[count];
 		_rootMotionTo = new float[count];
 		_syncAdvances = new float[count];
@@ -251,6 +258,21 @@ public sealed class AnimationGraphInstance
 		return Output.Values[_graph.PropertyBindings.Length + handle.Index];
 	}
 
+	/// <summary>
+	/// How much of a curve's value comes from clips that have it, from 0 to 1. A curve reads 0 both where a clip says 0
+	/// and where no playing clip has it; this tells the two apart. Gameplay that wants another neutral value than 0 can
+	/// use <c>GetCurve(handle) + (1 - GetCurveWeight(handle)) * neutral</c>.
+	/// </summary>
+	public float GetCurveWeight(AnimationCurveHandle handle)
+	{
+		if (handle.GraphId != _graph.Id || handle.Index < 0 || handle.Index >= _graph.CurveNames.Length)
+		{
+			throw new ArgumentException("Curve handle belongs to another program.");
+		}
+
+		return Output.ValueWeights[_graph.PropertyBindings.Length + handle.Index];
+	}
+
 	private void Validate(AnimationParameterHandle handle, AnimationParameterType type)
 	{
 		if (handle.GraphId != _graph.Id ||
@@ -316,6 +338,27 @@ public sealed class AnimationGraphInstance
 	/// <summary>Sample accumulated logical time; skipped samples preserve crossed marker intervals.</summary>
 	public bool EvaluatePose(bool emitMarkers = true)
 	{
+		return EvaluatePose(emitMarkers, gameplayOnly: false);
+	}
+
+	/// <summary>
+	/// Runs what gameplay reads for the accumulated logical time without posing the character: state machine
+	/// transitions, curves, markers and <see cref="RootMotion"/>. Bones and animated transforms are neither sampled nor
+	/// blended, so <see cref="Output"/> keeps its last bones; the next <see cref="EvaluatePose"/> samples them afresh.
+	/// </summary>
+	/// <remarks>
+	/// A transition taken here starts from the held bones, which may be stale, so a character that becomes visible during
+	/// the transition blends from them for the rest of it.
+	/// </remarks>
+	/// <returns>Whether any curve or property value changed.</returns>
+	public bool EvaluateGameplay(bool emitMarkers = true)
+	{
+		return EvaluatePose(emitMarkers, gameplayOnly: true);
+	}
+
+	private bool EvaluatePose(bool emitMarkers, bool gameplayOnly)
+	{
+		_gameplayOnly = gameplayOnly;
 		_delta = _pendingDelta;
 		_pendingDelta = 0;
 		_emitMarkers = emitMarkers && _delta > 0;
@@ -334,19 +377,36 @@ public sealed class AnimationGraphInstance
 		_inspections.Clear();
 
 		EvaluateNode(_graph.Output);
-		AccumulateWeights(_graph.Output, 1, _weights, rootMotion: false);
+		AccumulateWeights(_graph.Output, 1, _weights, WeightKind.Output);
 		Evaluations++;
 		RootMotion = _seeking ? default : IntegrateRootMotion();
 
 		var pose = _poses[_graph.Output];
-		if (_graph.Retarget is { } retarget)
+		bool changed;
+		if (gameplayOnly)
 		{
-			retarget.Apply(pose, _retargeted!, _retargetScratch!);
-			pose = _retargeted!;
+			// Retargeting passes values through unchanged, so the bones it would transfer are not needed.
+			changed = SameValues(Output, pose) == false;
+			Output.CopyValuesFrom(pose);
+		}
+		else
+		{
+			if (_graph.Retarget is { } retarget)
+			{
+				retarget.Apply(pose, _retargeted!, _retargetScratch!);
+				pose = _retargeted!;
+			}
+
+			changed = Same(Output, pose) == false;
+			Output.CopyFrom(pose);
 		}
 
-		var changed = Same(Output, pose) == false;
-		Output.CopyFrom(pose);
+		var weighMarkers = _emitMarkers && _graph.HasMarkers;
+		if (weighMarkers)
+		{
+			Array.Clear(_markerWeights);
+			AccumulateWeights(_graph.Output, 1, _markerWeights, WeightKind.Markers);
+		}
 
 		for (var i = 0; i < _weights.Length; i++)
 		{
@@ -358,9 +418,9 @@ public sealed class AnimationGraphInstance
 			if (_graph.Clips[i] is { } clip)
 			{
 				_contributions.Add(new(_graph.Nodes[i].Id, _graph.Nodes[i].ClipSlot, _weights[i], NormalizedTime(i)));
-				if (_emitMarkers)
+				if (weighMarkers)
 				{
-					CollectMarkers(i, clip);
+					CollectMarkers(i, clip, _markerWeights[i]);
 				}
 			}
 
@@ -390,7 +450,7 @@ public sealed class AnimationGraphInstance
 		switch (node.Kind)
 		{
 			case AnimationNodeKind.BindPose:
-				pose.CopyFrom(_defaults);
+				CopyPose(_defaults, pose);
 				break;
 
 			case AnimationNodeKind.Clip:
@@ -399,40 +459,13 @@ public sealed class AnimationGraphInstance
 
 			case AnimationNodeKind.Blend:
 			case AnimationNodeKind.MaskedBlend:
-				var alpha = Math.Clamp(Value(index), 0, 1);
-				if (alpha < 1 || node.Kind == AnimationNodeKind.MaskedBlend && _graph.MinimumMaskWeights[index] < 1)
-				{
-					EvaluateNode(inputs[0]);
-				}
-
-				if (alpha > 0)
-				{
-					EvaluateNode(inputs[1]);
-				}
-
-				if (alpha == 0)
-				{
-					pose.CopyFrom(_poses[inputs[0]]);
-				}
-				else if (node.Kind == AnimationNodeKind.MaskedBlend)
-				{
-					Pose.Blend(_poses[inputs[0]], _poses[inputs[1]], alpha, pose, _graph.Masks[index]);
-				}
-				else if (alpha == 1)
-				{
-					pose.CopyFrom(_poses[inputs[1]]);
-				}
-				else
-				{
-					Pose.Blend(_poses[inputs[0]], _poses[inputs[1]], alpha, pose);
-				}
-
+				BlendNode(index);
 				break;
 
 			case AnimationNodeKind.Select:
 				var selection = Math.Clamp((int)Value(index), 0, inputs.Length - 1);
 				EvaluateNode(inputs[selection]);
-				pose.CopyFrom(_poses[inputs[selection]]);
+				CopyPose(_poses[inputs[selection]], pose);
 				break;
 
 			case AnimationNodeKind.Locomotion1D:
@@ -446,7 +479,7 @@ public sealed class AnimationGraphInstance
 			case AnimationNodeKind.Output:
 			case AnimationNodeKind.CurveRemap:
 				EvaluateNode(inputs[0]);
-				pose.CopyFrom(_poses[inputs[0]]);
+				CopyPose(_poses[inputs[0]], pose);
 				if (node.Kind == AnimationNodeKind.CurveRemap)
 				{
 					var slot = _graph.PropertyBindings.Length + _graph.RemapCurves[index];
@@ -458,6 +491,70 @@ public sealed class AnimationGraphInstance
 	}
 
 	private float Value(int index) => _graph.Parameters[index] >= 0 ? _parameters[_graph.Parameters[index]] : _graph.Nodes[index].Value;
+
+	private void BlendNode(int index)
+	{
+		var node = _graph.Nodes[index];
+		var inputs = _graph.Inputs[index];
+		var pose = _poses[index];
+		var alpha = Math.Clamp(Value(index), 0, 1);
+		var modes = _graph.ValueBlendModes[index];
+
+		// Curve blend modes other than blending by weight read the base pose's curves even under a full-weight overlay.
+		var baseContributes = alpha < 1 ||
+			(node.Kind == AnimationNodeKind.MaskedBlend && _graph.MinimumMaskWeights[index] < 1) ||
+			modes is not null;
+		if (baseContributes)
+		{
+			EvaluateNode(inputs[0]);
+		}
+
+		if (alpha > 0)
+		{
+			EvaluateNode(inputs[1]);
+		}
+
+		if (alpha == 0)
+		{
+			CopyPose(_poses[inputs[0]], pose);
+		}
+		else if (alpha == 1 && node.Kind == AnimationNodeKind.Blend && modes is null)
+		{
+			CopyPose(_poses[inputs[1]], pose);
+		}
+		else
+		{
+			var mask = node.Kind == AnimationNodeKind.MaskedBlend ? _graph.Masks[index] : null;
+			BlendPoses(_poses[inputs[0]], _poses[inputs[1]], alpha, pose, mask, modes);
+		}
+	}
+
+	/// <summary>Copies a pose, or only its values while evaluating for gameplay.</summary>
+	private void CopyPose(Pose source, Pose destination)
+	{
+		if (_gameplayOnly)
+		{
+			destination.CopyValuesFrom(source);
+		}
+		else
+		{
+			destination.CopyFrom(source);
+		}
+	}
+
+	/// <summary>Blends two poses, or only their values while evaluating for gameplay.</summary>
+	private void BlendPoses(Pose a, Pose b, float weight, Pose destination, float[]? mask = null, AnimationCurveBlendMode[]? modes = null)
+	{
+		if (_gameplayOnly == false)
+		{
+			Pose.Blend(a, b, weight, destination, mask);
+		}
+
+		if (modes is not null || _gameplayOnly)
+		{
+			Pose.BlendValues(a, b, weight, destination, modes);
+		}
+	}
 
 	private void Locomotion(int index, bool wasActive)
 	{
@@ -485,13 +582,13 @@ public sealed class AnimationGraphInstance
 		if (a == b || weight == 0)
 		{
 			EvaluateNode(inputs[a]);
-			_poses[index].CopyFrom(_poses[inputs[a]]);
+			CopyPose(_poses[inputs[a]], _poses[index]);
 		}
 		else
 		{
 			EvaluateNode(inputs[a]);
 			EvaluateNode(inputs[b]);
-			Pose.Blend(_poses[inputs[a]], _poses[inputs[b]], weight, _poses[index]);
+			BlendPoses(_poses[inputs[a]], _poses[inputs[b]], weight, _poses[index]);
 		}
 
 		float Frequency(int position)
@@ -561,7 +658,7 @@ public sealed class AnimationGraphInstance
 		if (_started[index] == false)
 		{
 			EvaluateNode(inputs[_states[index]]);
-			_poses[index].CopyFrom(_poses[inputs[_states[index]]]);
+			CopyPose(_poses[inputs[_states[index]]], _poses[index]);
 			_started[index] = true;
 		}
 
@@ -609,11 +706,11 @@ public sealed class AnimationGraphInstance
 		_blendTimes[index] = Math.Max(0, _blendTimes[index] - _delta);
 		if (_blendTimes[index] > 0 && _previousTimes[index] > 0)
 		{
-			Pose.Blend(_transitionPoses[index], _poses[inputs[_states[index]]], 1 - _blendTimes[index] / _previousTimes[index], _poses[index]);
+			BlendPoses(_transitionPoses[index], _poses[inputs[_states[index]]], 1 - _blendTimes[index] / _previousTimes[index], _poses[index]);
 		}
 		else
 		{
-			_poses[index].CopyFrom(_poses[inputs[_states[index]]]);
+			CopyPose(_poses[inputs[_states[index]]], _poses[index]);
 		}
 	}
 
@@ -733,6 +830,15 @@ public sealed class AnimationGraphInstance
 			return;
 		}
 
+		if (_gameplayOnly)
+		{
+			// The bones are left unsampled, so the next full evaluation must sample this clip again.
+			_sampledTimes[index] = float.NaN;
+			pose.CopyValuesFrom(_defaults);
+			SampleValues(index, bound, time);
+			return;
+		}
+
 		_sampledTimes[index] = time;
 		_sampledDefaults[index] = _defaultsRevision;
 		pose.CopyFrom(_defaults);
@@ -782,24 +888,35 @@ public sealed class AnimationGraphInstance
 			}
 		}
 
+		SampleValues(index, bound, time);
+	}
+
+	/// <summary>Samples a clip's property tracks and named curves into its node's pose, marking each as present.</summary>
+	private void SampleValues(int index, BoundAnimationClip bound, float time)
+	{
+		var clip = bound.Clip;
+		var pose = _poses[index];
 		for (var i = 0; i < bound.PropertySlots.Length; i++)
 		{
 			var slot = bound.PropertySlots[i];
 			pose.Values[slot] = clip.PropertyTracks[i].Curve.Evaluate(time, ref _propertyCursors[index][i], _defaults.Values[slot]);
+			pose.ValueWeights[slot] = 1;
 		}
 
 		for (var i = 0; i < bound.Curves.Length; i++)
 		{
-			pose.Values[_graph.PropertyBindings.Length + bound.CurveSlots[i]] = bound.Curves[i].Evaluate(time, ref _curveCursors[index][i], 0);
+			var slot = _graph.PropertyBindings.Length + bound.CurveSlots[i];
+			pose.Values[slot] = bound.Curves[i].Evaluate(time, ref _curveCursors[index][i], 0);
+			pose.ValueWeights[slot] = 1;
 		}
 	}
 
 	/// <summary>
-	/// Adds each node's share of the output into <paramref name="weights"/>. For <paramref name="rootMotion"/>, a state
-	/// machine's current state gets only the share its pose has faded in, and a masked blend's overlay only the mask's
-	/// weight on the root-motion bone.
+	/// Adds each node's share of the output into <paramref name="weights"/>. For <see cref="WeightKind.Markers"/> and
+	/// <see cref="WeightKind.RootMotion"/>, a state machine's current state gets only the share its pose has faded in; for
+	/// root motion, a masked blend's overlay gets only the mask's weight on the root-motion bone.
 	/// </summary>
-	private void AccumulateWeights(int index, float weight, float[] weights, bool rootMotion)
+	private void AccumulateWeights(int index, float weight, float[] weights, WeightKind kind)
 	{
 		if (weight <= 0)
 		{
@@ -817,7 +934,7 @@ public sealed class AnimationGraphInstance
 				var baseWeight = 1 - alpha;
 				if (_graph.Nodes[index].Kind == AnimationNodeKind.MaskedBlend)
 				{
-					if (rootMotion)
+					if (kind == WeightKind.RootMotion)
 					{
 						overlay = alpha * _graph.RootMotionMaskWeights[index];
 						baseWeight = 1 - overlay;
@@ -828,29 +945,29 @@ public sealed class AnimationGraphInstance
 					}
 				}
 
-				AccumulateWeights(inputs[0], weight * baseWeight, weights, rootMotion);
-				AccumulateWeights(inputs[1], weight * overlay, weights, rootMotion);
+				AccumulateWeights(inputs[0], weight * baseWeight, weights, kind);
+				AccumulateWeights(inputs[1], weight * overlay, weights, kind);
 				break;
 
 			case AnimationNodeKind.Select:
-				AccumulateWeights(inputs[Math.Clamp((int)Value(index), 0, inputs.Length - 1)], weight, weights, rootMotion);
+				AccumulateWeights(inputs[Math.Clamp((int)Value(index), 0, inputs.Length - 1)], weight, weights, kind);
 				break;
 
 			case AnimationNodeKind.StateMachine:
-				var share = rootMotion ? TransitionShare(index) : 1;
-				AccumulateWeights(inputs[_states[index]], weight * share, weights, rootMotion);
+				var share = kind == WeightKind.Output ? 1 : TransitionShare(index);
+				AccumulateWeights(inputs[_states[index]], weight * share, weights, kind);
 				break;
 
 			case AnimationNodeKind.Locomotion1D:
 				Bracket(index, Value(index), out var a, out var b, out var blend);
-				AccumulateWeights(inputs[a], weight * (1 - blend), weights, rootMotion);
-				AccumulateWeights(inputs[b], weight * blend, weights, rootMotion);
+				AccumulateWeights(inputs[a], weight * (1 - blend), weights, kind);
+				AccumulateWeights(inputs[b], weight * blend, weights, kind);
 				break;
 
 			default:
 				foreach (var input in inputs)
 				{
-					AccumulateWeights(input, weight, weights, rootMotion);
+					AccumulateWeights(input, weight, weights, kind);
 				}
 
 				break;
@@ -876,7 +993,7 @@ public sealed class AnimationGraphInstance
 		}
 
 		Array.Clear(_rootMotionWeights);
-		AccumulateWeights(_graph.Output, 1, _rootMotionWeights, rootMotion: true);
+		AccumulateWeights(_graph.Output, 1, _rootMotionWeights, WeightKind.RootMotion);
 
 		var translation = Vector3.Zero;
 		var yaw = 0.0f;
@@ -903,8 +1020,13 @@ public sealed class AnimationGraphInstance
 		return new RootMotionDelta(translation * _graph.RootMotionScale, yaw);
 	}
 
-	private void CollectMarkers(int index, BoundAnimationClip bound)
+	private void CollectMarkers(int index, BoundAnimationClip bound, float weight)
 	{
+		if (weight <= 0)
+		{
+			return;
+		}
+
 		var previous = _previousTimes[index];
 		var current = _times[index];
 
@@ -923,9 +1045,17 @@ public sealed class AnimationGraphInstance
 			foreach (var marker in bound.Markers)
 			{
 				var absoluteTime = marker.Time + (looping ? cycle * duration : 0);
-				if (absoluteTime > previous && absoluteTime <= current)
+				if (absoluteTime > previous && absoluteTime <= current && weight >= marker.MinimumWeight)
 				{
-					_markers.Add(new(marker.Name, _graph.Nodes[index].Id, _sequences[index], marker.Time));
+					_markers.Add(new(
+						marker.Name,
+						_graph.Nodes[index].Id,
+						_sequences[index],
+						marker.Time,
+						MathF.Min(weight, 1),
+						marker.IntValue,
+						marker.FloatValue,
+						marker.StringValue));
 				}
 			}
 		}
@@ -955,7 +1085,24 @@ public sealed class AnimationGraphInstance
 			}
 		}
 
-		return a.Values.AsSpan().SequenceEqual(b.Values);
+		return SameValues(a, b);
+	}
+
+	private static bool SameValues(Pose a, Pose b)
+	{
+		return a.Values.AsSpan().SequenceEqual(b.Values) && a.ValueWeights.AsSpan().SequenceEqual(b.ValueWeights);
+	}
+
+	private enum WeightKind
+	{
+		/// <summary>Each node's share of the output pose, as <see cref="Contributions"/> reports it.</summary>
+		Output,
+
+		/// <summary>As <see cref="Output"/>, but a state that is fading in counts only the share it has faded in.</summary>
+		Markers,
+
+		/// <summary>As <see cref="Markers"/>, and a masked blend's overlay counts the mask's weight on the root-motion bone.</summary>
+		RootMotion
 	}
 
 	private static bool Equal(in BoneTransform a, in BoneTransform b) => a.Position == b.Position && a.Rotation == b.Rotation && a.Scale == b.Scale;

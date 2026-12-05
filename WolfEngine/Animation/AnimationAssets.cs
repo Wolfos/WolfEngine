@@ -49,6 +49,41 @@ public enum AnimationSyncRate
 	BlendedLength
 }
 
+/// <summary>
+/// How a <see cref="AnimationNodeKind.Blend"/> or <see cref="AnimationNodeKind.MaskedBlend"/> node combines a named curve
+/// of its base pose (the first input) with its overlay (the second). Bone masks apply to bones only, so curves blend by
+/// the node's weight under these rules.
+/// </summary>
+/// <remarks>
+/// Each pose tracks how much of each curve comes from clips that have it (<see cref="Pose.ValueWeights"/>). A clip
+/// without the curve contributes 0 with no weight, which is what lets a mode tell "the overlay says 0" from "the overlay
+/// lacks the curve".
+/// </remarks>
+public enum AnimationCurveBlendMode
+{
+	/// <summary>Interpolate by the node's weight. An overlay without the curve pulls the value towards 0, as in a crossfade.</summary>
+	BlendByWeight,
+
+	/// <summary>
+	/// Interpolate by the node's weight where the overlay has the curve, and keep the base value where it lacks it. The
+	/// usual mode for layers: a full-weight upper-body layer whose clip lacks a curve leaves the base layer's value.
+	/// </summary>
+	UseBaseWhenMissing,
+
+	/// <summary>Take the overlay's value wherever it has the curve, whatever the node's weight, as long as the weight is above 0.</summary>
+	Override,
+
+	/// <summary>Take the larger of the two values while the node's weight is above 0, for flags any layer can raise.</summary>
+	Max
+}
+
+/// <summary>A curve that a blend node combines with another <see cref="AnimationCurveBlendMode"/> than the node's own.</summary>
+public sealed class AnimationCurveBlendOverride
+{
+	public string Curve { get; set; } = "";
+	public AnimationCurveBlendMode Mode { get; set; }
+}
+
 public enum AnimationComparison
 {
 	Equal,
@@ -107,6 +142,12 @@ public sealed class AnimationNode
 	public string Curve { get; set; } = "";
 	public float CurveScale { get; set; } = 1;
 	public float CurveOffset { get; set; }
+
+	/// <summary>How a blend or masked blend node combines named curves; see <see cref="AnimationCurveBlendMode"/>.</summary>
+	public AnimationCurveBlendMode CurveBlend { get; set; }
+
+	/// <summary>Curves a blend or masked blend node combines with another mode than <see cref="CurveBlend"/>.</summary>
+	public List<AnimationCurveBlendOverride> CurveBlendOverrides { get; set; } = [];
 }
 
 public sealed class AnimationNodeLayout
@@ -144,15 +185,38 @@ public sealed class AnimationSet : IDataAsset
 	public Dictionary<string, AnimationSetEntry> Clips { get; set; } = new(StringComparer.Ordinal);
 }
 
+/// <summary>
+/// A named moment in a clip, such as a footstep or the frame a swing lands, delivered to gameplay as an
+/// <see cref="AnimationPresentationMarker"/> when playback crosses it.
+/// </summary>
 public sealed class AnimationMarker
 {
 	public string Name { get; set; } = "";
 	public float Time { get; set; }
 
+	/// <summary>An optional integer payload, such as which swing of a combo lands.</summary>
+	public int IntValue { get; set; }
+
+	/// <summary>An optional float payload.</summary>
+	public float FloatValue { get; set; }
+
+	/// <summary>An optional string payload, such as a sound to play.</summary>
+	public string StringValue { get; set; } = "";
+
+	/// <summary>
+	/// The share of the output the clip must have for the marker to fire, from 0 to 1. At 0 it fires whenever the clip
+	/// contributes at all; at 0.5 a clip that is blending out, or the lighter of two blended clips, stays silent.
+	/// </summary>
+	public float MinimumWeight { get; set; }
+
 	public AnimationMarker Clone() => new()
 	{
 		Name = Name,
-		Time = Time
+		Time = Time,
+		IntValue = IntValue,
+		FloatValue = FloatValue,
+		StringValue = StringValue,
+		MinimumWeight = MinimumWeight
 	};
 }
 

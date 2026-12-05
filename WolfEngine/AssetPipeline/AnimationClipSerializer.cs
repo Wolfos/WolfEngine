@@ -5,7 +5,8 @@ namespace WolfEngine.AssetPipeline;
 public static class AnimationClipSerializer
 {
 	private static ReadOnlySpan<byte> Magic => "WEAN"u8;
-	public const int CurrentVersion = 2;
+	/// <summary>Version 3 adds marker payloads and minimum weights.</summary>
+	public const int CurrentVersion = 3;
 
 	public static void Write(string path, ImportedAnimationClipAssetFile clip)
 	{
@@ -50,6 +51,10 @@ public static class AnimationClipSerializer
 			{
 				writer.Write(marker.Name);
 				writer.Write(marker.Time);
+				writer.Write(marker.IntValue);
+				writer.Write(marker.FloatValue);
+				writer.Write(marker.StringValue ?? string.Empty);
+				writer.Write(marker.MinimumWeight);
 			}
 		});
 	}
@@ -133,7 +138,20 @@ public static class AnimationClipSerializer
 			clip.Markers = new AnimationMarker[reader.ReadInt32()];
 			for (var i = 0; i < clip.Markers.Length; i++)
 			{
-				clip.Markers[i] = new AnimationMarker { Name = reader.ReadString(), Time = reader.ReadSingle() };
+				var marker = new AnimationMarker
+				{
+					Name = reader.ReadString(),
+					Time = reader.ReadSingle()
+				};
+				if (version >= 3)
+				{
+					marker.IntValue = reader.ReadInt32();
+					marker.FloatValue = reader.ReadSingle();
+					marker.StringValue = reader.ReadString();
+					marker.MinimumWeight = reader.ReadSingle();
+				}
+
+				clip.Markers[i] = marker;
 			}
 		}
 

@@ -67,7 +67,18 @@ public sealed class AnimationAssetSerializerTests
 			FramesPerSecond = 24.0f,
 			Loop = true,
 			Curves = [new() { Name = "Glow", Times = [0, 1], Values = [0, 2], Interpolation = CurveInterpolation.CubicHermite, InTangents = [0, 0], OutTangents = [1, 2] }],
-			Markers = [new() { Name = "Step", Time = .5f }],
+			Markers =
+			[
+				new()
+				{
+					Name = "Hit",
+					Time = .5f,
+					IntValue = 2,
+					FloatValue = 1.5f,
+					StringValue = "Assets/Audio/Swing.wav",
+					MinimumWeight = .5f
+				}
+			],
 			SourceSkeletonName = "rig",
 			SourceBindPoseLocal = [BoneTransform.Identity],
 			TransformTracks =
@@ -100,6 +111,10 @@ public sealed class AnimationAssetSerializerTests
 			Assert.That(read.Name, Is.EqualTo("walk"));
 			Assert.That(read.ToClip().Curves.Single().OutTangents, Is.EqualTo(new[] { 1f, 2f }));
 			Assert.That(read.ToClip().Markers.Single().Time, Is.EqualTo(.5f));
+			Assert.That(read.ToClip().Markers.Single().IntValue, Is.EqualTo(2));
+			Assert.That(read.ToClip().Markers.Single().FloatValue, Is.EqualTo(1.5f));
+			Assert.That(read.ToClip().Markers.Single().StringValue, Is.EqualTo("Assets/Audio/Swing.wav"));
+			Assert.That(read.ToClip().Markers.Single().MinimumWeight, Is.EqualTo(.5f));
 			Assert.That(read.Duration, Is.EqualTo(1.25f).Within(1e-6f));
 			Assert.That(read.FramesPerSecond, Is.EqualTo(24.0f).Within(1e-6f));
 			Assert.That(read.SourceSkeletonName, Is.EqualTo("rig"));

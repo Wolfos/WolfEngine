@@ -456,11 +456,12 @@ namespace WolfEngine.UnityExporter
 
 			foreach (var animationEvent in baked.Events)
 			{
-				if (animationEvent.objectReferenceParameter != null)
+				if (animationEvent.objectReferenceParameter != null &&
+					string.IsNullOrEmpty(AssetDatabase.GetAssetPath(animationEvent.objectReferenceParameter)))
 				{
 					warnings.Add(
 						$"event '{animationEvent.functionName}' at {animationEvent.time.ToString("0.###", CultureInfo.InvariantCulture)} s " +
-						$"has an object parameter ('{animationEvent.objectReferenceParameter.name}'), which is not exported.");
+						$"has an object parameter ('{animationEvent.objectReferenceParameter.name}') that is not an asset, so it is not exported.");
 				}
 			}
 
@@ -676,6 +677,15 @@ namespace WolfEngine.UnityExporter
 				json.Write("stringParameter", animationEvent.stringParameter);
 				json.Write("intParameter", animationEvent.intParameter);
 				json.Write("floatParameter", animationEvent.floatParameter);
+				if (animationEvent.objectReferenceParameter != null)
+				{
+					var objectPath = AssetDatabase.GetAssetPath(animationEvent.objectReferenceParameter);
+					if (string.IsNullOrEmpty(objectPath) == false)
+					{
+						json.Write("objectParameter", objectPath);
+					}
+				}
+
 				json.EndObject();
 			}
 

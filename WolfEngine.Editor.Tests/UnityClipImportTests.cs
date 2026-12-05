@@ -53,7 +53,8 @@ public sealed class UnityClipImportTests
 				{ "time": 0.05, "functionName": "Sound", "stringParameter": null, "intParameter": 0, "floatParameter": 0.5 },
 				{ "time": 0.0666666667, "functionName": "End", "stringParameter": "", "intParameter": 0, "floatParameter": 0 },
 				{ "time": 0.01, "functionName": "", "stringParameter": "", "intParameter": 0, "floatParameter": 0 },
-				{ "time": 0.02, "functionName": "Both", "stringParameter": "a", "intParameter": 3, "floatParameter": 0 }
+				{ "time": 0.02, "functionName": "Both", "stringParameter": "a", "intParameter": 3, "floatParameter": 0, "objectParameter": "Assets/B.wav" },
+				{ "time": 0.04, "functionName": "PlaySound", "stringParameter": "", "intParameter": 0, "floatParameter": 0, "objectParameter": "Assets/Audio/Swing.wav" }
 			],
 			"rootMotion": {
 				"translation": [0, 0, 1.5, 0, 0, 1.5, 0, 0, 1.5],
@@ -169,18 +170,25 @@ public sealed class UnityClipImportTests
 	}
 
 	[Test]
-	public void Convert_EventsBecomeMarkersNamedAfterTheirFunctionAndParameter()
+	public void Convert_EventsBecomeMarkersNamedAfterTheirFunction_WithTheirParametersAsPayload()
 	{
 		var conversion = UnityClipImporter.Convert(Parse(WalkClip), SkeletonId, HeroSkeleton);
 		var markers = conversion.Clip.Markers;
 
 		Assert.Multiple(() =>
 		{
-			Assert.That(markers.Select(marker => marker.Name), Is.EqualTo(new[] { "Hit:2", "Both:a", "Footstep:Left", "Sound:0.5", "End" }));
+			Assert.That(markers.Select(marker => marker.Name), Is.EqualTo(new[] { "Hit", "Both", "Footstep", "PlaySound", "Sound", "End" }));
+			Assert.That(markers[0].IntValue, Is.EqualTo(2));
+			Assert.That(markers[1].IntValue, Is.EqualTo(3));
+			Assert.That(markers[1].StringValue, Is.EqualTo("a"));
+			Assert.That(markers[2].StringValue, Is.EqualTo("Left"));
 			Assert.That(markers[2].Time, Is.EqualTo(0.0333333f).Within(1e-5f));
-			Assert.That(markers[4].Time, Is.EqualTo(conversion.Clip.GetDurationSeconds()));
+			Assert.That(markers[3].StringValue, Is.EqualTo("Assets/Audio/Swing.wav"));
+			Assert.That(markers[4].FloatValue, Is.EqualTo(0.5f));
+			Assert.That(markers[4].StringValue, Is.Empty);
+			Assert.That(markers[5].Time, Is.EqualTo(conversion.Clip.GetDurationSeconds()));
 			Assert.That(conversion.Skipped, Has.Some.Contains("calls no function"));
-			Assert.That(conversion.Warnings, Has.Some.Contains("'Both' sets several parameters"));
+			Assert.That(conversion.Warnings, Has.Some.Contains("'Both' at 0.02 s sets both a string and an object parameter"));
 		});
 	}
 
@@ -215,7 +223,7 @@ public sealed class UnityClipImportTests
 		var json = WalkClip.Replace("\"length\": 0.0666666667", "\"length\": 0.0733333333");
 
 		var conversion = UnityClipImporter.Convert(Parse(json), SkeletonId, HeroSkeleton);
-		var footstep = conversion.Clip.Markers.Single(marker => marker.Name == "Footstep:Left");
+		var footstep = conversion.Clip.Markers.Single(marker => marker.Name == "Footstep");
 		var speed = conversion.Clip.Curves.Single(curve => curve.Name == UnityClipImporter.RootMotionVelocityZ);
 
 		Assert.Multiple(() =>
@@ -382,7 +390,7 @@ public sealed class UnityClipImportTests
 			Assert.That(compiled.Loop, Is.True);
 			Assert.That(compiled.SourceSkeletonName, Is.EqualTo("Hero"));
 			Assert.That(compiled.Curves.Select(curve => curve.Name), Has.Member(UnityClipImporter.RootMotionVelocityZ));
-			Assert.That(compiled.Markers.Select(marker => marker.Name), Has.Member("Footstep:Left"));
+			Assert.That(compiled.Markers.Select(marker => marker.Name), Has.Member("Footstep"));
 			Assert.That(result.Skipped, Has.Some.Contains("'Prop'"));
 		});
 	}

@@ -781,16 +781,19 @@ public sealed class UnityAnimatorControllerConversion
 				return machine;
 			}
 
+			// A layer whose clips lack a curve leaves the layers below it their value, rather than pulling it to 0.
 			var weight = AddLayerWeightParameter(layer);
 			if (maskBones is null)
 			{
 				var blend = AddNode(AnimationNodeKind.Blend, $"{layer.Name} Layer", $"layer:{index}:blend", below, machine);
 				blend.Parameter = weight;
+				blend.CurveBlend = AnimationCurveBlendMode.UseBaseWhenMissing;
 				return blend;
 			}
 
 			var masked = AddNode(AnimationNodeKind.MaskedBlend, $"{layer.Name} Layer", $"layer:{index}:blend", below, machine);
 			masked.Parameter = weight;
+			masked.CurveBlend = AnimationCurveBlendMode.UseBaseWhenMissing;
 			_masks.Add(new UnityPlannedBoneMask(layer.Name, masked.Id, maskBones));
 
 			return masked;

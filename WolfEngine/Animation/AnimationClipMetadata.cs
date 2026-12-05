@@ -68,7 +68,12 @@ public sealed class AnimationClipMetadata
 				string.IsNullOrWhiteSpace(marker.Name) ||
 				float.IsFinite(marker.Time) == false ||
 				marker.Time < 0 ||
-				marker.Time > duration)
+				marker.Time > duration ||
+				marker.StringValue is null ||
+				float.IsFinite(marker.FloatValue) == false ||
+				float.IsFinite(marker.MinimumWeight) == false ||
+				marker.MinimumWeight < 0 ||
+				marker.MinimumWeight > 1)
 			{
 				throw new InvalidOperationException("Invalid animation marker.");
 			}

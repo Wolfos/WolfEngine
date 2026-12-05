@@ -540,41 +540,35 @@ public sealed class UnityClipImporter
 
 			clip.Markers.Add(new AnimationMarker
 			{
-				Name = GetMarkerName(animationEvent, function, warnings),
-				Time = Math.Clamp(markerTime, 0.0f, duration)
+				Name = function,
+				Time = Math.Clamp(markerTime, 0.0f, duration),
+				IntValue = animationEvent.IntParameter,
+				FloatValue = float.IsFinite(animationEvent.FloatParameter) ? animationEvent.FloatParameter : 0.0f,
+				StringValue = GetStringPayload(animationEvent, function, time, warnings)
 			});
 		}
 	}
 
-	/// <summary>The function, with its parameter appended when one is set: the string, else the int, else the float.</summary>
-	private static string GetMarkerName(UnityClipEventExport animationEvent, string function, List<string> warnings)
+	/// <summary>
+	/// The event's string parameter, or else the asset path of its object parameter: a marker has one string payload, and
+	/// a Unity function takes at most one parameter, so at most one of the two is meant.
+	/// </summary>
+	private static string GetStringPayload(UnityClipEventExport animationEvent, string function, string time, List<string> warnings)
 	{
-		var parameters = new List<string>();
-		if (string.IsNullOrEmpty(animationEvent.StringParameter) == false)
-		{
-			parameters.Add(animationEvent.StringParameter);
-		}
+		var text = animationEvent.StringParameter ?? string.Empty;
+		var objectPath = animationEvent.ObjectParameter ?? string.Empty;
+		if (objectPath.Length == 0) return text;
 
-		if (animationEvent.IntParameter != 0)
-		{
-			parameters.Add(animationEvent.IntParameter.ToString(CultureInfo.InvariantCulture));
-		}
-
-		if (animationEvent.FloatParameter != 0.0f && float.IsFinite(animationEvent.FloatParameter))
-		{
-			parameters.Add(animationEvent.FloatParameter.ToString(CultureInfo.InvariantCulture));
-		}
-
-		if (parameters.Count == 0) return function;
-
-		if (parameters.Count > 1)
+		if (text.Length > 0)
 		{
 			warnings.Add(
-				$"Event '{function}' sets several parameters ({string.Join(", ", parameters)}); its marker keeps " +
-				$"'{parameters[0]}', since the export cannot tell which one the function takes.");
+				$"Event '{function}' at {time} s sets both a string and an object parameter; its marker keeps the string " +
+				$"'{text}' and drops '{objectPath}'.");
+
+			return text;
 		}
 
-		return $"{function}:{parameters[0]}";
+		return objectPath;
 	}
 
 	private ImportedSkeletonAssetFile? LoadSkeleton(Guid skeletonAsset, List<string> warnings)

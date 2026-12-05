@@ -10,7 +10,27 @@ public readonly record struct AnimationActionHandles(AnimationParameterHandle Ki
 public sealed record AnimationParameterInfo(string Name, AnimationParameterType Type, float Default);
 public readonly record struct AnimationParameterHandle(int Index, AnimationParameterType Type, Guid GraphId);
 public readonly record struct AnimationCurveHandle(int Index, Guid GraphId);
-public readonly record struct AnimationPresentationMarker(string Name, Guid NodeId, int Sequence, float ClipTime);
+/// <summary>A clip marker that playback crossed in the last evaluation.</summary>
+/// <param name="Name">The marker's name.</param>
+/// <param name="NodeId">The clip node that played it.</param>
+/// <param name="Sequence">The node's sequence parameter value, which tells repeated occurrences of an action apart.</param>
+/// <param name="ClipTime">The marker's time in its clip, in seconds.</param>
+/// <param name="Weight">
+/// The clip's share of the output when the marker fired, from 0 to 1. A state that is fading in counts only the share it
+/// has faded in, and the lighter of two blended clips its blend weight.
+/// </param>
+/// <param name="IntValue">The marker's integer payload.</param>
+/// <param name="FloatValue">The marker's float payload.</param>
+/// <param name="StringValue">The marker's string payload.</param>
+public readonly record struct AnimationPresentationMarker(
+	string Name,
+	Guid NodeId,
+	int Sequence,
+	float ClipTime,
+	float Weight,
+	int IntValue,
+	float FloatValue,
+	string StringValue);
 public readonly record struct AnimationContribution(Guid NodeId, string ClipSlot, float Weight, float NormalizedTime);
 public readonly record struct AnimationStateInspection(Guid NodeId, int State, float BlendRemaining, string Reason);
 
@@ -36,6 +56,15 @@ public sealed class CompiledAnimationGraph
 	/// </summary>
 	internal readonly float[] RootMotionMaskWeights;
 	internal readonly int[] RemapCurves;
+
+	/// <summary>
+	/// Per blend and masked blend node, the <see cref="AnimationCurveBlendMode"/> of each value slot (property tracks, then
+	/// curves); null where every value blends by weight, the fast path.
+	/// </summary>
+	internal readonly AnimationCurveBlendMode[]?[] ValueBlendModes;
+
+	/// <summary>Whether any clip the program plays has markers, so evaluation can skip weighing them when none does.</summary>
+	internal readonly bool HasMarkers;
 	internal readonly AnimationParameter[] ParameterDefinitions;
 	internal readonly int Output;
 	internal readonly string[] CurveNames;
@@ -104,8 +133,11 @@ public sealed class CompiledAnimationGraph
 				node.Inputs is null ||
 				node.Transitions is null ||
 				node.Thresholds is null ||
+				node.CurveBlendOverrides is null ||
+				node.CurveBlendOverrides.Any(curveOverride => curveOverride is null || Enum.IsDefined(curveOverride.Mode) == false) ||
 				Enum.IsDefined(node.Kind) == false ||
-				Enum.IsDefined(node.SyncRate) == false)
+				Enum.IsDefined(node.SyncRate) == false ||
+				Enum.IsDefined(node.CurveBlend) == false)
 			{
 				throw new InvalidOperationException("Graph contains a malformed node.");
 			}
@@ -167,6 +199,7 @@ public sealed class CompiledAnimationGraph
 		MinimumMaskWeights = new float[Nodes.Length];
 		RootMotionMaskWeights = new float[Nodes.Length];
 		RemapCurves = new int[Nodes.Length];
+		ValueBlendModes = new AnimationCurveBlendMode[]?[Nodes.Length];
 
 		var curveNames = new List<string>();
 		var transforms = new List<AnimationBinding>();
@@ -213,6 +246,11 @@ public sealed class CompiledAnimationGraph
 				{
 					HasRootMotion = true;
 				}
+
+				if (Clips[i]!.Markers.Length > 0)
+				{
+					HasMarkers = true;
+				}
 			}
 
 			if (node.Kind == AnimationNodeKind.MaskedBlend)
@@ -242,6 +280,7 @@ public sealed class CompiledAnimationGraph
 		for (var i = 0; i < Nodes.Length; i++)
 		{
 			RemapCurves[i] = Nodes[i].Kind == AnimationNodeKind.CurveRemap ? CurveIndices[Nodes[i].Curve] : -1;
+			ValueBlendModes[i] = CompileValueBlendModes(Nodes[i]);
 		}
 
 		var marks = new byte[Nodes.Length];
@@ -301,6 +340,38 @@ public sealed class CompiledAnimationGraph
 			}
 		}
 
+	}
+
+	/// <summary>
+	/// The mode of each value slot of a blend node: property tracks always blend by weight, and curves by the node's
+	/// <see cref="AnimationNode.CurveBlend"/> or their override. Overrides may name curves no clip of this program has,
+	/// since a graph is shared by clip sets with different curves.
+	/// </summary>
+	private AnimationCurveBlendMode[]? CompileValueBlendModes(AnimationNode node)
+	{
+		if (node.Kind is not (AnimationNodeKind.Blend or AnimationNodeKind.MaskedBlend))
+		{
+			return null;
+		}
+
+		var modes = new AnimationCurveBlendMode[PropertyBindings.Length + CurveNames.Length];
+		var any = false;
+		for (var i = 0; i < CurveNames.Length; i++)
+		{
+			var mode = node.CurveBlend;
+			foreach (var curveOverride in node.CurveBlendOverrides)
+			{
+				if (string.Equals(curveOverride.Curve, CurveNames[i], StringComparison.Ordinal))
+				{
+					mode = curveOverride.Mode;
+				}
+			}
+
+			modes[PropertyBindings.Length + i] = mode;
+			any |= mode != AnimationCurveBlendMode.BlendByWeight;
+		}
+
+		return any ? modes : null;
 	}
 
 	/// <summary>

@@ -102,12 +102,20 @@ public sealed class AnimationSystem : IUpdate, IWorldRemovedListener
 			animator.RootMotionRequested = false;
 			if (ForceFullEvaluation == false &&
 				rootMotionRequested == false &&
+				animator.Culling != AnimatorCullingMode.AlwaysAnimate &&
 				animator.HasPreviousPose &&
 				instance.Program.TransformBindings.Length == 0 &&
 				instance.Program.PropertyBindings.Length == 0 &&
 				_visibility.IsCulled(entry.Entity))
 			{
+				start = Stopwatch.GetTimestamp();
 				instance.AdvanceClock(deltaTime);
+				if (animator.Culling == AnimatorCullingMode.UpdateGameplay)
+				{
+					instance.EvaluateGameplay();
+				}
+
+				graphTicks += Stopwatch.GetTimestamp() - start;
 				animator.WasVisibilityCulled = true;
 				continue;
 			}
@@ -115,7 +123,11 @@ public sealed class AnimationSystem : IUpdate, IWorldRemovedListener
 			start = Stopwatch.GetTimestamp();
 			var resumed = animator.WasVisibilityCulled;
 			animator.WasVisibilityCulled = false;
-			var changed = instance.Evaluate(deltaTime, emitMarkers: resumed == false);
+
+			// A clock that only advanced offscreen would deliver every marker it skipped at once; one evaluated for
+			// gameplay has delivered them already.
+			var emitMarkers = resumed == false || animator.Culling == AnimatorCullingMode.UpdateGameplay;
+			var changed = instance.Evaluate(deltaTime, emitMarkers);
 			graphTicks += Stopwatch.GetTimestamp() - start;
 
 			start = Stopwatch.GetTimestamp();

@@ -518,6 +518,7 @@ public sealed class UnityAnimatorControllerConversionTests
 		Assert.Multiple(() =>
 		{
 			Assert.That(upperBody.Parameter, Is.EqualTo("Upper Body Weight"));
+			Assert.That(upperBody.CurveBlend, Is.EqualTo(AnimationCurveBlendMode.UseBaseWhenMissing));
 			Assert.That(upperBody.Inputs, Is.EqualTo(new[] { BaseStateMachine(plan).Id, machine.Id }));
 			Assert.That(machine.Inputs[0], Is.EqualTo(BaseStateMachine(plan).Id));
 			Assert.That(mask.NodeId, Is.EqualTo(upperBody.Id));
