@@ -223,16 +223,24 @@ public sealed class UnityComponentImportTests
 	}
 
 	[Test]
-	public void DisabledLight_IsDark()
+	public void DisabledLight_KeepsItsIntensity()
 	{
-		var light = new UnityLocalLightExport
+		// The import adds the light as a disabled component, so switching it on lights it as Unity would.
+		var enabled = new UnityLocalLightExport
+		{
+			Type = "Point",
+			Intensity = 45.0f
+		};
+		var disabled = new UnityLocalLightExport
 		{
 			Type = "Point",
 			Intensity = 45.0f,
 			Enabled = false
 		};
 
-		Assert.That(UnityLightConversion.Describe(light, 1.0f, out _)!.Light.Intensity, Is.Zero);
+		Assert.That(
+			UnityLightConversion.Describe(disabled, 1.0f, out _)!.Light.Intensity,
+			Is.EqualTo(UnityLightConversion.Describe(enabled, 1.0f, out _)!.Light.Intensity));
 	}
 
 	[Test]
@@ -444,6 +452,66 @@ public sealed class UnityComponentImportTests
 
 			Assert.That(world.GetComponent<TestLever>(lever).Door, Is.EqualTo(doorA));
 		});
+	}
+
+	[Test]
+	public void Import_KeepsDisabledRenderersAndCollidersAsDisabledComponents()
+	{
+		using var environment = new ImportEnvironment();
+		environment.WriteDisabledComponentFixture();
+
+		// Mesh renderers resolve their assets when read; nothing here needs them loaded.
+		AssetDatabase.SetInstanceRegistry(Substitute.For<IAssetInstanceRegistry>());
+		UnitySceneImportReport report;
+		EditorScene scene;
+		try
+		{
+			report = environment.Import(null);
+
+			// Loaded from the saved scene, so the instance's override goes through the prefab override path.
+			scene = environment.Load(report.SceneId);
+		}
+		finally
+		{
+			AssetDatabase.ClearInstanceRegistry();
+		}
+
+		var world = scene.World;
+		var wallA = Find(scene, "Wall A");
+		var wallB = Find(scene, "Wall B");
+		var originalA = ChildNamed(world, wallA, "Original");
+		var beamA = ChildNamed(world, wallA, "Beam");
+		var beamB = ChildNamed(world, wallB, "Beam");
+		var combined = ChildNamed(world, wallA, "Combined");
+
+		Assert.Multiple(() =>
+		{
+			// Disabled on the prefab: the renderer is there, switched off, on an enabled entity.
+			Assert.That(world.HasComponent<MeshRenderer>(originalA), Is.True);
+			Assert.That(world.IsEnabled(originalA), Is.True);
+			Assert.That(world.IsEnabled<MeshRenderer>(originalA), Is.False);
+
+			// Disabled by Wall A's override only, the way a mesh combiner leaves the originals of a placed prefab.
+			Assert.That(world.IsEnabled<MeshRenderer>(beamA), Is.False);
+			Assert.That(world.IsEnabled<MeshRenderer>(beamB), Is.True);
+			Assert.That(world.IsEnabled<MeshRenderer>(combined), Is.True);
+
+			// A disabled collider is kept, disabled; the enabled one stays enabled.
+			Assert.That(world.HasComponent<BoxCollider>(beamA), Is.True);
+			Assert.That(world.IsEnabled<BoxCollider>(beamA), Is.False);
+			Assert.That(world.IsEnabled<SphereCollider>(originalA), Is.True);
+
+			// Original on both walls, and Wall A's beam.
+			Assert.That(report.Components.DisabledRenderers, Is.EqualTo(3));
+			Assert.That(report.Components.Approximations.Keys, Has.None.Contains("disabled colliders"));
+		});
+
+		// The scene's entities are saved in its cell files, next to it.
+		var sceneFolder = Path.GetDirectoryName(environment.GetAbsolutePath(report.ScenePath))!;
+		var savedJson = string.Concat(Directory
+			.GetFiles(sceneFolder, "*.json", SearchOption.AllDirectories)
+			.Select(File.ReadAllText));
+		Assert.That(savedJson, Does.Contain("\"EnabledComponentTypeIds\""));
 	}
 
 	[Test]
@@ -701,7 +769,7 @@ public sealed class UnityComponentImportTests
 
 	private static Entity Find(EditorScene scene, string name)
 	{
-		foreach (var entry in scene.World.View<NameComponent>())
+		foreach (var entry in scene.World.ViewIncludingDisabled<NameComponent>())
 		{
 			if (entry.First.Name == name)
 			{
@@ -772,7 +840,7 @@ public sealed class UnityComponentImportTests
 				Substitute.For<IImageLoader>(),
 				new DataAssetStore(),
 				new MaterialAssetStore(),
-				Substitute.For<IThreeDFileImporter>(),
+				new ThreeDFileImporter(Substitute.For<IImageLoader>()),
 				Substitute.For<ITextureGpuCompressionService>(),
 				typeResolver);
 			_projectService = new EditorProjectService(pipeline, Substitute.For<IAssetInstanceRegistry>());
@@ -878,6 +946,128 @@ public sealed class UnityComponentImportTests
 				{ "key": "Assets/Impostors/Rock_Impostor.asset", "name": "Rock_Impostor", "shader": "Hidden/Amplify Impostors/Octahedron Impostor HDRP" }
 				"""));
 			File.WriteAllText(Path.Combine(ExportFolder, UnitySceneExport.SceneFileName), scene.ToJsonString());
+		}
+
+		/// <summary>
+		/// Adds a wall prefab with a mesh renderer on each of its two children: Original's is disabled on the prefab and
+		/// Beam's is enabled, with a disabled box collider. Wall A disables Beam's renderer by override and has a combined
+		/// mesh added under it; Wall B places the prefab as it is.
+		/// </summary>
+		public void WriteDisabledComponentFixture()
+		{
+			Directory.CreateDirectory(Path.Combine(ExportFolder, "meshes"));
+			WriteTriangleGltf(Path.Combine(ExportFolder, "meshes", "Wall.gltf"));
+			var scene = System.Text.Json.Nodes.JsonNode.Parse(SceneFixture)!.AsObject();
+			scene["meshes"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse("""
+				{ "key": "Wall_mesh", "name": "Wall", "file": "meshes/Wall.gltf", "subMeshCount": 1, "vertexCount": 3 }
+				"""));
+			scene["prefabs"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse("""
+				{
+					"path": "Assets/Wall.prefab",
+					"guid": "wa11",
+					"nodes": [
+						{
+							"id": "wa11:0", "name": "Wall", "parent": -1, "active": true,
+							"position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+							"components": [], "colliders": [], "otherComponents": []
+						},
+						{
+							"id": "wa11:1", "name": "Original", "parent": 0, "active": true,
+							"position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+							"components": [], "otherComponents": [],
+							"colliders": [
+								{ "type": "Sphere", "enabled": true, "isTrigger": false, "center": [0, 0, 0], "layer": 0, "radius": 0.5 }
+							],
+							"renderer": { "enabled": false, "mesh": "Wall_mesh", "materials": [ null ] }
+						},
+						{
+							"id": "wa11:2", "name": "Beam", "parent": 0, "active": true,
+							"position": [0, 2, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+							"components": [], "otherComponents": [],
+							"colliders": [
+								{ "type": "Box", "enabled": false, "isTrigger": false, "center": [0, 0, 0], "layer": 0, "size": [1, 1, 1] }
+							],
+							"renderer": { "enabled": true, "mesh": "Wall_mesh", "materials": [ null ] }
+						}
+					]
+				}
+				"""));
+			var walls = new[]
+			{
+				(Id: "w1", Name: "Wall A", X: 10, BeamOverride: ", \"rendererEnabled\": false"),
+				(Id: "w4", Name: "Wall B", X: 20, BeamOverride: string.Empty)
+			};
+			foreach (var wall in walls)
+			{
+				scene["prefabInstances"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse($$"""
+					{
+						"id": "{{wall.Id}}", "parent": null, "name": "{{wall.Name}}", "prefabPath": "Assets/Wall.prefab",
+						"position": [{{wall.X}}, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+						"nodes": [
+							{
+								"id": "{{wall.Id}}", "prefabNode": 0, "parent": -1, "name": "{{wall.Name}}", "active": true,
+								"position": [{{wall.X}}, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "transformOverridden": true,
+								"components": [], "colliders": []
+							},
+							{
+								"id": "{{wall.Id}}a", "prefabNode": 1, "parent": 0, "name": "Original", "active": true,
+								"position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+								"components": [],
+								"colliders": [
+									{ "type": "Sphere", "enabled": true, "isTrigger": false, "center": [0, 0, 0], "layer": 0, "radius": 0.5 }
+								]
+							},
+							{
+								"id": "{{wall.Id}}b", "prefabNode": 2, "parent": 0, "name": "Beam", "active": true,
+								"position": [0, 2, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]{{wall.BeamOverride}},
+								"components": [],
+								"colliders": [
+									{ "type": "Box", "enabled": false, "isTrigger": false, "center": [0, 0, 0], "layer": 0, "size": [1, 1, 1] }
+								]
+							}
+						]
+					}
+					"""));
+			}
+
+			scene["sceneObjects"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse("""
+				{
+					"id": "w9", "parent": "w1", "name": "Combined", "active": true,
+					"position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "components": [], "colliders": [],
+					"renderer": { "enabled": true, "mesh": "Wall_mesh", "materials": [ null ] }
+				}
+				"""));
+			File.WriteAllText(Path.Combine(ExportFolder, UnitySceneExport.SceneFileName), scene.ToJsonString());
+		}
+
+		/// <summary>One triangle as the exporter writes a mesh: a node and a mesh named <c>sub0</c>.</summary>
+		private static void WriteTriangleGltf(string path)
+		{
+			var positions = new[] { 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
+			var indices = new ushort[] { 0, 1, 2, 0 };
+			var bytes = new byte[positions.Length * 4 + indices.Length * 2];
+			Buffer.BlockCopy(positions, 0, bytes, 0, positions.Length * 4);
+			Buffer.BlockCopy(indices, 0, bytes, positions.Length * 4, indices.Length * 2);
+			var binPath = Path.ChangeExtension(path, ".bin");
+			File.WriteAllBytes(binPath, bytes);
+			File.WriteAllText(path, $$"""
+				{
+					"asset": { "version": "2.0" },
+					"scene": 0,
+					"scenes": [ { "nodes": [ 0 ] } ],
+					"nodes": [ { "name": "sub0", "mesh": 0 } ],
+					"meshes": [ { "name": "sub0", "primitives": [ { "attributes": { "POSITION": 0 }, "indices": 1, "mode": 4 } ] } ],
+					"buffers": [ { "uri": "{{Path.GetFileName(binPath)}}", "byteLength": {{bytes.Length}} } ],
+					"bufferViews": [
+						{ "buffer": 0, "byteOffset": 0, "byteLength": 36 },
+						{ "buffer": 0, "byteOffset": 36, "byteLength": 6 }
+					],
+					"accessors": [
+						{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0] },
+						{ "bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR" }
+					]
+				}
+				""");
 		}
 
 		/// <summary>

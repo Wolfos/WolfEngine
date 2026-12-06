@@ -174,8 +174,12 @@ public sealed class UnityCharacterImportTests
 			Assert.That(body.Enabled, Is.True);
 			Assert.That(bodySubmeshes.Select(entity => entity.Name), Is.EqualTo(new[] { "Body_sub0", "Body_sub1" }));
 
-			// Unity's disabled renderer imports disabled, rather than being left out, so gameplay can enable it.
-			Assert.That(cape.Enabled, Is.False);
+			// Unity's disabled renderer imports as a disabled component on an active entity, rather than being left out,
+			// so gameplay can enable it.
+			Assert.That(cape.Enabled, Is.True);
+			Assert.That(
+				cape.Components.Single(component => component.TypeId == typeof(SkinnedMeshRenderer).AssemblyQualifiedName).Enabled,
+				Is.False);
 		});
 
 		var modelBody = model.Nodes.Single(node => node.Name == "Body");
