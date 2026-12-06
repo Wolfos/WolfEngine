@@ -31,7 +31,7 @@ public sealed record AutomationAirborneInterval(float Start, float Duration, flo
 /// <param name="Frames">How many editor frames the hold spanned; every one was measured, not only the samples.</param>
 /// <param name="HorizontalDistance">How far the entity got across the ground, start to end.</param>
 /// <param name="SteadyHorizontalSpeed">The average horizontal speed over the second half of the hold, once speed has settled.</param>
-/// <param name="MaxHorizontalSpeed">The fastest horizontal speed between two frames.</param>
+/// <param name="MaxHorizontalSpeed">The fastest horizontal speed seen, from the character controller's velocity where the entity has one.</param>
 /// <param name="StateChanges">Every change of the animator's current states, in order, with its time.</param>
 public sealed record AutomationInputHoldResult(
 	string EntityName,
@@ -131,7 +131,12 @@ public sealed partial class EditorRemoteAutomationController
 	public Task<AutomationEntityMotionSample> GetEntityMotionAsync(string entity, CancellationToken cancellationToken) =>
 		Enqueue(() =>
 		{
-			var follow = StartInputHold(entity, []);
+			if (_playSession.RuntimeScene is not { } scene)
+			{
+				throw new InvalidOperationException("Entity motion is read in Play mode; enter Play mode first.");
+			}
+
+			var follow = new InputHoldFollow(scene.World, ResolvePlayModeEntity(scene, entity));
 			var tracker = new InputHoldTracker(follow, 0.0f);
 			tracker.Measure(0.0f);
 
@@ -142,7 +147,7 @@ public sealed partial class EditorRemoteAutomationController
 	{
 		if (_playSession.State != EditorPlayState.Playing || _playSession.RuntimeScene is not { } scene)
 		{
-			throw new InvalidOperationException("Input is held in a running Play-mode scene; enter Play mode first.");
+			throw new InvalidOperationException("Input is held in a running Play-mode scene; enter or resume Play mode first.");
 		}
 
 		var world = scene.World;
@@ -249,9 +254,12 @@ public sealed partial class EditorRemoteAutomationController
 				_start = position;
 				_wasGrounded = grounded;
 			}
-			else if (time > _lastTime)
+
+			// Real time between two samples is not the frame's simulated time step, so a speed taken from positions
+			// spikes; the controller's own velocity does not.
+			if (_frames > 0 || world.HasComponent<CharacterController>(entity))
 			{
-				var horizontal = new Vector2(position.X - _last.X, position.Z - _last.Z).Length() / (time - _lastTime);
+				var horizontal = new Vector2(velocity.X, velocity.Z).Length();
 				_maxHorizontalSpeed = MathF.Max(_maxHorizontalSpeed, horizontal);
 			}
 
