@@ -77,7 +77,7 @@ public sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 		var matrix = Matrix4x4.Identity;
 		foreach (var entry in world.View<AudioListener>())
 		{
-			if (world.IsEnabled(entry.Entity) && TryGetWorldMatrix(world, entry.Entity, out matrix))
+			if (TryGetWorldMatrix(world, entry.Entity, out matrix))
 			{
 				found = true;
 				break;
@@ -88,7 +88,7 @@ public sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 		{
 			foreach (var entry in world.View<Camera>())
 			{
-				if (world.IsEnabled(entry.Entity) && TryGetWorldMatrix(world, entry.Entity, out matrix))
+				if (TryGetWorldMatrix(world, entry.Entity, out matrix))
 				{
 					found = true;
 					break;
@@ -122,7 +122,6 @@ public sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 			ref var component = ref entry.First;
 			var entity = entry.Entity;
 			var position = TryGetWorldMatrix(world, entity, out var matrix) ? matrix.Translation : Vector3.Zero;
-			var enabled = world.IsEnabled(entity);
 			state.Sources.TryGetValue(entity, out var current);
 
 			// A sound that is not looping ends by itself; let gameplay see that and play it again.
@@ -130,13 +129,10 @@ public sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 			{
 				current = default;
 				component.Handle = AudioPlaybackHandle.Invalid;
-				if (enabled)
-				{
-					component.Playing = false;
-				}
+				component.Playing = false;
 			}
 
-			var wanted = component.Playing && enabled && component.Clip.IsValid;
+			var wanted = component.Playing && component.Clip.IsValid;
 			if (current.Active && (wanted == false || current.AssetId != component.Clip.NodeId))
 			{
 				_audio.Stop(current.Handle, TimeSpan.FromSeconds(Math.Max(component.FadeOutSeconds, 0.0f)));
@@ -211,9 +207,13 @@ public sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 				continue;
 			}
 
-			// The component or its entity is gone.
+			// The component or its entity is gone or disabled; views skip both.
 			_audio.Stop(source.Handle);
 			_removed.Add(entity);
+			if (world.IsAlive(entity) && world.HasComponent<AudioSource>(entity))
+			{
+				world.GetComponent<AudioSource>(entity).Handle = AudioPlaybackHandle.Invalid;
+			}
 		}
 
 		for (var i = 0; i < _removed.Count; i++)

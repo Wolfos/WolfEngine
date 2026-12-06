@@ -1399,8 +1399,10 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
     {
         ArgumentNullException.ThrowIfNull(world);
         var meshes = new HashSet<Mesh>();
-        foreach (var entry in world.View<global::WolfEngine.Animation.SkinnedMeshRenderer>())
+        foreach (var entry in world.ViewIncludingDisabled<global::WolfEngine.Animation.SkinnedMeshRenderer>())
+        {
             if (entry.First.SkinnedInstance is { } mesh) meshes.Add(mesh);
+        }
         _mainThreadDispatcher.Invoke(() =>
         {
             var device = _renderer.GetGfxDevice();

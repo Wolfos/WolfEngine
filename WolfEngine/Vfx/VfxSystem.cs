@@ -40,9 +40,7 @@ public sealed class VfxSystem : IPreRender
 		foreach (var entry in world.View<VisualEffect>())
 		{
 			ref var component = ref entry.First;
-			var wanted = component.Playing &&
-			             component.Effect.IsValid &&
-			             world.IsEnabled(entry.Entity);
+			var wanted = component.Playing && component.Effect.IsValid;
 			effects.TryGetValue(entry.Entity, out var current);
 
 			if (current.Requested && (wanted == false || current.AssetId != component.Effect.NodeId))
@@ -74,7 +72,7 @@ public sealed class VfxSystem : IPreRender
 				continue;
 			}
 
-			// The component or its entity is gone.
+			// The component or its entity is gone or disabled; views skip both.
 			runtime.Stop(effect.Handle, immediate: false);
 			_removed.Add(entity);
 		}

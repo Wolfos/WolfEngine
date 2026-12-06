@@ -663,7 +663,7 @@ public class WolfEngineEditor
 	{
 		ArgumentNullException.ThrowIfNull(scene);
 
-		foreach (var entry in scene.World.View<MeshRenderer>())
+		foreach (var entry in scene.World.ViewIncludingDisabled<MeshRenderer>())
 		{
 			ref var meshRenderer = ref entry.First;
 			meshRenderer.RefreshResolvedAssets(_renderGraph);
@@ -773,11 +773,6 @@ public class WolfEngineEditor
 	{
 		foreach (var entry in world.View<Camera, WorldTransform>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			camera = entry.First;
 			cameraWorldTransform = entry.Second;
 			return true;

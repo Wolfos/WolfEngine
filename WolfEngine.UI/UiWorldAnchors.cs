@@ -173,8 +173,7 @@ public static class GameplayUiWorldViewExtensions
 
 		foreach (var entry in world.View<Camera, WorldTransform>())
 		{
-			if (world.IsEnabled(entry.Entity) == false ||
-			    world.TryGetCurrentWorldMatrix(entry.Entity, out var cameraWorld) == false)
+			if (world.TryGetCurrentWorldMatrix(entry.Entity, out var cameraWorld) == false)
 			{
 				continue;
 			}

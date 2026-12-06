@@ -525,11 +525,6 @@ public sealed class RuntimeHost : IDisposable
 	{
 		foreach (var entry in world.View<Camera, WorldTransform>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			camera = entry.First;
 			transform = entry.Second;
 

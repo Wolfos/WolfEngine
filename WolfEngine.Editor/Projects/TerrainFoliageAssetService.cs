@@ -72,7 +72,7 @@ public sealed class TerrainFoliageAssetService
 		ArgumentNullException.ThrowIfNull(scene);
 
 		var migrated = 0;
-		foreach (var entry in scene.World.View<TerrainComponent>())
+		foreach (var entry in scene.World.ViewIncludingDisabled<TerrainComponent>())
 		{
 			ref var terrain = ref entry.First;
 			if (terrain.Foliage.IsValid == false ||

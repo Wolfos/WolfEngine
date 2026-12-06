@@ -222,9 +222,8 @@ public sealed class NavMeshBuildInput
 		matrix = Matrix4x4.Identity;
 		area = NavMeshAreas.Walkable;
 		if (world.IsAlive(entity) == false ||
-		    world.IsEnabled(entity) == false ||
-		    world.HasComponent<CharacterController>(entity) ||
-		    world.HasComponent<NavMeshObstacle>(entity))
+		    world.IsEffectivelyEnabled<CharacterController>(entity) ||
+		    world.IsEffectivelyEnabled<NavMeshObstacle>(entity))
 		{
 			return false;
 		}
@@ -268,8 +267,7 @@ public sealed class NavMeshBuildInput
 
 		foreach (var entity in entities)
 		{
-			if (world.IsEnabled(entity) == false ||
-			    world.TryGetCurrentWorldMatrix(entity, out var localToWorld) == false ||
+			if (world.TryGetCurrentWorldMatrix(entity, out var localToWorld) == false ||
 			    Matrix4x4.Invert(localToWorld, out var worldToLocal) == false)
 			{
 				continue;

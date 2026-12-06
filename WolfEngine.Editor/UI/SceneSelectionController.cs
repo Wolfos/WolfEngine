@@ -217,10 +217,7 @@ public sealed class SceneSelectionController
 	{
 		foreach (var entry in world.View<WorldTransform, TerrainComponent>())
 		{
-			if (world.IsEnabled(entry.Entity))
-			{
-				return true;
-			}
+			return true;
 		}
 
 		return false;

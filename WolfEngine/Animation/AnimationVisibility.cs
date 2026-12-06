@@ -19,8 +19,7 @@ internal sealed class AnimationVisibility
 		_hasCamera = false;
 		foreach (var entry in world.View<Camera, WorldTransform>())
 		{
-			if (world.IsEnabled(entry.Entity) == false ||
-				world.TryGetCurrentWorldMatrix(entry.Entity, out var cameraWorld) == false ||
+			if (world.TryGetCurrentWorldMatrix(entry.Entity, out var cameraWorld) == false ||
 				Matrix4x4.Invert(cameraWorld, out var view) == false)
 			{
 				continue;
@@ -39,11 +38,6 @@ internal sealed class AnimationVisibility
 
 		foreach (var entry in world.View<SkinnedMeshRenderer>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			ref var renderer = ref entry.First;
 			var animatorEntity = renderer.AnimatorEntity.IsValid ? renderer.AnimatorEntity : entry.Entity;
 			if (world.HasComponent<Animator>(animatorEntity) == false)

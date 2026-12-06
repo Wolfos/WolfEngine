@@ -180,8 +180,7 @@ public sealed partial class EditorRemoteAutomationController
 			AutomationAudioListenerResult? listener = null;
 			foreach (var entry in world.View<AudioListener>())
 			{
-				if (world.IsEnabled(entry.Entity) &&
-				    world.HasComponent<WorldTransform>(entry.Entity))
+				if (world.HasComponent<WorldTransform>(entry.Entity))
 				{
 					var matrix = world.GetComponent<WorldTransform>(entry.Entity).LocalToWorld;
 					var forward = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitZ, matrix));

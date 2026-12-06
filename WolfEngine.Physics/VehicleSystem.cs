@@ -402,9 +402,9 @@ public sealed class VehicleSystem : IPhysicsUpdate, IWorldRemovedListener, IDisp
 	private static PhysicsVehicleDefinition? CreateDefinition(World world, Entity entity)
 	{
 		if (world.IsAlive(entity) == false ||
-		    world.HasComponent<Vehicle>(entity) == false ||
+		    world.IsEffectivelyEnabled<Vehicle>(entity) == false ||
 		    world.HasComponent<Rigidbody>(entity) == false ||
-		    world.HasComponent<BoxCollider>(entity) == false ||
+		    world.IsEffectivelyEnabled<BoxCollider>(entity) == false ||
 		    world.HasComponent<LocalTransform>(entity) == false ||
 		    world.HasComponent<WorldTransform>(entity) == false)
 		{
