@@ -88,6 +88,15 @@ public sealed partial class EditorAutomationTools
 		CancellationToken cancellationToken = default) =>
 		_controller.SetEntityEnabledAsync(entityId, enabled, childNames, cancellationToken);
 
+	[McpServerTool(Name = "set_component_enabled"), Description("Switch one component of an entity on or off through scene authoring, the way the checkbox in a Components window header does: one undo step in the authoring scene, unrecorded in Play mode. A disabled component stays on the entity, is saved as \"Enabled\": false and is skipped by every system. With includeDescendants the entity's descendants that have the component change too, such as the mesh renderers under a prefab instance. Use set_entity_enabled for a whole entity.")]
+	public Task<ComponentEnabledResult> SetComponentEnabled(
+		[Description("Persistent entity GUID.")] string entityId,
+		[Description("Component type name, such as 'MeshRenderer', or full type name.")] string component,
+		bool enabled,
+		[Description("Also change the descendants that have the component.")] bool includeDescendants = false,
+		CancellationToken cancellationToken = default) =>
+		_controller.SetComponentEnabledAsync(entityId, component, enabled, includeDescendants, cancellationToken);
+
 	[McpServerTool(Name = "set_entity_position"), Description("Set an entity's world position in the active authoring or Play-mode scene, without saving, as one scene-authoring transform edit: undoable in the authoring scene, unrecorded in Play mode.")]
 	public async Task<string> SetEntityPosition(
 		[Description("Persistent entity GUID.")] string entityId,

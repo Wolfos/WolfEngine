@@ -298,6 +298,7 @@ public interface IEditorSceneReloadService
 		{
 			Type = _typeResolver.GetTypeName(componentType),
 			TypeId = _typeResolver.GetStableTypeId(componentType),
+			Enabled = scene.World.IsComponentEnabled(entity, componentType),
 			Data = EditorEntityReferenceUtility.SerializeComponentData(
 				scene,
 				componentType,
@@ -339,6 +340,7 @@ public interface IEditorSceneReloadService
 		var deserialized = EditorEntityReferenceUtility.DeserializeComponentData(scene, component.Data, componentType)
 		                   ?? ProjectTypeStateTransferUtility.CreateDefaultValue(componentType);
 		RuntimeComponentAccessor.WriteBoxed(scene.World, entity, componentType, deserialized);
+		scene.World.SetComponentEnabled(entity, componentType, component.Enabled);
 	}
 
 	private void ApplyGameplayComponent(EditorScene scene, Entity entity, SavedComponent component)
@@ -352,6 +354,7 @@ public interface IEditorSceneReloadService
 		var deserialized = EditorEntityReferenceUtility.DeserializeComponentData(scene, component.Data, componentType)
 		                   ?? ProjectTypeStateTransferUtility.CreateDefaultValue(componentType);
 		RuntimeComponentAccessor.WriteBoxed(scene.World, entity, componentType, deserialized);
+		scene.World.SetComponentEnabled(entity, componentType, component.Enabled);
 	}
 
 	private bool TryResolveComponentType(SavedComponent component, out Type componentType)

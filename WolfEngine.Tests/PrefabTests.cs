@@ -115,6 +115,51 @@ public sealed class PrefabTests
 
 	[TestCase(PrefabSource.Authored)]
 	[TestCase(PrefabSource.Cooked)]
+	public void DisabledComponent_InstantiatesDisabledWithItsData(PrefabSource source)
+	{
+		var document = CreateUnitDocument();
+		EntityOf(document, RootId).Components.Single(component => component.TypeId == "test:inventory").Enabled = false;
+		var prefab = source == PrefabSource.Authored
+			? Prefab.Create(PrefabId, document, ResolveTestComponent)
+			: Prefab.LoadCooked(PrefabId, CreateCooker().CookPrefab(PrefabId, document));
+		var world = new World(WorldTag.Game);
+
+		var root = prefab.Instantiate(world);
+
+		var banner = world.GetComponent<Sibling>(world.GetComponent<Children>(root).First).Next;
+		Assert.Multiple(() =>
+		{
+			Assert.That(world.HasComponent<PrefabTestInventory>(root), Is.True);
+			Assert.That(world.IsEnabled<PrefabTestInventory>(root), Is.False);
+			Assert.That(world.GetComponent<PrefabTestInventory>(root).Items, Is.EqualTo(new[] { 1, 2 }));
+			Assert.That(world.View<PrefabTestInventory>().GetEnumerator().MoveNext(), Is.False);
+			Assert.That(world.IsEnabled<PrefabTestHealth>(root), Is.True);
+
+			// The disabled banner's component keeps its own setting, on, and views skip it with the entity.
+			Assert.That(world.IsEnabled<PrefabTestLabel>(banner), Is.True);
+			Assert.That(world.IsEffectivelyEnabled<PrefabTestLabel>(banner), Is.False);
+		});
+	}
+
+	[Test]
+	public void ComponentEnabled_IsOnlyWrittenWhenOff()
+	{
+		var component = Component("test:health", new JsonObject { ["Value"] = 1 });
+		var enabledJson = JsonSerializer.Serialize(component, AssetJson.SerializerOptions);
+		component.Enabled = false;
+		var disabledJson = JsonSerializer.Serialize(component, AssetJson.SerializerOptions);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(enabledJson, Does.Not.Contain("Enabled"));
+			Assert.That(disabledJson.Replace(" ", string.Empty), Does.Contain("\"Enabled\":false"));
+			Assert.That(JsonSerializer.Deserialize<ComponentDocument>(disabledJson, AssetJson.SerializerOptions)!.Enabled, Is.False);
+			Assert.That(JsonSerializer.Deserialize<ComponentDocument>(enabledJson, AssetJson.SerializerOptions)!.Enabled, Is.True);
+		});
+	}
+
+	[TestCase(PrefabSource.Authored)]
+	[TestCase(PrefabSource.Cooked)]
 	public void MutableComponentState_IsNotSharedBetweenInstances(PrefabSource source)
 	{
 		var prefab = CreateUnitPrefab(source);

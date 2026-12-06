@@ -166,6 +166,14 @@ public sealed partial class EditorProcessController : IAsyncDisposable
 		CancellationToken cancellationToken) =>
 		GetRunningEditor().SetEntityEnabledAsync(ParseEntityId(entityId), enabled, childNames, cancellationToken);
 
+	public Task<ComponentEnabledResult> SetComponentEnabledAsync(
+		string entityId,
+		string component,
+		bool enabled,
+		bool includeDescendants,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().SetComponentEnabledAsync(ParseEntityId(entityId), component, enabled, includeDescendants, cancellationToken);
+
 	public Task SetEntityPositionAsync(string entityId, System.Numerics.Vector3 position, CancellationToken cancellationToken) =>
 		GetRunningEditor().SetEntityPositionAsync(ParseEntityId(entityId), position, cancellationToken);
 

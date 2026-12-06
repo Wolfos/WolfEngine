@@ -3460,6 +3460,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		});
 		RuntimeComponentAccessor.WriteBoxed(scene.World, entity, componentType,
 			deserialized ?? ProjectTypeStateTransferUtility.CreateDefaultValue(componentType));
+		scene.World.SetComponentEnabled(entity, componentType, component.Enabled);
 	}
 
 	// Mirrors the resolution order used when loading scenes: the project type resolver is the only

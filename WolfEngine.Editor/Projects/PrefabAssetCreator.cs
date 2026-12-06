@@ -201,6 +201,7 @@ public sealed class PrefabAssetCreator : IPrefabAssetCreator
 			{
 				Type = _typeResolver.GetTypeName(componentType),
 				TypeId = _typeResolver.GetStableTypeId(componentType),
+				Enabled = world.IsComponentEnabled(entity, componentType),
 				Data = EditorEntityReferenceUtility.SerializeComponentData(
 					scene,
 					componentType,

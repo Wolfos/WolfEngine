@@ -63,7 +63,8 @@ internal static class EditorPrefabUtility
 			Name = source.Name,
 			Enabled = source.Enabled,
 			LocalTransform = source.LocalTransform,
-			ComponentTypeIds = source.ComponentTypeIds.ToList()
+			ComponentTypeIds = source.ComponentTypeIds.ToList(),
+			EnabledComponentTypeIds = source.EnabledComponentTypeIds?.ToList()
 		};
 	}
 
@@ -127,15 +128,18 @@ internal static class EditorPrefabUtility
 			var overrideComponent = merged.Components.FirstOrDefault(candidate =>
 				string.Equals(candidate.TypeId, sourceComponent.TypeId, StringComparison.Ordinal) ||
 				string.Equals(candidate.Type, sourceComponent.Type, StringComparison.Ordinal));
-			if (overrideComponent is not null &&
-			    (merged.PrefabOverrides.HasComponentOverride(sourceComponent.TypeId) ||
-			     merged.PrefabOverrides.HasComponentOverride(sourceComponent.Type)))
-			{
-				mergedComponents.Add(CloneComponent(overrideComponent));
-				continue;
-			}
+			var mergedComponent = overrideComponent is not null &&
+			                      (merged.PrefabOverrides.HasComponentOverride(sourceComponent.TypeId) ||
+			                       merged.PrefabOverrides.HasComponentOverride(sourceComponent.Type))
+				? CloneComponent(overrideComponent)
+				: CloneComponent(sourceComponent);
 
-			mergedComponents.Add(CloneComponent(sourceComponent));
+			// The enabled setting follows the prefab unless the instance overrides it, apart from the data.
+			var enabledOverridden = overrideComponent is not null &&
+			                        (merged.PrefabOverrides.HasComponentEnabledOverride(sourceComponent.TypeId) ||
+			                         merged.PrefabOverrides.HasComponentEnabledOverride(sourceComponent.Type));
+			mergedComponent.Enabled = enabledOverridden ? overrideComponent!.Enabled : sourceComponent.Enabled;
+			mergedComponents.Add(mergedComponent);
 		}
 
 		for (var i = 0; i < merged.Components.Count; i++)
@@ -176,10 +180,17 @@ internal static class EditorPrefabUtility
 			var sourceComponent = sourceEntity.Components.FirstOrDefault(candidate =>
 				string.Equals(candidate.TypeId, component.TypeId, StringComparison.Ordinal) ||
 				string.Equals(candidate.Type, component.Type, StringComparison.Ordinal));
+			var typeId = string.IsNullOrWhiteSpace(component.TypeId) ? component.Type : component.TypeId;
 			if (sourceComponent is null ||
 			    string.Equals(SerializeValue(component.Data), SerializeValue(sourceComponent.Data), StringComparison.Ordinal) == false)
 			{
-				overrides.ComponentTypeIds.Add(string.IsNullOrWhiteSpace(component.TypeId) ? component.Type : component.TypeId);
+				overrides.ComponentTypeIds.Add(typeId);
+			}
+
+			if (sourceComponent is not null && component.Enabled != sourceComponent.Enabled)
+			{
+				overrides.EnabledComponentTypeIds ??= [];
+				overrides.EnabledComponentTypeIds.Add(typeId);
 			}
 		}
 
@@ -209,6 +220,7 @@ internal static class EditorPrefabUtility
 		{
 			Type = source.Type,
 			TypeId = source.TypeId,
+			Enabled = source.Enabled,
 			Data = source.Data.Clone()
 		};
 	}

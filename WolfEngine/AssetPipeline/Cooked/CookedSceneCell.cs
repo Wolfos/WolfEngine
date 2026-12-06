@@ -92,7 +92,7 @@ public sealed class CookedSceneCell
 				{
 					var component = saved.Components[componentIndex];
 					var reader = new BinaryAssetReader(component.Data.Span, entities);
-					component.Type.ReadAndAdd(ref reader, world, entity);
+					component.ReadAndAdd(ref reader, world, entity);
 					EnsureFullyRead(ref reader, component, saved.EntityId);
 				}
 

@@ -14,6 +14,12 @@ public sealed record EntityEnabledResult(
 	IReadOnlyList<string> MissingChildNames,
 	long EditorFrameSequence);
 
+public sealed record ComponentEnabledResult(
+	string ComponentType,
+	IReadOnlyList<string> ChangedEntityNames,
+	IReadOnlyList<string> UnchangedEntityNames,
+	long EditorFrameSequence);
+
 public sealed record SceneSaveResult(
 	string ScenePath,
 	Guid SceneAssetId,
@@ -98,6 +104,93 @@ public sealed partial class EditorRemoteAutomationController
 			}
 
 			return new EntityEnabledResult(changed, unchanged, missing, _editorFrameCoordinator.CompletedSequence);
+		}, cancellationToken);
+
+	/// <summary>
+	/// Switches a component on or off through scene authoring, the way the checkbox in the Components window's
+	/// component header does: one undo step in the authoring scene, unrecorded in Play mode. The component is
+	/// matched among the entity's own components by type name or full type name. With
+	/// <paramref name="includeDescendants"/> every descendant that has the component changes too, such as the
+	/// renderers under a prefab instance.
+	/// </summary>
+	public Task<ComponentEnabledResult> SetComponentEnabledAsync(
+		Guid entityId,
+		string component,
+		bool enabled,
+		bool includeDescendants,
+		CancellationToken cancellationToken) =>
+		Enqueue(() =>
+		{
+			if (string.IsNullOrWhiteSpace(component))
+			{
+				throw new InvalidOperationException("component is required.");
+			}
+
+			var scene = _playSession.ActiveScene;
+			var world = scene.World;
+			var root = GetActiveSceneEntity(scene, entityId);
+			var candidates = new List<Entity> { root };
+			if (includeDescendants)
+			{
+				CollectDescendants(world, root, candidates);
+			}
+
+			Type? componentType = null;
+			var componentTypes = new List<Type>();
+			var targets = new List<Entity>();
+			foreach (var candidate in candidates)
+			{
+				componentTypes.Clear();
+				world.GetComponentTypes(candidate, componentTypes);
+				var match = componentTypes.FirstOrDefault(type =>
+					string.Equals(type.Name, component, StringComparison.OrdinalIgnoreCase) ||
+					string.Equals(type.FullName, component, StringComparison.Ordinal));
+				if (match is null)
+				{
+					continue;
+				}
+
+				componentType ??= match;
+				if (match == componentType)
+				{
+					targets.Add(candidate);
+				}
+			}
+
+			if (componentType is null)
+			{
+				componentTypes.Clear();
+				world.GetComponentTypes(root, componentTypes);
+				var available = string.Join(", ", componentTypes.Select(type => type.Name));
+				throw new InvalidOperationException(
+					$"No {component} found on '{GetEntityName(world, root)}'{(includeDescendants ? " or its descendants" : string.Empty)}. Its components: {available}");
+			}
+
+			var changed = new List<string>();
+			var unchanged = new List<string>();
+			var toChange = new List<Entity>();
+			foreach (var target in targets)
+			{
+				if (world.IsComponentEnabled(target, componentType) == enabled)
+				{
+					unchanged.Add(GetEntityName(world, target));
+					continue;
+				}
+
+				toChange.Add(target);
+				changed.Add(GetEntityName(world, target));
+			}
+
+			if (toChange.Count > 0)
+			{
+				ThrowIfRefused(_sceneAuthoring.SetComponentEnabled(scene, toChange, componentType, enabled).RefusalReason);
+			}
+
+			return new ComponentEnabledResult(
+				componentType.FullName ?? componentType.Name,
+				changed,
+				unchanged,
+				_editorFrameCoordinator.CompletedSequence);
 		}, cancellationToken);
 
 	/// <inheritdoc cref="SetEntityRotationAsync"/>

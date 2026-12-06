@@ -149,6 +149,12 @@ public interface ISceneAuthoringService
 
 	SceneAuthoringResult SetEnabled(EditorScene scene, Entity entity, bool enabled);
 
+	/// <summary>
+	/// Switches the component on or off on every entity in <paramref name="entities"/> that has it, as one undo step.
+	/// A disabled component stays on the entity and in the saved scene; systems skip it.
+	/// </summary>
+	SceneAuthoringResult SetComponentEnabled(EditorScene scene, IReadOnlyList<Entity> entities, Type componentType, bool enabled);
+
 	SceneAuthoringResult SetIcon(EditorScene scene, Entity entity, string iconName);
 }
 
@@ -663,6 +669,77 @@ public sealed class SceneAuthoringService : ISceneAuthoringService
 		return SceneAuthoringResult.Success();
 	}
 
+	public SceneAuthoringResult SetComponentEnabled(
+		EditorScene scene,
+		IReadOnlyList<Entity> entities,
+		Type componentType,
+		bool enabled)
+	{
+		ArgumentNullException.ThrowIfNull(scene);
+		ArgumentNullException.ThrowIfNull(entities);
+		ArgumentNullException.ThrowIfNull(componentType);
+
+		var world = scene.World;
+		var authoring = IsAuthoring(scene);
+		var before = new List<SceneComponentSnapshot>();
+		var after = new List<SceneComponentSnapshot>();
+		var found = false;
+		for (var i = 0; i < entities.Count; i++)
+		{
+			var entity = entities[i];
+			if (world.IsAlive(entity) == false || world.HasComponent(entity, componentType) == false)
+			{
+				continue;
+			}
+
+			found = true;
+			if (world.IsComponentEnabled(entity, componentType) == enabled)
+			{
+				continue;
+			}
+
+			if (authoring)
+			{
+				before.Add(_sceneSnapshotService.CaptureComponent(scene, entity, componentType));
+			}
+
+			world.SetComponentEnabled(entity, componentType, enabled);
+
+			if (authoring)
+			{
+				after.Add(_sceneSnapshotService.CaptureComponent(scene, entity, componentType));
+			}
+			else
+			{
+				// Outside authoring nothing is recorded; the count only says that something changed.
+				after.Add(default);
+			}
+		}
+
+		if (found == false)
+		{
+			return SceneAuthoringResult.Refused($"No entity has a {componentType.Name}.");
+		}
+
+		if (after.Count == 0)
+		{
+			return SceneAuthoringResult.Refused(enabled
+				? $"{componentType.Name} is already enabled."
+				: $"{componentType.Name} is already disabled.");
+		}
+
+		if (authoring)
+		{
+			var description = enabled
+				? $"Enable {componentType.Name}"
+				: $"Disable {componentType.Name}";
+			_undoRedoService.CommitCapture(new SceneComponentEditUndoRedoEntry(description, before, after));
+			_interactionState.MarkSceneDirty(world);
+		}
+
+		return SceneAuthoringResult.Success();
+	}
+
 	public SceneAuthoringResult SetIcon(EditorScene scene, Entity entity, string iconName)
 	{
 		ArgumentNullException.ThrowIfNull(scene);
@@ -774,7 +851,7 @@ public sealed class SceneAuthoringService : ISceneAuthoringService
 	private static List<Entity> EnumerateTransformEntities(World world)
 	{
 		var entities = new List<Entity>();
-		foreach (var entry in world.View<LocalTransform>())
+		foreach (var entry in world.ViewIncludingDisabled<LocalTransform>())
 		{
 			entities.Add(entry.Entity);
 		}

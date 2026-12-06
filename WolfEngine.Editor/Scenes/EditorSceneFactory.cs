@@ -403,6 +403,7 @@ public class EditorSceneFactory : IEditorSceneFactory
 		{
 			Type = _typeResolver?.GetTypeName(componentType) ?? ProjectTypeResolverUtility.GetTypeName(componentType),
 			TypeId = _typeResolver?.GetStableTypeId(componentType) ?? ProjectTypeResolverUtility.GetStableTypeId(componentType),
+			Enabled = scene.World.IsComponentEnabled(entity, componentType),
 			Data = EditorEntityReferenceUtility.SerializeComponentData(scene, componentType, RuntimeComponentAccessor.ReadBoxed(scene.World, entity, componentType))
 		};
 	}
@@ -417,6 +418,7 @@ public class EditorSceneFactory : IEditorSceneFactory
 		var deserialized = EditorEntityReferenceUtility.DeserializeComponentData(scene, component.Data, componentType)
 		                   ?? ProjectTypeStateTransferUtility.CreateDefaultValue(componentType);
 		RuntimeComponentAccessor.WriteBoxed(scene.World, entity, componentType, deserialized);
+		scene.World.SetComponentEnabled(entity, componentType, component.Enabled);
 	}
 
 	private static bool IsPersistableComponentType(Type componentType)
