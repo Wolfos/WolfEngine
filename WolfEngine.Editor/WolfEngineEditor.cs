@@ -45,6 +45,7 @@ public class WolfEngineEditor
 	private readonly EditorGui _editorGui;
 	private readonly IEditorSceneWorkspace _sceneWorkspace;
 	private readonly IEditorPlaySession _playSession;
+	private readonly PlayModeCursorLock _playModeCursorLock;
 	private readonly IGameplayAssemblyHost _gameplayAssemblyHost;
 	private readonly IEditorSceneReloadService _sceneReloadService;
 	private readonly IAssetInstanceRegistry _assetInstanceRegistry;
@@ -154,6 +155,7 @@ public class WolfEngineEditor
 		_serviceProvider = serviceProvider;
 		_rigidbodySystem = serviceProvider.GetRequiredService<RigidbodySystem>();
 		_gameplayServices = new EditorGameplayServices(serviceProvider);
+		_playModeCursorLock = ActivatorUtilities.CreateInstance<PlayModeCursorLock>(serviceProvider);
 		// After RuntimeSceneUnloading has detached the gameplay systems, so none still uses a disposed service.
 		_playSession.Stopped += ReleaseGameplayServices;
 	}
@@ -265,6 +267,7 @@ public class WolfEngineEditor
 				pointerViewport.Visible && pointerViewport.PointerAvailable,
 				pointerViewport.Visible && (pointerViewport.Focused || pointerViewport.PointerAvailable || pointerViewport.PointerCaptured),
 				pointerViewport.ImageMin, pointerViewport.ImageMax - pointerViewport.ImageMin));
+			_playModeCursorLock.Update();
 			UpdateAudioLifecycle(deltaTime);
 
 			// A loading operation owns editor state. Keep publishing frames, but do not let

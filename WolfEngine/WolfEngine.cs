@@ -38,6 +38,8 @@ public static class WolfEngine
 		services.AddSingleton<IArenaAllocator, ArenaAllocator>();
 		services.AddSingleton<PointerInputQueue>();
 		services.AddSingleton<IInputSystem, InputSystem>();
+		services.AddSingleton<CursorLockState>();
+		services.AddSingleton<ICursorLockService>(sp => sp.GetRequiredService<CursorLockState>());
 		services.AddSingleton<IPointerInputRouter>(NullPointerInputRouter.Instance);
 		services.AddSingleton<ImGuiUiSystem>();
 		services.AddSingleton<IImGuiInputSink>(sp => sp.GetRequiredService<ImGuiUiSystem>());
