@@ -22,18 +22,43 @@ public class MacOsInputHandler: IMacOSInputHandler
 {
 	private readonly IInputSystem _inputSystem;
 	private readonly IImGuiInputSink _imguiInputSink;
+	private readonly CursorLockState? _cursorLock;
 	private bool _hasMouseInput;
+	private bool _cursorLocked;
 	public bool UseNativeUiScroll { get; set; }
 	
-	public MacOsInputHandler(IInputSystem inputSystem, IImGuiInputSink imguiInputSink)
+	public MacOsInputHandler(IInputSystem inputSystem, IImGuiInputSink imguiInputSink, CursorLockState? cursorLock = null)
 	{
 		_inputSystem = inputSystem;
 		_imguiInputSink = imguiInputSink;
+		_cursorLock = cursorLock;
 	}
 
 	public void StartInputFrame()
 	{
 		_hasMouseInput = false;
+		ApplyCursorLock();
+	}
+
+	/// <summary>
+	/// SDL's relative mouse mode hides the cursor, keeps it in the window and still reports motion, which is what a
+	/// locked cursor needs. It is changed here, on the thread that owns the window, because macOS only allows that there.
+	/// </summary>
+	private void ApplyCursorLock()
+	{
+		var locked = _cursorLock?.IsLocked ?? false;
+		if (locked == _cursorLocked)
+		{
+			return;
+		}
+
+		var sdl = Sdl.GetApi();
+		if (sdl.SetRelativeMouseMode(locked ? SdlBool.True : SdlBool.False) != 0)
+		{
+			return;
+		}
+
+		_cursorLocked = locked;
 	}
 	
 	public void EndInputFrame()

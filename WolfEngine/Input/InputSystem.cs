@@ -346,8 +346,9 @@ public class InputSystem : IInputSystem
 		EnsureBindingKind(binding, BindingKind.Axis2D);
 
 		var previous = _axis2DStates.TryGetValue(binding, out var state) ? state : Vector2.Zero;
-		var isScroll = binding == InputActionBinding.MouseScroll;
-		if (isScroll == false && Vector2Equals(previous, value))
+		// Scroll and mouse motion are relative: two equal steps in a row are two movements, not an unchanged state.
+		var isRelative = binding is InputActionBinding.MouseScroll or InputActionBinding.MouseDelta;
+		if (isRelative == false && Vector2Equals(previous, value))
 		{
 			_axis2DStates[binding] = value;
 			return;
@@ -360,7 +361,7 @@ public class InputSystem : IInputSystem
 			foreach (var registration in axisActions)
 			{
 				var newValue = EvaluateAxis2D(registration.Action.Bindings);
-				if (isScroll == false && Vector2Equals(newValue, registration.CurrentValue))
+				if (isRelative == false && Vector2Equals(newValue, registration.CurrentValue))
 				{
 					continue;
 				}

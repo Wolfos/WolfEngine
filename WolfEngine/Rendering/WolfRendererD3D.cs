@@ -161,6 +161,8 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 	private readonly List<IMouse> _mice = new();
 	private Vector2 _lastMousePosition;
 	private bool _hasMouseInput;
+	private readonly CursorLockState? _cursorLock;
+	private bool _cursorLocked;
 	private readonly IImGuiInputSink _imguiInputSink;
 	private readonly bool[] _imguiMouseButtons = new bool[5];
 	private Vector2 _imguiMousePosition;
@@ -178,8 +180,10 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		IImGuiInputSink imguiSystem,
 		WindowChromeController windowChromeController,
 		BindlessResourceRegistry bindlessRegistry,
-		GpuDrawHardeningStats hardeningStats)
+		GpuDrawHardeningStats hardeningStats,
+		CursorLockState? cursorLock = null)
 	{
+		_cursorLock = cursorLock;
 		_width = 1600;
 		_height = 900;
 		ArgumentNullException.ThrowIfNull(shaderSource);
@@ -461,6 +465,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 
 		_hasMouseInput = false;
 
+		ApplyCursorLock();
 		ApplyPendingWindowConfiguration();
 		PublishDisplayInfo();
 		PollGamepads();
@@ -536,6 +541,35 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			keyboard.KeyUp += HandleKeyUp;
 			keyboard.KeyChar += HandleKeyChar;
 		}
+	}
+
+	/// <summary>
+	/// Hides and locks the cursor while gameplay holds a <see cref="CursorLockState"/> lock. Raw mode reports unaccelerated
+	/// motion where the platform has it; disabled mode still moves the reported position, so the deltas keep coming.
+	/// </summary>
+	private void ApplyCursorLock()
+	{
+		var locked = _cursorLock?.IsLocked ?? false;
+		if (locked == _cursorLocked)
+		{
+			return;
+		}
+
+		_cursorLocked = locked;
+		foreach (var mouse in _mice)
+		{
+			if (locked == false)
+			{
+				mouse.Cursor.CursorMode = CursorMode.Normal;
+				continue;
+			}
+
+			mouse.Cursor.CursorMode = mouse.Cursor.IsSupported(CursorMode.Raw)
+				? CursorMode.Raw
+				: CursorMode.Disabled;
+		}
+
+		_lastMousePosition = _mice.Count > 0 ? _mice[0].Position : _lastMousePosition;
 	}
 
 	private void HookMice()
