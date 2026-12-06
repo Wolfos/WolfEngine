@@ -113,8 +113,10 @@ public sealed partial class EditorRemoteAutomationController
 		Audio.IAudioService audio,
 		NavMeshBakeService navMeshBake,
 		NavMeshGizmoDrawer navMeshGizmos,
-		Projects.IDataAssetCreator dataAssetCreator)
+		Projects.IDataAssetCreator dataAssetCreator,
+		CursorLockState cursorLock)
 	{
+		_cursorLock = cursorLock ?? throw new ArgumentNullException(nameof(cursorLock));
 		_dataAssetCreator = dataAssetCreator ?? throw new ArgumentNullException(nameof(dataAssetCreator));
 		_navMeshBake = navMeshBake ?? throw new ArgumentNullException(nameof(navMeshBake));
 		_navMeshGizmos = navMeshGizmos ?? throw new ArgumentNullException(nameof(navMeshGizmos));
