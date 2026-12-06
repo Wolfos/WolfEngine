@@ -760,6 +760,46 @@ public sealed class SceneAuthoringServiceTests
 	}
 
 	[Test]
+	public void SetComponentEnabled_IsOneUndoStepAcrossTheEntities()
+	{
+		var world = _scene.World;
+		var first = world.CreateEntity("First");
+		var second = world.CreateEntity("Second");
+		var without = world.CreateEntity("Without");
+		world.AddComponent(first, new Light { Intensity = 2.0f });
+		world.AddComponent(second, new Light { Intensity = 3.0f });
+
+		var result = _authoring.SetComponentEnabled(_scene, [first, second, without], typeof(Light), false);
+
+		Assert.That(result.Succeeded, Is.True);
+		Assert.That(world.IsEnabled<Light>(first), Is.False);
+		Assert.That(world.IsEnabled<Light>(second), Is.False);
+		Assert.That(world.GetComponent<Light>(second).Intensity, Is.EqualTo(3.0f));
+		Assert.That(_interactionState.IsSceneDirty, Is.True);
+
+		Assert.That(_history.Undo(), Is.True);
+		Assert.That(world.IsEnabled<Light>(first), Is.True);
+		Assert.That(world.IsEnabled<Light>(second), Is.True);
+		Assert.That(_history.CanUndo, Is.False);
+
+		Assert.That(_history.Redo(), Is.True);
+		Assert.That(world.IsEnabled<Light>(first), Is.False);
+		Assert.That(world.IsEnabled<Light>(second), Is.False);
+	}
+
+	[Test]
+	public void SetComponentEnabled_ToTheCurrentStateOrWithoutTheComponent_IsRefused()
+	{
+		var world = _scene.World;
+		var entity = world.CreateEntity("Entity");
+		world.AddComponent(entity, new Light());
+
+		Assert.That(_authoring.SetComponentEnabled(_scene, [entity], typeof(Light), true).Succeeded, Is.False);
+		Assert.That(_authoring.SetComponentEnabled(_scene, [entity], typeof(MeshRenderer), false).Succeeded, Is.False);
+		Assert.That(_history.CanUndo, Is.False);
+	}
+
+	[Test]
 	public void SetIcon_UndoRestoresTheDefaultIcon()
 	{
 		var entity = _scene.World.CreateEntity("Entity");

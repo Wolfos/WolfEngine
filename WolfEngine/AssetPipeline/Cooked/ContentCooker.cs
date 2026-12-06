@@ -60,7 +60,7 @@ public sealed class ContentCooker
 				var data = componentType == typeof(SceneEntityTarget)
 					? CookSceneEntityTarget(source.EntityId, serializedType)
 					: CookComponent(component, serializedType);
-				components.Add(new CookedComponent(serializedType, data));
+				components.Add(new CookedComponent(serializedType, data, component.Enabled));
 			}
 
 			entities.Add(new CookedEntity

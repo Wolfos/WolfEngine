@@ -42,6 +42,8 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
     private readonly Dictionary<TerrainEditKey, TerrainComponent> _pendingTerrainEdits = new();
     private readonly List<Entity> _componentTargets = new();
     private Type? _pendingRemovedComponentType;
+    private Type? _pendingEnabledComponentType;
+    private bool _pendingComponentEnabled;
     private ISceneComponentEdit? _activeEdit;
     private EditorScene? _activeEditScene;
     private static readonly Vector2 EntityIconSize = Vector2.One * 15.5f;
@@ -101,6 +103,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
 		if (EditorGui.HasSelectedEntity)
 		{
             _pendingRemovedComponentType = null;
+            _pendingEnabledComponentType = null;
             DrawEntityControls(scene, EditorGui.SelectedEntity);
             Draw(scene, EditorGui.SelectedEntity, typeof(LocalTransform));
             foreach (var componentType in EditorGui.SelectedComponentTypes)
@@ -121,6 +124,11 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
             {
                 RemoveComponent(scene, EditorGui.SelectedEntity, _pendingRemovedComponentType);
                 _pendingRemovedComponentType = null;
+            }
+            else if (_pendingEnabledComponentType is not null)
+            {
+                SetComponentEnabled(scene, _pendingEnabledComponentType, _pendingComponentEnabled);
+                _pendingEnabledComponentType = null;
             }
 
             ImGui.Separator();
@@ -392,7 +400,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
 
         if (typeof(T) == typeof(MeshRenderer))
         {
-            var isOpen = BeginComponentSection(typeof(T).Name, out var removeRequested);
+            var isOpen = BeginComponentSection(scene.World, entity, typeof(T), out var removeRequested);
             if (removeRequested)
             {
                 QueueComponentRemoval(typeof(T));
@@ -447,7 +455,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
 
         if (typeof(T) == typeof(Light))
         {
-            var isOpen = BeginComponentSection(typeof(T).Name, out var removeRequested);
+            var isOpen = BeginComponentSection(scene.World, entity, typeof(T), out var removeRequested);
             if (removeRequested)
             {
                 QueueComponentRemoval(typeof(T));
@@ -538,7 +546,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         }
 
         ImGui.PushID(componentType.FullName);
-        var isOpen = BeginComponentSection(componentType.Name, out var removeRequested);
+        var isOpen = BeginComponentSection(world, entity, componentType, out var removeRequested);
         if (removeRequested)
         {
             QueueComponentRemoval(componentType);
@@ -597,7 +605,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
 
         object stagedValue = stagedComponent;
         ImGui.PushID(componentType.FullName);
-        var isOpen = BeginComponentSection(componentType.Name, out var removeRequested);
+        var isOpen = BeginComponentSection(world, entity, componentType, out var removeRequested);
         if (removeRequested)
         {
             QueueComponentRemoval(componentType);
@@ -879,11 +887,52 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
 		return draw();
     }
 
-	private bool BeginComponentSection(string label, out bool removeRequested)
+	private bool BeginComponentSection(World world, Entity entity, Type componentType, out bool removeRequested)
 	{
 		_icons.TryGet("delete", out var deleteIcon);
+		var enabled = world.IsComponentEnabled(entity, componentType);
+		var isOpen = EditorComponentSection.DrawHeader(
+			componentType.Name,
+			deleteIcon,
+			ref enabled,
+			IsComponentEnabledMixed(world, componentType, enabled),
+			out var enabledChanged,
+			out removeRequested);
+		if (enabledChanged)
+		{
+			// Applied after the components are drawn: switching moves the component within its pool.
+			_pendingEnabledComponentType ??= componentType;
+			_pendingComponentEnabled = enabled;
+		}
 
-		return EditorComponentSection.DrawHeader(label, deleteIcon, out removeRequested);
+		return isOpen;
+	}
+
+	private static bool IsComponentEnabledMixed(World world, Type componentType, bool enabled)
+	{
+		for (var i = 0; i < EditorGui.SelectedEntities.Count; i++)
+		{
+			var candidate = EditorGui.SelectedEntities[i];
+			if (world.IsAlive(candidate) &&
+			    world.HasComponent(candidate, componentType) &&
+			    world.IsComponentEnabled(candidate, componentType) != enabled)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private void SetComponentEnabled(EditorScene scene, Type componentType, bool enabled)
+	{
+		CommitActiveEdit();
+		if (TryGetComponentTargets(scene.World, componentType, out _) == false)
+		{
+			return;
+		}
+
+		_sceneAuthoring.SetComponentEnabled(scene, _componentTargets.ToArray(), componentType, enabled);
 	}
 
     private void RemoveComponent(EditorScene scene, Entity entity, Type componentType)
@@ -1233,6 +1282,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
             {
                 Type = ProjectTypeResolverUtility.GetTypeName(componentType),
                 TypeId = ProjectTypeResolverUtility.GetStableTypeId(componentType),
+                Enabled = world.IsComponentEnabled(entity, componentType),
                 Data = EditorEntityReferenceUtility.SerializeComponentData(scene, componentType, RuntimeComponentAccessor.ReadBoxed(world, entity, componentType))
             });
         }
@@ -1306,6 +1356,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
                 return null;
             });
             RuntimeComponentAccessor.WriteBoxed(world, entity, componentType, componentValue);
+            world.SetComponentEnabled(entity, componentType, component.Enabled);
         }
 
         if (string.IsNullOrWhiteSpace(savedEntity.Icon))

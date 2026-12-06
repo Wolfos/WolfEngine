@@ -337,9 +337,10 @@ public sealed class Prefab
 
 			try
 			{
-				templates.Add((ComponentTemplate)CreateComponentTemplateMethod
+				var template = (ComponentTemplate)CreateComponentTemplateMethod
 					.MakeGenericMethod(componentType)
-					.Invoke(null, [component.Data, localIndices])!);
+					.Invoke(null, [component.Data, localIndices])!;
+				templates.Add(component.Enabled ? template : new DisabledComponentTemplate(template, componentType));
 			}
 			catch (TargetInvocationException exception) when (exception.InnerException is not null)
 			{
@@ -509,8 +510,18 @@ public sealed class Prefab
 		public override void Add(World world, Entity entity, Entity[] instance, IEntityReferenceDecoder? references)
 		{
 			var reader = new BinaryAssetReader(component.Data.Span, references);
-			component.Type.ReadAndAdd(ref reader, world, entity);
+			component.ReadAndAdd(ref reader, world, entity);
 			CookedSceneCell.EnsureFullyRead(ref reader, component, entityId);
+		}
+	}
+
+	/// <summary>A component saved disabled: added as its template adds it, then switched off.</summary>
+	private sealed class DisabledComponentTemplate(ComponentTemplate template, Type componentType) : ComponentTemplate
+	{
+		public override void Add(World world, Entity entity, Entity[] instance, IEntityReferenceDecoder? references)
+		{
+			template.Add(world, entity, instance, references);
+			world.SetComponentEnabled(entity, componentType, false);
 		}
 	}
 

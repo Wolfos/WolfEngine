@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using WolfEngine.Mathematics;
 
 namespace WolfEngine.Editor;
@@ -31,6 +32,20 @@ public sealed class SavedComponent
 {
 	public string Type { get; set; } = string.Empty;
 	public string TypeId { get; set; } = string.Empty;
+
+	/// <summary>The component's own enabled setting (see <c>World.SetEnabled&lt;T&gt;</c>).</summary>
+	[JsonIgnore]
+	public bool Enabled { get; set; } = true;
+
+	/// <summary>Writes <see cref="Enabled"/> only when it is false, so files of enabled components stay as they were.</summary>
+	[JsonPropertyName(nameof(Enabled))]
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public bool? SerializedEnabled
+	{
+		get => Enabled ? null : false;
+		set => Enabled = value ?? true;
+	}
+
 	public JsonElement Data { get; set; }
 }
 
@@ -47,11 +62,28 @@ public sealed class SavedPrefabOverrides
 	public bool LocalTransform { get; set; }
 	public List<string> ComponentTypeIds { get; set; } = [];
 
+	/// <summary>
+	/// The components whose own enabled setting the instance overrides, apart from their data. Null when there are none,
+	/// so files without such overrides stay as they were.
+	/// </summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public List<string>? EnabledComponentTypeIds { get; set; }
+
 	public bool HasComponentOverride(string componentTypeId)
 	{
-		for (var i = 0; i < ComponentTypeIds.Count; i++)
+		return Contains(ComponentTypeIds, componentTypeId);
+	}
+
+	public bool HasComponentEnabledOverride(string componentTypeId)
+	{
+		return EnabledComponentTypeIds is not null && Contains(EnabledComponentTypeIds, componentTypeId);
+	}
+
+	private static bool Contains(List<string> typeIds, string componentTypeId)
+	{
+		for (var i = 0; i < typeIds.Count; i++)
 		{
-			if (string.Equals(ComponentTypeIds[i], componentTypeId, StringComparison.Ordinal))
+			if (string.Equals(typeIds[i], componentTypeId, StringComparison.Ordinal))
 			{
 				return true;
 			}

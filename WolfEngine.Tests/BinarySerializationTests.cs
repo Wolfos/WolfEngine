@@ -273,6 +273,7 @@ public sealed class BinarySerializationTests
 						new ComponentDocument
 						{
 							TypeId = "test:aim",
+							Enabled = false,
 							Data = JsonSerializer.SerializeToElement(new Dictionary<string, object>
 							{
 								["Barrel"] = new Dictionary<string, string> { [Prefab.EntityReferenceIdPropertyName] = otherCellId.ToString("D") },
@@ -300,6 +301,7 @@ public sealed class BinarySerializationTests
 		{
 			Assert.That(world.GetComponent<LocalTransform>(parent).LocalPosition, Is.EqualTo(new Vector3(1, 2, 3)));
 			Assert.That(world.IsEnabled(child), Is.False);
+			Assert.That(world.IsEnabled<PrefabTestAim>(child), Is.False, "A disabled component survives cooking.");
 			Assert.That(aim.Owner, Is.EqualTo(parent));
 			Assert.That(aim.Barrel, Is.EqualTo(elsewhere), "References resolve into other cells of the scene.");
 			Assert.That(aim.Range, Is.EqualTo(4.0f));

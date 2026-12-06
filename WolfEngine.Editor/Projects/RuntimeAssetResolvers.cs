@@ -339,6 +339,7 @@ public sealed class PrefabRuntimeAssetResolver : IPrefabRuntimeAssetResolver
 			{
 				Type = component.Type,
 				TypeId = component.TypeId,
+				Enabled = component.Enabled,
 				Data = component.Data
 			});
 		}
