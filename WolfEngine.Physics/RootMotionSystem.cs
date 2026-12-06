@@ -55,7 +55,7 @@ public sealed class RootMotionSystem : IUpdate
 
 		foreach (var entity in _entities)
 		{
-			if (world.IsAlive(entity) == false || world.HasComponent<RootMotion>(entity) == false)
+			if (world.IsAlive(entity) == false || world.IsEffectivelyEnabled<RootMotion>(entity) == false)
 			{
 				continue;
 			}
@@ -75,17 +75,11 @@ public sealed class RootMotionSystem : IUpdate
 	}
 
 	/// <summary>
-	/// The motion of the entity's animator since it was last taken, or zero when the entity is disabled or the animator
-	/// did not evaluate. Asks the animator to keep evaluating while it is off screen.
+	/// The motion of the entity's animator since it was last taken, or zero when the animator did not evaluate. Asks the animator to keep evaluating while it is off screen.
 	/// </summary>
 	private static RootMotionDelta TakeDelta(World world, Entity entity)
 	{
 		ref var rootMotion = ref world.GetComponent<RootMotion>(entity);
-		if (world.IsEnabled(entity) == false)
-		{
-			return default;
-		}
-
 		if (RootMotion.TryResolveAnimator(world, entity, ref rootMotion, out var animatorEntity) == false)
 		{
 			return default;

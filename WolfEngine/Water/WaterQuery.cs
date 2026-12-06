@@ -125,7 +125,7 @@ public static class WaterQuery
 			{
 				ref var body = ref entry.Second;
 				var spline = WaterBody.GetSpline(world, entry.Entity);
-				if (world.IsEnabled(entry.Entity) == false || body.IsValidWith(spline) == false)
+				if (body.IsValidWith(spline) == false)
 				{
 					continue;
 				}

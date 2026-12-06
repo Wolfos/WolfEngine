@@ -211,11 +211,6 @@ internal static class SplineEditing
 		var found = false;
 		foreach (var entry in world.View<TerrainComponent, WorldTransform>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			var runtime = TerrainRuntimeRegistry.GetOrCreateRuntime(world, entry.Entity);
 			if (runtime.EnsureSampling(entry.First) == false ||
 			    runtime.TrySampleHeight(entry.Second.LocalToWorld, worldPosition, out var terrainHeight) == false)

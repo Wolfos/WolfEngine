@@ -73,11 +73,6 @@ public static class FoliageCollision
 		var added = 0;
 		foreach (var entry in world.View<WorldTransform, TerrainComponent>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			TerrainFoliageMigration.TryMigrate(entry.Second);
 			if (entry.Second.TerrainAsset.Asset is not { } terrainAsset ||
 			    entry.Second.TryResolveTileLayout(out var layout) == false)

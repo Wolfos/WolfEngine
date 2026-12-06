@@ -11,8 +11,9 @@ public class TransformSystem : IPreRender
         // Select disjoint subtrees before clearing any tags. A dirty ancestor
         // covers this entity even when it was marked later or resolved by physics.
         // Snapshot the roots so subtree updates do not mutate the enumerated view.
+        // Disabled entities are included: an enabled child of a disabled parent still follows it, as in Unity.
         _dirtyRoots.Clear();
-        foreach (var entry in world.View<LocalTransform, WorldTransform, DirtyTransformRoot>())
+        foreach (var entry in world.ViewIncludingDisabled<LocalTransform, WorldTransform, DirtyTransformRoot>())
         {
             if (!HasDirtyAncestor(entry.Entity, world))
                 _dirtyRoots.Add(entry.Entity);

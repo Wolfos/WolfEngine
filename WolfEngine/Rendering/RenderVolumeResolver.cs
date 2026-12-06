@@ -109,7 +109,6 @@ public static class RenderVolumeResolver
 		{
 			ref var volume = ref entry.First;
 			if (volume.Enabled == false ||
-			    world.IsEnabled(entry.Entity) == false ||
 			    volume.Profile.IsValid == false)
 			{
 				continue;

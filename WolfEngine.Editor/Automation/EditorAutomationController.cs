@@ -250,7 +250,11 @@ public sealed class EditorAutomationController
 	private static bool HasRuntimeCamera(World? world)
 	{
 		if (world is null) return false;
-		foreach (var entry in world.View<Camera>()) if (world.IsEnabled(entry.Entity)) return true;
+		foreach (var entry in world.View<Camera>())
+		{
+			return true;
+		}
+
 		return false;
 	}
 	private void Complete(int exitCode)

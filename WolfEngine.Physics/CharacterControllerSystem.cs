@@ -210,7 +210,7 @@ public sealed class CharacterControllerSystem : IPhysicsUpdate, IWorldRemovedLis
 		}
 
 		_entityScratch.Clear();
-		if (state.CharactersByEntity.Count == world.GetComponentCount<CharacterController>())
+		if (state.CharactersByEntity.Count == world.GetEnabledComponentCount<CharacterController>())
 		{
 			return;
 		}
@@ -435,9 +435,8 @@ public sealed class CharacterControllerSystem : IPhysicsUpdate, IWorldRemovedLis
 	private static bool IsCharacterActive(World world, Entity entity)
 	{
 		return world.IsAlive(entity) &&
-		       world.HasComponent<CharacterController>(entity) &&
-		       world.HasComponent<WorldTransform>(entity) &&
-		       world.IsEnabled(entity);
+		       world.IsEffectivelyEnabled<CharacterController>(entity) &&
+		       world.HasComponent<WorldTransform>(entity);
 	}
 
 	private static uint GetTransformVersion(World world, Entity entity)

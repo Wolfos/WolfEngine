@@ -253,10 +253,7 @@ public sealed partial class EditorRemoteAutomationController
 			{
 				foreach (var entry in runtimeScene.World.View<Camera, WorldTransform>())
 				{
-					if (runtimeScene.World.IsEnabled(entry.Entity))
-					{
-						return entry.Second.LocalToWorld.Translation;
-					}
+					return entry.Second.LocalToWorld.Translation;
 				}
 			}
 		}

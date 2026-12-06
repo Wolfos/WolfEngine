@@ -155,8 +155,7 @@ internal sealed class FoliageTypeCollision
 		foreach (var entry in view)
 		{
 			var entity = entry.Entity;
-			if (world.IsEnabled(entity) == false ||
-			    IsSensor(world, entity) ||
+			if (IsSensor(world, entity) ||
 			    world.TryGetWorldPoseAndScale(entity, out var position, out var rotation, out var scale) == false)
 			{
 				continue;

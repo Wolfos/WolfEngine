@@ -1750,11 +1750,6 @@ public sealed partial class EditorRemoteAutomationController
 		var world = runtimeScene.World;
 		foreach (var entry in world.View<Camera, WorldTransform>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			var name = world.HasComponent<NameComponent>(entry.Entity)
 				? world.GetComponent<NameComponent>(entry.Entity).Name
 				: string.Empty;

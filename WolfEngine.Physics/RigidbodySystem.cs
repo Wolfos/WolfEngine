@@ -414,11 +414,6 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		var bestEntity = default(Entity);
 		foreach (var entry in world.View<WorldTransform, TerrainComponent>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			if (world.TryGetWorldPoseAndScale(entry.Entity, out _, out _, out _) == false)
 			{
 				continue;
@@ -561,11 +556,11 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		{
 			var changed = false;
 			var bodiesToRemove = new List<Entity>();
-			var totalColliderCount = world.GetComponentCount<BoxCollider>() +
-			                         world.GetComponentCount<SphereCollider>() +
-			                         world.GetComponentCount<CapsuleCollider>() +
-			                         world.GetComponentCount<MeshCollider>() +
-			                         world.GetComponentCount<TerrainComponent>();
+			var totalColliderCount = world.GetEnabledComponentCount<BoxCollider>() +
+			                         world.GetEnabledComponentCount<SphereCollider>() +
+			                         world.GetEnabledComponentCount<CapsuleCollider>() +
+			                         world.GetEnabledComponentCount<MeshCollider>() +
+			                         world.GetEnabledComponentCount<TerrainComponent>();
 
 			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.ApplyChanges"))
 			{
@@ -611,57 +606,57 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 
 			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.CreateBox"))
 			{
-				if (state.LastBoxColliderCount != world.GetComponentCount<BoxCollider>() ||
+				if (state.LastBoxColliderCount != world.GetEnabledComponentCount<BoxCollider>() ||
 				    state.BodiesByEntity.Count < totalColliderCount)
 				{
 					CreateBodiesForView(world, state, world.View<BoxCollider>(), ref changed);
 				}
 
-				state.LastBoxColliderCount = world.GetComponentCount<BoxCollider>();
+				state.LastBoxColliderCount = world.GetEnabledComponentCount<BoxCollider>();
 			}
 
 			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.CreateSphere"))
 			{
-				if (state.LastSphereColliderCount != world.GetComponentCount<SphereCollider>() ||
+				if (state.LastSphereColliderCount != world.GetEnabledComponentCount<SphereCollider>() ||
 				    state.BodiesByEntity.Count < totalColliderCount)
 				{
 					CreateBodiesForView(world, state, world.View<SphereCollider>(), ref changed);
 				}
 
-				state.LastSphereColliderCount = world.GetComponentCount<SphereCollider>();
+				state.LastSphereColliderCount = world.GetEnabledComponentCount<SphereCollider>();
 			}
 
 			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.CreateCapsule"))
 			{
-				if (state.LastCapsuleColliderCount != world.GetComponentCount<CapsuleCollider>() ||
+				if (state.LastCapsuleColliderCount != world.GetEnabledComponentCount<CapsuleCollider>() ||
 				    state.BodiesByEntity.Count < totalColliderCount)
 				{
 					CreateBodiesForView(world, state, world.View<CapsuleCollider>(), ref changed);
 				}
 
-				state.LastCapsuleColliderCount = world.GetComponentCount<CapsuleCollider>();
+				state.LastCapsuleColliderCount = world.GetEnabledComponentCount<CapsuleCollider>();
 			}
 
 			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.CreateMesh"))
 			{
-				if (state.LastMeshColliderCount != world.GetComponentCount<MeshCollider>() ||
+				if (state.LastMeshColliderCount != world.GetEnabledComponentCount<MeshCollider>() ||
 				    state.BodiesByEntity.Count < totalColliderCount)
 				{
 					CreateBodiesForView(world, state, world.View<MeshCollider>(), ref changed);
 				}
 
-				state.LastMeshColliderCount = world.GetComponentCount<MeshCollider>();
+				state.LastMeshColliderCount = world.GetEnabledComponentCount<MeshCollider>();
 			}
 
 			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.CreateTerrain"))
 			{
-				if (state.LastTerrainColliderCount != world.GetComponentCount<TerrainComponent>() ||
+				if (state.LastTerrainColliderCount != world.GetEnabledComponentCount<TerrainComponent>() ||
 				    state.BodiesByEntity.Count < totalColliderCount)
 				{
 					CreateBodiesForView(world, state, world.View<TerrainComponent>(), ref changed);
 				}
 
-				state.LastTerrainColliderCount = world.GetComponentCount<TerrainComponent>();
+				state.LastTerrainColliderCount = world.GetEnabledComponentCount<TerrainComponent>();
 			}
 
 			if (changed)
@@ -743,7 +738,7 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 			return null;
 		}
 
-		if (world.HasComponent<Vehicle>(entity))
+		if (world.IsEffectivelyEnabled<Vehicle>(entity))
 		{
 			return null;
 		}
@@ -1288,31 +1283,31 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 
 	private static bool TryGetColliderKind(World world, Entity entity, out PhysicsColliderKind colliderKind)
 	{
-		if (world.HasComponent<TerrainComponent>(entity))
+		if (world.IsEffectivelyEnabled<TerrainComponent>(entity))
 		{
 			colliderKind = PhysicsColliderKind.Terrain;
 			return true;
 		}
 
-		if (world.HasComponent<BoxCollider>(entity))
+		if (world.IsEffectivelyEnabled<BoxCollider>(entity))
 		{
 			colliderKind = PhysicsColliderKind.Box;
 			return true;
 		}
 
-		if (world.HasComponent<SphereCollider>(entity))
+		if (world.IsEffectivelyEnabled<SphereCollider>(entity))
 		{
 			colliderKind = PhysicsColliderKind.Sphere;
 			return true;
 		}
 
-		if (world.HasComponent<CapsuleCollider>(entity))
+		if (world.IsEffectivelyEnabled<CapsuleCollider>(entity))
 		{
 			colliderKind = PhysicsColliderKind.Capsule;
 			return true;
 		}
 
-		if (world.HasComponent<MeshCollider>(entity))
+		if (world.IsEffectivelyEnabled<MeshCollider>(entity))
 		{
 			colliderKind = PhysicsColliderKind.Mesh;
 			return true;

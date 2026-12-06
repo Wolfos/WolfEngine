@@ -25,7 +25,7 @@ internal static class FoliageCollisionStreaming
 	/// <summary>Brings the foliage bodies up to date with the observers. Runs once per physics step, before the step.</summary>
 	public static void Update(World world, PhysicsWorldState state)
 	{
-		if (state.FoliageCollision is null && world.GetComponentCount<PhysicsObserver>() == 0)
+		if (state.FoliageCollision is null && world.GetEnabledComponentCount<PhysicsObserver>() == 0)
 		{
 			return;
 		}
@@ -58,11 +58,6 @@ internal sealed class FoliageCollisionWorldState
 		foreach (var entry in world.View<WorldTransform, TerrainComponent>())
 		{
 			var entity = entry.Entity;
-			if (world.IsEnabled(entity) == false)
-			{
-				continue;
-			}
-
 			TerrainFoliageMigration.TryMigrate(entry.Second);
 			if (entry.Second.TerrainAsset.Asset is not { } terrainAsset ||
 			    terrainAsset.Foliage.Types.Count == 0 ||
@@ -165,8 +160,7 @@ internal sealed class FoliageCollisionWorldState
 		_observers.Clear();
 		foreach (var entry in world.View<WorldTransform, PhysicsObserver>())
 		{
-			if (world.IsEnabled(entry.Entity) == false ||
-			    entry.Second.Radius <= 0.0f ||
+			if (entry.Second.Radius <= 0.0f ||
 			    float.IsFinite(entry.Second.Radius) == false)
 			{
 				continue;

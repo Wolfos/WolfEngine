@@ -43,7 +43,10 @@ public sealed class AnimationSystem : IUpdate, IWorldRemovedListener
 
 	public void OnWorldRemoved(World world)
 	{
-		foreach (var entry in world.View<Animator>()) entry.First.OnDeserialized();
+		foreach (var entry in world.ViewIncludingDisabled<Animator>())
+		{
+			entry.First.OnDeserialized();
+		}
 
 		// A world played again, such as the editor's next Play session, reports its failures again.
 		_reportedFailures.Clear();
@@ -67,11 +70,6 @@ public sealed class AnimationSystem : IUpdate, IWorldRemovedListener
 		long bindingTicks = 0;
 		foreach (var entry in world.View<Animator>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			var start = Stopwatch.GetTimestamp();
 			ref var animator = ref entry.First;
 			if (animator.TryPrepare() == false)
@@ -201,11 +199,6 @@ public sealed class AnimationSystem : IUpdate, IWorldRemovedListener
 	{
 		foreach (var entry in world.View<ExposedBone>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			ref var exposedBone = ref entry.First;
 			var animatorEntity = exposedBone.AnimatorEntity;
 			if (animatorEntity.IsValid == false || world.HasComponent<Animator>(animatorEntity) == false)
@@ -260,11 +253,6 @@ public sealed class BindPoseAnimationSystem : IUpdate
 
 		foreach (var entry in world.View<Animator>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			ref var animator = ref entry.First;
 			animator.TryPrepareBindPose();
 		}

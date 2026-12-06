@@ -82,10 +82,7 @@ public sealed class NavigationSystem : IUpdate, IWorldRemovedListener
 		_agentScratch.Clear();
 		foreach (var entry in world.View<NavMeshAgent>())
 		{
-			if (world.IsEnabled(entry.Entity))
-			{
-				_agentScratch.Add(entry.Entity);
-			}
+			_agentScratch.Add(entry.Entity);
 		}
 
 		if (_agentScratch.Count == 0 && runtime.Crowd is null)

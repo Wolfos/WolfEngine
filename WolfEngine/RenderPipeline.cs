@@ -444,12 +444,6 @@ public class RenderPipeline : IRenderPipeline
 
 						ref var dirty = ref entry.Third;
 						dirty.Consumed++;
-						if (world.IsEnabled(entry.Entity) == false)
-						{
-							gpuDrawDatabase.RemovePersistentMesh(entry.Entity);
-							continue;
-						}
-
 						if (meshRenderer.TryValidate() == false) continue;
 
 						var mesh = meshRenderer.Mesh;
@@ -488,8 +482,6 @@ public class RenderPipeline : IRenderPipeline
                     long paletteTicks = 0, snapshotTicks = 0, drawTicks = 0;
 					foreach (var entry in world.View<WorldTransform, SkinnedMeshRenderer>())
 					{
-						if (world.IsEnabled(entry.Entity) == false) continue;
-
 						ref var transform = ref entry.First;
 						ref var skinnedRenderer = ref entry.Second;
 
@@ -548,11 +540,6 @@ public class RenderPipeline : IRenderPipeline
 					// already exists; outlining the source mesh would trace the bind pose.
 					foreach (var entry in world.View<WorldTransform, OutlineHighlight>())
 					{
-						if (world.IsEnabled(entry.Entity) == false)
-						{
-							continue;
-						}
-
 						if (TryResolveOutlineMesh(world, entry.Entity, out var outlineMesh) == false)
 						{
 							continue;
@@ -574,7 +561,7 @@ public class RenderPipeline : IRenderPipeline
 					{
 						ref var dirty = ref entry.First;
 						if (dirty.Consumed >= DirtyWorldTransformSyncCount ||
-						    (dirty.Consumed == 0 && world.HasComponent<MeshRenderer>(entry.Entity) == false))
+						    (dirty.Consumed == 0 && world.IsEffectivelyEnabled<MeshRenderer>(entry.Entity) == false))
 						{
 							_dirtyWorldTransformRemovalScratch.Add(entry.Entity);
 						}
@@ -590,11 +577,6 @@ public class RenderPipeline : IRenderPipeline
 				{
 					foreach (var entry in world.View<WorldTransform, DebugPrimitiveRenderer>())
 					{
-						if (world.IsEnabled(entry.Entity) == false)
-						{
-							continue;
-						}
-
 						ref var transform = ref entry.First;
 						ref var debugPrimitive = ref entry.Second;
 						var primitiveMesh = _debugPrimitiveMeshFactory.GetMesh(debugPrimitive.GetResolvedPrimitiveType());
@@ -612,11 +594,6 @@ public class RenderPipeline : IRenderPipeline
 					_pendingDetailFoliage.Clear();
 					foreach (var entry in world.View<WorldTransform, TerrainComponent>())
 					{
-						if (world.IsEnabled(entry.Entity) == false)
-						{
-							continue;
-						}
-
 						_terrainRuntimeCache.CollectSharedTerrain(
 							_renderGraph,
 							world,
@@ -653,11 +630,6 @@ public class RenderPipeline : IRenderPipeline
 				{
 					foreach (var entry in world.View<WorldTransform, Light>())
 					{
-						if (world.IsEnabled(entry.Entity) == false)
-						{
-							continue;
-						}
-
 						ref var transform = ref entry.First;
 						ref var light = ref entry.Second;
 						snapshot.AddLight(light, transform.LocalToWorld);
@@ -687,7 +659,7 @@ public class RenderPipeline : IRenderPipeline
 				{
 					foreach (var entry in world.View<WorldTransform, FogVolume>())
 					{
-						if (world.IsEnabled(entry.Entity) && entry.Second.IsValid)
+						if (entry.Second.IsValid)
 						{
 							snapshot.AddFogVolume(entry.Second, entry.First.LocalToWorld);
 						}
@@ -809,10 +781,10 @@ public class RenderPipeline : IRenderPipeline
 
 			var entity = removal.Entity;
 			if (world.IsAlive(entity) &&
-			    world.HasComponent<WorldTransform>(entity) &&
-			    world.HasComponent<MeshRenderer>(entity))
+			    world.IsEffectivelyEnabled<WorldTransform>(entity) &&
+			    world.IsEffectivelyEnabled<MeshRenderer>(entity))
 			{
-				// Another component was removed, or the renderer was added back; resync instead of removing.
+				// Another component was removed or disabled, or the renderer came back; resync instead of removing.
 				world.MarkWorldTransformChanged(entity);
 				continue;
 			}
@@ -951,11 +923,6 @@ public class RenderPipeline : IRenderPipeline
 
 		foreach (var entry in world.View<WorldTransform, DecalProjector>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			ref var transform = ref entry.First;
 			ref var projector = ref entry.Second;
 			if (projector.IsValid == false)
@@ -969,11 +936,6 @@ public class RenderPipeline : IRenderPipeline
 
 		foreach (var entry in world.View<WorldTransform, TerrainComponent>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			ref var terrainTransform = ref entry.First;
 			ref var terrain = ref entry.Second;
 			if (terrain.AuthoringBrushPreviewDecal is not { } previewProjector ||
@@ -997,7 +959,7 @@ public class RenderPipeline : IRenderPipeline
 	private static bool TryResolveOutlineMesh(World world, Entity entity, out Mesh mesh)
 	{
 		mesh = null!;
-		if (world.HasComponent<SkinnedMeshRenderer>(entity))
+		if (world.IsEffectivelyEnabled<SkinnedMeshRenderer>(entity))
 		{
 			ref var skinnedRenderer = ref world.GetComponent<SkinnedMeshRenderer>(entity);
 			if (skinnedRenderer.SkinnedInstance is not { } skinnedInstance)
@@ -1009,7 +971,7 @@ public class RenderPipeline : IRenderPipeline
 			return true;
 		}
 
-		if (world.HasComponent<MeshRenderer>(entity) == false)
+		if (world.IsEffectivelyEnabled<MeshRenderer>(entity) == false)
 		{
 			return false;
 		}

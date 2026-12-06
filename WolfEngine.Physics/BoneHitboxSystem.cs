@@ -23,7 +23,7 @@ public sealed class BoneHitboxSystem : IUpdate
 	{
 		ArgumentNullException.ThrowIfNull(world);
 
-		if (world.GetComponentCount<BoneHitbox>() == 0)
+		if (world.GetEnabledComponentCount<BoneHitbox>() == 0)
 		{
 			return;
 		}
@@ -35,11 +35,6 @@ public sealed class BoneHitboxSystem : IUpdate
 			foreach (var entry in world.View<BoneHitbox>())
 			{
 				var entity = entry.Entity;
-				if (world.IsEnabled(entity) == false)
-				{
-					continue;
-				}
-
 				if (world.HasComponent<Rigidbody>(entity) == false)
 				{
 					_hitboxesWithoutBody.Add(entity);

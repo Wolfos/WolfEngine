@@ -70,8 +70,7 @@ internal static class NavigationWorldRegistry
 
 		foreach (var entity in entities)
 		{
-			if (world.IsEnabled(entity) == false ||
-			    world.TryGetCurrentWorldMatrix(entity, out var matrix) == false)
+			if (world.TryGetCurrentWorldMatrix(entity, out var matrix) == false)
 			{
 				continue;
 			}
@@ -106,8 +105,7 @@ internal static class NavigationWorldRegistry
 
 		foreach (var entity in entities)
 		{
-			if (world.IsEnabled(entity) == false ||
-			    world.TryGetCurrentWorldMatrix(entity, out var matrix) == false)
+			if (world.TryGetCurrentWorldMatrix(entity, out var matrix) == false)
 			{
 				continue;
 			}
@@ -167,7 +165,7 @@ internal static class NavigationWorldRegistry
 	{
 		foreach (var entry in world.View<NavMeshSurface>())
 		{
-			if (world.IsEnabled(entry.Entity) && entry.First.NavMesh.IsValid)
+			if (entry.First.NavMesh.IsValid)
 			{
 				surface = entry.First;
 				return true;
