@@ -341,7 +341,7 @@ public static class UnityLightConversion
 		var converted = new Light
 		{
 			Type = LightType.Point,
-			Intensity = light.Enabled ? intensity : 0.0f,
+			Intensity = intensity,
 			Range = range,
 			Color = new ColorRGBA(color.X, color.Y, color.Z, 1.0f)
 		};

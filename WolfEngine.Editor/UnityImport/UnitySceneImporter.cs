@@ -193,6 +193,10 @@ public sealed record UnityCrestWaterImportSummary(
 /// </param>
 /// <param name="SkippedReflectionProbes">Reflection probes, which are not imported since DDGI lights the scene.</param>
 /// <param name="Approximations">What converting components approximated, per kind, counted per conversion.</param>
+/// <param name="DisabledRenderers">
+/// Mesh renderers in the scene imported disabled, as Unity has them, one per submesh: disabled on the prefab, on a
+/// scene object, or by a prefab instance's override.
+/// </param>
 public sealed record UnitySceneComponentReport(
 	int SceneObjects,
 	int InactiveObjects,
@@ -203,7 +207,8 @@ public sealed record UnitySceneComponentReport(
 	IReadOnlyDictionary<string, int> Colliders,
 	int FogVolumes,
 	int SkippedReflectionProbes,
-	IReadOnlyDictionary<string, int> Approximations);
+	IReadOnlyDictionary<string, int> Approximations,
+	int DisabledRenderers = 0);
 
 /// <param name="ExportFolder">The folder the Unity exporter wrote, holding <c>scene.json</c>.</param>
 /// <param name="TargetFolder">Project folder, under Assets, that the water materials and textures are written to.</param>
@@ -622,7 +627,7 @@ public sealed class UnitySceneImporter
 			map.AddNode(node.Id, entity);
 			nodeActive[entity] = node.Active;
 			sceneObjects.Add((node, entity));
-			if (node.Renderer is { Enabled: true } renderer)
+			if (node.Renderer is { } renderer)
 			{
 				if (IsUnityImpostorCard(context.Export, renderer))
 				{
@@ -669,6 +674,7 @@ public sealed class UnitySceneImporter
 				if (entities[i] != default && (uint)node.PrefabNode < (uint)prefab.Nodes.Count)
 				{
 					nodes.ApplyInstanceBuiltIns(session, world, entities[i], node, prefab.Nodes[node.PrefabNode], map);
+					ApplyRendererEnabledOverride(world, entities[i], node, prefab.Nodes[node.PrefabNode]);
 				}
 			}
 		}
@@ -707,6 +713,57 @@ public sealed class UnitySceneImporter
 
 		context.SceneObjectsImported = sceneObjects.Count;
 		context.InactiveObjects = nodeActive.Count(entry => entry.Value == false) - context.RemovedPrefabObjects;
+		foreach (var entry in world.ViewIncludingDisabled<MeshRenderer>())
+		{
+			if (world.IsEnabled<MeshRenderer>(entry.Entity) == false)
+			{
+				context.DisabledRenderers++;
+			}
+		}
+	}
+
+	/// <summary>
+	/// Switches the mesh renderers an instance node got from its prefab on or off where the instance does so unlike
+	/// its prefab, such as the originals a mesh combiner disabled: those renderers would otherwise draw under the
+	/// combined mesh. The entity's own renderer, or for a mesh of several submeshes the renderers on its
+	/// <c>&lt;node&gt;_sub&lt;index&gt;</c> children, are switched; a saved scene keeps it as a component enabled override.
+	/// </summary>
+	private static void ApplyRendererEnabledOverride(
+		World world,
+		Entity entity,
+		UnityPrefabInstanceNodeExport node,
+		UnityPrefabNodeExport prefabNode)
+	{
+		if (node.RendererEnabled is not { } enabled)
+		{
+			return;
+		}
+
+		if (world.HasComponent<MeshRenderer>(entity))
+		{
+			world.SetEnabled<MeshRenderer>(entity, enabled);
+
+			return;
+		}
+
+		if (world.HasComponent<Children>(entity) == false)
+		{
+			return;
+		}
+
+		var submeshPrefix = $"{prefabNode.Name}_sub";
+		var child = world.GetComponent<Children>(entity).First;
+		while (child.IsValid && world.IsAlive(child))
+		{
+			if (world.HasComponent<MeshRenderer>(child) &&
+			    world.HasComponent<NameComponent>(child) &&
+			    world.GetComponent<NameComponent>(child).Name.StartsWith(submeshPrefix, StringComparison.Ordinal))
+			{
+				world.SetEnabled<MeshRenderer>(child, enabled);
+			}
+
+			child = world.HasComponent<Sibling>(child) ? world.GetComponent<Sibling>(child).Next : default;
+		}
 	}
 
 	/// <summary>
@@ -1054,7 +1111,8 @@ public sealed class UnitySceneImporter
 			colliders,
 			fogVolumes,
 			context.Export.Skipped?.ReflectionProbes ?? 0,
-			new SortedDictionary<string, int>(context.Session.Approximations, StringComparer.Ordinal));
+			new SortedDictionary<string, int>(context.Session.Approximations, StringComparer.Ordinal),
+			context.DisabledRenderers);
 	}
 
 	private static void Skip(ImportContext context, string reason, string prefabPath)
@@ -1631,7 +1689,7 @@ public sealed class UnitySceneImporter
 		var scene = _sceneFactory.Load(request.SceneId);
 
 		var existing = new List<Entity>();
-		foreach (var entry in scene.World.View<WaterBody>())
+		foreach (var entry in scene.World.ViewIncludingDisabled<WaterBody>())
 		{
 			existing.Add(entry.Entity);
 		}
@@ -2059,6 +2117,7 @@ public sealed class UnitySceneImporter
 		public int SceneObjectsImported { get; set; }
 		public int InactiveObjects { get; set; }
 		public int RemovedPrefabObjects { get; set; }
+		public int DisabledRenderers { get; set; }
 		public Dictionary<Guid, AssetRef<FoliageType>> FoliageTypesByPrefab { get; } = new();
 		public Dictionary<Guid, AssetRef<FoliageType>> DetailTypesByPrefab { get; } = new();
 		public List<UnityDetailPrototypeReport> DetailFits { get; } = [];

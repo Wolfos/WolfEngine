@@ -495,12 +495,34 @@ namespace WolfEngine.UnityExporter
 				json.Write("active", gameObject.activeSelf);
 				WriteLocalTransform(json, gameObject.transform);
 				json.Write("transformOverridden", placement.Overrides.Modified.Contains(gameObject.transform));
+				WriteRendererEnabledOverride(json, gameObject);
 				prefabs.Components.Write(json, gameObject, collector.GetId, placement.Overrides, PrefabAssetExporter.IsRendering);
 				json.EndObject();
 			}
 
 			json.EndArray();
 			json.EndObject();
+		}
+
+		/// <summary>
+		/// Writes <c>rendererEnabled</c> on an instance node whose mesh renderer is switched on or off unlike its prefab's,
+		/// such as an original a mesh combiner disabled after baking it into a combined mesh. The renderer itself comes
+		/// from the prefab, so this is all the import needs.
+		/// </summary>
+		private static void WriteRendererEnabledOverride(ExportJsonWriter json, GameObject gameObject)
+		{
+			if (gameObject.TryGetComponent<MeshRenderer>(out var renderer) == false)
+			{
+				return;
+			}
+
+			var source = PrefabUtility.GetCorrespondingObjectFromSource(renderer);
+			if (source != null && source.enabled == renderer.enabled)
+			{
+				return;
+			}
+
+			json.Write("rendererEnabled", renderer.enabled);
 		}
 
 		/// <summary>

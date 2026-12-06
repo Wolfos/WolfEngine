@@ -191,7 +191,7 @@ public sealed class UnityPrefabImporter
 				world.SetParent(entity, entities[node.Parent]);
 			}
 
-			if (node.Renderer is { Enabled: true } renderer)
+			if (node.Renderer is { } renderer)
 			{
 				rendererCount += AddRenderers(session, scene, entity, node.Name, renderer, levels.GetValueOrDefault(i));
 			}
@@ -316,6 +316,10 @@ public sealed class UnityPrefabImporter
 	}
 
 	/// <returns>How many renderers were added.</returns>
+	/// <summary>
+	/// Adds a mesh renderer per submesh: on the node's entity for one submesh, else on a child entity per submesh named
+	/// <c>&lt;node&gt;_sub&lt;index&gt;</c>. Each is disabled when the Unity renderer is. Returns how many were added.
+	/// </summary>
 	internal int AddRenderers(
 		UnityImportSession session,
 		EditorScene scene,
@@ -352,6 +356,13 @@ public sealed class UnityPrefabImporter
 				MeshAsset = new AssetRef<Mesh> { NodeId = meshId },
 				MaterialAsset = materialKey is null ? default : new AssetRef<Material> { NodeId = GetMaterial(session, materialKey) }
 			});
+
+			// A renderer disabled in Unity, such as an original a mesh combiner baked into a combined mesh, is kept
+			// disabled, so an instance can switch it back on and the prefab stays whole.
+			if (renderer.Enabled == false)
+			{
+				scene.World.SetEnabled<MeshRenderer>(target, false);
+			}
 			if (levels is { } range)
 			{
 				scene.World.AddComponent(target, new LodGroupMember

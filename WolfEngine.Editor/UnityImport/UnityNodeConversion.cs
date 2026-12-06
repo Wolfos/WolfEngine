@@ -137,9 +137,10 @@ internal sealed class UnityNodeComponentConversion(Func<UnityImportSession, stri
 	}
 
 	/// <summary>
-	/// Adds the built-in components of a node created here, a prefab node or a scene object: every enabled collider
-	/// (the first solid one, else the first, on the node's entity and the others on child entities), the body, the
-	/// collision filter, an enabled light and a fog volume.
+	/// Adds the built-in components of a node created here, a prefab node or a scene object: every collider (the first
+	/// enabled solid one, else the first enabled one, else the first, on the node's entity and the others on child
+	/// entities), the body, the collision filter, the light and a fog volume. A collider or light disabled in Unity is
+	/// added disabled, so physics and lighting skip it until something switches it on.
 	/// </summary>
 	public void AddBuiltIns(UnityImportSession session, World world, Entity entity, UnityNodeExport node, UnityNodeEntityMap map)
 	{
@@ -151,16 +152,10 @@ internal sealed class UnityNodeComponentConversion(Func<UnityImportSession, stri
 			var collider = colliders[i];
 			var typeIndex = typeIndices.GetValueOrDefault(collider.Type);
 			typeIndices[collider.Type] = typeIndex + 1;
-			if (collider.Enabled == false)
-			{
-				session.Approximate("disabled colliders are left out");
-				continue;
-			}
-
 			AddCollider(session, world, entity, node, collider, i == primary, map, new UnityComponentSlot(node.Id ?? string.Empty, ColliderTypeName(collider.Type), typeIndex));
 		}
 
-		if (node.Light is { Enabled: true } light)
+		if (node.Light is { } light)
 		{
 			AddLight(session, world, entity, node, light);
 		}
@@ -313,9 +308,16 @@ internal sealed class UnityNodeComponentConversion(Func<UnityImportSession, stri
 		}
 	}
 
-	/// <summary>The collider on the node's own entity: its first enabled solid one, else its first enabled one.</summary>
+	/// <summary>
+	/// The collider on the node's own entity: its first enabled solid one, else its first enabled one, else its first.
+	/// </summary>
 	private static int GetPrimaryCollider(IReadOnlyList<UnityColliderExport> colliders)
 	{
+		if (colliders.Count == 0)
+		{
+			return -1;
+		}
+
 		var firstEnabled = -1;
 		for (var i = 0; i < colliders.Count; i++)
 		{
@@ -335,7 +337,7 @@ internal sealed class UnityNodeComponentConversion(Func<UnityImportSession, stri
 			}
 		}
 
-		return firstEnabled;
+		return firstEnabled >= 0 ? firstEnabled : 0;
 	}
 
 	private void AddCollider(
@@ -393,7 +395,7 @@ internal sealed class UnityNodeComponentConversion(Func<UnityImportSession, stri
 			world.SetParent(target, entity);
 		}
 
-		if (AddShape(session, world, target, node, plan) == false)
+		if (AddShape(session, world, target, node, plan, collider.Enabled) == false)
 		{
 			return;
 		}
@@ -421,13 +423,13 @@ internal sealed class UnityNodeComponentConversion(Func<UnityImportSession, stri
 	private void ReplacePrimaryCollider(UnityImportSession session, World world, Entity entity, UnityNodeExport node, UnityColliderExport collider)
 	{
 		var plan = UnityPhysicsConversion.Describe(collider, node.Rigidbody);
-		if (plan is null || plan.NeedsOwnPose || collider.Enabled == false)
+		if (plan is null || plan.NeedsOwnPose)
 		{
-			session.Approximate("instance overrides to a collider on an entity of its own, or disabling one, are not applied");
+			session.Approximate("instance overrides to a collider on an entity of its own are not applied");
 			return;
 		}
 
-		if (AddShape(session, world, entity, node, plan) == false)
+		if (AddShape(session, world, entity, node, plan, collider.Enabled) == false)
 		{
 			return;
 		}
@@ -447,20 +449,30 @@ internal sealed class UnityNodeComponentConversion(Func<UnityImportSession, stri
 	/// Adds the plan's shape to <paramref name="target"/>. A mesh collider gets its mesh's first submesh there and each
 	/// further submesh on a child entity of its own, since a WolfEngine mesh collider holds one mesh.
 	/// </summary>
-	private bool AddShape(UnityImportSession session, World world, Entity target, UnityNodeExport node, UnityColliderPlan plan)
+	/// <summary>Adds the collider's shape component, disabled when <paramref name="enabled"/> is false.</summary>
+	private bool AddShape(
+		UnityImportSession session,
+		World world,
+		Entity target,
+		UnityNodeExport node,
+		UnityColliderPlan plan,
+		bool enabled)
 	{
 		switch (plan.Shape)
 		{
 			case UnityColliderShape.Box:
 				world.AddComponent(target, plan.CreateBox());
+				world.SetEnabled<BoxCollider>(target, enabled);
 				return true;
 
 			case UnityColliderShape.Sphere:
 				world.AddComponent(target, plan.CreateSphere());
+				world.SetEnabled<SphereCollider>(target, enabled);
 				return true;
 
 			case UnityColliderShape.Capsule:
 				world.AddComponent(target, plan.CreateCapsule());
+				world.SetEnabled<CapsuleCollider>(target, enabled);
 				return true;
 
 			case UnityColliderShape.Mesh:
@@ -483,6 +495,7 @@ internal sealed class UnityNodeComponentConversion(Func<UnityImportSession, stri
 					var collider = MeshCollider.CreateDefault();
 					collider.MeshAsset = new AssetRef<Mesh> { NodeId = meshId };
 					world.AddComponent(holder, collider);
+					world.SetEnabled<MeshCollider>(holder, enabled);
 					added++;
 				}
 
@@ -513,6 +526,7 @@ internal sealed class UnityNodeComponentConversion(Func<UnityImportSession, stri
 		}
 
 		world.AddComponent(entity, plan.Light);
+		world.SetEnabled<Light>(entity, light.Enabled);
 	}
 
 	private static void AddFogVolume(UnityImportSession session, World world, Entity entity, UnityFogVolumeExport fog)

@@ -329,6 +329,12 @@ public sealed class UnityPrefabInstanceNodeExport : UnityNodeExport
 	/// <summary>Whether the instance overrides the local transform. The root's always differs from the prefab's.</summary>
 	public bool TransformOverridden { get; set; }
 
+	/// <summary>
+	/// The mesh renderer's enabled state where the instance switches it unlike its prefab, such as an original a mesh
+	/// combiner disabled; null where it follows the prefab.
+	/// </summary>
+	public bool? RendererEnabled { get; set; }
+
 	/// <summary>Full type names of the prefab's components the instance removed from this object.</summary>
 	public List<string> RemovedComponents { get; set; } = [];
 }

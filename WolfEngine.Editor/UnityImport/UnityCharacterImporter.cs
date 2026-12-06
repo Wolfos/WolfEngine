@@ -714,7 +714,9 @@ public sealed class UnityCharacterImporter
 		string relativePrefabPath)
 	{
 		var name = renderer.Node.Split('/').LastOrDefault(segment => segment.Length > 0) ?? renderer.GltfNode;
-		var enabled = renderer.Enabled && IsActiveBelowRigSpace(session, renderer);
+		// The GameObject's active state goes on the entity and the renderer's own enabled state on its component, as in
+		// Unity, so switching a part's entity on shows it only if its renderer is on too.
+		var active = IsActiveBelowRigSpace(session, renderer);
 		var entityId = CreateId($"{relativePrefabPath}:renderer:{renderer.GltfNode}");
 		var entity = new SavedEntity
 		{
@@ -722,7 +724,7 @@ public sealed class UnityCharacterImporter
 			ParentEntityId = animatorId,
 			HasName = true,
 			Name = name,
-			Enabled = enabled,
+			Enabled = active,
 			LocalTransform = Matrix4x4.Identity
 		};
 		prefab.Entities.Add(entity);
@@ -750,6 +752,7 @@ public sealed class UnityCharacterImporter
 				MeshBindToRig = node.SkinBindToRig ?? Matrix4x4.Identity,
 				BoundsExpansion = SkinnedMeshRenderer.DefaultBoundsExpansion
 			}, resolveEntity);
+			component.Enabled = renderer.Enabled;
 
 			if (count == 1)
 			{
@@ -764,7 +767,7 @@ public sealed class UnityCharacterImporter
 				ParentEntityId = entityId,
 				HasName = true,
 				Name = $"{name}_sub{renderer.Submeshes[primitive]}",
-				Enabled = enabled,
+				Enabled = active,
 				LocalTransform = Matrix4x4.Identity
 			};
 			submeshEntity.Components.Add(component);
