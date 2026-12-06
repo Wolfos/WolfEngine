@@ -282,7 +282,7 @@ public class WolfEngineEditor
 
 				using (FrameProfiler.Instance.Measure("World Update"))
 				{
-					_editorCameraSystem.BeginFrame();
+					_editorCameraSystem.BeginFrame(deltaTime);
 					UpdatePhysics(deltaTime);
 					UpdateGameplay(deltaTime);
 					var (worldMask, groupMask) = GetExecutionMask();

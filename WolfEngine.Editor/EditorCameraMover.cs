@@ -19,6 +19,18 @@ public struct EditorCameraMover : IEntityComponent
 
 public class EditorCameraSystem: IUpdate
 {
+	/// <summary>Speed multiplier the moment the speed boost key is pressed.</summary>
+	public const float BoostStartMultiplier = 2.0f;
+
+	/// <summary>Speed multiplier reached after holding the speed boost key for <see cref="BoostRampEndSeconds"/>.</summary>
+	public const float BoostMaxMultiplier = 15.0f;
+
+	/// <summary>How long the speed boost key is held before the speed starts ramping up.</summary>
+	public const float BoostRampStartSeconds = 1.0f;
+
+	/// <summary>How long the speed boost key is held before the speed reaches <see cref="BoostMaxMultiplier"/>.</summary>
+	public const float BoostRampEndSeconds = 10.0f;
+
 	private readonly IInputSystem _inputSystem;
 	private readonly EditorViewportStateBus _viewportStateBus;
 	private readonly object _inputSync = new();
@@ -35,7 +47,8 @@ public class EditorCameraSystem: IUpdate
 	private RenderViewId _activeInputView = RenderViewId.None;
 	private Vector2 _frameLookDelta;
 	private Vector3 _frameMoveInput;
-	private bool _frameSpeedBoost;
+	private float _speedBoostHeldSeconds;
+	private float _frameSpeedMultiplier = 1.0f;
 
 	private readonly record struct CameraPose(World World, Entity Entity, Vector3 Position, Vector3 Forward);
 
@@ -96,7 +109,8 @@ public class EditorCameraSystem: IUpdate
 	}
 
 	/// <summary>Routes this frame's input once before the world manager visits any editor worlds.</summary>
-	public void BeginFrame()
+	/// <param name="deltaTime">Seconds since the previous frame, used to time how long the speed boost is held.</param>
+	public void BeginFrame(float deltaTime)
 	{
 		bool looking;
 		lock (_inputSync) looking = _isLooking;
@@ -120,8 +134,21 @@ public class EditorCameraSystem: IUpdate
 			_frameLookDelta = inputView.IsValid ? _lookDelta : Vector2.Zero;
 			_lookDelta = Vector2.Zero;
 			_frameMoveInput = inputView.IsValid ? GetMoveInput() : Vector3.Zero;
-			_frameSpeedBoost = inputView.IsValid && _speedBoost;
 			_activeInputView = inputView;
+
+			// The boost only builds up while it moves a viewport camera; releasing shift or the
+			// right mouse button starts it over.
+			if (inputView.IsValid &&
+			    _speedBoost)
+			{
+				_speedBoostHeldSeconds += deltaTime;
+				_frameSpeedMultiplier = GetSpeedBoostMultiplier(_speedBoostHeldSeconds);
+			}
+			else
+			{
+				_speedBoostHeldSeconds = 0.0f;
+				_frameSpeedMultiplier = 1.0f;
+			}
 		}
 	}
 
@@ -153,8 +180,8 @@ public class EditorCameraSystem: IUpdate
 
 			var moveInput = viewportControlActive ? _frameMoveInput : Vector3.Zero;
 			var move = right * moveInput.X + up * moveInput.Y + forward * moveInput.Z;
-			var speed = mover.MoveSpeed * (_frameSpeedBoost ? 2.0f : 1.0f);
-			
+			var speed = mover.MoveSpeed * _frameSpeedMultiplier;
+
 			world.Translate(entry.Entity, move * speed * deltaTime, true);
 			_cameraPoses[view] = new CameraPose(world, entry.Entity, transform.LocalPosition, forward);
 		}
@@ -204,6 +231,19 @@ public class EditorCameraSystem: IUpdate
 	}
 
 	public WorldTag GetTag() => WorldTag.Editor;
+
+	/// <summary>
+	/// The move speed multiplier after holding the speed boost key for <paramref name="heldSeconds"/>: it holds at
+	/// <see cref="BoostStartMultiplier"/> for <see cref="BoostRampStartSeconds"/>, then rises linearly to
+	/// <see cref="BoostMaxMultiplier"/> at <see cref="BoostRampEndSeconds"/> and stays there.
+	/// </summary>
+	public static float GetSpeedBoostMultiplier(float heldSeconds)
+	{
+		var rampProgress = (heldSeconds - BoostRampStartSeconds) / (BoostRampEndSeconds - BoostRampStartSeconds);
+		rampProgress = Math.Clamp(rampProgress, 0.0f, 1.0f);
+
+		return BoostStartMultiplier + (BoostMaxMultiplier - BoostStartMultiplier) * rampProgress;
+	}
 
 	private Vector3 GetMoveInput()
 	{
