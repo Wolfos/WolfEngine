@@ -40,6 +40,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
     private readonly Dictionary<string, int> _componentNameCounts = new(StringComparer.Ordinal);
     private string _addComponentSearchText = string.Empty;
     private readonly Dictionary<TerrainEditKey, TerrainComponent> _pendingTerrainEdits = new();
+	private readonly Dictionary<TerrainEditKey, IReadOnlyList<string>> _terrainLodDistanceNotes = new();
     private readonly List<Entity> _componentTargets = new();
     private Type? _pendingRemovedComponentType;
     private Type? _pendingEnabledComponentType;
@@ -79,6 +80,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         _existingComponentTypes.Clear();
         _componentNameCounts.Clear();
         _pendingTerrainEdits.Clear();
+		_terrainLodDistanceNotes.Clear();
     }
 
     private AssetLinkSelectionButton CreateAssetLinkSelectionButton()
@@ -597,6 +599,9 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         }
 
         var currentComponent = (TerrainComponent)componentValue;
+
+		// A terrain saved with distances the engine overrides shows the ones in use, and that is not an edit to apply.
+		var savedLodDistanceNotes = TerrainLodDistanceNotes.Correct(ref currentComponent);
         var key = new TerrainEditKey(world, entity);
         if (_pendingTerrainEdits.TryGetValue(key, out var stagedComponent) == false)
         {
@@ -631,7 +636,16 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         {
             stagedComponent = (TerrainComponent)stagedValue;
             _pendingTerrainEdits[key] = stagedComponent;
+			_terrainLodDistanceNotes.Remove(key);
         }
+
+		// Not while typing: the 1 of 150 can be too small where 150 is not. Nor during a click, as the notes this adds would
+		// push the Apply button out from under the pointer.
+		if (ImGui.IsAnyItemActive() == false &&
+		    ImGui.IsAnyMouseDown() == false)
+		{
+			CorrectTerrainLodDistances(key, ref stagedComponent);
+		}
 
         var hasPendingChanges = TerrainComponentEquals(stagedComponent, currentComponent) == false;
         if (hasPendingChanges == false)
@@ -641,8 +655,18 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         else
         {
             _pendingTerrainEdits[key] = stagedComponent;
-            ImGui.TextDisabled("Changes staged until Apply.");
         }
+
+		if (_terrainLodDistanceNotes.TryGetValue(key, out var lodDistanceNotes) == false)
+		{
+			lodDistanceNotes = hasPendingChanges ? [] : savedLodDistanceNotes;
+		}
+
+		DrawTerrainLodDistanceNotes(lodDistanceNotes, TerrainLodDistanceNotes.DescribeUnused(stagedComponent));
+		if (hasPendingChanges)
+		{
+			ImGui.TextDisabled("Changes staged until Apply.");
+		}
 
         if (hasPendingChanges == false)
         {
@@ -652,6 +676,9 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         if (ImGui.Button("Apply Terrain Settings"))
         {
             CommitActiveEdit();
+
+			// Going straight from typing to this button leaves no frame without an active item.
+			CorrectTerrainLodDistances(key, ref stagedComponent);
             var edit = _sceneAuthoring.BeginComponentEdit(scene, [entity], componentType, "Edit TerrainComponent");
             edit.Apply(target => RuntimeComponentAccessor.WriteBoxed(world, target, componentType, stagedComponent));
             edit.Commit();
@@ -672,7 +699,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
 
         if (ImGui.Button("Revert Terrain Settings"))
         {
-            _pendingTerrainEdits.Remove(key);
+			ClearPendingTerrainEdit(world, entity);
         }
 
         if (hasPendingChanges == false)
@@ -682,6 +709,31 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
 
         ImGui.PopID();
     }
+
+	private void CorrectTerrainLodDistances(TerrainEditKey key, ref TerrainComponent component)
+	{
+		var notes = TerrainLodDistanceNotes.Correct(ref component);
+		if (notes.Count > 0)
+		{
+			_terrainLodDistanceNotes[key] = notes;
+		}
+	}
+
+	private static void DrawTerrainLodDistanceNotes(IReadOnlyList<string> notes, string? unusedNote)
+	{
+		ImGui.PushStyleColor(ImGuiCol.Text, new ColorRGBA(1.0f, 0.7f, 0.3f, 1.0f));
+		for (var i = 0; i < notes.Count; i++)
+		{
+			ImGui.TextWrapped(notes[i]);
+		}
+
+		if (unusedNote is not null)
+		{
+			ImGui.TextWrapped(unusedNote);
+		}
+
+		ImGui.PopStyleColor();
+	}
 
     /// <summary>
     /// Why a terrain component field has no effect: the terrain asset sets the value itself, and the asset's value wins.
@@ -949,7 +1001,9 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
 
     private void ClearPendingTerrainEdit(World world, Entity entity)
     {
-        _pendingTerrainEdits.Remove(new TerrainEditKey(world, entity));
+		var key = new TerrainEditKey(world, entity);
+		_pendingTerrainEdits.Remove(key);
+		_terrainLodDistanceNotes.Remove(key);
     }
 
     private static bool TerrainComponentEquals(in TerrainComponent left, in TerrainComponent right)

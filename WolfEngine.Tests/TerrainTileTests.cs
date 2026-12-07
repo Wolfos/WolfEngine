@@ -351,16 +351,16 @@ public sealed class TerrainTileTests
 		terrain.HeightScaleMeters = 1.0f;
 		var component = CreateComponent(registry.Add(terrain), new Vector2(1.0f), 1.0f, 32.0f);
 		component.LodCount = 5;
-		component.LodDistancesMeters = [10.0f, 20.0f, 30.0f, 40.0f];
+		component.LodDistancesMeters = [1.0f, 2.0f, 3.0f, 4.0f];
 		var runtime = new TerrainRuntimeData();
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
 
 		// Chunks of the bottom row sit at x = -16, 16 (tile 0) and 48, 80 (tile 1). A camera over 48 puts that chunk at
-		// level 0 and its neighbour across the tile edge, 32 m away, at level 3 before the clamp.
+		// level 0 and its neighbour across the tile edge, whose near side is 16 m away, at level 4 before the clamp.
 		var camera = new Vector3(48.0f, 0.5f, -16.0f);
 		var lods = runtime.SelectChunkLods(Matrix4x4.Identity, camera);
-		var acrossEdge = IndexOf(runtime, 1, 0);
-		var nearCamera = IndexOf(runtime, 2, 0);
+		var acrossEdge = FindChunk(runtime, 1, 0);
+		var nearCamera = FindChunk(runtime, 2, 0);
 
 		Assert.That(runtime.Chunks[acrossEdge].Tile, Is.EqualTo(TerrainTileCoordinate.Origin));
 		Assert.That(runtime.Chunks[nearCamera].Tile, Is.EqualTo(new TerrainTileCoordinate(1, 0)));
@@ -378,19 +378,117 @@ public sealed class TerrainTileTests
 				}
 			}
 		}
+	}
 
-		static int IndexOf(TerrainRuntimeData runtime, int chunkX, int chunkY)
+	[Test]
+	public void Lod_DistanceIsToTheGroundWhateverTheHeightScale()
+	{
+		using var registry = new TerrainTestAssets();
+		var terrain = CreateTerrain("Tall", [TerrainTileCoordinate.Origin], (_, _) => 0);
+		terrain.TileSizeMeters = new Vector2(512.0f, 512.0f);
+		terrain.HeightScaleMeters = 600.0f;
+		var component = CreateComponent(registry.Add(terrain), new Vector2(1.0f), 1.0f, 64.0f);
+		component.LodCount = 3;
+		component.LodDistancesMeters = [120.0f, 320.0f];
+		var runtime = new TerrainRuntimeData();
+		Assert.That(runtime.EnsureBuilt(component), Is.True);
+
+		// Over the first column of chunks, so the near side of column n is 64 n - 32 m away.
+		var ground = runtime.SelectChunkLods(Matrix4x4.Identity, new Vector3(-224.0f, 2.0f, -224.0f));
+		var expected = new[] { 0, 0, 0, 1, 1, 1, 2, 2 };
+		for (var column = 0; column < expected.Length; column++)
 		{
-			for (var i = 0; i < runtime.Chunks.Count; i++)
-			{
-				if (runtime.Chunks[i].ChunkX == chunkX && runtime.Chunks[i].ChunkY == chunkY)
-				{
-					return i;
-				}
-			}
-
-			throw new InvalidOperationException($"No chunk ({chunkX}, {chunkY}).");
+			Assert.That(ground[FindChunk(runtime, column, 0)], Is.EqualTo(expected[column]), $"Column {column}.");
 		}
+
+		// Half the height scale up is far above this ground.
+		var high = runtime.SelectChunkLods(Matrix4x4.Identity, new Vector3(-224.0f, 300.0f, -224.0f));
+		Assert.That(high[FindChunk(runtime, 0, 0)], Is.EqualTo(1));
+	}
+
+	[TestCase(new[] { 0.0f, 10.0f }, new[] { 1.0f, 10.0f })]
+	[TestCase(new[] { -5.0f, -5.0f }, new[] { 1.0f, 2.0f })]
+	[TestCase(new[] { 50.0f, 10.0f }, new[] { 50.0f, 51.0f })]
+	[TestCase(new[] { 50.0f, 50.0f }, new[] { 50.0f, 51.0f })]
+	[TestCase(new[] { 50.0f, 50.5f }, new[] { 50.0f, 50.5f })]
+	[TestCase(new[] { float.NaN, float.NaN }, new[] { 1.0f, 2.0f })]
+	[TestCase(new[] { 50.0f }, new[] { 50.0f, 320.0f })]
+	[TestCase(new[] { 500.0f }, new[] { 500.0f, 501.0f })]
+	[TestCase(new float[0], new[] { 120.0f, 320.0f })]
+	[TestCase(new[] { 5.0f, 10.0f, 15.0f }, new[] { 5.0f, 10.0f })]
+	public void LodDistances_AreCorrectedAsLittleAsPossible(float[] entered, float[] expected)
+	{
+		var component = new TerrainComponent
+		{
+			LodCount = 3,
+			LodDistancesMeters = entered
+		};
+
+		Assert.That(component.GetResolvedLodDistancesMeters(), Is.EqualTo(expected));
+	}
+
+	[Test]
+	public void Lod_DistanceIsInWorldMetres()
+	{
+		using var registry = new TerrainTestAssets();
+		var terrain = CreateTerrain("Scaled", [TerrainTileCoordinate.Origin], (_, _) => 0);
+		terrain.TileSizeMeters = new Vector2(64.0f, 64.0f);
+		terrain.HeightScaleMeters = 600.0f;
+		var component = CreateComponent(registry.Add(terrain), new Vector2(1.0f), 1.0f, 64.0f);
+		component.LodCount = 2;
+		component.LodDistancesMeters = [10.0f];
+		var runtime = new TerrainRuntimeData();
+		Assert.That(runtime.EnsureBuilt(component), Is.True);
+
+		// Scaled by 2 and moved, the tile spans x = 936 to 1064.
+		var world = Matrix4x4.CreateScale(2.0f) * Matrix4x4.CreateTranslation(1000.0f, 50.0f, 0.0f);
+		Assert.That(runtime.SelectChunkLods(world, new Vector3(1073.0f, 50.0f, 0.0f))[0], Is.EqualTo(0));
+		Assert.That(runtime.SelectChunkLods(world, new Vector3(1075.0f, 50.0f, 0.0f))[0], Is.EqualTo(1));
+	}
+
+	[Test]
+	public void ChunkSurfaceBounds_FollowTheChunksOwnSamplesAndTheirEdits()
+	{
+		using var registry = new TerrainTestAssets();
+		// Two chunks per side of a 5-sample tile, so the left chunks span columns 0 to 2.
+		var terrain = CreateTerrain("Slope", [TerrainTileCoordinate.Origin], (x, _) => (ushort)(x * 6553.5f * 2.0f));
+		terrain.TileSizeMeters = new Vector2(64.0f, 64.0f);
+		terrain.HeightScaleMeters = 100.0f;
+		var component = CreateComponent(registry.Add(terrain), new Vector2(1.0f), 1.0f, 32.0f);
+		var runtime = new TerrainRuntimeData();
+		Assert.That(runtime.EnsureBuilt(component), Is.True);
+
+		var left = runtime.Chunks[FindChunk(runtime, 0, 0)];
+		var right = runtime.Chunks[FindChunk(runtime, 1, 0)];
+		Assert.That(left.LocalSurfaceMin, Is.EqualTo(new Vector3(-32.0f, 0.0f, -32.0f)));
+		Assert.That(left.LocalSurfaceMax.X, Is.EqualTo(0.0f).Within(1e-3f));
+		Assert.That(left.LocalSurfaceMax.Y, Is.EqualTo(40.0f).Within(0.01f));
+		Assert.That(right.LocalSurfaceMin.Y, Is.EqualTo(40.0f).Within(0.01f));
+		Assert.That(right.LocalSurfaceMax.Y, Is.EqualTo(80.0f).Within(0.01f));
+
+		terrain.GetTile(TerrainTileCoordinate.Origin).WriteHeights(0, 0, 1, 1, [ushort.MaxValue]);
+		Assert.That(runtime.EnsureBuilt(component), Is.True);
+
+		left = runtime.Chunks[FindChunk(runtime, 0, 0)];
+		right = runtime.Chunks[FindChunk(runtime, 1, 0)];
+		Assert.That(left.LocalSurfaceMax.Y, Is.EqualTo(100.0f).Within(0.01f));
+		Assert.That(right.LocalSurfaceMax.Y, Is.EqualTo(80.0f).Within(0.01f));
+	}
+
+	[Test]
+	public void ChunkSurfaceBounds_FollowTheHeightScale()
+	{
+		using var registry = new TerrainTestAssets();
+		var terrain = CreateTerrain("Flat", [TerrainTileCoordinate.Origin], (_, _) => ushort.MaxValue);
+		var component = CreateComponent(registry.Add(terrain), new Vector2(64.0f), 10.0f, 64.0f);
+		var runtime = new TerrainRuntimeData();
+		Assert.That(runtime.EnsureBuilt(component), Is.True);
+		Assert.That(runtime.Chunks[0].LocalSurfaceMax.Y, Is.EqualTo(10.0f).Within(1e-3f));
+
+		component.HeightScaleMeters = 30.0f;
+		Assert.That(runtime.EnsureBuilt(component), Is.True);
+		Assert.That(runtime.Chunks[0].LocalSurfaceMin.Y, Is.EqualTo(30.0f).Within(1e-3f));
+		Assert.That(runtime.Chunks[0].LocalSurfaceMax.Y, Is.EqualTo(30.0f).Within(1e-3f));
 	}
 
 	[Test]
@@ -513,6 +611,20 @@ public sealed class TerrainTileTests
 			RayTracingResolutionInQuads = 4,
 			LodDistancesMeters = []
 		};
+	}
+
+	private static int FindChunk(TerrainRuntimeData runtime, int chunkX, int chunkY)
+	{
+		for (var i = 0; i < runtime.Chunks.Count; i++)
+		{
+			if (runtime.Chunks[i].ChunkX == chunkX &&
+			    runtime.Chunks[i].ChunkY == chunkY)
+			{
+				return i;
+			}
+		}
+
+		throw new InvalidOperationException($"No chunk ({chunkX}, {chunkY}).");
 	}
 
 	private static void PaintLayer(TerrainTile tile, int x, int y, byte layer, byte weight)
