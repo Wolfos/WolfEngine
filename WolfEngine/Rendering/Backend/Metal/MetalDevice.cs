@@ -581,18 +581,23 @@ internal sealed class MetalDevice : IGfxDevice, ITexturePoolDevice, IGpuSubmissi
 		}
 
 		var instanceDescriptorSize = (ulong)Marshal.SizeOf<MetalAccelerationStructureInstanceDescriptorData>();
-		var instanceDescriptorBuffer = _device.NewBuffer(
-			Math.Max((ulong)descriptor.MaxInstanceCount * instanceDescriptorSize, 1),
-			MTLResourceOptions.ResourceStorageModeShared);
-		if (instanceDescriptorBuffer.NativePtr == IntPtr.Zero)
+		var instanceDescriptorBuffers = new MTLBuffer[GpuDrawResources.MaxFramesInFlight];
+		for (var i = 0; i < instanceDescriptorBuffers.Length; i++)
 		{
-			throw new InvalidOperationException("Failed to create Metal TLAS instance descriptor buffer.");
+			instanceDescriptorBuffers[i] = _device.NewBuffer(
+				Math.Max((ulong)descriptor.MaxInstanceCount * instanceDescriptorSize, 1),
+				MTLResourceOptions.ResourceStorageModeShared);
+			if (instanceDescriptorBuffers[i].NativePtr == IntPtr.Zero)
+			{
+				DisposeBuffers(instanceDescriptorBuffers);
+				throw new InvalidOperationException("Failed to create Metal TLAS instance descriptor buffer.");
+			}
 		}
 
 		var instanceDescriptor = new MTLInstanceAccelerationStructureDescriptor
 		{
 			InstanceCount = descriptor.MaxInstanceCount,
-			InstanceDescriptorBuffer = instanceDescriptorBuffer,
+			InstanceDescriptorBuffer = instanceDescriptorBuffers[0],
 			InstanceDescriptorStride = instanceDescriptorSize,
 			InstanceDescriptorType = MTLAccelerationStructureInstanceDescriptorType.Default,
 			Usage = MTLAccelerationStructureUsage.PreferFastIntersection
@@ -602,7 +607,7 @@ internal sealed class MetalDevice : IGfxDevice, ITexturePoolDevice, IGpuSubmissi
 		var accelerationStructure = _device.NewAccelerationStructure(sizes.accelerationStructureSize);
 		if (accelerationStructure.NativePtr == IntPtr.Zero)
 		{
-			instanceDescriptorBuffer.Dispose();
+			DisposeBuffers(instanceDescriptorBuffers);
 			throw new InvalidOperationException("Failed to create Metal top-level acceleration structure.");
 		}
 
@@ -612,7 +617,7 @@ internal sealed class MetalDevice : IGfxDevice, ITexturePoolDevice, IGpuSubmissi
 		if (scratchBuffer.NativePtr == IntPtr.Zero)
 		{
 			accelerationStructure.Dispose();
-			instanceDescriptorBuffer.Dispose();
+			DisposeBuffers(instanceDescriptorBuffers);
 			throw new InvalidOperationException("Failed to create Metal TLAS scratch buffer.");
 		}
 
@@ -621,7 +626,7 @@ internal sealed class MetalDevice : IGfxDevice, ITexturePoolDevice, IGpuSubmissi
 		{
 			scratchBuffer.Dispose();
 			accelerationStructure.Dispose();
-			instanceDescriptorBuffer.Dispose();
+			DisposeBuffers(instanceDescriptorBuffers);
 			throw new InvalidOperationException("Failed to create Metal TLAS build fence.");
 		}
 
@@ -630,9 +635,20 @@ internal sealed class MetalDevice : IGfxDevice, ITexturePoolDevice, IGpuSubmissi
 			descriptor,
 			instanceDescriptor,
 			accelerationStructure,
-			instanceDescriptorBuffer,
+			instanceDescriptorBuffers,
 			scratchBuffer,
 			buildFence);
+	}
+
+	private static void DisposeBuffers(MTLBuffer[] buffers)
+	{
+		foreach (var buffer in buffers)
+		{
+			if (buffer.NativePtr != IntPtr.Zero)
+			{
+				buffer.Dispose();
+			}
+		}
 	}
 
 	private static NSArray CreateNativeArray(params IntPtr[] objects)

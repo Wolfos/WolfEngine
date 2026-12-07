@@ -122,7 +122,12 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 	private RayTracingSceneRebuildReason _lastTopLevelUpdateReason;
 	private int _pendingResourceRetirementCount;
 	private bool _bootstrapPending = true;
+	// The TLAS has to be built again.
 	private bool _tlasDirty;
+	// _instanceDescriptions has to be gathered again, as instances came, went or changed. Moved ones are updated in place.
+	private bool _instanceDescriptionsDirty;
+	// Where each mesh instance is in _instanceDescriptions, by instance handle, while they aren't dirty.
+	private readonly Dictionary<uint, int> _instanceDescriptionIndices = new();
 
 	/// <summary>TLAS instances the scene starts with room for; the TLAS doubles as the scene outgrows it.</summary>
 	public const int InitialTopLevelCapacity = 4096;
@@ -210,14 +215,20 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 		_pendingBlasBuilds.Clear();
 
 		var tlasRebuildCount = 0;
-		if (EnsureTopLevelCapacity(device, _instances.Count + CountValidTerrainInstances()))
+		var terrainInstanceCount = CountValidTerrainInstances();
+		if (EnsureTopLevelCapacity(device, _instances.Count + terrainInstanceCount))
 		{
 			statsBuilder.TopLevelRebuildReason |= RayTracingSceneRebuildReason.Capacity;
 		}
 
 		if (_tlasDirty)
 		{
-			BuildInstanceDescriptions();
+			if (_instanceDescriptionsDirty)
+			{
+				BuildInstanceDescriptions();
+				_instanceDescriptionsDirty = false;
+			}
+
 			commandList.BuildTopLevelAccelerationStructure(_topLevelAccelerationStructure, CollectionsMarshalAsSpan(_instanceDescriptions));
 			_tlasDirty = false;
 			tlasRebuildCount = 1;
@@ -225,8 +236,8 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 		}
 
 		_lastStats = new RayTracingSceneStats(
-			_meshRecords.Count + CountValidTerrainInstances(),
-			_instances.Count + CountValidTerrainInstances(),
+			_meshRecords.Count + terrainInstanceCount,
+			_instances.Count + terrainInstanceCount,
 			pendingBlasBuildCount,
 			tlasRebuildCount,
 			tlasRebuildCount > 0 ? statsBuilder.TopLevelRebuildReason : RayTracingSceneRebuildReason.None,
@@ -289,6 +300,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 		_topLevelCapacity = capacity;
 		_sidecarDevice = device;
 		_tlasDirty = true;
+		_instanceDescriptionsDirty = true;
 		return true;
 	}
 
@@ -341,6 +353,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 		}
 
 		_tlasDirty = true;
+		_instanceDescriptionsDirty = true;
 	}
 
 	private void ApplyUpdate(
@@ -409,6 +422,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 
 					_terrainInstances[update.InstanceHandle.Value] = updatedRecord;
 					_tlasDirty = true;
+					_instanceDescriptionsDirty = true;
 					statsBuilder.TopLevelRebuildReason |= RayTracingSceneRebuildReason.Transform;
 				}
 
@@ -417,11 +431,13 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 
 			if (_instances.TryGetValue(update.InstanceHandle.Value, out var record))
 			{
-				_instances[update.InstanceHandle.Value] = record with
+				var movedRecord = record with
 				{
 					World = update.World,
 					HasMoved = record.HasMoved || record.World != update.World
 				};
+				_instances[update.InstanceHandle.Value] = movedRecord;
+				UpdateInstanceDescription(movedRecord);
 				_tlasDirty = true;
 				statsBuilder.TopLevelRebuildReason |= RayTracingSceneRebuildReason.Transform;
 			}
@@ -467,6 +483,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			(hasExistingRecord && oldRecord.HasMoved) || update.PreviousWorld != update.World,
 			IsAlphaTested(material));
 		_tlasDirty = true;
+		_instanceDescriptionsDirty = true;
 		statsBuilder.TopLevelRebuildReason |= update.Type == GpuDrawUpdateType.UpdateMesh
 			? RayTracingSceneRebuildReason.Mesh
 			: RayTracingSceneRebuildReason.Add;
@@ -502,6 +519,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 				if (newRecord.HasValidGeometry || hasExistingRecord)
 				{
 					_tlasDirty = true;
+					_instanceDescriptionsDirty = true;
 					statsBuilder.TopLevelRebuildReason |= hasExistingRecord
 						? RayTracingSceneRebuildReason.Mesh
 						: RayTracingSceneRebuildReason.Add;
@@ -534,6 +552,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 				if (oldRecord.HasValidGeometry == false)
 				{
 					_tlasDirty = true;
+					_instanceDescriptionsDirty = true;
 					statsBuilder.TopLevelRebuildReason |= RayTracingSceneRebuildReason.Add;
 				}
 			}
@@ -820,6 +839,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			if (record.HasValidGeometry == false)
 			{
 				_tlasDirty = true;
+				_instanceDescriptionsDirty = true;
 				statsBuilder.TopLevelRebuildReason |= RayTracingSceneRebuildReason.Add;
 			}
 		}
@@ -922,6 +942,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 
 		ReleaseMesh(record.Mesh, device);
 		_tlasDirty = true;
+		_instanceDescriptionsDirty = true;
 		return true;
 	}
 
@@ -934,6 +955,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 
 		DisposeTerrainRecord(record, device);
 		_tlasDirty = true;
+		_instanceDescriptionsDirty = true;
 		return true;
 	}
 
@@ -978,21 +1000,42 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			(resource as IGfxResource)?.Name ?? resource.GetType().Name);
 	}
 
+	/// <summary>Moves one instance's description, so that moving a few doesn't gather all of them again.</summary>
+	private void UpdateInstanceDescription(in InstanceRecord record)
+	{
+		if (_instanceDescriptionsDirty) return;
+
+		if (_instanceDescriptionIndices.TryGetValue(record.InstanceHandle, out var index) == false)
+		{
+			_instanceDescriptionsDirty = true;
+			return;
+		}
+
+		_instanceDescriptions[index] = CreateInstanceDescription(record, (uint)index);
+	}
+
+	private static RayTracingInstanceDescription CreateInstanceDescription(in InstanceRecord record, uint instanceIndex)
+	{
+		return new RayTracingInstanceDescription(
+			instanceIndex,
+			record.AccelerationStructure,
+			record.World,
+			GetInstanceMask(record.HasMoved, record.AlphaTested),
+			active: true,
+			opaque: record.AlphaTested == false);
+	}
+
 	private void BuildInstanceDescriptions()
 	{
 		_instanceDescriptions.Clear();
+		_instanceDescriptionIndices.Clear();
 		Array.Clear(_instanceIndexToInstanceHandle);
 		Array.Clear(_instanceIndexToTerrainRayTracingResolution);
 		foreach (var record in _instances.Values)
 		{
 			var instanceIndex = (uint)_instanceDescriptions.Count;
-			_instanceDescriptions.Add(new RayTracingInstanceDescription(
-				instanceIndex,
-				record.AccelerationStructure,
-				record.World,
-				GetInstanceMask(record.HasMoved, record.AlphaTested),
-				active: true,
-				opaque: record.AlphaTested == false));
+			_instanceDescriptions.Add(CreateInstanceDescription(record, instanceIndex));
+			_instanceDescriptionIndices[record.InstanceHandle] = (int)instanceIndex;
 			if (instanceIndex < _instanceIndexToInstanceHandle.Length)
 			{
 				_instanceIndexToInstanceHandle[instanceIndex] = record.InstanceHandle;
