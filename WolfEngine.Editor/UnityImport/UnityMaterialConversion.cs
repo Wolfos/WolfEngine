@@ -23,6 +23,7 @@ public enum UnityPrefabRole
 
 /// <summary>A Unity material as a WolfEngine material, before any texture is written.</summary>
 /// <param name="BaseColor">Linear RGBA.</param>
+/// <param name="UvOffsetScale">The UV offset in XY and scale in ZW, for UVs whose V runs down, as the exporter writes them.</param>
 /// <param name="Foliage">The foliage shading settings, for a <see cref="MaterialAssetType.Foliage"/> material; null otherwise.</param>
 /// <param name="Wind">How the material moves in the scene's wind.</param>
 /// <param name="Approximations">What the WolfEngine material leaves out or simplifies, for the import report.</param>
@@ -32,6 +33,7 @@ public sealed record UnityMaterialPlan(
 	float AlphaCutoff,
 	bool DoubleSided,
 	Vector4 BaseColor,
+	Vector4 UvOffsetScale,
 	float NormalScale,
 	float MetallicFactor,
 	float RoughnessFactor,
@@ -117,13 +119,7 @@ public static class UnityMaterialConversion
 			roughnessFactor = 1.0f - (FindFloat(material, layer.Name("Smoothness"), "_Smoothness", "_Glossiness", "_MainSmoothnessValue") ?? 0.5f);
 		}
 
-		foreach (var texture in new[] { albedo, normal, mask })
-		{
-			if (texture is not null && (texture.Scale.Any(value => MathF.Abs(value - 1.0f) > 0.0001f) || texture.Offset.Any(value => MathF.Abs(value) > 0.0001f)))
-			{
-				approximations.Add($"texture '{System.IO.Path.GetFileName(texture.Path)}' is tiled or offset in Unity; WolfEngine materials do not tile");
-			}
-		}
+		var uvOffsetScale = DescribeUvs(material, visualEngine, albedo, approximations);
 
 		if (layer.OtherLayers.Count > 0)
 		{
@@ -163,6 +159,7 @@ public static class UnityMaterialConversion
 			alphaCutoff,
 			doubleSided,
 			linearColor,
+			uvOffsetScale,
 			FindFloat(material, layer.Name("NormalScale"), "_NormalScale", "_BumpScale", "_MainNormalValue") ?? 1.0f,
 			metallicFactor,
 			roughnessFactor,
@@ -172,6 +169,47 @@ public static class UnityMaterialConversion
 			foliage,
 			wind,
 			approximations);
+	}
+
+	/// <summary>
+	/// The material's UV offset and scale. HDRP Lit maps every texture by its base colour map's tiling and offset; the
+	/// Visual Engine's shaders by a vector of their own.
+	/// </summary>
+	private static Vector4 DescribeUvs(
+		UnityMaterialExport material,
+		bool visualEngine,
+		UnityMaterialTextureExport? albedo,
+		List<string> approximations)
+	{
+		var identity = new Vector4(0.0f, 0.0f, 1.0f, 1.0f);
+		if (visualEngine)
+		{
+			// The resolved vector: _MainCoordValue may hold the scale's inverse, depending on _MainCoordMode.
+			return material.Vectors.TryGetValue("_main_coord_value", out var coords) && coords.Length >= 4
+				? ConvertUvs(new Vector2(coords[0], coords[1]), new Vector2(coords[2], coords[3]))
+				: identity;
+		}
+
+		// 4 is planar and 5 triplanar, which take their UVs from the position in the world rather than from the mesh.
+		if (FindFloat(material, "_UVBase") is 4.0f or 5.0f)
+		{
+			approximations.Add("mapped by world position in Unity (planar or triplanar); drawn with the mesh's own UVs");
+
+			return identity;
+		}
+
+		return albedo is { Scale.Length: >= 2, Offset.Length: >= 2 }
+			? ConvertUvs(new Vector2(albedo.Scale[0], albedo.Scale[1]), new Vector2(albedo.Offset[0], albedo.Offset[1]))
+			: identity;
+	}
+
+	/// <summary>
+	/// Unity's V runs up and the exported meshes' runs down. With <c>v = 1 - unityV</c>, sampling Unity's
+	/// <c>unityV * scale + offset</c> takes <c>v * scale + (1 - scale - offset)</c>.
+	/// </summary>
+	private static Vector4 ConvertUvs(Vector2 scale, Vector2 offset)
+	{
+		return new Vector4(offset.X, 1.0f - scale.Y - offset.Y, scale.X, scale.Y);
 	}
 
 	/// <summary>

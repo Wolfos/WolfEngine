@@ -580,6 +580,7 @@ public sealed class UnityMaterialExport
 
 	/// <summary>Colours as Unity stores them: sRGB, unless the property is HDR.</summary>
 	public Dictionary<string, float[]> Colors { get; set; } = new();
+	public Dictionary<string, float[]> Vectors { get; set; } = new();
 	public Dictionary<string, UnityMaterialTextureExport> Textures { get; set; } = new();
 }
 
