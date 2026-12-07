@@ -1,3 +1,4 @@
+using System.Numerics;
 using WolfEngine.AssetPipeline;
 using WolfEngine.Editor.UnityImport;
 using WolfEngine.Importing;
@@ -194,6 +195,44 @@ public sealed class UnityMaterialConversionTests
 		});
 	}
 
+	[Test]
+	public void HdrpLit_TakesItsBaseColorMapsTilingForVRunningDown()
+	{
+		var material = HdrpLitMaterial([2.0f, 0.5f], [0.25f, 0.125f]);
+
+		var plan = UnityMaterialConversion.Describe(material);
+
+		Assert.That(plan.UvOffsetScale, Is.EqualTo(new Vector4(0.25f, 0.375f, 2.0f, 0.5f)));
+	}
+
+	[TestCase(4.0f)]
+	[TestCase(5.0f)]
+	public void HdrpLit_MappedByWorldPosition_KeepsTheMeshsUvs(float uvBase)
+	{
+		var material = HdrpLitMaterial([2.0f, 2.0f], [0.0f, 0.0f]);
+		material.Floats["_UVBase"] = uvBase;
+
+		var plan = UnityMaterialConversion.Describe(material);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(plan.UvOffsetScale, Is.EqualTo(new Vector4(0.0f, 0.0f, 1.0f, 1.0f)));
+			Assert.That(plan.Approximations, Has.Some.Contains("world position"));
+		});
+	}
+
+	[Test]
+	public void VisualEngine_TakesItsMainCoordinates()
+	{
+		// As exported from By Coin and Blade's Shrub_02, which uses the top right quarter of its texture.
+		var shrub = VisualEngineMaterial(StandardShader, LeafTexture, clip: true, cull: 0.0f);
+		shrub.Vectors["_main_coord_value"] = [0.5f, 0.5f, 0.5f, 0.5f];
+
+		var plan = UnityMaterialConversion.Describe(shrub, UnityPrefabRole.Tree, (_, _) => true);
+
+		Assert.That(plan.UvOffsetScale, Is.EqualTo(new Vector4(0.5f, 0.0f, 0.5f, 0.5f)));
+	}
+
 	[TestCase(TextureSemantic.BaseColor, true)]
 	[TestCase(TextureSemantic.BaseColorTransparent, true)]
 	[TestCase(TextureSemantic.Emissive, true)]
@@ -204,6 +243,24 @@ public sealed class UnityMaterialConversionTests
 	public void AlbedoWithOrWithoutAlpha_ImportsAsSrgb(TextureSemantic semantic, bool srgb)
 	{
 		Assert.That(StbImageLoader.IsSrgb(semantic), Is.EqualTo(srgb));
+	}
+
+	private static UnityMaterialExport HdrpLitMaterial(float[] scale, float[] offset)
+	{
+		return new UnityMaterialExport
+		{
+			Name = "Tiled",
+			Shader = "HDRP/Lit",
+			Textures =
+			{
+				["_BaseColorMap"] = new UnityMaterialTextureExport
+				{
+					Path = BarkTexture,
+					Scale = scale,
+					Offset = offset
+				}
+			}
+		};
 	}
 
 	private static UnityMaterialExport VisualEngineMaterial(

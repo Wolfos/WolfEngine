@@ -104,7 +104,7 @@ Beside it, per terrain:
   - An alpha-tested material whose albedo has no texel under its cutoff imports as opaque. It renders the same, costs less, and keeps a trunk that shares its leaves' clipped, two-sided shader from shading as foliage.
   - Albedo with alpha imports as `BaseColorTransparent`, which is sRGB like `BaseColor` but compresses to BC3, keeping full alpha; `BaseColor` (BC1) keeps one bit.
   - An alpha-tested material's albedo preserves alpha coverage in its mips at the material's cutoff (`TextureImportSettings.PreserveAlphaCoverage`). The pack's leaf materials cut off at 0.65 to 0.85, where box-filtered mips lose most of their leaves by the time a tree is a few hundred pixels tall. Unity's own Mip Maps Preserve Coverage is not read: it preserves coverage at the texture's reference value, 0.5 in this pack, which those materials do not test at.
-  - **Reported approximations:** other layers (bark, top cover, layered-lit layers), the per-instance dry colour, and texture tiling, which WolfEngine materials do not have.
+  - **Reported approximations:** other layers (bark, top cover, layered-lit layers), the per-instance dry colour, and planar and triplanar mapping, which draw with the mesh's own UVs.
 - **Detail** (`UnityDetailConversion`): WolfEngine grows detail from layers rather than storing a map per plant type (see `foliage.md`), so the detail maps are fitted to the layers.
   - Each mesh detail prototype becomes a foliage type named `<prefab> Detail`: drawn out to Unity's detail distance, shadowed to 25 m, never ray traced, fading over the last quarter of its distance.
   - Its painted density is fitted as a weighted sum of the layer weights, by non-negative least squares over 2 m blocks. Each layer that grows anything gets a biome, `<terrain> <layer>`, with one entry per prototype it grows.
@@ -194,7 +194,7 @@ var report = importer.Import(new UnitySceneImportRequest(exportFolder, "Assets/I
 - Spot and area lights as such, and shadows from local lights.
 - Compound colliders on a dynamic body, and instance overrides to a node's second and later colliders.
 - Removing a prefab's components from an instance.
-- Material layers beyond the first, the dry colour variation, and texture tiling.
+- Material layers beyond the first, the dry colour variation, and planar and triplanar mapping.
 - Keeping edits made to an imported scene or its assets when importing again: `Replace` writes them as the export has them.
 - Meshes stored inside the Unity scene rather than as assets, such as R.A.M.'s roads, except on loose objects in a format 2 export.
 - Terrain holes.

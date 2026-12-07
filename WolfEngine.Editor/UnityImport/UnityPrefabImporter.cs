@@ -463,6 +463,7 @@ public sealed class UnityPrefabImporter
 		material.AlphaCutoff = plan.AlphaCutoff;
 		material.DoubleSided = plan.DoubleSided;
 		material.BaseColor = new ColorRGBA(plan.BaseColor.X, plan.BaseColor.Y, plan.BaseColor.Z, plan.BaseColor.W);
+		material.UvOffsetScale = plan.UvOffsetScale;
 		material.NormalScale = plan.NormalScale;
 		material.MetallicFactor = plan.MetallicFactor;
 		material.RoughnessFactor = plan.RoughnessFactor;
