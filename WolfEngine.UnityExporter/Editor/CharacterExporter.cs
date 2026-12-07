@@ -52,7 +52,8 @@ namespace WolfEngine.UnityExporter
 			IReadOnlyList<Transform> bones,
 			IReadOnlyList<int> parents,
 			IReadOnlyList<string> names,
-			IReadOnlyList<SkinnedMeshRenderer> renderers)
+			IReadOnlyList<SkinnedMeshRenderer> renderers,
+			IReadOnlyList<MeshRenderer> rigidRenderers)
 		{
 			Root = root;
 			Animator = animator;
@@ -61,6 +62,7 @@ namespace WolfEngine.UnityExporter
 			BoneParents = parents;
 			BoneNames = names;
 			Renderers = renderers;
+			RigidRenderers = rigidRenderers;
 			_indices = new Dictionary<Transform, int>();
 			for (var i = 0; i < bones.Count; i++)
 			{
@@ -91,6 +93,9 @@ namespace WolfEngine.UnityExporter
 
 		/// <summary>The prefab's skinned renderers that have a mesh, active or not.</summary>
 		public IReadOnlyList<SkinnedMeshRenderer> Renderers { get; }
+
+		/// <summary>The unskinned renderers with a mesh that a bone carries, active or not, such as a head's eyes.</summary>
+		public IReadOnlyList<MeshRenderer> RigidRenderers { get; }
 
 		/// <summary>The first top bone, or null for a prefab whose renderers use no bones.</summary>
 		public Transform RigRoot => Bones.Count > 0 ? Bones[0] : null;
@@ -129,7 +134,7 @@ namespace WolfEngine.UnityExporter
 
 			if (referenced.Count == 0)
 			{
-				return new CharacterRig(root, animator, space, new Transform[0], new int[0], new string[0], renderers);
+				return new CharacterRig(root, animator, space, new Transform[0], new int[0], new string[0], renderers, new MeshRenderer[0]);
 			}
 
 			var common = FindCommonAncestor(referenced);
@@ -171,7 +176,12 @@ namespace WolfEngine.UnityExporter
 
 			var names = NameBones(character.name, root, bones, warnings);
 
-			return new CharacterRig(root, animator, space, bones, parents, names, renderers);
+			var rigidRenderers = bones
+				.Select(bone => bone.GetComponent<MeshRenderer>())
+				.Where(renderer => renderer != null && GetMesh(renderer) != null)
+				.ToList();
+
+			return new CharacterRig(root, animator, space, bones, parents, names, renderers, rigidRenderers);
 		}
 
 		/// <summary>Finds <paramref name="bone"/> in <see cref="Bones"/>.</summary>
@@ -204,6 +214,19 @@ namespace WolfEngine.UnityExporter
 			names.Reverse();
 
 			return string.Join("/", names);
+		}
+
+		/// <summary>The mesh <paramref name="renderer"/> draws, or null without one.</summary>
+		public static Mesh GetMesh(Renderer renderer)
+		{
+			if (renderer is SkinnedMeshRenderer skinned)
+			{
+				return skinned.sharedMesh;
+			}
+
+			var filter = renderer.GetComponent<MeshFilter>();
+
+			return filter != null ? filter.sharedMesh : null;
 		}
 
 		private static Transform FindCommonAncestor(IEnumerable<Transform> transforms)
@@ -279,7 +302,8 @@ namespace WolfEngine.UnityExporter
 
 	/// <summary>
 	/// Exports skinned character prefabs: <c>characters.json</c>, describing each one's rig, renderers, materials and
-	/// hierarchy, and one glTF file per character under <c>characters/</c> holding all of its skinned renderers.
+	/// hierarchy, and one glTF file per character under <c>characters/</c> holding all of its skinned renderers and the
+	/// rigid ones its bones carry.
 	/// </summary>
 	/// <remarks>
 	/// <para>
@@ -300,6 +324,10 @@ namespace WolfEngine.UnityExporter
 	/// centimetre meshes, nor for a renderer moved since it was bound. Bones no renderer weights get the inverse of their
 	/// place in the prefab.
 	/// </para>
+	/// <para>
+	/// A rigid renderer a bone carries (<see cref="CharacterRig.RigidRenderers"/>), such as an eye, is written as a skinned
+	/// one whose vertices are all bound to that bone, so it needs no entity following the bone.
+	/// </para>
 	/// </remarks>
 	public static class CharacterExporter
 	{
@@ -314,7 +342,13 @@ namespace WolfEngine.UnityExporter
 		private const int FirstBoneJoint = 1;
 
 		/// <summary>Exports <paramref name="characterPrefabs"/> into <paramref name="outputFolder"/>.</summary>
-		public static CharacterExportResult Export(IReadOnlyList<GameObject> characterPrefabs, string outputFolder)
+		/// <param name="extraMaterials">
+		/// Materials to write besides the ones the prefabs' renderers have, such as those a game swaps in at runtime.
+		/// </param>
+		public static CharacterExportResult Export(
+			IReadOnlyList<GameObject> characterPrefabs,
+			string outputFolder,
+			IEnumerable<Material> extraMaterials = null)
 		{
 			if (characterPrefabs == null)
 			{
@@ -352,6 +386,14 @@ namespace WolfEngine.UnityExporter
 
 				keys.Add(prefab, character.Key);
 				characters.Add(character);
+			}
+
+			if (extraMaterials != null)
+			{
+				foreach (var material in extraMaterials)
+				{
+					materials.RegisterMaterial(material);
+				}
 			}
 
 			warnings.AddRange(materials.Warnings);
@@ -399,9 +441,10 @@ namespace WolfEngine.UnityExporter
 			var skin = BuildSkin(rig, prefab.name, warnings);
 			GltfSkinnedMeshWriter.Write(skin, Path.Combine(outputFolder, character.File), prefab.name, warnings);
 
-			for (var i = 0; i < rig.Renderers.Count; i++)
+			var renderers = rig.Renderers.Concat<Renderer>(rig.RigidRenderers).ToList();
+			for (var i = 0; i < renderers.Count; i++)
 			{
-				var renderer = rig.Renderers[i];
+				var renderer = renderers[i];
 				var written = skin.Renderers[i];
 				if (written.WrittenSubmeshes.Count == 0)
 				{
@@ -409,7 +452,7 @@ namespace WolfEngine.UnityExporter
 				}
 
 				var materialKeys = renderer.sharedMaterials.Select(materials.RegisterMaterial).ToArray();
-				if (materialKeys.Length > renderer.sharedMesh.subMeshCount)
+				if (materialKeys.Length > CharacterRig.GetMesh(renderer).subMeshCount)
 				{
 					warnings.Add($"'{prefab.name}': '{renderer.name}' has more materials than submeshes; Unity draws the last submesh again with each extra one, which the export leaves out.");
 				}
@@ -487,7 +530,38 @@ namespace WolfEngine.UnityExporter
 				skin.InverseBindMatrices.Add(rest[joint].inverse);
 			}
 
+			foreach (var renderer in rig.RigidRenderers)
+			{
+				skin.Renderers.Add(DescribeRigidRenderer(rig, renderer, used, rest, skin.InverseBindMatrices, rigFromWorld));
+			}
+
 			return skin;
+		}
+
+		/// <summary>
+		/// Binds every vertex of a rigid renderer to the bone carrying it. Its vertices are placed as they would be when that
+		/// bone was bound, which may not be where the bone rests.
+		/// </summary>
+		private static GltfSkinnedRenderer DescribeRigidRenderer(
+			CharacterRig rig,
+			MeshRenderer renderer,
+			HashSet<string> used,
+			Matrix4x4[] rest,
+			IReadOnlyList<Matrix4x4> inverseBinds,
+			Matrix4x4 rigFromWorld)
+		{
+			var joint = GetJoint(rig, renderer.transform);
+			var placement = rigFromWorld * renderer.transform.localToWorldMatrix;
+
+			return new GltfSkinnedRenderer
+			{
+				Name = Reserve(used, renderer.name),
+				Mesh = CharacterRig.GetMesh(renderer),
+				FallbackJoint = joint,
+				IsRigid = true,
+				MeshToRig = inverseBinds[joint].inverse * rest[joint].inverse * placement,
+				FlipWinding = placement.determinant < 0.0f
+			};
 		}
 
 		/// <summary>
@@ -897,15 +971,18 @@ namespace WolfEngine.UnityExporter
 		private static void WriteRenderer(ExportJsonWriter json, CharacterRig rig, ExportedRenderer exported)
 		{
 			var renderer = exported.Renderer;
-			var mesh = renderer.sharedMesh;
+			var mesh = CharacterRig.GetMesh(renderer);
+			var skinned = renderer as SkinnedMeshRenderer;
+			var rootBone = skinned != null ? skinned.rootBone : renderer.transform;
+			var bones = skinned != null ? skinned.bones : new[] { renderer.transform };
 			json.BeginObject();
 			json.Write("node", rig.GetPath(renderer.transform));
 			json.Write("gltfNode", exported.GltfNode);
 			json.Write("mesh", ExportKeys.ForAsset(mesh, mesh.name));
 			json.WriteStrings("materials", exported.Materials);
 			json.WriteInts("submeshes", exported.Submeshes);
-			json.Write("rootBone", GetBoneName(rig, renderer.rootBone));
-			json.WriteStrings("bones", renderer.bones.Select(bone => GetBoneName(rig, bone)).ToArray());
+			json.Write("rootBone", GetBoneName(rig, rootBone));
+			json.WriteStrings("bones", bones.Select(bone => GetBoneName(rig, bone)).ToArray());
 			json.Write("enabled", renderer.enabled);
 			json.Write("active", IsActive(rig.Root, renderer.transform));
 			json.Write("castShadows", renderer.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.Off);
@@ -1019,7 +1096,7 @@ namespace WolfEngine.UnityExporter
 
 		private sealed class ExportedRenderer
 		{
-			public SkinnedMeshRenderer Renderer;
+			public Renderer Renderer;
 
 			public string GltfNode;
 

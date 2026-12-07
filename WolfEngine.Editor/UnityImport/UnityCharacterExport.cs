@@ -221,7 +221,10 @@ public sealed class UnityCharacterReferenceBoneExport
 	public float[] Scale { get; set; } = [1.0f, 1.0f, 1.0f];
 }
 
-/// <summary>A skinned renderer, written as one glTF mesh node with one primitive per submesh it draws.</summary>
+/// <summary>
+/// A skinned renderer, or a rigid one a bone carries, written as skinned wholly to that bone: one glTF mesh node with one
+/// primitive per submesh it draws.
+/// </summary>
 public sealed class UnitySkinnedRendererExport
 {
 	/// <summary>The renderer's path from the prefab root.</summary>
