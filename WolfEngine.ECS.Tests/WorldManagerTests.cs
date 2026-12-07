@@ -1,3 +1,4 @@
+using System.Numerics;
 using NUnit.Framework;
 
 namespace WolfEngine.ECS.Tests;
@@ -37,6 +38,30 @@ public sealed class WorldManagerTests
 
 		Assert.That(shared.UpdateCount, Is.EqualTo(1));
 		Assert.That(gameplay.UpdateCount, Is.EqualTo(0));
+	}
+
+	[Test]
+	public void OnPreRender_ResolvesWhatLaterSystemsMove()
+	{
+		var manager = new WorldManager();
+		var world = manager.CreateWorld(WorldTag.Game);
+		var entity = world.CreateEntity("Camera", Matrix4x4.Identity);
+		manager.AddSystem<TransformSystem>();
+		manager.AddSystem(new MoveBeforeRenderSystem(entity, new Vector3(3.0f, 0.0f, 0.0f)), SystemExecutionGroup.Gameplay);
+
+		manager.OnPreRender(0.016f, WorldTag.Game);
+
+		Assert.That(world.GetComponent<WorldTransform>(entity).LocalToWorld.Translation.X, Is.EqualTo(3.0f));
+	}
+
+	private sealed class MoveBeforeRenderSystem(Entity entity, Vector3 position) : IPreRender
+	{
+		public WorldTag GetTag() => WorldTag.Game;
+
+		public void PreRender(float deltaTime, World world)
+		{
+			world.SetLocalPosition(entity, position);
+		}
 	}
 
 	[Test]
