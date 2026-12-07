@@ -241,8 +241,7 @@ public sealed class VehicleSystem : IPhysicsUpdate, IWorldRemovedListener, IDisp
 		var bodyId = body.ID;
 		var bodyDefinition = definition.ToPhysicsBodyDefinition();
 		var bodyState = new PhysicsBodyState(entity, bodyId, bodyDefinition, shapeHandle.BaseShape, shapeHandle.TranslatedShape, PhysicsBodyOwner.Vehicle);
-		state.BodiesByEntity.Add(entity, bodyState);
-		state.BodiesByBodyId.Add(bodyId, bodyState);
+		state.AddBody(bodyState);
 
 		var controllerSettings = new WheeledVehicleControllerSettings
 		{
@@ -755,8 +754,7 @@ internal sealed class PhysicsVehicleState
 	{
 		state.PhysicsSystem.RemoveStepListener(Constraint);
 		state.PhysicsSystem.RemoveConstraint(Constraint);
-		state.BodiesByEntity.Remove(Entity);
-		state.BodiesByBodyId.Remove(BodyId);
+		state.RemoveBody(Entity, out _);
 		state.BodyInterface.RemoveAndDestroyBody(BodyId);
 		Constraint.Dispose();
 		CollisionTester.Dispose();
