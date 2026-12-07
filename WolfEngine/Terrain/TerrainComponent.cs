@@ -8,6 +8,9 @@ namespace WolfEngine;
 [DefaultIcon("terrain")]
 public struct TerrainComponent : IEntityComponent
 {
+	/// <summary>The smallest first entry of <see cref="LodDistancesMeters"/>.</summary>
+	public const float MinimumLodDistanceMeters = 1.0f;
+
 	public AssetRef<TerrainAsset> TerrainAsset;
 	/// <summary>
 	/// The layers of a terrain whose asset sets none. A terrain asset's own <see cref="WolfEngine.TerrainAsset.LayerSet"/>
@@ -37,6 +40,13 @@ public struct TerrainComponent : IEntityComponent
 	public int LodCount;
 	public int Lod0ResolutionInQuads;
 	public int RayTracingResolutionInQuads;
+	/// <summary>
+	/// How far the camera is from a chunk when it drops to the next level of detail: entry i is where level i gives way
+	/// to level i + 1. The distance is to the nearest point of the box round the chunk's ground, so it is zero to the
+	/// chunk the camera stands on. Only the first <see cref="LodCount"/> - 1 entries are used, with defaults for
+	/// missing ones. The first is at least <see cref="MinimumLodDistanceMeters"/>, and one no larger than the entry
+	/// before it counts as that entry plus 1 m. See <see cref="GetResolvedLodDistancesMeters"/>.
+	/// </summary>
 	public float[] LodDistancesMeters;
 	[HideFromEditor]
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -202,6 +212,7 @@ public struct TerrainComponent : IEntityComponent
 		return Math.Clamp(resolution, 1, 256);
 	}
 
+	/// <summary>The level-of-detail distances the terrain uses, one per transition and each larger than the last.</summary>
 	public float[] GetResolvedLodDistancesMeters()
 	{
 		var lodCount = GetResolvedLodCount();
@@ -212,18 +223,17 @@ public struct TerrainComponent : IEntityComponent
 
 		var source = LodDistancesMeters ?? Array.Empty<float>();
 		var result = new float[lodCount - 1];
-		var previous = 0.0f;
 		for (var i = 0; i < result.Length; i++)
 		{
-			var fallback = GetDefaultLodDistance(i);
-			var candidate = i < source.Length ? source[i] : fallback;
-			if (candidate <= previous + 0.001f)
+			var distance = i < source.Length ? source[i] : GetDefaultLodDistance(i);
+			if (i == 0)
 			{
-				candidate = Math.Max(fallback, previous + 1.0f);
+				// Max would keep a NaN.
+				result[i] = distance >= MinimumLodDistanceMeters ? distance : MinimumLodDistanceMeters;
+				continue;
 			}
 
-			result[i] = candidate;
-			previous = candidate;
+			result[i] = distance > result[i - 1] ? distance : result[i - 1] + 1.0f;
 		}
 
 		return result;

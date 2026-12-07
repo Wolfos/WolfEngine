@@ -88,6 +88,14 @@ tile edge, but chunk coordinates are global: chunk (cx, cy) of tile (x, y) is `(
 per tile side. `EnforceNeighborLodDelta` therefore stitches across tile edges exactly as within a tile. A tile size that
 is not a multiple of the chunk size gives a narrower last chunk per tile.
 
+A chunk's level of detail follows the distance from the camera to the nearest point of the box round its ground
+(`LocalSurfaceMin` and `LocalSurfaceMax`), compared with `LodDistancesMeters`. The box is measured from the chunk's
+height samples, so the height scale has no effect on it. During a sculpting stroke it keeps the heights from before the
+stroke.
+
+The first of `LodDistancesMeters` is at least 1 m, and an entry no larger than the one before it counts as that entry
+plus 1 m. The inspector replaces a distance that breaks these rules once its field is left, and says what it changed.
+
 Shaders reach tiles only through the terrain's **indirection table**. Each terrain's `GpuTerrainMaterialData` names the
 table's start, the grid's bounding rectangle and the tile size; the table has one row per cell of that rectangle, with
 the bindless handles of the tile's heightmap and layer maps, the mip the textures hold (`residentMip`) and whether the

@@ -118,6 +118,7 @@ public sealed class TerrainRuntimeData
 			RebuildRenderLayout();
 		}
 
+		RefreshChunkHeightRanges();
 		ApplyPendingRayTracingDirtyRegions();
 		_built = _sharedLodMeshes.Length > 0 && _chunks.Count > 0;
 		return _built;
@@ -224,15 +225,23 @@ public sealed class TerrainRuntimeData
 	}
 
 	/// <summary>
-	/// The level of detail each chunk draws at from a camera, by distance, with neighbours then limited to one level
-	/// apart, across tile edges as within a tile.
+	/// The level of detail each chunk draws at from a camera, by distance to the nearest point of the chunk's ground,
+	/// with neighbours then limited to one level apart, across tile edges as within a tile.
 	/// </summary>
 	internal int[] SelectChunkLods(Matrix4x4 worldTransform, Vector3 cameraOrigin)
 	{
 		var selectedLods = new int[_chunks.Count];
+		if (Matrix4x4.Invert(worldTransform, out var worldToLocal) == false)
+		{
+			// A terrain scaled to nothing has no surface to be near.
+			Array.Fill(selectedLods, Math.Max(_resolvedLodCount - 1, 0));
+			return selectedLods;
+		}
+
+		var localCamera = Vector3.Transform(cameraOrigin, worldToLocal);
 		for (var i = 0; i < _chunks.Count; i++)
 		{
-			selectedLods[i] = SelectLod(_chunks[i], worldTransform, cameraOrigin);
+			selectedLods[i] = SelectLod(_chunks[i], worldTransform, cameraOrigin, localCamera);
 		}
 
 		EnforceNeighborLodDelta(_chunks, selectedLods);
@@ -1085,6 +1094,25 @@ public sealed class TerrainRuntimeData
 	}
 
 	/// <summary>
+	/// Updates the heights chunks span, for the chunks of tiles whose heights changed since they were last measured.
+	/// </summary>
+	private void RefreshChunkHeightRanges()
+	{
+		for (var i = 0; i < _chunks.Count; i++)
+		{
+			var chunk = _chunks[i];
+			if (_tiles.TryGetValue(chunk.Tile, out var tile) == false ||
+			    chunk.HeightsVersion == tile.HeightsVersion)
+			{
+				continue;
+			}
+
+			var (minHeight, maxHeight) = tile.GetHeightRange(chunk.InstanceData.HeightmapUvScaleOffset);
+			chunk.SetHeightRange(minHeight * _resolvedHeightScale, maxHeight * _resolvedHeightScale, tile.HeightsVersion);
+		}
+	}
+
+	/// <summary>
 	/// Bumps the ray-tracing geometry of every chunk whose samples, widened by the two-sample reach of the bicubic
 	/// filter, touch an edited region; regions are mapped into the virtual heightfield, so chunks of neighbouring tiles
 	/// that read the edited samples across an edge are rebuilt too.
@@ -1371,10 +1399,13 @@ public sealed class TerrainRuntimeData
 			a.B * aWeight + b.B * bWeight,
 			a.A * aWeight + b.A * bWeight);
 	}
-	private int SelectLod(TerrainChunkRuntime chunk, Matrix4x4 worldTransform, Vector3 cameraOrigin)
+
+	private int SelectLod(TerrainChunkRuntime chunk, Matrix4x4 worldTransform, Vector3 cameraOrigin, Vector3 localCamera)
 	{
-		var center = Vector3.Transform(chunk.LocalBounds.Center, worldTransform);
-		var distance = Vector3.Distance(center, cameraOrigin);
+		// The chunk's bounding sphere is no use here: it spans the whole height scale, so on a tall terrain its centre is
+		// hundreds of metres from the ground.
+		var nearest = Vector3.Clamp(localCamera, chunk.LocalSurfaceMin, chunk.LocalSurfaceMax);
+		var distance = Vector3.Distance(Vector3.Transform(nearest, worldTransform), cameraOrigin);
 		for (var lodIndex = 0; lodIndex < _resolvedLodDistances.Length; lodIndex++)
 		{
 			if (distance < _resolvedLodDistances[lodIndex])
@@ -1618,6 +1649,9 @@ public sealed class TerrainTileRuntime
 	internal float[] Heights => _heights;
 	internal Vector3[] Normals => _normals;
 
+	/// <summary>Changes whenever the sampled heights do.</summary>
+	internal int HeightsVersion { get; private set; }
+
 	internal bool HasSourceChanged()
 	{
 		var heightmap = Source.Heightmap;
@@ -1645,6 +1679,7 @@ public sealed class TerrainTileRuntime
 		}
 
 		_heights = heights;
+		HeightsVersion++;
 		if (_normals.Length != heights.Length)
 		{
 			_normals = new Vector3[heights.Length];
@@ -1671,8 +1706,41 @@ public sealed class TerrainTileRuntime
 	{
 		_heights = [];
 		_normals = [];
+		HeightsVersion++;
 		SampleWidth = 0;
 		SampleHeight = 0;
+	}
+
+	/// <summary>
+	/// The lowest and highest of the samples in part of the tile, from 0 to 1, or the full range without samples.
+	/// </summary>
+	/// <param name="uvScaleOffset">The part of the tile: its size in XY and its corner in ZW, as fractions of the tile.</param>
+	internal (float Min, float Max) GetHeightRange(Vector4 uvScaleOffset)
+	{
+		if (_heights.Length == 0)
+		{
+			return (0.0f, 1.0f);
+		}
+
+		var lastX = SampleWidth - 1;
+		var lastY = SampleHeight - 1;
+		var minX = Math.Clamp((int)MathF.Floor(uvScaleOffset.Z * lastX), 0, lastX);
+		var minY = Math.Clamp((int)MathF.Floor(uvScaleOffset.W * lastY), 0, lastY);
+		var maxX = Math.Clamp((int)MathF.Ceiling((uvScaleOffset.Z + uvScaleOffset.X) * lastX), minX, lastX);
+		var maxY = Math.Clamp((int)MathF.Ceiling((uvScaleOffset.W + uvScaleOffset.Y) * lastY), minY, lastY);
+		var minHeight = float.MaxValue;
+		var maxHeight = float.MinValue;
+		for (var y = minY; y <= maxY; y++)
+		{
+			for (var x = minX; x <= maxX; x++)
+			{
+				var height = _heights[y * SampleWidth + x];
+				minHeight = MathF.Min(minHeight, height);
+				maxHeight = MathF.Max(maxHeight, height);
+			}
+		}
+
+		return (minHeight, maxHeight);
 	}
 
 	/// <summary>
@@ -1742,8 +1810,25 @@ public sealed class TerrainChunkRuntime
 
 	/// <summary>The tile the chunk lies in. Its instance data's uv is in this tile's heightmap.</summary>
 	public TerrainTileCoordinate Tile { get; }
+
+	/// <summary>The sphere the chunk is culled by, which spans the terrain's whole height scale.</summary>
 	public BoundingSphere LocalBounds { get; }
 	public TerrainChunkInstanceData InstanceData { get; }
+
+	/// <summary>The local bounds of the chunk's ground, at its lowest and highest samples.</summary>
+	public Vector3 LocalSurfaceMin { get; private set; }
+	public Vector3 LocalSurfaceMax { get; private set; }
+
+	/// <summary>The <see cref="TerrainTileRuntime.HeightsVersion"/> the surface bounds were measured at.</summary>
+	internal int HeightsVersion { get; private set; } = -1;
+
+	internal void SetHeightRange(float minHeight, float maxHeight, int heightsVersion)
+	{
+		var originSize = InstanceData.ChunkOriginSize;
+		LocalSurfaceMin = new Vector3(originSize.X, minHeight, originSize.Y);
+		LocalSurfaceMax = new Vector3(originSize.X + originSize.Z, maxHeight, originSize.Y + originSize.W);
+		HeightsVersion = heightsVersion;
+	}
 }
 
 public sealed class TerrainRayTracingChunkRuntime
