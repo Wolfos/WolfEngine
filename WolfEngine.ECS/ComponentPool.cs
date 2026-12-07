@@ -66,6 +66,9 @@ public class ComponentPool<T> : IComponentPool where T:struct, IEntityComponent
 	/// <summary>Every entity with the component, enabled ones first. For serialization and editor code that means all.</summary>
 	internal ReadOnlySpan<Entity> AllEntitiesSpan => _entities.AsSpan(0, Count);
 
+	/// <summary>The components of <see cref="AllEntitiesSpan"/>, for scans that need no per-entity lookup.</summary>
+	internal Span<T> DataSpan => _data.AsSpan(0, Count);
+
 	bool IComponentPool.Has(Entity entity) => Has(entity);
 
 	bool IComponentPool.TryGetComponent(Entity entity, [MaybeNullWhen(false)] out IEntityComponent component)
@@ -100,6 +103,7 @@ public class ComponentPool<T> : IComponentPool where T:struct, IEntityComponent
 			}
 
 			// A stale entity with the same index still owns the slot; the new one takes its place and state.
+			VersionCell.Value++;
 			_entities[slot] = e;
 			_data[slot] = value;
 			SetSelfDisabledBit(e.Index, false);

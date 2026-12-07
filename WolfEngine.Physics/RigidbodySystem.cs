@@ -542,191 +542,6 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		return false;
 	}
 
-	/// <summary>
-	/// Brings the physics bodies up to date with their entities: creates bodies for new colliders, removes stale
-	/// ones, and applies changes to the rest. Checking a body for changes means comparing its collider, rigidbody
-	/// and filter against what was last applied, which adds up across a scene. With
-	/// <paramref name="movedBodiesOnly"/>, only bodies the world recorded as moved are checked, so the cost follows
-	/// what changed rather than the size of the scene. Queries use that: they see anything moved or removed since
-	/// the last step, while other edits, such as a collider's size, reach them on the next physics step.
-	/// </summary>
-	private static void SynchronizeBodies(World world, PhysicsWorldState state, float fixedDeltaTime, bool movedBodiesOnly = false)
-	{
-		using (FrameProfiler.Instance.Measure("Physics.SyncBodies"))
-		{
-			var changed = false;
-			var bodiesToRemove = new List<Entity>();
-			var totalColliderCount = world.GetEnabledComponentCount<BoxCollider>() +
-			                         world.GetEnabledComponentCount<SphereCollider>() +
-			                         world.GetEnabledComponentCount<CapsuleCollider>() +
-			                         world.GetEnabledComponentCount<MeshCollider>() +
-			                         world.GetEnabledComponentCount<TerrainComponent>();
-
-			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.ApplyChanges"))
-			{
-				// Always drained, so a full sync also clears what it has just covered.
-				world.TrackTransformChanges();
-				var movedEntities = state.MovedEntitiesScratch;
-				var movedEntitiesComplete = world.DrainTransformChanges(movedEntities);
-
-				// More bodies than colliders means some collider went away, and only checking every body finds which.
-				var checkEveryBody = movedBodiesOnly == false ||
-				                     movedEntitiesComplete == false ||
-				                     state.BodiesByEntity.Count > totalColliderCount;
-				if (checkEveryBody)
-				{
-					foreach (var entry in state.BodiesByEntity)
-					{
-						SyncBody(world, state, entry.Key, entry.Value, fixedDeltaTime, movedBodiesOnly, bodiesToRemove);
-					}
-				}
-				else
-				{
-					var visited = state.MovedEntitiesVisitedScratch;
-					visited.Clear();
-					for (var i = 0; i < movedEntities.Count; i++)
-					{
-						var entity = movedEntities[i];
-						if (visited.Add(entity) && state.BodiesByEntity.TryGetValue(entity, out var bodyState))
-						{
-							SyncBody(world, state, entity, bodyState, fixedDeltaTime, movedBodiesOnly, bodiesToRemove);
-						}
-					}
-				}
-			}
-
-			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.Remove"))
-			{
-				for (var i = 0; i < bodiesToRemove.Count; i++)
-				{
-					RemoveBody(state, bodiesToRemove[i]);
-					changed = true;
-				}
-			}
-
-			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.CreateBox"))
-			{
-				if (state.LastBoxColliderCount != world.GetEnabledComponentCount<BoxCollider>() ||
-				    state.BodiesByEntity.Count < totalColliderCount)
-				{
-					CreateBodiesForView(world, state, world.View<BoxCollider>(), ref changed);
-				}
-
-				state.LastBoxColliderCount = world.GetEnabledComponentCount<BoxCollider>();
-			}
-
-			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.CreateSphere"))
-			{
-				if (state.LastSphereColliderCount != world.GetEnabledComponentCount<SphereCollider>() ||
-				    state.BodiesByEntity.Count < totalColliderCount)
-				{
-					CreateBodiesForView(world, state, world.View<SphereCollider>(), ref changed);
-				}
-
-				state.LastSphereColliderCount = world.GetEnabledComponentCount<SphereCollider>();
-			}
-
-			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.CreateCapsule"))
-			{
-				if (state.LastCapsuleColliderCount != world.GetEnabledComponentCount<CapsuleCollider>() ||
-				    state.BodiesByEntity.Count < totalColliderCount)
-				{
-					CreateBodiesForView(world, state, world.View<CapsuleCollider>(), ref changed);
-				}
-
-				state.LastCapsuleColliderCount = world.GetEnabledComponentCount<CapsuleCollider>();
-			}
-
-			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.CreateMesh"))
-			{
-				if (state.LastMeshColliderCount != world.GetEnabledComponentCount<MeshCollider>() ||
-				    state.BodiesByEntity.Count < totalColliderCount)
-				{
-					CreateBodiesForView(world, state, world.View<MeshCollider>(), ref changed);
-				}
-
-				state.LastMeshColliderCount = world.GetEnabledComponentCount<MeshCollider>();
-			}
-
-			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.CreateTerrain"))
-			{
-				if (state.LastTerrainColliderCount != world.GetEnabledComponentCount<TerrainComponent>() ||
-				    state.BodiesByEntity.Count < totalColliderCount)
-				{
-					CreateBodiesForView(world, state, world.View<TerrainComponent>(), ref changed);
-				}
-
-				state.LastTerrainColliderCount = world.GetEnabledComponentCount<TerrainComponent>();
-			}
-
-			if (changed)
-			{
-				using (FrameProfiler.Instance.Measure("Physics.SyncBodies.OptimizeBroadPhase"))
-				{
-					state.PhysicsSystem.OptimizeBroadPhase();
-				}
-			}
-		}
-	}
-
-	private static void SyncBody(
-		World world,
-		PhysicsWorldState state,
-		Entity entity,
-		PhysicsBodyState bodyState,
-		float fixedDeltaTime,
-		bool movedBodiesOnly,
-		List<Entity> bodiesToRemove)
-	{
-		if (bodyState.Owner != PhysicsBodyOwner.Rigidbody)
-		{
-			return;
-		}
-
-		var transformMoved = HasTransformMoved(world, entity, bodyState);
-		if (movedBodiesOnly && transformMoved == false && IsLocalTransformDirty(world, entity) == false)
-		{
-			return;
-		}
-
-		var currentDefinition = CreateDefinition(world, entity, bodyState.Definition, transformMoved);
-		if (currentDefinition is null || RequiresBodyRecreation(bodyState.Definition, currentDefinition.Value))
-		{
-			bodiesToRemove.Add(entity);
-			return;
-		}
-
-		ApplyBodyChanges(state, bodyState, currentDefinition.Value, fixedDeltaTime);
-		bodyState.SyncedTransformVersion = GetTransformVersion(world, entity);
-	}
-
-	private static void CreateBodiesForView<TCollider>(
-		World world,
-		PhysicsWorldState state,
-		View<TCollider> view,
-		ref bool changed)
-		where TCollider : struct, IEntityComponent
-	{
-		foreach (var entry in view)
-		{
-			var entity = entry.Entity;
-			if (world.IsAlive(entity) == false || state.BodiesByEntity.ContainsKey(entity))
-			{
-				continue;
-			}
-
-			var definition = CreateDefinition(world, entity);
-			if (definition is null)
-			{
-				continue;
-			}
-
-			CreateBody(state, entity, definition.Value, PhysicsBodyOwner.Rigidbody);
-			state.BodiesByEntity[entity].SyncedTransformVersion = GetTransformVersion(world, entity);
-			changed = true;
-		}
-	}
-
 	private static PhysicsBodyDefinition? CreateDefinition(
 		World world,
 		Entity entity,
@@ -763,16 +578,16 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 			return cachedDefinition;
 		}
 
-		var worldPosition = Vector3.Zero;
-		var worldRotation = Quaternion.Identity;
-		var worldScale = Vector3.One;
-		world.TryGetWorldPoseAndScale(entity, out worldPosition, out worldRotation, out worldScale);
-
 		if (colliderKind == PhysicsColliderKind.Mesh &&
 		    IsMeshColliderBodySupported(hasRigidbody, rigidbody) == false)
 		{
 			return null;
 		}
+
+		var worldPosition = Vector3.Zero;
+		var worldRotation = Quaternion.Identity;
+		var worldScale = Vector3.One;
+		world.TryGetWorldPoseAndScale(entity, out worldPosition, out worldRotation, out worldScale);
 
 		if (TryCreateShapeDefinition(world, entity, colliderKind, worldScale, collisionFilter, out var shapeDefinition) == false)
 		{
@@ -943,15 +758,13 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 			bodySettings,
 			definition.StartActivated ? Activation.Activate : Activation.DontActivate);
 		var bodyState = new PhysicsBodyState(entity, bodyId, definition, shapeHandle.BaseShape, shapeHandle.TranslatedShape, owner);
-		state.BodiesByEntity.Add(entity, bodyState);
-		state.BodiesByBodyId.Add(bodyId, bodyState);
+		state.AddBody(bodyState);
 	}
 
 	internal static void RemoveBody(PhysicsWorldState state, Entity entity)
 	{
-		if (state.BodiesByEntity.Remove(entity, out var bodyState))
+		if (state.RemoveBody(entity, out var bodyState))
 		{
-			state.BodiesByBodyId.Remove(bodyState.BodyId);
 			state.BodyInterface.RemoveAndDestroyBody(bodyState.BodyId);
 			bodyState.Dispose();
 		}
@@ -1058,7 +871,7 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		using (FrameProfiler.Instance.Measure("Physics.SyncBack"))
 		{
 			var changedPoses = new List<PhysicsWorldPoseSyncItem>();
-			foreach (var pair in state.BodiesByEntity)
+			foreach (var pair in state.NonStaticBodies)
 			{
 				var bodyState = pair.Value;
 				if (bodyState.Definition.MotionType != MotionType.Dynamic || world.HasComponent<LocalTransform>(pair.Key) == false)
@@ -1132,7 +945,7 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		var changedPoses = state.InterpolationPoseBuffer;
 		changedPoses.Clear();
 
-		foreach (var pair in state.BodiesByEntity)
+		foreach (var pair in state.NonStaticBodies)
 		{
 			var bodyState = pair.Value;
 			if (bodyState.Definition.MotionType != MotionType.Dynamic ||
@@ -1283,38 +1096,7 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 
 	private static bool TryGetColliderKind(World world, Entity entity, out PhysicsColliderKind colliderKind)
 	{
-		if (world.IsEffectivelyEnabled<TerrainComponent>(entity))
-		{
-			colliderKind = PhysicsColliderKind.Terrain;
-			return true;
-		}
-
-		if (world.IsEffectivelyEnabled<BoxCollider>(entity))
-		{
-			colliderKind = PhysicsColliderKind.Box;
-			return true;
-		}
-
-		if (world.IsEffectivelyEnabled<SphereCollider>(entity))
-		{
-			colliderKind = PhysicsColliderKind.Sphere;
-			return true;
-		}
-
-		if (world.IsEffectivelyEnabled<CapsuleCollider>(entity))
-		{
-			colliderKind = PhysicsColliderKind.Capsule;
-			return true;
-		}
-
-		if (world.IsEffectivelyEnabled<MeshCollider>(entity))
-		{
-			colliderKind = PhysicsColliderKind.Mesh;
-			return true;
-		}
-
-		colliderKind = default;
-		return false;
+		return new ColliderPools(world).TryGetKind(entity, out colliderKind);
 	}
 
 	private static bool HasRigidbodyChanged(PhysicsBodyDefinition? previousDefinition, bool hasRigidbody, Rigidbody rigidbody)
@@ -1324,16 +1106,7 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 			return previousDefinition is { MotionType: not MotionType.Static };
 		}
 
-		return rigidbody.PhysicsCacheValid == false ||
-		       rigidbody.CachedBodyType != rigidbody.BodyType ||
-		       MathF.Abs(rigidbody.CachedMass - rigidbody.Mass) > 0.0001f ||
-		       rigidbody.CachedLinearVelocity != rigidbody.LinearVelocity ||
-		       rigidbody.CachedAngularVelocity != rigidbody.AngularVelocity ||
-		       MathF.Abs(rigidbody.CachedGravityFactor - rigidbody.GravityFactor) > 0.0001f ||
-		       rigidbody.CachedStartActivated != rigidbody.StartActivated ||
-		       rigidbody.CachedAllowSleeping != rigidbody.AllowSleeping ||
-		       rigidbody.CachedUseManifoldReduction != rigidbody.UseManifoldReduction ||
-		       rigidbody.CachedIsSensor != rigidbody.IsSensor;
+		return DiffersFromPhysics(ref rigidbody);
 	}
 
 	private static bool HasShapeChanged(World world, Entity entity, PhysicsColliderKind colliderKind)
@@ -1347,35 +1120,13 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 			       terrain.CachedRuntimeVersion != runtime.RuntimeVersion;
 		}
 
-		if (colliderKind == PhysicsColliderKind.Box)
+		return colliderKind switch
 		{
-			ref var collider = ref world.GetComponent<BoxCollider>(entity);
-			return collider.PhysicsCacheValid == false ||
-			       collider.CachedHalfExtents != collider.HalfExtents ||
-			       collider.CachedCenter != collider.Center;
-		}
-
-		if (colliderKind == PhysicsColliderKind.Sphere)
-		{
-			ref var collider = ref world.GetComponent<SphereCollider>(entity);
-			return collider.PhysicsCacheValid == false ||
-			       MathF.Abs(collider.CachedRadius - collider.Radius) > 0.0001f ||
-			       collider.CachedCenter != collider.Center;
-		}
-
-		if (colliderKind == PhysicsColliderKind.Mesh)
-		{
-			ref var collider = ref world.GetComponent<MeshCollider>(entity);
-			return collider.PhysicsCacheValid == false ||
-			       collider.CachedMeshAssetId != collider.MeshAsset.NodeId ||
-			       ReferenceEquals(collider.CachedMesh, collider.Mesh) == false;
-		}
-
-		ref var capsule = ref world.GetComponent<CapsuleCollider>(entity);
-		return capsule.PhysicsCacheValid == false ||
-		       MathF.Abs(capsule.CachedRadius - capsule.Radius) > 0.0001f ||
-		       MathF.Abs(capsule.CachedHalfHeight - capsule.HalfHeight) > 0.0001f ||
-		       capsule.CachedCenter != capsule.Center;
+			PhysicsColliderKind.Box => DiffersFromPhysics(ref world.GetComponent<BoxCollider>(entity)),
+			PhysicsColliderKind.Sphere => DiffersFromPhysics(ref world.GetComponent<SphereCollider>(entity)),
+			PhysicsColliderKind.Mesh => DiffersFromPhysics(ref world.GetComponent<MeshCollider>(entity)),
+			_ => DiffersFromPhysics(ref world.GetComponent<CapsuleCollider>(entity))
+		};
 	}
 
 	private static PhysicsShapeHandle CreateShape(PhysicsShapeDefinition definition)

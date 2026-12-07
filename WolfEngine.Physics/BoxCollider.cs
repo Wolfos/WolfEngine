@@ -3,7 +3,7 @@ using WolfEngine.ECS;
 
 namespace WolfEngine.Physics;
 
-public struct BoxCollider : IEntityComponent
+public struct BoxCollider : IEntityComponent, IPhysicsSyncedComponent
 {
 	public Vector3 HalfExtents;
 	public Vector3 Center;
@@ -52,5 +52,12 @@ public struct BoxCollider : IEntityComponent
 		HalfExtents = meshRenderer.Mesh.BoundingBox.HalfExtents;
 		Center = meshRenderer.Mesh.BoundingBox.Center;
 		PhysicsCacheValid = false;
+	}
+
+	bool IPhysicsSyncedComponent.DiffersFromPhysics()
+	{
+		return PhysicsCacheValid == false ||
+		       CachedHalfExtents != HalfExtents ||
+		       CachedCenter != Center;
 	}
 }

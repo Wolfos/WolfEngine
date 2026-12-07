@@ -22,7 +22,7 @@ public enum RigidbodyInterpolation
 	Extrapolate
 }
 
-public struct Rigidbody : IEntityComponent
+public struct Rigidbody : IEntityComponent, IPhysicsSyncedComponent
 {
 	public RigidbodyBodyType BodyType;
 	public float Mass;
@@ -87,5 +87,19 @@ public struct Rigidbody : IEntityComponent
 		var rb = new Rigidbody();
 		rb.ApplyDefaultValues(null!, new Entity());
 		return rb;
+	}
+
+	bool IPhysicsSyncedComponent.DiffersFromPhysics()
+	{
+		return PhysicsCacheValid == false ||
+		       CachedBodyType != BodyType ||
+		       MathF.Abs(CachedMass - Mass) > 0.0001f ||
+		       CachedLinearVelocity != LinearVelocity ||
+		       CachedAngularVelocity != AngularVelocity ||
+		       MathF.Abs(CachedGravityFactor - GravityFactor) > 0.0001f ||
+		       CachedStartActivated != StartActivated ||
+		       CachedAllowSleeping != AllowSleeping ||
+		       CachedUseManifoldReduction != UseManifoldReduction ||
+		       CachedIsSensor != IsSensor;
 	}
 }

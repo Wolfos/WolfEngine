@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using JoltPhysicsSharp;
 using WolfEngine.ECS;
@@ -213,15 +214,53 @@ internal sealed class PhysicsWorldState : IDisposable
 	public long StepCount { get; set; }
 
 	public List<PhysicsWorldPoseSyncItem> InterpolationPoseBuffer { get; } = new();
-	public int LastBoxColliderCount { get; set; } = -1;
-	public int LastSphereColliderCount { get; set; } = -1;
-	public int LastCapsuleColliderCount { get; set; } = -1;
-	public int LastMeshColliderCount { get; set; } = -1;
-	public int LastTerrainColliderCount { get; set; } = -1;
+	/// <summary>The bodies of <see cref="BodiesByEntity"/> that can move: dynamic and kinematic ones. Most are static.</summary>
+	public Dictionary<Entity, PhysicsBodyState> NonStaticBodies { get; } = new();
+
+	/// <summary>
+	/// Entities with a collider but no body, which each sync tries again: their mesh or terrain may still be loading, or
+	/// their collider may be one that can't have a body, such as a mesh on a dynamic rigidbody.
+	/// </summary>
+	public HashSet<Entity> EntitiesWithoutBody { get; } = new();
+
+	/// <summary>Tells when colliders, filters or vehicles were added, removed, enabled or disabled.</summary>
+	public PhysicsMembershipWatch MembershipWatch { get; } = new();
+
+	/// <summary>Reused by each sync.</summary>
+	public List<Entity> ChangedEntitiesScratch { get; } = new();
+	public List<Entity> BodiesToRemoveScratch { get; } = new();
+	public List<Entity> EntitiesWithoutBodyScratch { get; } = new();
 
 	/// <summary>Reused by each sync for the entities the world recorded as moved, and which of them it has seen.</summary>
 	public List<Entity> MovedEntitiesScratch { get; } = new();
 	public HashSet<Entity> MovedEntitiesVisitedScratch { get; } = new();
+
+	/// <summary>Records a body as its entity's.</summary>
+	public void AddBody(PhysicsBodyState bodyState)
+	{
+		BodiesByEntity.Add(bodyState.Entity, bodyState);
+		BodiesByBodyId.Add(bodyState.BodyId, bodyState);
+		EntitiesWithoutBody.Remove(bodyState.Entity);
+		if (bodyState.Definition.MotionType != MotionType.Static)
+		{
+			NonStaticBodies.Add(bodyState.Entity, bodyState);
+		}
+	}
+
+	/// <summary>Forgets an entity's body, so the next sync gives the entity another if it still has a collider.</summary>
+	public bool RemoveBody(Entity entity, [NotNullWhen(true)] out PhysicsBodyState? bodyState)
+	{
+		if (BodiesByEntity.Remove(entity, out bodyState) == false)
+		{
+			return false;
+		}
+
+		BodiesByBodyId.Remove(bodyState.BodyId);
+		NonStaticBodies.Remove(entity);
+		EntitiesWithoutBody.Add(entity);
+
+		return true;
+	}
 
 	public void Dispose()
 	{
@@ -250,6 +289,8 @@ internal sealed class PhysicsWorldState : IDisposable
 
 		BodiesByEntity.Clear();
 		BodiesByBodyId.Clear();
+		NonStaticBodies.Clear();
+		EntitiesWithoutBody.Clear();
 		ContactEvents.Clear();
 		PhysicsSystem.Dispose();
 		JobSystem.Dispose();

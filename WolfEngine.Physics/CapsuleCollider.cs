@@ -3,7 +3,7 @@ using WolfEngine.ECS;
 
 namespace WolfEngine.Physics;
 
-public struct CapsuleCollider : IEntityComponent
+public struct CapsuleCollider : IEntityComponent, IPhysicsSyncedComponent
 {
 	public float Radius;
 	public float HalfHeight;
@@ -50,5 +50,13 @@ public struct CapsuleCollider : IEntityComponent
 		var cc = new CapsuleCollider();
 		cc.ApplyDefaultValues(null!, new Entity());
 		return cc;
+	}
+
+	bool IPhysicsSyncedComponent.DiffersFromPhysics()
+	{
+		return PhysicsCacheValid == false ||
+		       MathF.Abs(CachedRadius - Radius) > 0.0001f ||
+		       MathF.Abs(CachedHalfHeight - HalfHeight) > 0.0001f ||
+		       CachedCenter != Center;
 	}
 }

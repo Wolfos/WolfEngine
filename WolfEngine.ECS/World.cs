@@ -242,6 +242,10 @@ public class World
     internal int GetEnabledComponentCount<T>() where T : struct, IEntityComponent
         => Pool<T>().EnabledCount;
 
+    /// <summary>The pool itself, for code that visits so many components that looking it up for each one adds up.</summary>
+    internal ComponentPool<T> GetPool<T>() where T : struct, IEntityComponent
+        => Pool<T>();
+
     public void GetAllEntities(List<Entity> entities)
     {
         entities.Clear();
