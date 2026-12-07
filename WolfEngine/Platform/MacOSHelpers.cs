@@ -294,6 +294,12 @@ internal static class ObjCNative
         ObjcMsgSendSetBoolNative(receiver, selector, value ? (byte)1 : (byte)0);
     }
 
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+    public static extern unsafe IntPtr ObjcMsgSendObjects(IntPtr receiver, IntPtr selector, IntPtr* objects, nuint count);
+
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+    public static extern unsafe void ObjcMsgSendUseResources(IntPtr receiver, IntPtr selector, IntPtr* resources, nuint count, nuint usage);
+
     [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_retain")]
     public static extern IntPtr ObjcRetain(IntPtr value);
 
