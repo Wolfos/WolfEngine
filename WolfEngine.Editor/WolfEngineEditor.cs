@@ -255,9 +255,17 @@ public class WolfEngineEditor
 				continue;
 			}
 
-			var frameStart = stopwatch.Elapsed;
 			FrameProfiler.Instance.BeginFrame("Editor Frame");
+			using (FrameProfiler.Instance.Measure("Wait for Renderer"))
+			{
+				// Stay one frame ahead of the renderer. A snapshot write waits for its slot, but that slot is freed
+				// by the last scene frame, not by a UI-only frame published since, so it is not enough on its own.
+				// Waiting before the frame's time is taken makes frame times follow the rate frames are shown at. Taken
+				// earlier, they would also vary with how long the editor took, and motion would look uneven.
+				_editorFrameCoordinator.WaitUntilObserved();
+			}
 
+			var frameStart = stopwatch.Elapsed;
 			var deltaTime = _automationController?.DeltaTime ?? (float)(frameStart - last).TotalSeconds;
 			last = frameStart;
 			var pointerViewport = _viewportStateBus.GetUiState(RenderViewId.Primary);
@@ -302,9 +310,6 @@ public class WolfEngineEditor
 			using (FrameProfiler.Instance.Measure("Publish Snapshot"))
 			{
 				PublishCamera();
-				// Stay one frame ahead of the renderer. A snapshot write waits for its slot, but that slot is freed
-				// by the last scene frame, not by a UI-only frame published since, so it is not enough on its own.
-				_editorFrameCoordinator.WaitUntilObserved();
 				_unpublishedSceneTime += deltaTime;
 				if (IsSceneFrameDue(frameStart))
 				{

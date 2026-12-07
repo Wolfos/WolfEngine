@@ -24,6 +24,10 @@ public interface IPhysicsUpdate: ISystem
 	public WorldTag GetTag();
 }
 
+/// <summary>
+/// Runs after every update, before the frame is drawn. An entity it moves is drawn where it put it: transforms are
+/// resolved again once all of these have run.
+/// </summary>
 public interface IPreRender: ISystem
 {
 	public void PreRender(float deltaTime, World world);

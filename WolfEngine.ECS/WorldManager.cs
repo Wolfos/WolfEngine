@@ -237,6 +237,7 @@ public class WorldManager: IWorldManager
 				continue;
 			}
 
+			TransformSystem? transforms = null;
 			for (var index = 0; index < _systems.Count; index++)
 			{
 				var registration = _systems[index];
@@ -244,6 +245,11 @@ public class WorldManager: IWorldManager
 				    registration.System is not IPreRender preRender)
 				{
 					continue;
+				}
+
+				if (preRender is TransformSystem transformSystem)
+				{
+					transforms = transformSystem;
 				}
 
 				try
@@ -261,6 +267,10 @@ public class WorldManager: IWorldManager
 					_exceptionHandler!(registration.System, exception);
 				}
 			}
+
+			// Systems registered after the transform system, as all gameplay's are, may have moved entities since it ran.
+			// Left dirty, those would be drawn a frame late: a gameplay camera would trail what it follows by a frame.
+			transforms?.PreRender(deltaTime, world);
 		}
 	}
 
