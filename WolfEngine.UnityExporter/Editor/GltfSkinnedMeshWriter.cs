@@ -40,6 +40,12 @@ namespace WolfEngine.UnityExporter
 		/// <summary>The joint that vertices without any influence are bound to.</summary>
 		public int FallbackJoint;
 
+		/// <summary>Whether the whole mesh is bound to <see cref="FallbackJoint"/>, whatever weights it has.</summary>
+		public bool IsRigid;
+
+		/// <summary>Whether the triangles wind the other way around, as a mirrored rigid renderer's do.</summary>
+		public bool FlipWinding;
+
 		/// <summary>Filled in by the writer: the submeshes written as primitives, in primitive order.</summary>
 		public readonly List<int> WrittenSubmeshes = new List<int>();
 	}
@@ -158,7 +164,10 @@ namespace WolfEngine.UnityExporter
 			var mesh = renderer.Mesh;
 			var vertices = ConvertVertices(renderer);
 			var influences = ReadInfluences(mesh, renderer.JointOfBone, renderer.FallbackJoint);
-			ReportInfluences(influences, renderer, context, warnings);
+			if (renderer.IsRigid == false)
+			{
+				ReportInfluences(influences, renderer, context, warnings);
+			}
 
 			var entry = new GltfMeshEntry
 			{
@@ -179,7 +188,7 @@ namespace WolfEngine.UnityExporter
 					continue;
 				}
 
-				entry.Primitives.Add(WritePrimitive(binary, vertices, influences, sourceIndices));
+				entry.Primitives.Add(WritePrimitive(binary, vertices, influences, sourceIndices, renderer.FlipWinding));
 				renderer.WrittenSubmeshes.Add(submesh);
 			}
 
@@ -196,7 +205,12 @@ namespace WolfEngine.UnityExporter
 		/// Each primitive gets its own compact vertex arrays, so the importer can make it a mesh of its own, as
 		/// <see cref="GltfMeshWriter"/> does for each submesh.
 		/// </summary>
-		private static GltfPrimitiveEntry WritePrimitive(GltfBinary binary, ConvertedVertices vertices, Influences influences, int[] sourceIndices)
+		private static GltfPrimitiveEntry WritePrimitive(
+			GltfBinary binary,
+			ConvertedVertices vertices,
+			Influences influences,
+			int[] sourceIndices,
+			bool flipWinding)
 		{
 			var remap = new Dictionary<int, int>();
 			var used = new List<int>();
@@ -214,11 +228,15 @@ namespace WolfEngine.UnityExporter
 				indices[i] = (uint)compact;
 			}
 
-			for (var i = 0; i + 2 < indices.Length; i += 3)
+			// Mirroring into glTF's space reverses the triangles; flipping them as well leaves them as they are.
+			if (flipWinding == false)
 			{
-				var second = indices[i + 1];
-				indices[i + 1] = indices[i + 2];
-				indices[i + 2] = second;
+				for (var i = 0; i + 2 < indices.Length; i += 3)
+				{
+					var second = indices[i + 1];
+					indices[i + 1] = indices[i + 2];
+					indices[i + 2] = second;
+				}
 			}
 
 			var count = used.Count;

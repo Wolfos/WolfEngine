@@ -227,6 +227,15 @@ public struct SkinnedMeshRenderer : IEntityComponent, IJsonOnDeserialized
 
 	public const float DefaultBoundsExpansion = 1.5f;
 
+	/// <summary>Changes the material. Setting <see cref="MaterialAsset"/> alone keeps drawing the one already resolved.</summary>
+	public void AssignMaterialAsset(AssetRef<Material> material)
+	{
+		MaterialAsset = material;
+
+		// TryValidate resolves it before the next draw.
+		Material = null;
+	}
+
 	[MemberNotNullWhen(true, nameof(Mesh), nameof(Material))]
 	public bool TryValidate()
 	{

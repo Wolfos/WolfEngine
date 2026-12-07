@@ -61,6 +61,20 @@ public sealed class UnityCharacterImportTests
 		Directory.Delete(_parent, recursive: true);
 	}
 
+	[TestCase(0, "Cape")]
+	[TestCase(1, "Head_Female/Left eye")]
+	[TestCase(2, "Head_Male/Left eye")]
+	public void RendererNames_AreQualifiedOnlyWhereTheyClash(int renderer, string expected)
+	{
+		var character = new UnityCharacterPrefabExport();
+		foreach (var node in new[] { "Model/Cape", "Model/Head_Female/Left eye", "Model/Head_Male/Left eye" })
+		{
+			character.Renderers.Add(new UnitySkinnedRendererExport { Node = node });
+		}
+
+		Assert.That(UnityCharacterImporter.GetRendererName(character, character.Renderers[renderer]), Is.EqualTo(expected));
+	}
+
 	[Test]
 	public void Skeleton_IsTheRigInTheAnimatorsSpaceWithUnitysRestPose()
 	{

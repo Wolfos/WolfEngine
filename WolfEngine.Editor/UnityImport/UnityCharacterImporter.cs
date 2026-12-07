@@ -45,6 +45,17 @@ public sealed record UnityImportedCharacter(
 	IReadOnlyList<string> Warnings,
 	IReadOnlyList<string> Skipped);
 
+/// <summary>What <see cref="UnityCharacterImporter.ImportMaterial"/> imported.</summary>
+/// <param name="MaterialAsset">The material, or <see cref="Guid.Empty"/> when the export has no such material.</param>
+/// <param name="Path">The material's path in the project.</param>
+/// <param name="Warnings">What the import approximated.</param>
+/// <param name="Skipped">What the import left out.</param>
+public sealed record UnityImportedMaterial(
+	Guid MaterialAsset,
+	string Path,
+	IReadOnlyList<string> Warnings,
+	IReadOnlyList<string> Skipped);
+
 /// <summary>
 /// Imports a skinned character from a Unity character export (<see cref="UnityCharacterExport"/>): its glTF through the
 /// normal model import, its materials through <see cref="UnityMaterialConversion"/>, and a prefab that mirrors the Unity
@@ -135,11 +146,7 @@ public sealed class UnityCharacterImporter
 		var skeleton = ChooseSkeleton(session, model, skeletonAsset);
 		DescribeHumanoid(session, skeleton.Id);
 		var prefab = WritePrefab(session, model, skeleton.Id);
-
-		foreach (var (material, notes) in session.MaterialApproximations)
-		{
-			session.Warnings.Add($"Material '{material}': {string.Join("; ", notes)}.");
-		}
+		AddMaterialWarnings(session);
 
 		return new UnityImportedCharacter(
 			model.ModelId,
@@ -152,6 +159,45 @@ public sealed class UnityCharacterImporter
 			skeleton.Owner,
 			session.Warnings,
 			session.Skipped);
+	}
+
+	/// <summary>
+	/// Imports a material of the export no renderer has to use, such as one gameplay swaps in, the way a character's own
+	/// materials are: a material already at its path is kept.
+	/// </summary>
+	/// <param name="materialKey">The material's key in the export: its Unity path.</param>
+	public UnityImportedMaterial ImportMaterial(
+		string exportFolder,
+		string materialKey,
+		string targetFolder,
+		string? unityProjectPath = null)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(exportFolder);
+		ArgumentException.ThrowIfNullOrWhiteSpace(materialKey);
+
+		var export = LoadExport(exportFolder);
+		var session = new Session(
+			export,
+			new UnityCharacterPrefabExport(),
+			ProjectPathUtility.NormalizeAssetsFolderPath(targetFolder),
+			string.IsNullOrWhiteSpace(unityProjectPath) ? export.UnityProjectPath : unityProjectPath);
+		var material = GetMaterial(session, materialKey);
+		AddMaterialWarnings(session);
+
+		return new UnityImportedMaterial(material, GetMaterialPath(session, materialKey), session.Warnings, session.Skipped);
+	}
+
+	private static void AddMaterialWarnings(Session session)
+	{
+		foreach (var (material, notes) in session.MaterialApproximations)
+		{
+			session.Warnings.Add($"Material '{material}': {string.Join("; ", notes)}.");
+		}
+	}
+
+	private static string GetMaterialPath(Session session, string materialKey)
+	{
+		return GetMirroredPath(session.TargetFolder, materialKey) + MaterialAsset.FileExtension;
 	}
 
 	/// <summary>
@@ -713,7 +759,8 @@ public sealed class UnityCharacterImporter
 		ImportedModelAssetNode node,
 		string relativePrefabPath)
 	{
-		var name = renderer.Node.Split('/').LastOrDefault(segment => segment.Length > 0) ?? renderer.GltfNode;
+		var name = GetRendererName(session.Character, renderer);
+
 		// The GameObject's active state goes on the entity and the renderer's own enabled state on its component, as in
 		// Unity, so switching a part's entity on shows it only if its renderer is on too.
 		var active = IsActiveBelowRigSpace(session, renderer);
@@ -785,6 +832,34 @@ public sealed class UnityCharacterImporter
 		}
 
 		return entityId;
+	}
+
+	/// <summary>
+	/// A renderer's entity name: its GameObject's, or when another renderer's GameObject has the same one, as much of its
+	/// path as tells them apart, such as <c>Head_Male/Left eye</c>, since the prefab flattens their hierarchy.
+	/// </summary>
+	internal static string GetRendererName(UnityCharacterPrefabExport character, UnitySkinnedRendererExport renderer)
+	{
+		var segments = renderer.Node.Split('/', StringSplitOptions.RemoveEmptyEntries);
+		if (segments.Length == 0)
+		{
+			return renderer.GltfNode;
+		}
+
+		var name = segments[^1];
+		for (var i = segments.Length - 2; i >= 0 && IsShared(name); i--)
+		{
+			name = $"{segments[i]}/{name}";
+		}
+
+		return name;
+
+		bool IsShared(string ending)
+		{
+			return character.Renderers.Any(other =>
+				ReferenceEquals(other, renderer) == false &&
+				($"/{other.Node}").EndsWith($"/{ending}", StringComparison.Ordinal));
+		}
 	}
 
 	/// <summary>Unity draws a submesh past the last material with no material; WolfEngine uses the last one.</summary>
@@ -992,7 +1067,7 @@ public sealed class UnityCharacterImporter
 			return Guid.Empty;
 		}
 
-		var relativePath = GetMirroredPath(session.TargetFolder, materialKey) + MaterialAsset.FileExtension;
+		var relativePath = GetMaterialPath(session, materialKey);
 		var absolutePath = _projectService.GetAbsolutePath(relativePath);
 		if (TryGetExistingNodeId(absolutePath, AssetType.Material, out var existingId))
 		{
