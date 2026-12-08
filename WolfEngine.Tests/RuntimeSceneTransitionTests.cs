@@ -66,6 +66,91 @@ public sealed class RuntimeSceneTransitionTests
 		finally { Directory.Delete(root, true); }
 	}
 
+	[Test]
+	public void CookedSceneWithAStreamingRadius_LoadsItsGlobalCellAndStreamsTheRest()
+	{
+		var root = Path.Combine(Path.GetTempPath(), "RuntimeSceneTransitionTests", Guid.NewGuid().ToString("N"));
+		Directory.CreateDirectory(root);
+		try
+		{
+			var sceneId = Guid.NewGuid();
+			var globalId = Guid.NewGuid();
+			var cellId = Guid.NewGuid();
+			var document = new SceneManifestDocument
+			{
+				GlobalCellId = globalId,
+				SpatialCells = [new SceneSpatialCellDocument { X = 1, Y = 0, CellId = cellId }],
+				SpatialCellSizeMeters = 100.0f,
+				CellStreamingRadius = 1
+			};
+			var cooked = ContentCooker.CookSceneManifest(sceneId, document, []);
+			var packPath = Path.Combine(root, "scenes.wolfpack");
+			WolfPackFile.Write(packPath,
+			[
+				new WolfPackSource(sceneId, nameof(AssetType.Scene), cooked, [globalId, cellId]),
+				new WolfPackSource(
+					globalId,
+					nameof(AssetType.SceneCell),
+					CookedSceneCell.Write([new CookedEntity { EntityId = Guid.NewGuid(), Name = "Global" }]),
+					[]),
+				new WolfPackSource(
+					cellId,
+					nameof(AssetType.SceneCell),
+					CookedSceneCell.Write([new CookedEntity { EntityId = Guid.NewGuid(), Name = "Spatial" }]),
+					[])
+			]);
+			var bytes = File.ReadAllBytes(packPath);
+			var manifest = new WolfBootstrapManifest
+			{
+				Target = "test",
+				InitialSceneId = sceneId,
+				Packs =
+				[
+					new WolfManifestPack
+					{
+						Name = "scenes",
+						FileName = "scenes.wolfpack",
+						ByteSize = bytes.Length,
+						Sha256 = Convert.ToHexString(SHA256.HashData(bytes))
+					}
+				]
+			};
+			var manifestPath = Path.Combine(root, "bootstrap.wolfmanifest");
+			File.WriteAllBytes(manifestPath, JsonSerializer.SerializeToUtf8Bytes(manifest, AssetJson.SerializerOptions));
+			using var catalog = new WolfPackCatalog(manifestPath);
+			var manager = new WorldManager();
+			var streaming = new CellStreamingService(manager);
+			manager.AddSystem(new CellStreamingSystem(streaming));
+
+			var world = new RuntimeSceneLoader(catalog, streaming).Load(sceneId);
+			Assert.That(Names(world), Is.EqualTo(new[] { "Global" }));
+
+			var player = world.CreateEntity();
+			world.AddTransform(player, System.Numerics.Matrix4x4.Identity);
+			world.AddComponent<CellStreamingSource>(player);
+			manager.RegisterWorld(world);
+			manager.Update(0.016f, WorldTag.Game);
+			Assert.That(Names(world), Is.EquivalentTo(new[] { "Global", "Spatial" }));
+
+			Assert.That(Names(new RuntimeSceneLoader(catalog).Load(sceneId)), Has.Count.EqualTo(2), "Without streaming, all of it loads.");
+		}
+		finally
+		{
+			Directory.Delete(root, true);
+		}
+	}
+
+	private static List<string?> Names(World world)
+	{
+		var names = new List<string?>();
+		foreach (var entry in world.View<NameComponent>())
+		{
+			names.Add(entry.First.Name);
+		}
+
+		return names;
+	}
+
 	private static string? Name(World world)
 	{
 		foreach (var entry in world.View<NameComponent>()) return entry.First.Name;

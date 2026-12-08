@@ -21,6 +21,12 @@ public interface IWorldManager
 	public void PhysicsUpdate(float fixedDeltaTime, WorldTag worldTagMask, SystemExecutionGroup groupMask = SystemExecutionGroup.All);
 	public void OnPreRender(float deltaTime, WorldTag worldTagMask, SystemExecutionGroup groupMask = SystemExecutionGroup.All);
 	public void OnDrawGizmos(WorldTag worldTagMask, SystemExecutionGroup groupMask = SystemExecutionGroup.All);
+
+	/// <summary>Tells every <see cref="ICellListener"/> that a streamed cell finished loading.</summary>
+	public void OnCellLoaded(World world, LoadedCell cell);
+
+	/// <summary>Tells every <see cref="ICellListener"/> that a loaded cell is about to unload.</summary>
+	public void OnCellUnloading(World world, LoadedCell cell);
 }
 
 public class WorldManager: IWorldManager
@@ -271,6 +277,37 @@ public class WorldManager: IWorldManager
 			// Systems registered after the transform system, as all gameplay's are, may have moved entities since it ran.
 			// Left dirty, those would be drawn a frame late: a gameplay camera would trail what it follows by a frame.
 			transforms?.PreRender(deltaTime, world);
+		}
+	}
+
+	public void OnCellLoaded(World world, LoadedCell cell)
+	{
+		NotifyCellListeners(listener => listener.OnCellLoaded(world, cell));
+	}
+
+	public void OnCellUnloading(World world, LoadedCell cell)
+	{
+		NotifyCellListeners(listener => listener.OnCellUnloading(world, cell));
+	}
+
+	private void NotifyCellListeners(Action<ICellListener> notify)
+	{
+		for (var index = 0; index < _systems.Count; index++)
+		{
+			var registration = _systems[index];
+			if (registration.System is not ICellListener listener)
+			{
+				continue;
+			}
+
+			try
+			{
+				notify(listener);
+			}
+			catch (Exception exception) when (CanRecoverException(registration.Group))
+			{
+				_exceptionHandler!(registration.System, exception);
+			}
 		}
 	}
 

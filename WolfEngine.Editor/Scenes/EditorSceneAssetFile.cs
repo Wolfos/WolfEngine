@@ -18,6 +18,10 @@ public sealed class EditorSceneAssetFile
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
 	public float SpatialCellSizeMeters { get; set; }
 
+	/// <summary>See <see cref="SceneManifestDocument.CellStreamingRadius"/>. Not written while 0.</summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public int CellStreamingRadius { get; set; }
+
 	public static string GlobalCellNodeKey => "cell:global";
 
 	public static string GetSpatialCellNodeKey(Int2 coordinates) => $"cell:spatial:{coordinates.X}:{coordinates.Y}";

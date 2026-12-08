@@ -198,6 +198,10 @@ public class WolfEngineEditor
 		};
 		_sceneWorkspace.Initialize(authoringScene);
 
+		// First, so every other system sees the cells that came and went this frame.
+		_worldManager.AddSystem(
+			new Gameplay.CellStreamingSystem(_serviceProvider.GetRequiredService<Gameplay.CellStreamingService>()),
+			SystemExecutionGroup.Gameplay);
 		_worldManager.AddSystem<CameraResolutionUpdater>();
         _worldManager.AddSystem(new AnimationRenderResourceLifecycle(_serviceProvider.GetRequiredService<RenderGraph>()));
         // Authoring renders skeletons at rest without advancing or compiling animation graphs.

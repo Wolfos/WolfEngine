@@ -24,6 +24,8 @@ public static class WolfEngine
 		services.AddSingleton<ILogService, LogService>();
 		services.AddSingleton<Gameplay.SceneLoadRequests>();
 		services.AddSingleton<Gameplay.ISceneLoadService>(sp => sp.GetRequiredService<Gameplay.SceneLoadRequests>());
+		services.AddSingleton<Gameplay.CellStreamingService>();
+		services.AddSingleton<Gameplay.ICellStreamingService>(sp => sp.GetRequiredService<Gameplay.CellStreamingService>());
 		services.AddSingleton<Gameplay.ApplicationQuitRequests>();
 		services.AddSingleton<Gameplay.IApplicationQuitService>(sp => sp.GetRequiredService<Gameplay.ApplicationQuitRequests>());
 		services.AddSingleton<Gameplay.CoroutineService>();

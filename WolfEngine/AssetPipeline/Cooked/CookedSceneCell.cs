@@ -58,7 +58,8 @@ public sealed class CookedSceneCell
 	/// Every <see cref="SceneEntityTarget"/> gets its entity's scene GUID as its id and is registered in
 	/// <see cref="World.SceneTargets"/> under <paramref name="sceneId"/> and its cell's <see cref="CellId"/>.
 	/// </remarks>
-	public static void Instantiate(World world, IReadOnlyList<CookedSceneCell> cells, Guid sceneId = default)
+	/// <returns>Finds the created entities by the id they were saved under.</returns>
+	public static IEntityReferenceDecoder Instantiate(World world, IReadOnlyList<CookedSceneCell> cells, Guid sceneId = default)
 	{
 		ArgumentNullException.ThrowIfNull(world);
 		ArgumentNullException.ThrowIfNull(cells);
@@ -70,12 +71,8 @@ public sealed class CookedSceneCell
 			for (var i = 0; i < cellEntities.Count; i++)
 			{
 				var saved = cellEntities[i];
-				var entity = saved.Name is null ? world.CreateEntity() : world.CreateEntity(saved.Name);
-				if (saved.LocalTransform is { } transform)
-				{
-					world.AddTransform(entity, transform);
-				}
-
+				var entity = world.CreateEntity();
+				InitializeEntity(world, saved, entity);
 				world.SetEnabled(entity, saved.Enabled);
 				entities.Add(saved.EntityId, entity);
 			}
@@ -88,14 +85,7 @@ public sealed class CookedSceneCell
 			{
 				var saved = cellEntities[i];
 				var entity = entities.Decode(saved.EntityId);
-				for (var componentIndex = 0; componentIndex < saved.Components.Count; componentIndex++)
-				{
-					var component = saved.Components[componentIndex];
-					var reader = new BinaryAssetReader(component.Data.Span, entities);
-					component.ReadAndAdd(ref reader, world, entity);
-					EnsureFullyRead(ref reader, component, saved.EntityId);
-				}
-
+				AddComponents(world, saved, entity, entities);
 				if (saved.ParentEntityId is { } parentId)
 				{
 					var parent = entities.Decode(parentId);
@@ -111,6 +101,34 @@ public sealed class CookedSceneCell
 					world.SceneTargets.Add(saved.EntityId, entity, sceneId, cells[cellIndex].CellId);
 				}
 			}
+		}
+
+		return entities;
+	}
+
+	/// <summary>Gives <paramref name="entity"/> the name and transform <paramref name="saved"/> has.</summary>
+	internal static void InitializeEntity(World world, CookedEntity saved, Entity entity)
+	{
+		if (saved.Name is not null)
+		{
+			world.AddComponent(entity, new NameComponent { Name = saved.Name });
+		}
+
+		if (saved.LocalTransform is { } transform)
+		{
+			world.AddTransform(entity, transform);
+		}
+	}
+
+	/// <summary>Gives <paramref name="entity"/> the components <paramref name="saved"/> has.</summary>
+	internal static void AddComponents(World world, CookedEntity saved, Entity entity, IEntityReferenceDecoder references)
+	{
+		for (var i = 0; i < saved.Components.Count; i++)
+		{
+			var component = saved.Components[i];
+			var reader = new BinaryAssetReader(component.Data.Span, references);
+			component.ReadAndAdd(ref reader, world, entity);
+			EnsureFullyRead(ref reader, component, saved.EntityId);
 		}
 	}
 

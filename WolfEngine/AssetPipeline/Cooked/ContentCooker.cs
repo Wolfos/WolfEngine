@@ -98,6 +98,7 @@ public sealed class ContentCooker
 			GlobalCellId = manifest.GlobalCellId,
 			SpatialCells = manifest.SpatialCells,
 			SpatialCellSizeMeters = manifest.SpatialCellSizeMeters,
+			CellStreamingRadius = manifest.CellStreamingRadius,
 			Targets = SceneEntityTargetTable.Build(cells)
 		};
 

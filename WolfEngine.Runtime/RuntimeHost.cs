@@ -144,6 +144,10 @@ public sealed class RuntimeHost : IDisposable
 		_splashScreen = services.GetRequiredService<SplashScreen>();
 		_initialSceneId = options.Catalog.Manifest.InitialSceneId;
 
+		// First, so every other system sees the cells that came and went this frame.
+		_worldManager.AddSystem(
+			new CellStreamingSystem(services.GetRequiredService<CellStreamingService>()),
+			SystemExecutionGroup.Gameplay);
 		_worldManager.AddSystem<CameraResolutionUpdater>();
 		_worldManager.AddSystem(new AnimationRenderResourceLifecycle(services.GetRequiredService<RenderGraph>()));
 		// Before TransformSystem, so exposed bone sockets propagate in the frame they are posed.
