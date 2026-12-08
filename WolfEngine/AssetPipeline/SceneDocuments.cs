@@ -25,6 +25,13 @@ public sealed class SceneManifestDocument
 	public float SpatialCellSizeMeters { get; set; }
 
 	/// <summary>
+	/// How many cells load in each direction around the cell a streaming source is in: 2 keeps a 5 × 5 block loaded. 0,
+	/// the default, loads every cell with the scene. Needs <see cref="SpatialCellSizeMeters"/>. See docs/cell-streaming.md.
+	/// </summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public int CellStreamingRadius { get; set; }
+
+	/// <summary>
 	/// The world XZ rectangle spatial cell (<paramref name="x"/>, <paramref name="y"/>) covers on a grid of
 	/// <paramref name="cellSizeMeters"/>: the minimum and maximum world X and Z. See <see cref="SpatialCellSizeMeters"/>.
 	/// </summary>

@@ -1,6 +1,7 @@
 using WolfEngine.ECS;
 using WolfEngine.Editor.Projects;
 using WolfEngine.Editor.UI;
+using WolfEngine.Gameplay;
 using WolfEngine.Mathematics;
 
 namespace WolfEngine.Editor;
@@ -15,6 +16,7 @@ public sealed class EditorSceneReloadSnapshot
 	public required Dictionary<Int2, Guid> SpatialCellIds { get; init; }
 	public required Dictionary<Int2, Cell> SpatialCells { get; init; }
 	public float SpatialCellSizeMeters { get; init; }
+	public int CellStreamingRadius { get; init; }
 }
 
 public sealed class EditorSceneGameplayReloadSnapshot
@@ -40,9 +42,15 @@ public interface IEditorSceneReloadService
 	{
 		private readonly IProjectTypeResolver _typeResolver;
 		private readonly IEditorProjectService? _projectService;
+		private readonly CellStreamingService? _streaming;
 
-		public EditorSceneReloadService(IProjectTypeResolver typeResolver, IEditorProjectService? projectService = null)
+		/// <param name="streaming">Streams runtime scenes that ask for it. Without it, every cell is restored at once.</param>
+		public EditorSceneReloadService(
+			IProjectTypeResolver typeResolver,
+			IEditorProjectService? projectService = null,
+			CellStreamingService? streaming = null)
 		{
+			_streaming = streaming;
 			_typeResolver = typeResolver ?? throw new ArgumentNullException(nameof(typeResolver));
 			_projectService = projectService;
 		}
@@ -103,7 +111,8 @@ public interface IEditorSceneReloadService
 			GlobalCell = serializedGlobalCell,
 			SpatialCellIds = new Dictionary<Int2, Guid>(scene.SpatialCellIds),
 			SpatialCells = serializedSpatialCells,
-			SpatialCellSizeMeters = scene.SpatialCellSizeMeters
+			SpatialCellSizeMeters = scene.SpatialCellSizeMeters,
+			CellStreamingRadius = scene.CellStreamingRadius
 		};
 	}
 
@@ -123,6 +132,7 @@ public interface IEditorSceneReloadService
 				SpatialCellIds = new Dictionary<Int2, Guid>(snapshot.SpatialCellIds),
 				SpatialCells = snapshot.SpatialCells.ToDictionary(entry => entry.Key, entry => CloneCell(entry.Value)),
 				SpatialCellSizeMeters = snapshot.SpatialCellSizeMeters,
+				CellStreamingRadius = snapshot.CellStreamingRadius,
 				EntityCellKeys = new Dictionary<Entity, SceneCellKey>(),
 				EntityIds = new Dictionary<Entity, Guid>(),
 				EntityPrefabSourcePaths = new Dictionary<Entity, List<SavedPrefabLink>>()
@@ -132,21 +142,32 @@ public interface IEditorSceneReloadService
 		{
 			(SceneCellKey.Global, scene.GlobalCell)
 		};
-		foreach (var spatialCell in scene.SpatialCells)
+
+		// Only the game's world streams; the authoring scene always has every cell.
+		var streams = _streaming is not null &&
+		              worldTag == WorldTag.Game &&
+		              scene.CellStreamingRadius > 0 &&
+		              scene.SpatialCellSizeMeters > 0.0f;
+		if (streams == false)
 		{
-			loadedCells.Add((SceneCellKey.Spatial(spatialCell.Key), spatialCell.Value));
+			foreach (var spatialCell in scene.SpatialCells)
+			{
+				loadedCells.Add((SceneCellKey.Spatial(spatialCell.Key), spatialCell.Value));
+			}
 		}
 
-
 		var prefabInstanceMaps = EditorPrefabUtility.BuildPrefabInstanceEntityIdMaps(
-			loadedCells.SelectMany(loadedCell => loadedCell.Cell.Entities));
+			scene.SpatialCells.Values.Prepend(scene.GlobalCell).SelectMany(cell => cell.Entities));
 		var prefabSources = new PrefabSourceCache();
 		var entitiesById = CreateEntities(scene, loadedCells, prefabInstanceMaps, prefabSources);
-
 
 		ApplyEntityState(scene, loadedCells, entitiesById, prefabInstanceMaps, prefabSources);
 		RestoreHierarchy(scene.World, loadedCells, entitiesById);
 		EditorSceneEntityTargets.Register(scene);
+		if (streams)
+		{
+			AttachStreamer(scene, entitiesById, prefabInstanceMaps, prefabSources);
+		}
 
 		return scene;
 	}
@@ -324,23 +345,62 @@ public interface IEditorSceneReloadService
 					scene.World.SetEnabled(entity, mergedEntity.Enabled);
 					for (var componentIndex = 0; componentIndex < mergedEntity.Components.Count; componentIndex++)
 					{
-						ApplyComponent(scene, entity, mergedEntity.Components[componentIndex]);
+						ApplyComponent(
+							scene.World,
+							entity,
+							mergedEntity.Components[componentIndex],
+							id => entitiesById.TryGetValue(id, out var reference) ? reference : null);
 					}
 				}
 			}
 	}
 
-	private void ApplyComponent(EditorScene scene, Entity entity, SavedComponent component)
+	private void AttachStreamer(
+		EditorScene scene,
+		IReadOnlyDictionary<Guid, Entity> globalEntities,
+		IReadOnlyDictionary<Guid, EditorPrefabUtility.PrefabInstanceEntityIdMap> prefabInstanceMaps,
+		PrefabSourceCache prefabSources)
+	{
+		var source = new EditorCellSource(
+			this,
+			scene,
+			globalEntities,
+			savedEntity => MergePrefabSourceEntity(savedEntity, prefabInstanceMaps, prefabSources));
+		var cells = new List<StreamingCell>();
+		foreach (var coordinates in scene.SpatialCells.Keys)
+		{
+			// A cell that was never saved has no id yet, and the streamer forgets targets by their cell's id.
+			var cellId = scene.SpatialCellIds.TryGetValue(coordinates, out var savedId) && savedId != Guid.Empty
+				? savedId
+				: Guid.NewGuid();
+			cells.Add(new StreamingCell(coordinates.X, coordinates.Y, cellId));
+		}
+
+		var streamer = new CellStreamer(
+			scene.World,
+			scene.AssetId,
+			cells,
+			scene.SpatialCellSizeMeters,
+			scene.CellStreamingRadius,
+			source);
+		_streaming!.Attach(scene.World, streamer);
+	}
+
+	internal void ApplyComponent(
+		World world,
+		Entity entity,
+		SavedComponent component,
+		Func<Guid, Entity?> entityResolver)
 	{
 		if (TryResolveComponentType(component, out var componentType) == false || IsPersistableComponentType(componentType) == false)
 		{
 			return;
 		}
 
-		var deserialized = EditorEntityReferenceUtility.DeserializeComponentData(scene, component.Data, componentType)
+		var deserialized = EditorEntityReferenceUtility.DeserializeValue(component.Data, componentType, entityResolver)
 		                   ?? ProjectTypeStateTransferUtility.CreateDefaultValue(componentType);
-		RuntimeComponentAccessor.WriteBoxed(scene.World, entity, componentType, deserialized);
-		scene.World.SetComponentEnabled(entity, componentType, component.Enabled);
+		RuntimeComponentAccessor.WriteBoxed(world, entity, componentType, deserialized);
+		world.SetComponentEnabled(entity, componentType, component.Enabled);
 	}
 
 	private void ApplyGameplayComponent(EditorScene scene, Entity entity, SavedComponent component)
@@ -388,21 +448,27 @@ public interface IEditorSceneReloadService
 					var mergedEntity = MergePrefabSourceEntity(savedEntity, prefabInstanceMaps, prefabSources);
 					var entity = CreateEntity(scene.World, mergedEntity);
 					entitiesById[savedEntity.EntityId] = entity;
-					scene.EntityIds[entity] = savedEntity.EntityId;
-					scene.EntityCellKeys[entity] = cellKey;
-					if (savedEntity.PrefabSourcePath.Count > 0)
-					{
-						scene.EntityPrefabSourcePaths[entity] = EditorPrefabUtility.ClonePrefabSourcePath(savedEntity.PrefabSourcePath);
-					}
-
-					if (string.IsNullOrWhiteSpace(savedEntity.Icon) == false)
-					{
-						scene.EntityIcons[entity] = savedEntity.Icon;
-				}
+					RecordEntity(scene, entity, savedEntity, cellKey);
 			}
 		}
 
 		return entitiesById;
+	}
+
+	/// <summary>Records what the editor knows about an entity besides its components.</summary>
+	internal static void RecordEntity(EditorScene scene, Entity entity, SavedEntity savedEntity, SceneCellKey cellKey)
+	{
+		scene.EntityIds[entity] = savedEntity.EntityId;
+		scene.EntityCellKeys[entity] = cellKey;
+		if (savedEntity.PrefabSourcePath.Count > 0)
+		{
+			scene.EntityPrefabSourcePaths[entity] = EditorPrefabUtility.ClonePrefabSourcePath(savedEntity.PrefabSourcePath);
+		}
+
+		if (string.IsNullOrWhiteSpace(savedEntity.Icon) == false)
+		{
+			scene.EntityIcons[entity] = savedEntity.Icon;
+		}
 	}
 
 	private static Dictionary<Guid, Entity> CreateEntitiesById(EditorScene scene)
@@ -497,6 +563,20 @@ public interface IEditorSceneReloadService
 		}
 
 		return entity;
+	}
+
+	/// <summary>Gives <paramref name="entity"/> the name and transform <paramref name="savedEntity"/> has.</summary>
+	internal static void InitializeEntity(World world, Entity entity, SavedEntity savedEntity)
+	{
+		if (savedEntity.HasName)
+		{
+			world.AddComponent(entity, new NameComponent { Name = savedEntity.Name });
+		}
+
+		if (savedEntity.LocalTransform is { } transform)
+		{
+			world.AddTransform(entity, transform);
+		}
 	}
 
 	private static Cell CloneCell(Cell source)

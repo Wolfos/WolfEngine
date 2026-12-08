@@ -20,6 +20,12 @@ public class EditorScene
 	/// <see cref="SceneManifestDocument.SpatialCellSizeMeters"/>.
 	/// </summary>
 	public float SpatialCellSizeMeters { get; set; }
+
+	/// <summary>
+	/// How many cells Play mode and the built game keep loaded around a streaming source, or 0 for all; saved in the scene
+	/// file. The editor always loads all of them. See <see cref="SceneManifestDocument.CellStreamingRadius"/>.
+	/// </summary>
+	public int CellStreamingRadius { get; set; }
 	public Dictionary<Entity, SceneCellKey> EntityCellKeys { get; set; } = new();
 	public Dictionary<Entity, Guid> EntityIds { get; set; } = new();
 	public Dictionary<Entity, List<SavedPrefabLink>> EntityPrefabSourcePaths { get; set; } = new();

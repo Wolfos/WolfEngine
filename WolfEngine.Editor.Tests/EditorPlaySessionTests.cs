@@ -1,6 +1,8 @@
+using System.Numerics;
 using NSubstitute;
 using WolfEngine.ECS;
 using WolfEngine.Editor.Projects;
+using WolfEngine.Gameplay;
 using WolfEngine.Mathematics;
 
 namespace WolfEngine.Editor.Tests;
@@ -169,6 +171,61 @@ public sealed class EditorPlaySessionTests
 		Assert.Throws<InvalidOperationException>(() => play.PrepareSceneLoad(Guid.NewGuid()));
 		Assert.That(play.RuntimeScene, Is.SameAs(current));
 		play.Stop();
+	}
+
+	[Test]
+	public void EnterPlay_StreamsTheCellsOfASceneThatAsksForIt()
+	{
+		var manager = new WorldManager();
+		var streaming = new CellStreamingService(manager);
+		manager.AddSystem(new CellStreamingSystem(streaming));
+		var workspace = new EditorSceneWorkspace(Substitute.For<IEditorSceneFactory>(), manager);
+		var reload = new EditorSceneReloadService(new TestTypeResolver(), streaming: streaming);
+		var play = new EditorPlaySession(workspace, reload, manager);
+		var authoring = CreateAuthoringScene(manager);
+		authoring.SpatialCellSizeMeters = 100.0f;
+		authoring.CellStreamingRadius = 1;
+		var near = AddSpatialEntity(authoring, "Near", new Int2(0, 0));
+		var far = AddSpatialEntity(authoring, "Far", new Int2(5, 0));
+		authoring.World.SetParent(AddSpatialEntity(authoring, "Near child", new Int2(0, 0)), near);
+		authoring.World.AddComponent(far, new TestPlayComponent { Count = 7 });
+		workspace.Initialize(authoring);
+		play.EnterPlay();
+		var scene = play.RuntimeScene!;
+		Assert.That(HasEntityNamed(scene.World, "Player"), Is.True, "The global cell loads at once.");
+		Assert.That(HasEntityNamed(scene.World, "Near"), Is.False);
+
+		var source = scene.World.CreateEntity("Source", new Vector3(50.0f, 0.0f, 50.0f), Quaternion.Identity, Vector3.One);
+		scene.World.AddComponent<CellStreamingSource>(source);
+		manager.Update(0.016f, WorldTag.Game);
+
+		var nearChild = FindEntityByName(scene.World, "Near child");
+		Assert.That(scene.World.GetComponent<Parent>(nearChild).Value, Is.EqualTo(FindEntityByName(scene.World, "Near")));
+		Assert.That(scene.EntityIds[nearChild], Is.Not.EqualTo(Guid.Empty));
+		Assert.That(scene.EntityCellKeys[nearChild], Is.EqualTo(SceneCellKey.Spatial(new Int2(0, 0))));
+		Assert.That(HasEntityNamed(scene.World, "Far"), Is.False);
+
+		scene.World.SetLocalPosition(source, new Vector3(550.0f, 0.0f, 50.0f));
+		for (var i = 0; i < 2000 && (HasEntityNamed(scene.World, "Near") || streaming.IsLoaded(scene.World, new Vector3(550.0f, 0.0f, 50.0f)) == false); i++)
+		{
+			manager.Update(0.016f, WorldTag.Game);
+			Thread.Sleep(1);
+		}
+
+		Assert.That(scene.World.GetComponent<TestPlayComponent>(FindEntityByName(scene.World, "Far")).Count, Is.EqualTo(7));
+		Assert.That(HasEntityNamed(scene.World, "Near child"), Is.False);
+		Assert.That(scene.EntityIds.ContainsKey(nearChild), Is.False);
+		Assert.That(HasEntityNamed(authoring.World, "Near child"), Is.True);
+	}
+
+	private static Entity AddSpatialEntity(EditorScene scene, string name, Int2 coordinates)
+	{
+		scene.SpatialCells.TryAdd(coordinates, new Cell());
+		var entity = scene.World.CreateEntity(name, Vector3.Zero, Quaternion.Identity, Vector3.One);
+		scene.EntityIds[entity] = Guid.NewGuid();
+		scene.EntityCellKeys[entity] = SceneCellKey.Spatial(coordinates);
+
+		return entity;
 	}
 
 	private static EditorScene CreateAuthoringScene(WorldManager manager)

@@ -73,6 +73,7 @@ public class EditorSceneFactory : IEditorSceneFactory
 			SpatialCellIds = new Dictionary<Int2, Guid>(),
 			SpatialCells = new Dictionary<Int2, Cell>(),
 			SpatialCellSizeMeters = sceneAsset.SpatialCellSizeMeters,
+			CellStreamingRadius = sceneAsset.CellStreamingRadius,
 			EntityCellKeys = new Dictionary<Entity, SceneCellKey>(),
 			EntityIds = new Dictionary<Entity, Guid>(),
 			EntityPrefabSourcePaths = new Dictionary<Entity, List<SavedPrefabLink>>()
@@ -191,6 +192,7 @@ public class EditorSceneFactory : IEditorSceneFactory
 		var manifest = new EditorSceneAssetFile
 		{
 			SpatialCellSizeMeters = scene.SpatialCellSizeMeters,
+			CellStreamingRadius = scene.CellStreamingRadius,
 			SpatialCells = serializedSpatialCells
 				.OrderBy(entry => entry.Key.X)
 				.ThenBy(entry => entry.Key.Y)

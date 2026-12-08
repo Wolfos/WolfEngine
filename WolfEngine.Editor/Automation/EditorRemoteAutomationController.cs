@@ -114,8 +114,10 @@ public sealed partial class EditorRemoteAutomationController
 		NavMeshBakeService navMeshBake,
 		NavMeshGizmoDrawer navMeshGizmos,
 		Projects.IDataAssetCreator dataAssetCreator,
-		CursorLockState cursorLock)
+		CursorLockState cursorLock,
+		CellStreamingService cellStreaming)
 	{
+		_cellStreaming = cellStreaming ?? throw new ArgumentNullException(nameof(cellStreaming));
 		_cursorLock = cursorLock ?? throw new ArgumentNullException(nameof(cursorLock));
 		_dataAssetCreator = dataAssetCreator ?? throw new ArgumentNullException(nameof(dataAssetCreator));
 		_navMeshBake = navMeshBake ?? throw new ArgumentNullException(nameof(navMeshBake));

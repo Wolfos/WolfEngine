@@ -296,8 +296,14 @@ public interface IRuntimeSceneLoader
 public sealed class RuntimeSceneLoader : IRuntimeSceneLoader
 {
 	private readonly WolfPackCatalog _catalog;
+	private readonly global::WolfEngine.Gameplay.CellStreamingService? _streaming;
 
-	public RuntimeSceneLoader(WolfPackCatalog catalog) => _catalog = catalog;
+	/// <param name="streaming">Streams the scenes that ask for it. Without it, every cell loads with its scene.</param>
+	public RuntimeSceneLoader(WolfPackCatalog catalog, global::WolfEngine.Gameplay.CellStreamingService? streaming = null)
+	{
+		_catalog = catalog;
+		_streaming = streaming;
+	}
 
 	public World Load(Guid sceneId)
 	{
@@ -308,15 +314,29 @@ public sealed class RuntimeSceneLoader : IRuntimeSceneLoader
 		if (scene.Version != SceneManifestDocument.CurrentVersion)
 			throw new InvalidDataException($"Unsupported scene version {scene.Version}.");
 
+		var streams = _streaming is not null && scene.CellStreamingRadius > 0 && scene.SpatialCellSizeMeters > 0.0f;
+		var spatialCells = scene.SpatialCells.Where(cell => cell.CellId != Guid.Empty).ToList();
 		var cellIds = new[] { scene.GlobalCellId }
-			.Concat(scene.SpatialCells.Select(cell => cell.CellId))
+			.Concat(streams ? [] : spatialCells.Select(cell => cell.CellId))
 			.Where(id => id != Guid.Empty);
 		var cells = new List<CookedSceneCell>();
 		foreach (var id in cellIds)
 			cells.Add(CookedSceneCell.Read(_catalog.Read(id), id));
 
 		var world = new World(WorldTag.Game);
-		CookedSceneCell.Instantiate(world, cells, sceneId);
+		var globalEntities = CookedSceneCell.Instantiate(world, cells, sceneId);
+		if (streams)
+		{
+			var streamer = new global::WolfEngine.Gameplay.CellStreamer(
+				world,
+				sceneId,
+				spatialCells.Select(cell => new global::WolfEngine.Gameplay.StreamingCell(cell.X, cell.Y, cell.CellId)).ToList(),
+				scene.SpatialCellSizeMeters,
+				scene.CellStreamingRadius,
+				new global::WolfEngine.Gameplay.CookedCellSource(_catalog.Read, globalEntities));
+			_streaming!.Attach(world, streamer);
+		}
+
 		return world;
 	}
 }
