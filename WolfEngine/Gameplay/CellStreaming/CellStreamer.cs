@@ -232,6 +232,11 @@ public sealed class CellStreamer
 	/// <summary>The world is going away: nothing more will load, so nobody should wait for it.</summary>
 	internal void Cancel()
 	{
+		for (var i = 0; i < _cells.Length; i++)
+		{
+			_cells[i].ReleaseAssets();
+		}
+
 		for (var i = 0; i < _requests.Count; i++)
 		{
 			_requests[i].Cancel();
@@ -448,8 +453,15 @@ public sealed class CellStreamer
 		cell.Read = Task.Run(() =>
 		{
 			var content = _source.Read(description);
-
-			return (content, CellEntityOrder.Build(content));
+			try
+			{
+				return (content, CellEntityOrder.Build(content));
+			}
+			catch
+			{
+				content.Assets?.Dispose();
+				throw;
+			}
 		});
 	}
 
@@ -458,6 +470,7 @@ public sealed class CellStreamer
 		var (content, order) = cell.Read!.GetAwaiter().GetResult();
 		cell.Read = null;
 		cell.Content = content;
+		cell.Assets = content.Assets;
 		cell.Order = order;
 		cell.Entities = new Entity[content.EntityCount];
 		cell.Next = 0;
@@ -674,6 +687,7 @@ public sealed class CellStreamer
 
 		public Task<(CellContent Content, CellEntityOrder Order)>? Read { get; set; }
 		public CellContent? Content { get; set; }
+		public IDisposable? Assets { get; set; }
 		public CellEntityOrder? Order { get; set; }
 		public Entity[] Entities { get; set; } = [];
 		public Guid[] EntityIds { get; set; } = [];
@@ -699,8 +713,22 @@ public sealed class CellStreamer
 			CellStreamingStage.Enabling or
 			CellStreamingStage.Unloading;
 
+		public void ReleaseAssets()
+		{
+			Assets?.Dispose();
+			Assets = null;
+
+			// A read that nobody waits for any more still loads the cell's assets.
+			Read?.ContinueWith(
+				read => read.Result.Content.Assets?.Dispose(),
+				CancellationToken.None,
+				TaskContinuationOptions.OnlyOnRanToCompletion,
+				TaskScheduler.Default);
+		}
+
 		public void Reset()
 		{
+			ReleaseAssets();
 			Stage = HasFailed ? CellStreamingStage.Failed : CellStreamingStage.Unloaded;
 			Read = null;
 			Content = null;

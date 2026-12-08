@@ -41,6 +41,12 @@ internal sealed class ShadowIndexBuffers
         EndOffsetBytes = end;
     }
 
+    /// <summary>How much of the index buffer a mesh takes.</summary>
+    internal static ulong GetSizeInBytes(Mesh mesh)
+    {
+        return new ShadowIndexBuffers(mesh, 0).EndOffsetBytes;
+    }
+
     internal void Upload(IWritableGpuBuffer buffer)
     {
         buffer.Write<uint>(_main, MainOffsetBytes / sizeof(uint));

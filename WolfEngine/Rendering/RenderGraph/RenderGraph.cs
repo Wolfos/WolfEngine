@@ -85,7 +85,16 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	private readonly object _resourceSync = new();
 	private readonly HashSet<Material> _pendingMaterials = new(new ReferenceComparer<Material>());
 	private readonly HashSet<Texture> _pendingTextures = new(new ReferenceComparer<Texture>());
-	private readonly HashSet<Material> _trackedMaterials = new(new ReferenceComparer<Material>());
+	// Weak, so that an unloaded material or texture goes.
+	private readonly ConditionalWeakTable<Material, object> _trackedMaterials = new();
+	private readonly WeaklyOwnedResources<Texture, ITextureResources> _textureResources = new();
+	private int _lastObservedFullCollection;
+
+	// New textures upload at most this much per frame, so that loading a cell's textures doesn't hold a frame up.
+	private const long TextureUploadBytesPerFrame = 16L * 1024 * 1024;
+
+	// Of a larger backlog, such as a whole scene's textures, one part in this many uploads per frame.
+	private const int TextureBacklogParts = 16;
 	private readonly ConcurrentQueue<Mesh> _ensureMeshQueue = new();
 	// Materials uploaded since the last frame that ran the graph, which the snapshot databases have yet to hear about.
 	private readonly HashSet<Material> _materialsChangedSinceScene = new(new ReferenceComparer<Material>());
@@ -364,7 +373,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		device.ClearPipelineCache();
 		lock (_resourceSync)
 		{
-			foreach (var material in _trackedMaterials)
+			foreach (var (material, _) in _trackedMaterials)
 			{
 				material.MarkGpuResourcesDirty();
 				_pendingMaterials.Add(material);
@@ -771,6 +780,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 			gpuProfilerBackend?.UnsupportedReason ?? "The active graphics backend does not support GPU profiling.");
 		using (FrameProfiler.Instance.Measure("Upload resources"))
 		{
+			ReleaseCollectedResources();
 			var changedTextures = new List<Texture>();
 			ProcessPendingTextures(changedTextures);
 			if (changedTextures.Count > 0)
@@ -1302,7 +1312,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		material.MarkResourceRequested();
 		lock (_resourceSync)
 		{
-			_trackedMaterials.Add(material);
+			_trackedMaterials.TryAdd(material, material.GetType());
 			_pendingMaterials.Add(material);
 		}
 
@@ -1517,21 +1527,40 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		ArgumentNullException.ThrowIfNull(changedTextures);
 
 		var pendingTextures = DrainPendingTextures();
+		var uploadBudget = GetTextureUploadBudget(pendingTextures);
 		for (var i = 0; i < pendingTextures.Count; i++)
 		{
 			var texture = pendingTextures[i];
-			texture.ClearResourceRequestPending();
 			if (texture.HasGpuResources && texture.Resources is not null)
 			{
+				texture.ClearResourceRequestPending();
+
 				continue;
 			}
 
 			var currentResources = texture.Resources;
+			if (currentResources is null)
+			{
+				if (uploadBudget <= 0)
+				{
+					lock (_resourceSync)
+					{
+						_pendingTextures.Add(texture);
+					}
+
+					continue;
+				}
+
+				uploadBudget -= GetUploadBytes(texture);
+			}
+
+			texture.ClearResourceRequestPending();
 			var resources = currentResources is not null &&
 			                _renderer.TryUpdateTextureResources(texture, currentResources)
 				? currentResources
 				: _renderer.CreateTextureResources(texture);
 			var previousResources = texture.MarkGpuResourcesCreated(resources);
+			_textureResources.Set(texture, resources);
 			texture.ReleaseMipDataAfterUpload();
 			if (previousResources is not null)
 			{
@@ -1540,6 +1569,54 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 
 			changedTextures.Add(texture);
 		}
+	}
+
+	private static long GetTextureUploadBudget(List<Texture> pendingTextures)
+	{
+		var backlog = 0L;
+		for (var i = 0; i < pendingTextures.Count; i++)
+		{
+			if (pendingTextures[i].Resources is null)
+			{
+				backlog += GetUploadBytes(pendingTextures[i]);
+			}
+		}
+
+		return Math.Max(TextureUploadBytesPerFrame, backlog / TextureBacklogParts);
+	}
+
+	private static long GetUploadBytes(Texture texture)
+	{
+		var bytes = 0L;
+		var mipLevels = texture.MipLevels;
+		for (var i = 0; i < mipLevels.Length; i++)
+		{
+			bytes += mipLevels[i].Data.Length;
+		}
+
+		return bytes;
+	}
+
+	/// <summary>
+	/// Releases the GPU resources of textures and meshes nothing refers to any more. They are found after the garbage
+	/// collections that can have collected them.
+	/// </summary>
+	private void ReleaseCollectedResources()
+	{
+		var fullCollection = GC.CollectionCount(GC.MaxGeneration);
+		if (fullCollection == _lastObservedFullCollection)
+		{
+			return;
+		}
+
+		_lastObservedFullCollection = fullCollection;
+		var orphans = _textureResources.TakeOrphans();
+		for (var i = 0; i < orphans.Count; i++)
+		{
+			QueueTextureResourceRelease(orphans[i]);
+		}
+
+		_renderer.ReleaseCollectedMeshes();
 	}
 
 	private void QueueTextureResourceRelease(ITextureResources resources)
@@ -1661,7 +1738,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	{
 		lock (_resourceSync)
 		{
-			return _trackedMaterials.ToList();
+			return _trackedMaterials.Select(entry => entry.Key).ToList();
 		}
 	}
 
