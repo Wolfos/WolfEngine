@@ -1137,7 +1137,9 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 			PhysicsColliderKind.Box => new BoxShape(definition.BoxHalfExtents),
 			PhysicsColliderKind.Sphere => new SphereShape(definition.SphereRadius),
 			PhysicsColliderKind.Capsule => new CapsuleShape(definition.CapsuleHalfHeight, definition.CapsuleRadius),
-			PhysicsColliderKind.Mesh => CreateMeshShape(definition.Mesh!, definition.MeshScale),
+			PhysicsColliderKind.Mesh => PhysicsMeshShapes.CreateScaled(
+				definition.Mesh!,
+				SanitizeMeshScale(definition.MeshScale)),
 			_ => throw new InvalidOperationException($"Unsupported physics shape kind '{definition.Kind}'.")
 		};
 
@@ -1293,15 +1295,6 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		return state;
 	}
 
-	private static Shape CreateMeshShape(Mesh mesh, Vector3 worldScale)
-	{
-		var vertices = CreateMeshVertices(mesh, worldScale);
-		var triangles = CreateMeshTriangles(mesh);
-		using var settings = new MeshShapeSettings(vertices, triangles);
-		settings.Sanitize();
-		return new MeshShape(settings);
-	}
-
 	/// <summary>
 	/// One Jolt heightfield per terrain tile, each placed by its offset. A terrain of one tile is that heightfield alone;
 	/// more tiles are combined into a static compound, so the terrain stays one body however many tiles it has.
@@ -1339,35 +1332,6 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 	{
 		using var settings = new HeightFieldShapeSettings(tile.HeightSamples.AsSpan(), tile.Offset, tile.Scale, tile.SampleCount);
 		return new HeightFieldShape(settings);
-	}
-
-	private static Vector3[] CreateMeshVertices(Mesh mesh, Vector3 worldScale)
-	{
-		var scale = SanitizeMeshScale(worldScale);
-		var vertices = new Vector3[mesh.Vertices.Length];
-		for (var i = 0; i < mesh.Vertices.Length; i++)
-		{
-			var vertex = mesh.Vertices[i];
-			vertices[i] = new Vector3(vertex.X * scale.X, vertex.Y * scale.Y, vertex.Z * scale.Z);
-		}
-
-		return vertices;
-	}
-
-	private static IndexedTriangle[] CreateMeshTriangles(Mesh mesh)
-	{
-		var triangleCount = mesh.Indices.Length / 3;
-		var triangles = new IndexedTriangle[triangleCount];
-		for (var i = 0; i < triangleCount; i++)
-		{
-			var baseIndex = i * 3;
-			triangles[i] = new IndexedTriangle(
-				mesh.Indices[baseIndex],
-				mesh.Indices[baseIndex + 1],
-				mesh.Indices[baseIndex + 2]);
-		}
-
-		return triangles;
 	}
 
 	private static Vector3 SanitizeMeshScale(Vector3 scale)

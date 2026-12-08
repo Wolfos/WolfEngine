@@ -62,6 +62,7 @@ internal static class PhysicsWorldRegistry
 			}
 
 			WorldStates.Clear();
+			PhysicsMeshShapes.Clear();
 			Foundation.Shutdown();
 		}
 	}
