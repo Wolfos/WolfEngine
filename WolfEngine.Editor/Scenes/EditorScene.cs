@@ -22,8 +22,13 @@ public class EditorScene
 	public float SpatialCellSizeMeters { get; set; }
 
 	/// <summary>
-	/// How many cells Play mode and the built game keep loaded around a streaming source, or 0 for all; saved in the scene
-	/// file. The editor always loads all of them. See <see cref="SceneManifestDocument.CellStreamingRadius"/>.
+	/// Whether Play mode and the built game stream the spatial cells; saved in the scene file. The editor always loads all
+	/// of them. See <see cref="SceneManifestDocument.StreamCells"/>.
+	/// </summary>
+	public bool StreamCells { get; set; }
+
+	/// <summary>
+	/// How many cells stay loaded in each direction around a streaming source; saved in the scene file. See <see cref="SceneManifestDocument.CellStreamingRadius"/>.
 	/// </summary>
 	public int CellStreamingRadius { get; set; }
 	public Dictionary<Entity, SceneCellKey> EntityCellKeys { get; set; } = new();

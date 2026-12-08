@@ -314,7 +314,7 @@ public sealed class RuntimeSceneLoader : IRuntimeSceneLoader
 		if (scene.Version != SceneManifestDocument.CurrentVersion)
 			throw new InvalidDataException($"Unsupported scene version {scene.Version}.");
 
-		var streams = _streaming is not null && scene.CellStreamingRadius > 0 && scene.SpatialCellSizeMeters > 0.0f;
+		var streams = _streaming is not null && scene.CanStreamCells;
 		var spatialCells = scene.SpatialCells.Where(cell => cell.CellId != Guid.Empty).ToList();
 		var cellIds = new[] { scene.GlobalCellId }
 			.Concat(streams ? [] : spatialCells.Select(cell => cell.CellId))

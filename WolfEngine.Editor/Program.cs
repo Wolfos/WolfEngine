@@ -122,6 +122,7 @@ public static class Program
 		services.AddSingleton<MaterialAssetEditor>();
 		services.AddSingleton<VfxAssetEditor>();
 		services.AddSingleton<DataAssetEditor>();
+		services.AddSingleton<SceneStreamingSettingsService>();
 		services.AddSingleton<SceneAssetEditor>();
 		services.AddSingleton<PrefabAssetEditor>();
 		services.AddSingleton<ModelAssetEditor>();

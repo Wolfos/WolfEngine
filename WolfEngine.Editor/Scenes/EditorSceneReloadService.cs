@@ -16,6 +16,7 @@ public sealed class EditorSceneReloadSnapshot
 	public required Dictionary<Int2, Guid> SpatialCellIds { get; init; }
 	public required Dictionary<Int2, Cell> SpatialCells { get; init; }
 	public float SpatialCellSizeMeters { get; init; }
+	public bool StreamCells { get; init; }
 	public int CellStreamingRadius { get; init; }
 }
 
@@ -112,6 +113,7 @@ public interface IEditorSceneReloadService
 			SpatialCellIds = new Dictionary<Int2, Guid>(scene.SpatialCellIds),
 			SpatialCells = serializedSpatialCells,
 			SpatialCellSizeMeters = scene.SpatialCellSizeMeters,
+			StreamCells = scene.StreamCells,
 			CellStreamingRadius = scene.CellStreamingRadius
 		};
 	}
@@ -132,6 +134,7 @@ public interface IEditorSceneReloadService
 				SpatialCellIds = new Dictionary<Int2, Guid>(snapshot.SpatialCellIds),
 				SpatialCells = snapshot.SpatialCells.ToDictionary(entry => entry.Key, entry => CloneCell(entry.Value)),
 				SpatialCellSizeMeters = snapshot.SpatialCellSizeMeters,
+				StreamCells = snapshot.StreamCells,
 				CellStreamingRadius = snapshot.CellStreamingRadius,
 				EntityCellKeys = new Dictionary<Entity, SceneCellKey>(),
 				EntityIds = new Dictionary<Entity, Guid>(),
@@ -146,8 +149,7 @@ public interface IEditorSceneReloadService
 		// Only the game's world streams; the authoring scene always has every cell.
 		var streams = _streaming is not null &&
 		              worldTag == WorldTag.Game &&
-		              scene.CellStreamingRadius > 0 &&
-		              scene.SpatialCellSizeMeters > 0.0f;
+		              SceneManifestDocument.StreamsCells(scene.StreamCells, scene.CellStreamingRadius, scene.SpatialCellSizeMeters);
 		if (streams == false)
 		{
 			foreach (var spatialCell in scene.SpatialCells)
