@@ -18,6 +18,10 @@ public sealed class EditorSceneAssetFile
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
 	public float SpatialCellSizeMeters { get; set; }
 
+	/// <summary>See <see cref="SceneManifestDocument.StreamCells"/>. Not written while off.</summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public bool StreamCells { get; set; }
+
 	/// <summary>See <see cref="SceneManifestDocument.CellStreamingRadius"/>. Not written while 0.</summary>
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
 	public int CellStreamingRadius { get; set; }
@@ -35,6 +39,13 @@ public sealed class EditorSceneAssetFile
 	{
 		var prefix = string.IsNullOrWhiteSpace(sceneName) ? "Scene" : sceneName;
 		return $"{prefix} Cell {coordinates.X}, {coordinates.Y}";
+	}
+
+	public void Save(string path)
+	{
+		var tempPath = path + ".tmp";
+		File.WriteAllText(tempPath, JsonSerializer.Serialize(this, AssetJson.SerializerOptions));
+		File.Move(tempPath, path, true);
 	}
 
 	public static EditorSceneAssetFile Load(string path)

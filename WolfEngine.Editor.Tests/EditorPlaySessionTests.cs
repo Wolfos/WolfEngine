@@ -184,6 +184,7 @@ public sealed class EditorPlaySessionTests
 		var play = new EditorPlaySession(workspace, reload, manager);
 		var authoring = CreateAuthoringScene(manager);
 		authoring.SpatialCellSizeMeters = 100.0f;
+		authoring.StreamCells = true;
 		authoring.CellStreamingRadius = 1;
 		var near = AddSpatialEntity(authoring, "Near", new Int2(0, 0));
 		var far = AddSpatialEntity(authoring, "Far", new Int2(5, 0));

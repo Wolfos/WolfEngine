@@ -972,6 +972,31 @@ public sealed class ScenePersistenceTests
 		}
 	}
 
+	[TestCase(true)]
+	[TestCase(false)]
+	public void StreamingSettings_AreSavedToTheFileAndTheOpenScene(bool isOpen)
+	{
+		using var environment = new TestEnvironment();
+		var scene = environment.Factory.New();
+		scene.Name = "Streamed";
+		environment.Factory.Save(scene);
+		var workspace = Substitute.For<IEditorSceneWorkspace>();
+		workspace.CurrentScene.Returns(isOpen ? scene : environment.Factory.New());
+		var service = new SceneStreamingSettingsService(environment.ProjectService, workspace);
+		Assert.That(environment.ProjectService.TryGetAsset(scene.AssetId, out var asset), Is.True);
+		Assert.That(service.Load(asset).StreamCells, Is.False, "Off by default.");
+		var settings = new SceneStreamingSettings(true, 3, 150.0f);
+
+		service.Save(asset, settings);
+
+		Assert.That(service.Load(asset), Is.EqualTo(settings));
+		Assert.That(workspace.CurrentScene.StreamCells, Is.EqualTo(isOpen));
+		var reloaded = environment.Factory.Load(scene.AssetId);
+		Assert.That(reloaded.GlobalCellId, Is.EqualTo(scene.GlobalCellId));
+		environment.Factory.Save(reloaded);
+		Assert.That(service.Load(asset), Is.EqualTo(settings), "Saving the scene keeps them.");
+	}
+
 	private sealed class TestAssetInstanceRegistry : IAssetInstanceRegistry
 	{
 		private readonly Dictionary<Guid, object> _instances = new();

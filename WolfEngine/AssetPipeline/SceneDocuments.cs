@@ -24,9 +24,29 @@ public sealed class SceneManifestDocument
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
 	public float SpatialCellSizeMeters { get; set; }
 
+	/// <summary>The radius a scene gets when streaming is first turned on for it.</summary>
+	public const int DefaultCellStreamingRadius = 2;
+
 	/// <summary>
-	/// How many cells load in each direction around the cell a streaming source is in: 2 keeps a 5 × 5 block loaded. 0,
-	/// the default, loads every cell with the scene. Needs <see cref="SpatialCellSizeMeters"/>. See docs/cell-streaming.md.
+	/// Whether the game loads the spatial cells around the player only, rather than all of them with the scene. Needs
+	/// <see cref="CellStreamingRadius"/> and <see cref="SpatialCellSizeMeters"/>. See docs/cell-streaming.md.
+	/// </summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public bool StreamCells { get; set; }
+
+	/// <summary>Whether cells stream: <see cref="StreamCells"/> is on and the settings it needs are there.</summary>
+	[JsonIgnore]
+	public bool CanStreamCells => StreamsCells(StreamCells, CellStreamingRadius, SpatialCellSizeMeters);
+
+	/// <summary>See <see cref="CanStreamCells"/>.</summary>
+	public static bool StreamsCells(bool streamCells, int radius, float cellSizeMeters)
+	{
+		return streamCells && radius > 0 && cellSizeMeters > 0.0f;
+	}
+
+	/// <summary>
+	/// How many cells load in each direction around the cell a streaming source is in: 2 keeps a 5 × 5 block loaded.
+	/// Used while <see cref="StreamCells"/> is on.
 	/// </summary>
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
 	public int CellStreamingRadius { get; set; }

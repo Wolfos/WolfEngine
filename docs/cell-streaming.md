@@ -1,8 +1,8 @@
 # Cell streaming
 
-A scene with spatial cells can load only those around the player. Set `CellStreamingRadius` in its `.scene.json`, next to
-`SpatialCellSizeMeters`: 2 keeps the 5 × 5 block of cells around the player loaded. Without it, every cell loads with the
-scene. Play mode and built games stream; the editor always loads the whole scene.
+A scene with spatial cells can load only those around the player. Select the scene in Assets and turn on **Stream Cells**
+in the Asset Editor; it is off by default, and every cell then loads with the scene. A radius of 2 keeps the 5 × 5 block of
+cells around the player loaded. The settings are saved in the `.scene.json` at once, without saving the scene. Play mode and built games stream; the editor always loads the whole scene.
 
 - The **global cell** is always loaded. Keep the camera, the terrain and anything that must never vanish in it.
 - Cells load around every entity with a `CellStreamingSource`, or around the active cameras when there is none. They

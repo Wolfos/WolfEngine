@@ -81,6 +81,7 @@ public sealed class RuntimeSceneTransitionTests
 				GlobalCellId = globalId,
 				SpatialCells = [new SceneSpatialCellDocument { X = 1, Y = 0, CellId = cellId }],
 				SpatialCellSizeMeters = 100.0f,
+				StreamCells = true,
 				CellStreamingRadius = 1
 			};
 			var cooked = ContentCooker.CookSceneManifest(sceneId, document, []);
