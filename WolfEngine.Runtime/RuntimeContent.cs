@@ -223,6 +223,7 @@ public sealed class RuntimeAssetStore : IRuntimeAssetStore, IAssetInstanceRegist
 			Resolve(properties.Textures.Emissive),
 			descriptor.RuntimeAlphaMode,
 			asset.AlphaCutoff,
+			uvOffsetScale: properties.UvOffsetScale,
 			doubleSided: asset.RendersDoubleSided(),
 			foliage: asset.GetFoliageShading(),
 			wind: asset.Wind,
