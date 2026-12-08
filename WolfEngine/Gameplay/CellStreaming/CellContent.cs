@@ -9,7 +9,7 @@ public readonly record struct StreamingCell(int X, int Y, Guid CellId);
 /// <summary>Where a <see cref="CellStreamer"/> gets its cells: a cooked game's packs, or the editor's captured scene.</summary>
 public interface ICellSource
 {
-	/// <summary>Reads a cell. Called from a background thread, for several cells at once.</summary>
+	/// <summary>Reads a cell and loads what it uses. Called from a background thread, for several cells at once.</summary>
 	CellContent Read(StreamingCell cell);
 
 	/// <summary>The entity that isn't part of any streamed cell, such as one of the global cell, saved as <paramref name="id"/>.</summary>
@@ -32,6 +32,9 @@ public interface ICellSource
 /// </summary>
 public abstract class CellContent
 {
+	/// <summary>Keeps the cell's assets loaded. Disposed when the cell unloads, from any thread.</summary>
+	public IDisposable? Assets { get; init; }
+
 	public abstract int EntityCount { get; }
 
 	public abstract Guid GetEntityId(int index);

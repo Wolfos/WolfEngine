@@ -52,6 +52,37 @@ public sealed class CellStreamerTests
 	}
 
 	[Test]
+	public void ACellsAssets_AreHeldWhileItIsLoaded()
+	{
+		var test = new Fixture(-3, 8);
+		test.Update(At(0, 0));
+		Assert.That(test.Source.HeldAssetCount, Is.EqualTo(9));
+
+		test.Settle(At(6, 0));
+		Assert.That(test.Source.HeldAssetCount, Is.EqualTo(9));
+
+		test.Streamer.Cancel();
+		Assert.That(test.Source.HeldAssetCount, Is.Zero, "The world is gone.");
+	}
+
+	[Test]
+	public void AReadThatIsAbandoned_LetsItsAssetsGo()
+	{
+		var test = new Fixture(-3, 8, radius: 0);
+		test.Update(At(0, 0));
+		test.Source.BlockReads();
+		test.Update(At(5, 0));
+		Assert.That(test.Stage(5, 0), Is.EqualTo(CellStreamingStage.Reading));
+
+		test.Update(At(0, 0));
+		test.Source.AllowReads();
+		test.Settle(At(0, 0));
+
+		Assert.That(() => test.Source.HeldAssetCount, Is.EqualTo(1).After(2000, 5));
+		Assert.That(test.LoadedCells(), Is.EquivalentTo(new[] { (0, 0) }));
+	}
+
+	[Test]
 	public void LoadingWithinBudget_SpreadsOverFramesAndEntitiesStayDisabledUntilTheWholeCellExists()
 	{
 		var test = new Fixture(-1, 8, radius: 0, extraChildren: 50);
@@ -362,6 +393,8 @@ public sealed class CellStreamerTests
 	{
 		private static readonly Guid GlobalId = Guid.NewGuid();
 		private readonly int _extraChildren;
+		private readonly ManualResetEventSlim _readGate = new(true);
+		private int _heldAssets;
 
 		public ListSource(World world, int extraChildren)
 		{
@@ -370,6 +403,14 @@ public sealed class CellStreamerTests
 		}
 
 		public Entity Global { get; }
+
+		/// <summary>How many cells' assets are loaded.</summary>
+		public int HeldAssetCount => Volatile.Read(ref _heldAssets);
+
+		public void BlockReads() => _readGate.Reset();
+
+		public void AllowReads() => _readGate.Set();
+
 		public (int X, int Y)? Broken { get; set; }
 		public HashSet<Entity> Recorded { get; } = [];
 
@@ -395,7 +436,13 @@ public sealed class CellStreamerTests
 				entities.Add(new Saved(Fixture.EntityId(cell.X, cell.Y, 3 + i), root, $"{prefix} extra"));
 			}
 
-			return new ListContent(entities);
+			_readGate.Wait();
+			Interlocked.Increment(ref _heldAssets);
+
+			return new ListContent(entities)
+			{
+				Assets = new HeldAssets(this)
+			};
 		}
 
 		public Entity ResolveGlobalEntity(Guid id) => id == GlobalId ? Global : default;
@@ -403,6 +450,19 @@ public sealed class CellStreamerTests
 		public void OnEntityCreated(StreamingCell cell, CellContent content, int index, Entity entity) => Recorded.Add(entity);
 
 		public void OnEntityDestroyed(Entity entity) => Recorded.Remove(entity);
+
+		private sealed class HeldAssets(ListSource source) : IDisposable
+		{
+			private int _disposed;
+
+			public void Dispose()
+			{
+				if (Interlocked.Exchange(ref _disposed, 1) == 0)
+				{
+					Interlocked.Decrement(ref source._heldAssets);
+				}
+			}
+		}
 	}
 
 	private sealed class Events : ICellStreamerEvents

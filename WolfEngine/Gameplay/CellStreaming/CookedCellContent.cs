@@ -7,11 +7,23 @@ namespace WolfEngine.Gameplay;
 /// <summary>Streams a cooked game's cells.</summary>
 /// <param name="read">Reads a cooked cell's bytes by its asset id, from any thread.</param>
 /// <param name="globalEntities">Finds the entities of the scene's global cell.</param>
-public sealed class CookedCellSource(Func<Guid, byte[]> read, IEntityReferenceDecoder globalEntities) : ICellSource
+/// <param name="loadAssets">
+/// Loads the assets a cell uses by the cell's asset id, from any thread, and keeps them loaded until the result is
+/// disposed. Without it, they load when the cell's entities are created.
+/// </param>
+public sealed class CookedCellSource(
+	Func<Guid, byte[]> read,
+	IEntityReferenceDecoder globalEntities,
+	Func<Guid, IDisposable>? loadAssets = null) : ICellSource
 {
 	public CellContent Read(StreamingCell cell)
 	{
-		return new CookedCellContent(CookedSceneCell.Read(read(cell.CellId), cell.CellId));
+		var content = CookedSceneCell.Read(read(cell.CellId), cell.CellId);
+
+		return new CookedCellContent(content)
+		{
+			Assets = loadAssets?.Invoke(cell.CellId)
+		};
 	}
 
 	public Entity ResolveGlobalEntity(Guid id)

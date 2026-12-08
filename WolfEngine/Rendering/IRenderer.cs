@@ -60,6 +60,8 @@ public interface IRenderer : IFrameCaptureSource
 	RenderGraphResourceHandle ImportBackbuffer(RenderGraphResourceRegistry registry, int width, int height);
 	void EnsureMeshResources(Mesh mesh);
 	void ReleaseMeshResources(Mesh mesh);
+	/// <summary>Releases the GPU geometry of meshes that have been garbage collected.</summary>
+	void ReleaseCollectedMeshes() { }
 	/// <summary>Live private geometry allocations, excluding shared bind-pose meshes.</summary>
 	SkinnedGeometryResourceStatistics? GetSkinnedGeometryResourceStatistics() => null;
 	IGfxBuffer GetPackedMeshVertexBuffer();

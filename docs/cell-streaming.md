@@ -18,5 +18,10 @@ A cell always loads as it was authored. A system that has to remember something,
 `ICellListener`: it stores its state when the cell unloads and applies it when the cell loads. Teleporting, and taking an
 entity out of its cell, go through `ICellStreamingService`.
 
-Cell contents stream; assets don't yet. A mesh or texture still loads on first use, on the thread that uses it, and stays
-loaded. Automation reports streaming with `get_cell_streaming_state` and travels with `teleport_streaming_source`.
+In a built game, the meshes, materials and textures a cell's entities refer to load with it in the background, and unload
+some time after the last cell that uses them if nothing else does: the next full garbage collection finds them. Holding
+a `Mesh`, `Material` or `Texture` object keeps it loaded, so code that needs one later can keep the object rather than an
+`AssetRef`. What data assets and prefabs refer to still loads on first use, and stays. In the editor, the open scene
+keeps every asset loaded.
+
+Automation reports streaming with `get_cell_streaming_state` and travels with `teleport_streaming_source`.
