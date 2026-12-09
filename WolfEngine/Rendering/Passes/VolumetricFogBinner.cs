@@ -3,20 +3,36 @@ using WolfEngine.Mathematics;
 
 namespace WolfEngine.Rendering.Passes;
 
+/// <summary>
+/// What <see cref="VolumetricFogBinner.Build"/> produced. The segments are the binner's own buffers, so they hold
+/// this answer only until its next build.
+/// </summary>
 internal readonly record struct VolumetricFogBinningResult(
-	GpuFogVolumeData[] Volumes,
-	GpuFogCellHeader[] CellHeaders,
-	uint[] VolumeIndices,
+	ArraySegment<GpuFogVolumeData> Volumes,
+	ArraySegment<GpuFogCellHeader> CellHeaders,
+	ArraySegment<uint> VolumeIndices,
 	Int3 CellGrid);
 
-internal static class VolumetricFogBinner
+/// <summary>
+/// Sorts fog volumes into macro cells of the froxel grid. It keeps its buffers from frame to frame, so binning
+/// allocates nothing once they are big enough.
+/// </summary>
+internal sealed class VolumetricFogBinner
 {
 	public const int MacroCellSize = 4;
+
+	private readonly record struct VolumeCells(uint VolumeIndex, Int3 Min, Int3 Max);
+
+	private GpuFogVolumeData[] _volumes = Array.Empty<GpuFogVolumeData>();
+	private VolumeCells[] _volumeCells = Array.Empty<VolumeCells>();
+	private GpuFogCellHeader[] _headers = Array.Empty<GpuFogCellHeader>();
+	private uint[] _cellCursors = Array.Empty<uint>();
+	private uint[] _indices = Array.Empty<uint>();
 
 	/// <param name="localVolumeDensityScale">
 	/// Multiplies every volume's extinction; see <see cref="VolumetricFogConfig.LocalVolumeDensityScale"/>.
 	/// </param>
-	public static VolumetricFogBinningResult Build(
+	public VolumetricFogBinningResult Build(
 		SceneDrawData sceneData,
 		Int3 froxelGrid,
 		float maxDistance,
@@ -27,11 +43,17 @@ internal static class VolumetricFogBinner
 			DivideRoundUp(froxelGrid.X, MacroCellSize),
 			DivideRoundUp(froxelGrid.Y, MacroCellSize),
 			DivideRoundUp(froxelGrid.Z, MacroCellSize));
-		var cells = new List<uint>[cellGrid.X * cellGrid.Y * cellGrid.Z];
-		var volumes = new List<GpuFogVolumeData>(sceneData.FogVolumes.Count);
+		var cellCount = cellGrid.X * cellGrid.Y * cellGrid.Z;
+		EnsureLength(ref _volumes, sceneData.FogVolumes.Count);
+		EnsureLength(ref _volumeCells, sceneData.FogVolumes.Count);
+		EnsureLength(ref _headers, cellCount);
+		EnsureLength(ref _cellCursors, cellCount);
+		Array.Clear(_cellCursors, 0, cellCount);
 		var near = MathF.Max(sceneData.NearPlane, 0.001f);
 		var far = MathF.Max(maxDistance, near + 0.001f);
 
+		// First count the volumes in each cell, then place each cell's indices after the cells before it.
+		var volumeCount = 0;
 		foreach (var packet in sceneData.FogVolumes)
 		{
 			var volume = packet.Volume;
@@ -51,33 +73,67 @@ internal static class VolumetricFogBinner
 			var axisZ = Vector3.TransformNormal(Vector3.UnitZ, localToWorld).Length();
 			var minimumSize = MathF.Max(MathF.Min(axisX, MathF.Min(axisY, axisZ)), 1e-4f);
 			var normalizedBlend = Math.Clamp(volume.BlendDistance / minimumSize, 0.0f, 0.5f);
-			var volumeIndex = (uint)volumes.Count;
-			volumes.Add(new GpuFogVolumeData(
+			var volumeIndex = (uint)volumeCount;
+			_volumes[volumeCount] = new GpuFogVolumeData(
 				worldToLocal,
 				new Vector4(Vector3.Max(volume.Albedo, Vector3.Zero), MathF.Max(volume.Extinction, 0.0f) * densityScale),
-				new Vector4(Math.Clamp(volume.Anisotropy, -0.95f, 0.95f), normalizedBlend, (float)volume.Shape, 0.0f)));
+				new Vector4(Math.Clamp(volume.Anisotropy, -0.95f, 0.95f), normalizedBlend, (float)volume.Shape, 0.0f));
 
 			var minCell = new Int3(min.X / MacroCellSize, min.Y / MacroCellSize, min.Z / MacroCellSize);
 			var maxCell = new Int3(max.X / MacroCellSize, max.Y / MacroCellSize, max.Z / MacroCellSize);
+			_volumeCells[volumeCount] = new VolumeCells(volumeIndex, minCell, maxCell);
+			volumeCount++;
 			for (var z = minCell.Z; z <= maxCell.Z; z++)
-			for (var y = minCell.Y; y <= maxCell.Y; y++)
-			for (var x = minCell.X; x <= maxCell.X; x++)
 			{
-				var cellIndex = x + cellGrid.X * (y + cellGrid.Y * z);
-				(cells[cellIndex] ??= []).Add(volumeIndex);
+				for (var y = minCell.Y; y <= maxCell.Y; y++)
+				{
+					for (var x = minCell.X; x <= maxCell.X; x++)
+					{
+						_cellCursors[x + cellGrid.X * (y + cellGrid.Y * z)]++;
+					}
+				}
 			}
 		}
 
-		var headers = new GpuFogCellHeader[cells.Length];
-		var indices = new List<uint>();
-		for (var i = 0; i < cells.Length; i++)
+		var indexCount = 0u;
+		for (var i = 0; i < cellCount; i++)
 		{
-			var cell = cells[i];
-			headers[i] = new GpuFogCellHeader((uint)indices.Count, (uint)(cell?.Count ?? 0));
-			if (cell is not null) indices.AddRange(cell);
+			var count = _cellCursors[i];
+			_headers[i] = new GpuFogCellHeader(indexCount, count);
+			_cellCursors[i] = indexCount;
+			indexCount += count;
 		}
 
-		return new VolumetricFogBinningResult(volumes.ToArray(), headers, indices.ToArray(), cellGrid);
+		EnsureLength(ref _indices, (int)indexCount);
+		for (var v = 0; v < volumeCount; v++)
+		{
+			var cells = _volumeCells[v];
+			for (var z = cells.Min.Z; z <= cells.Max.Z; z++)
+			{
+				for (var y = cells.Min.Y; y <= cells.Max.Y; y++)
+				{
+					for (var x = cells.Min.X; x <= cells.Max.X; x++)
+					{
+						var cellIndex = x + cellGrid.X * (y + cellGrid.Y * z);
+						_indices[_cellCursors[cellIndex]++] = cells.VolumeIndex;
+					}
+				}
+			}
+		}
+
+		return new VolumetricFogBinningResult(
+			new ArraySegment<GpuFogVolumeData>(_volumes, 0, volumeCount),
+			new ArraySegment<GpuFogCellHeader>(_headers, 0, cellCount),
+			new ArraySegment<uint>(_indices, 0, (int)indexCount),
+			cellGrid);
+	}
+
+	private static void EnsureLength<T>(ref T[] buffer, int length)
+	{
+		if (buffer.Length < length)
+		{
+			buffer = new T[Math.Max(length, buffer.Length * 2)];
+		}
 	}
 
 	private static bool TryProjectBounds(
