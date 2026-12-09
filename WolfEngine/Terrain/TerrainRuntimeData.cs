@@ -20,6 +20,8 @@ public sealed class TerrainRuntimeData
 	private readonly Dictionary<TerrainTileCoordinate, TerrainTileRuntime> _tiles = new();
 	private readonly List<TerrainChunkRuntime> _chunks = new();
 	private readonly List<TerrainRayTracingChunkRuntime> _rayTracingChunks = new();
+	private int[] _selectedLods = Array.Empty<int>();
+	private int[] _chunkNeighbors = Array.Empty<int>();
 	private readonly List<Mesh> _pendingReleasedMeshes = new();
 	private readonly Dictionary<TerrainTileCoordinate, TerrainHeightmapDirtyRegion> _pendingRayTracingDirtyRegions = new();
 	private TerrainTileRuntime[] _orderedTiles = [];
@@ -228,9 +230,20 @@ public sealed class TerrainRuntimeData
 	/// The level of detail each chunk draws at from a camera, by distance to the nearest point of the chunk's ground,
 	/// with neighbours then limited to one level apart, across tile edges as within a tile.
 	/// </summary>
+	/// <remarks>The array is reused, so it holds this answer only until the next call.</remarks>
 	internal int[] SelectChunkLods(Matrix4x4 worldTransform, Vector3 cameraOrigin)
 	{
-		var selectedLods = new int[_chunks.Count];
+		if (_selectedLods.Length != _chunks.Count)
+		{
+			_selectedLods = new int[_chunks.Count];
+		}
+
+		if (_chunkNeighbors.Length != _chunks.Count * ChunkNeighborCount)
+		{
+			_chunkNeighbors = FindChunkNeighbors(_chunks);
+		}
+
+		var selectedLods = _selectedLods;
 		if (Matrix4x4.Invert(worldTransform, out var worldToLocal) == false)
 		{
 			// A terrain scaled to nothing has no surface to be near.
@@ -244,7 +257,7 @@ public sealed class TerrainRuntimeData
 			selectedLods[i] = SelectLod(_chunks[i], worldTransform, cameraOrigin, localCamera);
 		}
 
-		EnforceNeighborLodDelta(_chunks, selectedLods);
+		EnforceNeighborLodDelta(_chunkNeighbors, selectedLods);
 
 		return selectedLods;
 	}
@@ -797,6 +810,7 @@ public sealed class TerrainRuntimeData
 		}
 
 		BuildChunks(chunksPerTile);
+		_chunkNeighbors = FindChunkNeighbors(_chunks);
 		CaptureRenderLayoutState();
 	}
 
@@ -1417,11 +1431,13 @@ public sealed class TerrainRuntimeData
 		return Math.Max(_resolvedLodCount - 1, 0);
 	}
 
+	private const int ChunkNeighborCount = 4;
+
 	/// <summary>
-	/// Coarsens no chunk past one level above any edge neighbour, so the skirts only ever bridge a one-level step.
+	/// The index of each chunk's left, right, lower and upper neighbour, four per chunk, or -1 where it has none.
 	/// Chunk coordinates are global to the terrain, so a neighbour in the next tile counts like any other.
 	/// </summary>
-	internal static void EnforceNeighborLodDelta(IReadOnlyList<TerrainChunkRuntime> chunks, int[] lods)
+	internal static int[] FindChunkNeighbors(IReadOnlyList<TerrainChunkRuntime> chunks)
 	{
 		var indexByCoordinate = new Dictionary<(int X, int Y), int>(chunks.Count);
 		for (var i = 0; i < chunks.Count; i++)
@@ -1429,31 +1445,44 @@ public sealed class TerrainRuntimeData
 			indexByCoordinate[(chunks[i].ChunkX, chunks[i].ChunkY)] = i;
 		}
 
+		var neighbors = new int[chunks.Count * ChunkNeighborCount];
+		for (var i = 0; i < chunks.Count; i++)
+		{
+			var chunk = chunks[i];
+			neighbors[i * ChunkNeighborCount] = indexByCoordinate.GetValueOrDefault((chunk.ChunkX - 1, chunk.ChunkY), -1);
+			neighbors[i * ChunkNeighborCount + 1] = indexByCoordinate.GetValueOrDefault((chunk.ChunkX + 1, chunk.ChunkY), -1);
+			neighbors[i * ChunkNeighborCount + 2] = indexByCoordinate.GetValueOrDefault((chunk.ChunkX, chunk.ChunkY - 1), -1);
+			neighbors[i * ChunkNeighborCount + 3] = indexByCoordinate.GetValueOrDefault((chunk.ChunkX, chunk.ChunkY + 1), -1);
+		}
+
+		return neighbors;
+	}
+
+	/// <summary>
+	/// Coarsens no chunk past one level above any edge neighbour, so the skirts only ever bridge a one-level step.
+	/// </summary>
+	internal static void EnforceNeighborLodDelta(ReadOnlySpan<int> neighbors, int[] lods)
+	{
 		var changed = true;
 		while (changed)
 		{
 			changed = false;
-			for (var i = 0; i < chunks.Count; i++)
+			for (var i = 0; i < lods.Length; i++)
 			{
-				var chunk = chunks[i];
-				ClampNeighbor(chunk.ChunkX - 1, chunk.ChunkY, i);
-				ClampNeighbor(chunk.ChunkX + 1, chunk.ChunkY, i);
-				ClampNeighbor(chunk.ChunkX, chunk.ChunkY - 1, i);
-				ClampNeighbor(chunk.ChunkX, chunk.ChunkY + 1, i);
-			}
-		}
+				for (var side = 0; side < ChunkNeighborCount; side++)
+				{
+					var neighborIndex = neighbors[i * ChunkNeighborCount + side];
+					if (neighborIndex < 0)
+					{
+						continue;
+					}
 
-		void ClampNeighbor(int neighborX, int neighborY, int sourceIndex)
-		{
-			if (indexByCoordinate.TryGetValue((neighborX, neighborY), out var neighborIndex) == false)
-			{
-				return;
-			}
-
-			if (lods[sourceIndex] > lods[neighborIndex] + 1)
-			{
-				lods[sourceIndex] = lods[neighborIndex] + 1;
-				changed = true;
+					if (lods[i] > lods[neighborIndex] + 1)
+					{
+						lods[i] = lods[neighborIndex] + 1;
+						changed = true;
+					}
+				}
 			}
 		}
 	}

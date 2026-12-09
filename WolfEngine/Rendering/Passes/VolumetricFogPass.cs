@@ -46,6 +46,7 @@ public readonly struct VolumetricFogPassConfig
 public sealed class VolumetricFogPass
 {
 	private readonly ComputeKernel[] _kernels;
+	private readonly VolumetricFogBinner _binner = new();
 	private readonly BindlessResourceRegistry _bindlessRegistry;
 	private DescriptorHandle _linearSampler = DescriptorHandle.Invalid;
 	private DescriptorHandle _shadowSampler = DescriptorHandle.Invalid;
@@ -177,8 +178,8 @@ public sealed class VolumetricFogPass
 	{
 		var fog = resources.Config.VolumetricFog;
 		var grid = ComputeGrid(resources.SceneFramebufferSize, fog);
-		var binning = VolumetricFogBinner.Build(context.SceneData, grid, fog.MaxDistance, fog.LocalVolumeDensityScale);
-		gpuDrawResources.EnsureFogVolumeCapacity(device, binning.Volumes.Length, binning.CellHeaders.Length, binning.VolumeIndices.Length);
+		var binning = _binner.Build(context.SceneData, grid, fog.MaxDistance, fog.LocalVolumeDensityScale);
+		gpuDrawResources.EnsureFogVolumeCapacity(device, binning.Volumes.Count, binning.CellHeaders.Count, binning.VolumeIndices.Count);
 		Write(gpuDrawResources.FogVolumeBuffer, binning.Volumes);
 		Write(gpuDrawResources.FogCellHeaderBuffer, binning.CellHeaders);
 		Write(gpuDrawResources.FogVolumeIndexBuffer, binning.VolumeIndices);
@@ -188,7 +189,7 @@ public sealed class VolumetricFogPass
 		_frame = new FrameState(
 			grid,
 			binning.CellGrid,
-			binning.Volumes.Length,
+			binning.Volumes.Count,
 			historyValid && !context.SceneData.ResetHistory,
 			inverseUnjitteredViewProjection,
 			_frameIndex++,
@@ -359,8 +360,8 @@ public sealed class VolumetricFogPass
 		? current
 		: _bindlessRegistry.GetSamplerHandle(new SamplerDescriptor(filter, AddressMode.Clamp, AddressMode.Clamp, AddressMode.Clamp));
 
-	private static void Write<T>(IGfxBuffer? buffer, T[] values) where T : unmanaged
+	private static void Write<T>(IGfxBuffer? buffer, ArraySegment<T> values) where T : unmanaged
 	{
-		if (values.Length > 0 && buffer is IWritableGpuBuffer writable) writable.Write<T>(values);
+		if (values.Count > 0 && buffer is IWritableGpuBuffer writable) writable.Write<T>(values.AsSpan());
 	}
 }

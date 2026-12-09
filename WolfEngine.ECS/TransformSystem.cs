@@ -5,6 +5,7 @@ namespace WolfEngine.ECS;
 public class TransformSystem : IPreRender
 {
     private readonly List<Entity> _dirtyRoots = new();
+    private (Entity entity, Matrix4x4 parentWorld)[] _stack = new (Entity, Matrix4x4)[256];
 
     public void PreRender(float deltaTime, World world)
     {
@@ -50,53 +51,15 @@ public class TransformSystem : IPreRender
 
     private void UpdateSubtreeIterative(Entity root, in Matrix4x4 parentWorld, World world)
     {
-        // explicit stack to avoid recursion limits
-        Span<(Entity entity, Matrix4x4 parentWorld)> stack = stackalloc (Entity, Matrix4x4)[256];
-        (Entity entity, Matrix4x4 parentWorld)[]? heapStack = null;
-        int stackSize = 0;
-
-        static void Push(
-            ref (Entity entity, Matrix4x4 parentWorld)[]? heap,
-            Span<(Entity entity, Matrix4x4 parentWorld)> localStack,
-            ref int size,
-            Entity e,
-            in Matrix4x4 parent)
-        {
-            if (heap == null && size < localStack.Length)
-            {
-                localStack[size++] = (e, parent);
-                return;
-            }
-
-            if (heap == null)
-            {
-                heap = new (Entity entity, Matrix4x4 parentWorld)[Math.Max(256, size * 2)];
-                localStack.Slice(0, size).CopyTo(heap);
-            }
-            else if (size >= heap.Length)
-            {
-                Array.Resize(ref heap, Math.Max(heap.Length * 2, size + 1));
-            }
-
-            heap[size++] = (e, parent);
-        }
-
-        Push(ref heapStack, stack, ref stackSize, root, in parentWorld);
+        // An explicit stack, kept between updates so a large hierarchy allocates nothing once it has grown.
+        var stackSize = 0;
+        Push(root, parentWorld, ref stackSize);
 
         while (stackSize > 0)
         {
-            (Entity entity, Matrix4x4 parentW) frame;
-            if (heapStack != null)
-            {
-                frame = heapStack[--stackSize];
-            }
-            else
-            {
-                frame = stack[--stackSize];
-            }
-
+            var frame = _stack[--stackSize];
             var e = frame.entity;
-            var parentMatrix = frame.parentW;
+            var parentMatrix = frame.parentWorld;
 
             ref var local = ref world.GetComponent<LocalTransform>(e);
             ref var worldTransform = ref world.GetComponent<WorldTransform>(e);
@@ -118,7 +81,7 @@ public class TransformSystem : IPreRender
                 var childEntity = world.GetComponent<Children>(e).First;
                 while (childEntity.IsValid)
                 {
-                    Push(ref heapStack, stack, ref stackSize, childEntity, in worldM);
+                    Push(childEntity, worldM, ref stackSize);
 
                     if (world.HasComponent<Sibling>(childEntity))
                         childEntity = world.GetComponent<Sibling>(childEntity).Next;
@@ -127,6 +90,16 @@ public class TransformSystem : IPreRender
                 }
             }
         }
+    }
+
+    private void Push(Entity entity, in Matrix4x4 parentWorld, ref int size)
+    {
+        if (size >= _stack.Length)
+        {
+            Array.Resize(ref _stack, _stack.Length * 2);
+        }
+
+        _stack[size++] = (entity, parentWorld);
     }
 
     private static Matrix4x4 ComposeTRS(in LocalTransform local)
