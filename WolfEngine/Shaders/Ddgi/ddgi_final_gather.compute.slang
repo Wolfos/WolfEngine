@@ -378,7 +378,7 @@ float ShadowMapSunVisibility(float3 worldPosition, float3 geometricNormal, float
     receiver.uv = shadowUv;
     receiver.depthGradient = ComputeShadowReceiverDepthGradient(geometricNormal, lightDirection, shadowViewProjection);
 
-    return SampleShadowBilinearPCF(shadowMap, shadowUv, shadowMapSize, receiver);
+    return SampleShadowBilinearPCF(shadowMap, GetSampler(samplerHandle), shadowUv, shadowMapSize, receiver);
 }
 
 float TraceDirectionalVisibility(float3 worldPosition, float3 geometricNormal, float3 lightDirection)
