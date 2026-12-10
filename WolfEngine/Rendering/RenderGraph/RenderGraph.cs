@@ -25,6 +25,11 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	internal RenderFeatureRegistry RenderFeatures { get; }
 
 	private readonly RenderGraphResourceRegistry _resourceRegistry;
+	// Pass names are close to a fixed set, so their profiler labels are built once rather than every frame.
+	private const int MaxPassProfileLabels = 1024;
+	private readonly Dictionary<string, string> _passProfileLabels = new(StringComparer.Ordinal);
+	// Handed to every pass in turn rather than one allocated per pass per frame.
+	private RenderGraphContext? _passContext;
 	private readonly RenderGraphFrameBuilder _frameBuilder;
 	private readonly AutoExposurePass _autoExposurePass;
 	private readonly IRenderer _renderer;
@@ -292,7 +297,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		commandList?.SetBindlessTable(device.GlobalTable);
 		foreach (var pass in _passes)
 		{
-			using (FrameProfiler.Instance.Measure($"Pass: {pass.Name}"))
+			using (FrameProfiler.Instance.Measure(GetPassProfileLabel(pass.Name)))
 			{
 				// Materialize resources used by this pass
 				for (var i = 0; i < pass.Reads.Count; i++)
@@ -337,19 +342,18 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 				_gpuDrawResources.ActiveViewIndex = passSnapshot.View.Index;
 
 				// Execute the pass with the command list and scene data
-				var context = new RenderGraphContext(_resourceRegistry, pass)
-				{
-					CommandList = commandList,
-					// Null on frames with no valid scene camera; the guard above excludes view passes,
-					// and RenderGraphContext.SceneData throws if a shared pass reads it unexpectedly.
-					SceneData = passSceneData!,
-					GpuDrawDatabase = passSnapshot.GpuDrawDatabase,
-					FrameSnapshot = frameSnapshot,
-					ViewSnapshot = passSnapshot,
-					ViewState = _viewRegistry.GetOrCreate(passView),
-					Device = device,
-					SharedResources = _frameBuilder.SharedResources
-				};
+				var context = _passContext ??= new RenderGraphContext(_resourceRegistry, pass);
+				context.BeginPass(pass);
+				context.CommandList = commandList;
+				// Null on frames with no valid scene camera; the guard above excludes view passes,
+				// and RenderGraphContext.SceneData throws if a shared pass reads it unexpectedly.
+				context.SceneData = passSceneData!;
+				context.GpuDrawDatabase = passSnapshot.GpuDrawDatabase;
+				context.FrameSnapshot = frameSnapshot;
+				context.ViewSnapshot = passSnapshot;
+				context.ViewState = _viewRegistry.GetOrCreate(passView);
+				context.Device = device;
+				context.SharedResources = _frameBuilder.SharedResources;
 				pass.Execute(context);
 				commandList.EndEvent();
 			}
@@ -1433,6 +1437,23 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 			_renderer.GetGfxDevice().Retire(() => _renderer.ReleaseMeshResources(mesh), "Removed mesh geometry"));
 	}
 
+
+	private string GetPassProfileLabel(string passName)
+	{
+		if (_passProfileLabels.TryGetValue(passName, out var label) == false)
+		{
+			// A few names carry an id, such as a gameplay UI surface's, so the set can grow slowly over a session.
+			if (_passProfileLabels.Count >= MaxPassProfileLabels)
+			{
+				_passProfileLabels.Clear();
+			}
+
+			label = $"Pass: {passName}";
+			_passProfileLabels.Add(passName, label);
+		}
+
+		return label;
+	}
 
 	private void ReleasePasses()
 	{

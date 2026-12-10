@@ -34,6 +34,10 @@ public sealed class ShadowMapPass
 	private readonly GraphicsShader _cameraShader;
 	// One set per cascade, per view; see PerViewIndirectCommandSets.
 	private readonly GpuDrawResources _gpuDrawResources;
+	private readonly Dictionary<string, IGfxBuffer?> _passResources = new(StringComparer.Ordinal);
+	private readonly GraphicsPassBindingSetCache _passBindingSets = new();
+	private readonly ScratchList<ShadowMapExecutionBucket> _buckets = new();
+	private readonly Dictionary<(int Cascade, int ExecutionIndex), string> _bucketProfileNames = new();
 	private readonly PerViewIndirectCommandSets _indirectCommandSets;
 	private ShadowFrameData _currentFrameData = CreateDisabledFrameData();
 
@@ -179,14 +183,13 @@ public sealed class ShadowMapPass
 		ValidateCascadeIndex(cascadeIndex);
 		if (_lanes.TryGet((cascadeIndex, lane.Key), out var variant) == false)
 			return null;
-		return GraphicsPassBindingSet.FromReflection(variant.Reflection,
-			new Dictionary<string, IGfxBuffer?>(StringComparer.Ordinal)
-			{
-				["CameraParams"] = _gpuDrawResources.ShadowCameraBuffer,
-				["g_TerrainMaterialTable"] = _gpuDrawResources.TerrainMaterialBuffer,
-				["g_TerrainLayerTable"] = _gpuDrawResources.TerrainLayerBuffer
-			},
-			SharedDrawPerDrawBindings.ResourceNames);
+
+		// Refilled in place each time: the cache compares buffers, so replaced ones still rebuild the set.
+		var resources = _passResources;
+		resources["CameraParams"] = _gpuDrawResources.ShadowCameraBuffer;
+		resources["g_TerrainMaterialTable"] = _gpuDrawResources.TerrainMaterialBuffer;
+		resources["g_TerrainLayerTable"] = _gpuDrawResources.TerrainLayerBuffer;
+		return _passBindingSets.Get(variant.Reflection, resources, SharedDrawPerDrawBindings.ResourceNames);
 	}
 
 	public ShadowMapPassConfig BuildConfig(
@@ -205,7 +208,8 @@ public sealed class ShadowMapPass
 		ValidateCascadeIndex(cascadeIndex);
 
 		var laneDefinitions = GpuDrawExecutionLanes.GetDefinitionsForPass(DrawPassParticipation.ShadowCaster);
-		var buckets = new List<ShadowMapExecutionBucket>(laneDefinitions.Length);
+		var buckets = _buckets;
+		buckets.Clear();
 		var activeIndirectSlot = gpuDrawResources.ActiveIndirectCommandSlot;
 		var commandSet = _indirectCommandSets.Get(gpuDrawResources.ActiveViewIndex, cascadeIndex);
 		commandSet.EnsureCreated(device);
@@ -239,7 +243,7 @@ public sealed class ShadowMapPass
 			MaterialGenerationBuffer = gpuDrawResources.MaterialGenerationBuffer,
 			DrawExecutionRangePerBucketBuffer = gpuDrawResources.ShadowDrawExecutionRangePerBucketBuffer,
 			DrawArgsBaseOffsetBytes = gpuDrawResources.GetShadowDrawArgsOffsetBytes(cascadeIndex),
-			Buckets = buckets.ToArray(),
+			Buckets = buckets.AsMemory(),
 			FallbackMaxCommandCount = gpuDrawResources.ActiveDrawCommandUpperBound,
 			IndirectCommandSlot = activeIndirectSlot,
 			PackedVertexBuffer = gpuDrawResources.PackedMeshVertexBuffer,
@@ -249,6 +253,18 @@ public sealed class ShadowMapPass
 				? commandSet.CompactedExecutionRangeBuffer
 				: null
 		};
+	}
+
+	private string GetBucketProfileName(int cascadeIndex, in ShadowMapExecutionBucket bucket)
+	{
+		var key = (cascadeIndex, bucket.ExecutionIndex);
+		if (_bucketProfileNames.TryGetValue(key, out var name) == false)
+		{
+			name = $"Shadow.C{cascadeIndex}.{bucket.DebugName}";
+			_bucketProfileNames.Add(key, name);
+		}
+
+		return name;
 	}
 
 	public void Record(RenderGraphContext context, in ShadowMapPassConfig config)
@@ -293,7 +309,7 @@ public sealed class ShadowMapPass
 		for (var i = 0; i < buckets.Length; i++)
 		{
 			var bucket = buckets[i];
-			using (FrameProfiler.Instance.Measure($"Shadow.C{config.CascadeIndex}.{bucket.DebugName}"))
+			using (FrameProfiler.Instance.Measure(GetBucketProfileName(config.CascadeIndex, bucket)))
 			{
 				commandList.BindPipeline(bucket.Pipeline);
 				commandList.BindConstantBuffer(bucket.BufferBindings.InstanceRegisterIndex, config.InstanceBuffer);

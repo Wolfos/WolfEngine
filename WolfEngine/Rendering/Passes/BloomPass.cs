@@ -83,7 +83,7 @@ public sealed class BloomPass
 		{
 			var source = downsample[level - 1];
 			var output = downsample[level];
-			graph.AddPass($"Bloom Downsample {level}", PassKind.Compute)
+			graph.AddPass(CachedNames.Numbered("Bloom Downsample", level), PassKind.Compute)
 				.ReadTexture(source, ResourceState.ShaderResource)
 				.WriteTexture(output, ResourceState.UnorderedAccess)
 				.SetExecute(context => Execute(context, Stage.Downsample, source, output, default));
@@ -96,7 +96,7 @@ public sealed class BloomPass
 				: upsample[level + 1];
 			var large = downsample[level];
 			var output = upsample[level];
-			graph.AddPass($"Bloom Upsample {level}", PassKind.Compute)
+			graph.AddPass(CachedNames.Numbered("Bloom Upsample", level), PassKind.Compute)
 				.ReadTexture(small, ResourceState.ShaderResource)
 				.ReadTexture(large, ResourceState.ShaderResource)
 				.WriteTexture(output, ResourceState.UnorderedAccess)

@@ -86,7 +86,7 @@ public sealed class Fsr3ShadingChangePass
 		bindlessWriter.Clear();
 		for (var mip = 0; mip < config.SpdMipReadHandles.Length; mip++)
 		{
-			bindlessWriter.SetUInt($"spdMipReadHandles[{mip}]", config.SpdMipReadHandles[mip].Value);
+			bindlessWriter.SetUInt(CachedNames.Indexed("spdMipReadHandles", mip), config.SpdMipReadHandles[mip].Value);
 		}
 
 		bindlessWriter.SetUInt("shadingChangeHandle", config.ShadingChangeHandle.Value);

@@ -350,15 +350,28 @@ public sealed class TerrainFoliageData
 		Vector2 regionMin,
 		Vector2 regionMax)
 	{
+		var cells = new List<(TerrainFoliageCellKey Key, TerrainFoliageCell Cell)>();
+		CollectCellsInRegion(layout, regionMin, regionMax, cells);
+		return cells;
+	}
+
+	/// <summary>
+	/// Adds the cells in a region to <paramref name="destination"/>, for callers that ask every frame and keep a list
+	/// to fill rather than allocate one.
+	/// </summary>
+	public void CollectCellsInRegion(
+		TerrainTileLayout layout,
+		Vector2 regionMin,
+		Vector2 regionMax,
+		List<(TerrainFoliageCellKey Key, TerrainFoliageCell Cell)> destination)
+	{
+		ArgumentNullException.ThrowIfNull(destination);
 		for (var tileIndex = 0; tileIndex < _orderedTiles.Length; tileIndex++)
 		{
 			var tile = _orderedTiles[tileIndex];
 			var (minX, minZ) = GetCellCoordinates(layout, tile.Coordinate, regionMin);
 			var (maxX, maxZ) = GetCellCoordinates(layout, tile.Coordinate, regionMax);
-			foreach (var cell in tile.GetCellsInRange(minX, minZ, maxX, maxZ))
-			{
-				yield return (new TerrainFoliageCellKey(tile.Coordinate, cell.X, cell.Z), cell);
-			}
+			tile.CollectCellsInRange(minX, minZ, maxX, maxZ, destination);
 		}
 	}
 
@@ -708,11 +721,24 @@ public sealed class TerrainTileFoliage
 	/// <summary>The populated cells with X from <paramref name="minX"/> to <paramref name="maxX"/> and Z likewise.</summary>
 	public IEnumerable<TerrainFoliageCell> GetCellsInRange(int minX, int minZ, int maxX, int maxZ)
 	{
+		var cells = new List<(TerrainFoliageCellKey Key, TerrainFoliageCell Cell)>();
+		CollectCellsInRange(minX, minZ, maxX, maxZ, cells);
+		return cells.Select(entry => entry.Cell);
+	}
+
+	/// <summary>Adds this tile's cells in a range of cell coordinates to <paramref name="destination"/>, in order.</summary>
+	internal void CollectCellsInRange(
+		int minX,
+		int minZ,
+		int maxX,
+		int maxZ,
+		List<(TerrainFoliageCellKey Key, TerrainFoliageCell Cell)> destination)
+	{
 		var index = GetCellLowerBound(minX, minZ);
 		while (index < _cells.Count)
 		{
 			var cell = _cells[index];
-			if (cell.Z > maxZ) yield break;
+			if (cell.Z > maxZ) return;
 
 			if (cell.X < minX)
 			{
@@ -722,13 +748,13 @@ public sealed class TerrainTileFoliage
 
 			if (cell.X > maxX)
 			{
-				if (cell.Z == maxZ) yield break;
+				if (cell.Z == maxZ) return;
 
 				index = GetCellLowerBound(minX, cell.Z + 1);
 				continue;
 			}
 
-			yield return cell;
+			destination.Add((new TerrainFoliageCellKey(Coordinate, cell.X, cell.Z), cell));
 			index++;
 		}
 	}

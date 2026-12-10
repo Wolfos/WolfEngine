@@ -665,7 +665,7 @@ public sealed partial class GpuDrawPass
 			GpuDrawResources.FoliageCounterCount * sizeof(uint),
 			BufferUsage.Structured,
 			BufferFlags.AllowUnorderedAccess | BufferFlags.AllowShaderResource,
-			name: $"FoliageCounters[{frameSlot}]"));
+			name: CachedNames.Indexed("FoliageCounters", frameSlot)));
 
 		Span<uint> zeros = stackalloc uint[GpuDrawResources.FoliageCounterCount];
 		zeros.Clear();
@@ -957,11 +957,11 @@ public sealed partial class GpuDrawPass
 				viewPlanes = cullingPlanes.Slice(viewIndex * FrustumCulling.MaxPlaneCount, cullingPlaneCounts[viewIndex]);
 			}
 
-			writer.SetUInt($"planeCounts[{viewIndex}]", (uint)viewPlanes.Length);
+			writer.SetUInt(CachedNames.Indexed("planeCounts", viewIndex), (uint)viewPlanes.Length);
 			for (var planeIndex = 0; planeIndex < viewPlanes.Length; planeIndex++)
 			{
 				var flattenedPlaneIndex = (viewIndex * FrustumCulling.MaxPlaneCount) + planeIndex;
-				writer.SetVector4($"planes[{flattenedPlaneIndex}]", viewPlanes[planeIndex]);
+				writer.SetVector4(CachedNames.Indexed("planes", flattenedPlaneIndex), viewPlanes[planeIndex]);
 			}
 		}
 	}

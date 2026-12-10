@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
@@ -66,6 +67,23 @@ public sealed class GraphicsPassBindingSet
 
 	public ReadOnlySpan<GraphicsPassBinding> Bindings => _bindings;
 
+	/// <summary>True when every binding names a buffer and still binds the buffer the map gives for that name.</summary>
+	internal bool BindsSameResources(IReadOnlyDictionary<string, IGfxBuffer?> runtimeResources)
+	{
+		for (var i = 0; i < _bindings.Length; i++)
+		{
+			var binding = _bindings[i];
+			if (binding.DebugName is null ||
+			    runtimeResources.TryGetValue(binding.DebugName, out var resource) == false ||
+			    ReferenceEquals(resource, binding.Resource) == false)
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	public static GraphicsPassBindingSet FromReflection(
 		ShaderReflectionLayout reflection,
 		IReadOnlyDictionary<string, IGfxBuffer?> runtimeResources,
@@ -120,4 +138,52 @@ public sealed class GraphicsPassBindingSet
 			ShaderStage.Pixel => GraphicsPassBindingVisibility.Fragment,
 			_ => GraphicsPassBindingVisibility.All
 		};
+}
+
+/// <summary>
+/// Keeps the binding sets built from each shader's reflection, and builds a set only for a combination of buffers
+/// not seen recently. Passes ask for their sets every frame, and building one allocates.
+/// </summary>
+/// <remarks>
+/// A few sets are kept per shader because per-frame buffers rotate through the frames in flight, so each frame
+/// binds a different one of a small set of buffers.
+/// </remarks>
+public sealed class GraphicsPassBindingSetCache
+{
+	private const int MaxSetsPerShader = 8;
+
+	// Weak, so a reloaded shader's old reflection does not keep its sets alive.
+	private readonly ConditionalWeakTable<ShaderReflectionLayout, List<GraphicsPassBindingSet>> _sets = new();
+
+	public GraphicsPassBindingSet Get(
+		ShaderReflectionLayout reflection,
+		IReadOnlyDictionary<string, IGfxBuffer?> runtimeResources,
+		IReadOnlySet<string> perDrawResourceNames)
+	{
+		ArgumentNullException.ThrowIfNull(reflection);
+		ArgumentNullException.ThrowIfNull(runtimeResources);
+		if (_sets.TryGetValue(reflection, out var sets) == false)
+		{
+			sets = new List<GraphicsPassBindingSet>();
+			_sets.Add(reflection, sets);
+		}
+
+		for (var i = 0; i < sets.Count; i++)
+		{
+			if (sets[i].BindsSameResources(runtimeResources))
+			{
+				return sets[i];
+			}
+		}
+
+		// Replaced buffers leave sets nothing will match again, so the oldest goes once there are enough.
+		if (sets.Count >= MaxSetsPerShader)
+		{
+			sets.RemoveAt(0);
+		}
+
+		var set = GraphicsPassBindingSet.FromReflection(reflection, runtimeResources, perDrawResourceNames);
+		sets.Add(set);
+		return set;
+	}
 }

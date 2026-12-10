@@ -12,6 +12,7 @@ using WolfEngine.Input;
 using WolfEngine.Logging;
 using WolfEngine.Mathematics;
 using WolfEngine.Physics;
+using WolfEngine.Profiling;
 using WolfEngine.Rendering;
 using WolfEngine.Rendering.Passes;
 using WolfEngine.Rendering.Shaders;
@@ -112,6 +113,11 @@ public sealed class RuntimeHost : IDisposable
 	{
 		Settings = settings;
 		_services = services;
+
+		// Only the editor reads the frame profiler. Left on, it builds a tree of every measured scope each frame and
+		// throws it away.
+		FrameProfiler.Instance.Enabled = false;
+
 		_gameplay = options.Gameplay;
 		_frameCount = options.FrameCount;
 		_worldManager = services.GetRequiredService<IWorldManager>();

@@ -316,14 +316,20 @@ internal sealed class TerrainDetailRuntimeCache
 	{
 		ArgumentNullException.ThrowIfNull(layerSet);
 
-		var signature = CreateSignature(layerSet);
-		if (_entries.TryGetValue(layerSet, out var entry) && entry.Signature.AsSpan().SequenceEqual(signature))
+		if (_entries.TryGetValue(layerSet, out var entry))
 		{
-			return entry.Content;
+			var comparer = new BuildSignatureComparer(entry.Signature);
+			WriteSignature(layerSet, ref comparer);
+			if (comparer.Matches)
+			{
+				return entry.Content;
+			}
 		}
 
+		var recorder = new BuildSignatureRecorder();
+		WriteSignature(layerSet, ref recorder);
 		var content = Build(layerSet, renderGraph);
-		_entries.AddOrUpdate(layerSet, new Entry(content, signature));
+		_entries.AddOrUpdate(layerSet, new Entry(content, recorder.ToArray()));
 
 		return content;
 	}
@@ -441,9 +447,10 @@ internal sealed class TerrainDetailRuntimeCache
 	}
 
 	/// <summary>Everything a rebuild depends on, compared by reference and value.</summary>
-	private static object?[] CreateSignature(TerrainLayerSet layerSet)
+	private static void WriteSignature<TSink>(TerrainLayerSet layerSet, ref TSink signature)
+		where TSink : struct, IBuildSignatureSink
 	{
-		var signature = new List<object?> { layerSet.ResolvedLayerCount };
+		signature.AddValue<int>(layerSet.ResolvedLayerCount);
 		for (var layer = 0; layer < layerSet.ResolvedLayerCount; layer++)
 		{
 			var biome = layerSet.Layers[layer].Biome.Asset;
@@ -453,31 +460,29 @@ internal sealed class TerrainDetailRuntimeCache
 				continue;
 			}
 
-			signature.Add(biome.Entries.Count);
+			signature.AddValue<int>(biome.Entries.Count);
 			foreach (var entry in biome.Entries)
 			{
 				var type = entry?.Type.Asset;
 				signature.Add(entry);
 				signature.Add(type);
 				signature.Add(type?.Prefab.Asset);
-				signature.Add(type?.CullDistance);
-				signature.Add(type?.ShadowDistance);
-				signature.Add(type?.DetailFadeDistance);
-				signature.Add(entry?.Density);
-				signature.Add(entry?.MinHeightScale);
-				signature.Add(entry?.MaxHeightScale);
-				signature.Add(entry?.MinWidthRatio);
-				signature.Add(entry?.MaxWidthRatio);
-				signature.Add(entry?.ClumpSizeMeters);
-				signature.Add(entry?.ClumpStrength);
-				signature.Add(entry?.MaxSlopeDegrees);
-				signature.Add(entry?.MinHeight);
-				signature.Add(entry?.MaxHeight);
-				signature.Add(entry?.AlignToNormal);
+				signature.AddValue(type?.CullDistance);
+				signature.AddValue(type?.ShadowDistance);
+				signature.AddValue(type?.DetailFadeDistance);
+				signature.AddValue(entry?.Density);
+				signature.AddValue(entry?.MinHeightScale);
+				signature.AddValue(entry?.MaxHeightScale);
+				signature.AddValue(entry?.MinWidthRatio);
+				signature.AddValue(entry?.MaxWidthRatio);
+				signature.AddValue(entry?.ClumpSizeMeters);
+				signature.AddValue(entry?.ClumpStrength);
+				signature.AddValue(entry?.MaxSlopeDegrees);
+				signature.AddValue(entry?.MinHeight);
+				signature.AddValue(entry?.MaxHeight);
+				signature.AddValue(entry?.AlignToNormal);
 			}
 		}
-
-		return signature.ToArray();
 	}
 
 	private sealed record Entry(TerrainDetailContent? Content, object?[] Signature);

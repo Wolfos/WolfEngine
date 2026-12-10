@@ -180,8 +180,8 @@ public sealed class WaterPass
 		for (var i = 0; i < WaterRuntimeCache.MaxLooks; i++)
 		{
 			var look = i < count ? looks[i] : looks.Count > 0 ? looks[0] : new WaterLook(new Vector3(0.45f, 0.09f, 0.06f), new Vector3(0.02f));
-			writer.SetVector4($"lookAbsorption[{i}]", new Vector4(look.AbsorptionPerMeter, 0.0f));
-			writer.SetVector4($"lookScatter[{i}]", new Vector4(look.ScatterColor * incoming, 0.0f));
+			writer.SetVector4(CachedNames.Indexed("lookAbsorption", i), new Vector4(look.AbsorptionPerMeter, 0.0f));
+			writer.SetVector4(CachedNames.Indexed("lookScatter", i), new Vector4(look.ScatterColor * incoming, 0.0f));
 		}
 	}
 

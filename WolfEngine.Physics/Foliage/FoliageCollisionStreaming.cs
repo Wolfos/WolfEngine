@@ -47,6 +47,7 @@ internal sealed class FoliageCollisionWorldState
 	private readonly HashSet<Entity> _seenTerrains = new();
 	private readonly List<Entity> _terrainScratch = new();
 	private readonly Dictionary<TerrainFoliageCellKey, TerrainFoliageCell> _wantedCells = new();
+	private readonly List<(TerrainFoliageCellKey Key, TerrainFoliageCell Cell)> _regionCells = new();
 	private readonly List<TerrainFoliageCellKey> _cellScratch = new();
 	private readonly List<BodyGroup> _groups = new();
 
@@ -192,7 +193,9 @@ internal sealed class FoliageCollisionWorldState
 		{
 			var (position, radius) = _localObservers[i];
 			var reach = new Vector2(radius);
-			foreach (var (key, cell) in foliage.GetCellsInRegion(bodies.Layout, position - reach, position + reach))
+			_regionCells.Clear();
+			foliage.CollectCellsInRegion(bodies.Layout, position - reach, position + reach, _regionCells);
+			foreach (var (key, cell) in _regionCells)
 			{
 				if (cell.InstanceCount > 0 && GetDistanceToCell(position, cell) <= radius)
 				{

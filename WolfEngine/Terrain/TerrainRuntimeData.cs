@@ -22,6 +22,8 @@ public sealed class TerrainRuntimeData
 	private readonly List<TerrainRayTracingChunkRuntime> _rayTracingChunks = new();
 	private int[] _selectedLods = Array.Empty<int>();
 	private int[] _chunkNeighbors = Array.Empty<int>();
+	private TerrainDrawTile[] _drawTileScratch = Array.Empty<TerrainDrawTile>();
+	private TerrainResolvedLayer[]? _lastResolvedLayers;
 	private readonly List<Mesh> _pendingReleasedMeshes = new();
 	private readonly Dictionary<TerrainTileCoordinate, TerrainHeightmapDirtyRegion> _pendingRayTracingDirtyRegions = new();
 	private TerrainTileRuntime[] _orderedTiles = [];
@@ -200,7 +202,7 @@ public sealed class TerrainRuntimeData
 		var layerCount = layerSet?.ResolvedLayerCount ?? 1;
 		var heightBlendSharpness = layerSet?.HeightBlendSharpness ?? 4.0f;
 		var autoMaterialBlendDegrees = layerSet?.AutoMaterialBlendDegrees ?? 12.0f;
-		var layers = ResolveLayers(layerSet);
+		var layers = ResolveLayersReusingUnchanged(layerSet);
 		var surface = new TerrainDrawSurface(
 			tileSet,
 			_resolvedHeightScale,
@@ -829,7 +831,13 @@ public sealed class TerrainRuntimeData
 	/// </summary>
 	private TerrainDrawTileSet EnsureDrawTileSet()
 	{
-		var tiles = new TerrainDrawTile[_orderedTiles.Length];
+		// Filled every frame to see whether anything changed, which it rarely has, so only a change is copied out.
+		if (_drawTileScratch.Length != _orderedTiles.Length)
+		{
+			_drawTileScratch = new TerrainDrawTile[_orderedTiles.Length];
+		}
+
+		var tiles = _drawTileScratch;
 		var changed = _drawTileSet is null ||
 		              _drawTileSet.Layout != _resolvedLayout ||
 		              _drawTileSet.Tiles.Count != tiles.Length;
@@ -857,7 +865,7 @@ public sealed class TerrainRuntimeData
 
 		if (changed)
 		{
-			_drawTileSet = new TerrainDrawTileSet(_resolvedLayout, tiles);
+			_drawTileSet = new TerrainDrawTileSet(_resolvedLayout, (TerrainDrawTile[])tiles.Clone());
 		}
 
 		return _drawTileSet!;
@@ -914,30 +922,59 @@ public sealed class TerrainRuntimeData
 		}
 	}
 
-	private static TerrainResolvedLayer[] ResolveLayers(TerrainLayerSet? layerSet)
+	/// <summary>
+	/// The resolved layers, as the same array as last time while nothing in them changed. Draw surfaces compare
+	/// layers every frame, so a new array each frame would be garbage. An array once returned is never changed.
+	/// </summary>
+	private TerrainResolvedLayer[] ResolveLayersReusingUnchanged(TerrainLayerSet? layerSet)
+	{
+		var count = layerSet?.ResolvedLayerCount ?? 1;
+		if (_lastResolvedLayers is { } previous && previous.Length == count)
+		{
+			var same = true;
+			for (var i = 0; i < count; i++)
+			{
+				if (ResolveLayer(layerSet, i).IsSameAs(previous[i]) == false)
+				{
+					same = false;
+					break;
+				}
+			}
+
+			if (same)
+			{
+				return previous;
+			}
+		}
+
+		var layers = new TerrainResolvedLayer[count];
+		for (var i = 0; i < count; i++)
+		{
+			layers[i] = ResolveLayer(layerSet, i);
+		}
+
+		_lastResolvedLayers = layers;
+		return layers;
+	}
+
+	/// <summary>Layer <paramref name="index"/> of the set, or the default layer when there is no set.</summary>
+	private static TerrainResolvedLayer ResolveLayer(TerrainLayerSet? layerSet, int index)
 	{
 		if (layerSet is null)
 		{
-			return [default];
+			return default;
 		}
 
-		var resolvedCount = layerSet.ResolvedLayerCount;
-		var layers = new TerrainResolvedLayer[resolvedCount];
-		for (var i = 0; i < resolvedCount; i++)
-		{
-			var layer = layerSet.GetLayer(i);
-			layers[i] = new TerrainResolvedLayer(
-				layer.Albedo.Asset,
-				layer.Normal.Asset,
-				layer.Orm.Asset,
-				layer.Height.Asset,
-				layer.Scale,
-				layer.AutoMaterial,
-				layer.UseMinimumSlope,
-				layer.MinimumSlopeDegrees);
-		}
-
-		return layers;
+		var layer = layerSet.GetLayer(index);
+		return new TerrainResolvedLayer(
+			layer.Albedo.Asset,
+			layer.Normal.Asset,
+			layer.Orm.Asset,
+			layer.Height.Asset,
+			layer.Scale,
+			layer.AutoMaterial,
+			layer.UseMinimumSlope,
+			layer.MinimumSlopeDegrees);
 	}
 
 	private Mesh[] BuildSharedLodMeshes()
