@@ -10,6 +10,11 @@ import "../Common/draw_data.slang";
 // shaders. Heights are vertex-centred and neighbouring tiles both store their shared edge, so sample (W - 1) of a tile
 // is sample 0 of the tile after it; a bicubic tap past a tile's edge reads the neighbour. Without a neighbour the edge
 // clamps, as a single heightmap always did.
+//
+// The height sampling chain, from ComputeTerrainNormalTiled down to IsTerrainNeighborPresent, is [ForceInline]. Left as
+// calls, Metal gives each GPU thread a stack for them, and the driver reserves that stack for every thread the GPU can
+// hold: on an M3 Max this cost up to 700 MB in each shader that samples terrain heights. Inlining only the outer
+// functions is not enough, as the calls left inside them keep most of the stack. See docs/metal-shader-stack.md.
 
 // One row of a terrain's indirection table.
 struct TerrainTileEntry
@@ -115,12 +120,14 @@ TerrainHeightNeighborhood LoadTerrainHeightNeighborhood(
     return neighborhood;
 }
 
+[ForceInline]
 bool IsTerrainNeighborPresent(TerrainHeightNeighborhood neighborhood, int2 offset)
 {
     uint index = uint((offset.y + 1) * 3 + offset.x + 1);
     return ((neighborhood.presentMask >> index) & 1u) != 0u;
 }
 
+[ForceInline]
 float LoadTerrainNeighborHeight(TerrainHeightNeighborhood neighborhood, int2 offset, int2 sampleInTile)
 {
     uint index = uint((offset.y + 1) * 3 + offset.x + 1);
@@ -130,6 +137,7 @@ float LoadTerrainNeighborHeight(TerrainHeightNeighborhood neighborhood, int2 off
 
 // Where sample p of the home tile's space lies along one axis: in which tile (-1, 0 or 1) and at which sample. A sample
 // on the home tile's edge is also stored by the neighbour across that edge, which is the alternative.
+[ForceInline]
 void ResolveTerrainHeightAxis(int p, int size, out int tile, out int sample, out bool hasAlternative, out int alternativeTile, out int alternativeSample)
 {
     int span = size - 1;
@@ -168,6 +176,7 @@ void ResolveTerrainHeightAxis(int p, int size, out int tile, out int sample, out
 
 // One sample of the virtual heightfield, in the home tile's sample space (one tile beyond each edge at most). A sample
 // in a missing tile clamps towards the home tile along each axis whose neighbour is missing.
+[ForceInline]
 float LoadTerrainVirtualHeight(TerrainHeightNeighborhood neighborhood, int2 p)
 {
     int tileX;
@@ -226,6 +235,7 @@ float LoadTerrainVirtualHeight(TerrainHeightNeighborhood neighborhood, int2 p)
     return LoadTerrainNeighborHeight(neighborhood, int2(0, 0), home);
 }
 
+[ForceInline]
 float TerrainHeightCubicHermite(float a, float b, float c, float d, float t)
 {
     return b + 0.5f * t * (c - a + t * (2.0f * a - 5.0f * b + 4.0f * c - d + t * (3.0f * (b - c) + d - a)));
@@ -233,6 +243,7 @@ float TerrainHeightCubicHermite(float a, float b, float c, float d, float t)
 
 // The surface height, in metres, at a uv of the home tile (0 to 1 across it). Positions up to one tile past an edge
 // read the neighbour; past an edge without a neighbour they clamp to the edge.
+[ForceInline]
 float SampleTerrainHeightTiled(TerrainHeightNeighborhood neighborhood, float2 tileUv)
 {
     if (neighborhood.width <= 1 || neighborhood.height <= 1)
@@ -283,6 +294,7 @@ float SampleTerrainHeightTiled(TerrainHeightNeighborhood neighborhood, float2 ti
 
 // The surface normal in the terrain's local space, from central differences one sample apart; across a tile edge the
 // differences read the neighbour, so both sides of a shared edge are lit alike.
+[ForceInline]
 float3 ComputeTerrainNormalTiled(TerrainHeightNeighborhood neighborhood, float2 tileUv, float2 tileSizeMeters)
 {
     float2 texel = float2(
