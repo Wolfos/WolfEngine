@@ -256,33 +256,38 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         shadedDirectionalLights[0].colorIntensity.rgb *= cloudShadow;
     }
 
-    float3 color = EvaluateDirectionalLights(
-        surface,
-        viewDir,
-        directionalLightCount,
-        shadedDirectionalLights,
-        shadowViewProjection0,
-        shadowViewProjection1,
-        shadowViewProjection2,
-        shadowMapHandle0,
-        shadowMapHandle1,
-        shadowMapHandle2,
-        shadowSamplerHandle,
-        shadowSplitsBlend.xyz,
-        shadowSplitsBlend.w,
-        shadowLightIndex,
-        shadowTexelSizeBiasStrength.xy,
-        shadowDepthBiases.xyz,
-        shadowNormalOffsets.xyz,
-        shadowTexelSizeBiasStrength.w,
-        shadowsEnabled,
-        shadowMaxDistance);
+    // Foliage shares each light's shadow lookup between its direct and transmitted light.
+    float3 color;
     if (isFoliage)
     {
-        color += EvaluateDirectionalTransmission(
+        color = EvaluateDirectionalLightsWithTransmission(
             surface,
             viewDir,
             foliageTranslucency,
+            directionalLightCount,
+            shadedDirectionalLights,
+            shadowViewProjection0,
+            shadowViewProjection1,
+            shadowViewProjection2,
+            shadowMapHandle0,
+            shadowMapHandle1,
+            shadowMapHandle2,
+            shadowSamplerHandle,
+            shadowSplitsBlend.xyz,
+            shadowSplitsBlend.w,
+            shadowLightIndex,
+            shadowTexelSizeBiasStrength.xy,
+            shadowDepthBiases.xyz,
+            shadowNormalOffsets.xyz,
+            shadowTexelSizeBiasStrength.w,
+            shadowsEnabled,
+            shadowMaxDistance);
+    }
+    else
+    {
+        color = EvaluateDirectionalLights(
+            surface,
+            viewDir,
             directionalLightCount,
             shadedDirectionalLights,
             shadowViewProjection0,

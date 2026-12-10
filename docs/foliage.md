@@ -306,7 +306,7 @@ A foliage material has:
 
 The G-buffer has no spare channel for a shading model or a translucency value except one: the normal target is `Rgba16Float` and its alpha was always written as 1 and never read. Foliage writes 2 plus its translucency there; the lighting pass reads alpha of 1.5 or more as foliage. Decals already keep the stored alpha, so they leave it intact. No target was added or widened.
 
-Light through a leaf is added in the deferred lighting pass for every directional light: the back face's diffuse term plus a forward-scattering lobe toward a viewer looking into the light, times albedo, translucency and the light. The sun's shadow is looked up with the flipped normal, from the light's side of the leaf, so the leaf does not shadow its own transmission and leaves between it and the sun still do. Point lights do not transmit.
+Light through a leaf is added in the deferred lighting pass for every directional light: the back face's diffuse term plus a forward-scattering lobe toward a viewer looking into the light, times albedo, translucency and the light. The direct and transmitted light share one sun shadow lookup, taken from the side of the leaf the light reaches: the front when it lights the leaf directly, the back, with the flipped normal, when it comes through. So the leaf does not shadow its own transmission, and leaves between it and the sun still do. Point lights do not transmit.
 
 Ray-traced hits apply the same normal mode and tint through `foliage_shading.slang`, which `rt_hit_surface.slang` and `gbuffer.slang` share, and they flip back-face normals as any double-sided material does. Hits do not add transmission.
 
@@ -316,7 +316,7 @@ Ray-traced hits apply the same normal mode and tint through `foliage_shading.sla
 - `FoliageShading` and `FoliageNormalMode` on `Material`, passed through `MaterialFactory`, the editor and runtime material resolvers, and the editor's live material refresh.
 - `GpuMaterialData` and `GpuDrawMaterialUpdateData` grew by 16 bytes: the two tints as RGBA8 in the former padding, and a `float4` of translucency, normal blend and tint variation. `GpuMaterialFlags.Foliage` and two normal-mode bits sit in the material flags.
 - `Shaders/Common/foliage_shading.slang`: tint hash, normal modes, and the normal-alpha encoding. Spherical uses a new interpolant, the world position relative to the instance's bounds centre.
-- `EvaluateDirectionalTransmission` in `common_lighting.slang`, called from `deferred_lighting.compute.slang` for foliage pixels only.
+- `EvaluateDirectionalLightsWithTransmission` in `common_lighting.slang`, called from `deferred_lighting.compute.slang` in place of `EvaluateDirectionalLights` for foliage pixels only.
 - Up mode uses world up, not the terrain normal: the G-buffer pass has no terrain binding, and placed foliage stores no ground normal.
 - The tint hash uses the instance's translation quantised to 25 cm, so it reads the same in rasterisation and ray tracing.
 
