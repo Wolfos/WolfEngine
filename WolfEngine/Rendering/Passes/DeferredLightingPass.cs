@@ -68,23 +68,13 @@ public sealed class DeferredLightingPass
 		{
 			builder.ReadTexture(resources.FogIntegrated, ResourceState.ShaderResource);
 		}
-		if (resources.DdgiIrradianceL0HistoryWrite.IsValid &&
-		    resources.DdgiIrradianceLyHistoryWrite.IsValid &&
-		    resources.DdgiIrradianceLzHistoryWrite.IsValid &&
-		    resources.DdgiIrradianceLxHistoryWrite.IsValid &&
+		if (resources.DdgiProbeSample.IsValid &&
 		    resources.DdgiVisibilityHistoryWrite.IsValid &&
-		    resources.DdgiProbeStateWrite.IsValid &&
-		    resources.DdgiProbeActivity.IsValid &&
 		    resources.DdgiProbeRelocationDecision.IsValid)
 		{
 			builder
-				.ReadTexture(resources.DdgiIrradianceL0HistoryWrite, ResourceState.ShaderResource)
-				.ReadTexture(resources.DdgiIrradianceLyHistoryWrite, ResourceState.ShaderResource)
-				.ReadTexture(resources.DdgiIrradianceLzHistoryWrite, ResourceState.ShaderResource)
-				.ReadTexture(resources.DdgiIrradianceLxHistoryWrite, ResourceState.ShaderResource)
+				.ReadTexture(resources.DdgiProbeSample, ResourceState.ShaderResource)
 				.ReadTexture(resources.DdgiVisibilityHistoryWrite, ResourceState.ShaderResource)
-				.ReadTexture(resources.DdgiProbeStateWrite, ResourceState.ShaderResource)
-				.ReadTexture(resources.DdgiProbeActivity, ResourceState.ShaderResource)
 				.ReadTexture(resources.DdgiProbeRelocationDecision, ResourceState.ShaderResource);
 			if (resources.WriteDdgiFinalContributionDebug)
 			{
@@ -172,26 +162,11 @@ public sealed class DeferredLightingPass
 		var ddgiFinalGather = resources.DdgiFinalGatherIrradiance.IsValid
 			? context.GetTexture(resources.DdgiFinalGatherIrradiance)
 			: null;
-		var ddgiIrradianceL0 = resources.DdgiIrradianceL0HistoryWrite.IsValid
-			? context.GetTexture(resources.DdgiIrradianceL0HistoryWrite)
-			: null;
-		var ddgiIrradianceLy = resources.DdgiIrradianceLyHistoryWrite.IsValid
-			? context.GetTexture(resources.DdgiIrradianceLyHistoryWrite)
-			: null;
-		var ddgiIrradianceLz = resources.DdgiIrradianceLzHistoryWrite.IsValid
-			? context.GetTexture(resources.DdgiIrradianceLzHistoryWrite)
-			: null;
-		var ddgiIrradianceLx = resources.DdgiIrradianceLxHistoryWrite.IsValid
-			? context.GetTexture(resources.DdgiIrradianceLxHistoryWrite)
+		var ddgiProbeSample = resources.DdgiProbeSample.IsValid
+			? context.GetTexture(resources.DdgiProbeSample)
 			: null;
 		var ddgiVisibility = resources.DdgiVisibilityHistoryWrite.IsValid
 			? context.GetTexture(resources.DdgiVisibilityHistoryWrite)
-			: null;
-		var ddgiProbeState = resources.DdgiProbeStateWrite.IsValid
-			? context.GetTexture(resources.DdgiProbeStateWrite)
-			: null;
-		var ddgiProbeActivity = resources.DdgiProbeActivity.IsValid
-			? context.GetTexture(resources.DdgiProbeActivity)
 			: null;
 		var ddgiProbeRelocationDecision = resources.DdgiProbeRelocationDecision.IsValid
 			? context.GetTexture(resources.DdgiProbeRelocationDecision)
@@ -238,13 +213,8 @@ public sealed class DeferredLightingPass
 		var shadowResolution = Math.Max(1, shadowData.MapResolution);
 		var ambientOcclusionHandle = _bindlessRegistry.GetTextureHandle(ambientOcclusion);
 		var ddgiEnabled = DdgiUtilities.IsRayTracedDdgiEnabled(resources.Config) &&
-		                  ddgiIrradianceL0 is not null &&
-		                  ddgiIrradianceLy is not null &&
-		                  ddgiIrradianceLz is not null &&
-		                  ddgiIrradianceLx is not null &&
+		                  ddgiProbeSample is not null &&
 		                  ddgiVisibility is not null &&
-		                  ddgiProbeState is not null &&
-		                  ddgiProbeActivity is not null &&
 		                  ddgiProbeRelocationDecision is not null;
 		var ddgiGridShape = DdgiUtilities.GetGridShape(resources.Config.DiffuseGlobalIllumination);
 
@@ -259,13 +229,8 @@ public sealed class DeferredLightingPass
 			AmbientOcclusion = ambientOcclusionHandle,
 			Reflections = _bindlessRegistry.GetTextureHandle(reflections),
 			DdgiFinalGather = _bindlessRegistry.GetTextureHandle(ddgiFinalGather),
-			DdgiIrradianceL0 = _bindlessRegistry.GetTextureHandle(ddgiIrradianceL0),
-			DdgiIrradianceLy = _bindlessRegistry.GetTextureHandle(ddgiIrradianceLy),
-			DdgiIrradianceLz = _bindlessRegistry.GetTextureHandle(ddgiIrradianceLz),
-			DdgiIrradianceLx = _bindlessRegistry.GetTextureHandle(ddgiIrradianceLx),
+			DdgiProbeSample = _bindlessRegistry.GetTextureHandle(ddgiProbeSample),
 			DdgiVisibility = _bindlessRegistry.GetTextureHandle(ddgiVisibility),
-			DdgiProbeState = _bindlessRegistry.GetTextureHandle(ddgiProbeState),
-			DdgiProbeActivity = _bindlessRegistry.GetTextureHandle(ddgiProbeActivity),
 			DdgiProbeRelocationDecision = _bindlessRegistry.GetTextureHandle(ddgiProbeRelocationDecision),
 			DdgiFinalContribution = ddgiFinalContribution is not null
 				? _bindlessRegistry.RegisterRwTexture(ddgiFinalContribution)
@@ -346,7 +311,6 @@ public sealed class DeferredLightingPass
 				DdgiViewBias = Math.Max(resources.Config.DiffuseGlobalIllumination.ViewBias, 0.0f),
 				DdgiHorizontalBlendDistance = Math.Max(resources.Config.DiffuseGlobalIllumination.HorizontalBlendDistance, 0.001f),
 				DdgiVerticalBlendDistance = Math.Max(resources.Config.DiffuseGlobalIllumination.VerticalBlendDistance, 0.001f),
-				DdgiProbeRelocationEnabled = resources.Config.DiffuseGlobalIllumination.ProbeRelocationEnabled,
 				ClusterCountX = gpuDrawResources.ClusteredLightingLayout.Grid.X,
 			ClusterCountY = gpuDrawResources.ClusteredLightingLayout.Grid.Y,
 			ClusterCountZ = gpuDrawResources.ClusteredLightingLayout.Grid.Z,
@@ -374,13 +338,8 @@ public sealed class DeferredLightingPass
 		bindlessWriter.SetUInt("gbufferDepthHandle", config.GBufferDepth.Value);
 		bindlessWriter.SetUInt("ambientOcclusionHandle", config.AmbientOcclusion.Value);
 		bindlessWriter.SetUInt("reflectionsHandle", config.Reflections.Value);
-		bindlessWriter.SetUInt("ddgiIrradianceL0Handle", config.DdgiIrradianceL0.Value);
-		bindlessWriter.SetUInt("ddgiIrradianceLyHandle", config.DdgiIrradianceLy.Value);
-		bindlessWriter.SetUInt("ddgiIrradianceLzHandle", config.DdgiIrradianceLz.Value);
-		bindlessWriter.SetUInt("ddgiIrradianceLxHandle", config.DdgiIrradianceLx.Value);
+		bindlessWriter.SetUInt("ddgiProbeSampleHandle", config.DdgiProbeSample.Value);
 		bindlessWriter.SetUInt("ddgiVisibilityHandle", config.DdgiVisibility.Value);
-		bindlessWriter.SetUInt("ddgiProbeStateHandle", config.DdgiProbeState.Value);
-		bindlessWriter.SetUInt("ddgiProbeActivityHandle", config.DdgiProbeActivity.Value);
 		bindlessWriter.SetUInt("ddgiProbeRelocationDecisionHandle", config.DdgiProbeRelocationDecision.Value);
 		bindlessWriter.SetUInt("ddgiFinalContributionHandle", config.DdgiFinalContribution.Value);
 		bindlessWriter.SetUInt("ddgiProbeBaseWeightDebugHandle", config.DdgiProbeBaseWeightDebug.Value);
@@ -499,7 +458,6 @@ public sealed class DeferredLightingPass
 			lightingWriter.SetFloat("ddgiViewBias", config.DdgiViewBias);
 			lightingWriter.SetFloat("ddgiHorizontalBlendDistance", config.DdgiHorizontalBlendDistance);
 			lightingWriter.SetFloat("ddgiVerticalBlendDistance", config.DdgiVerticalBlendDistance);
-			lightingWriter.SetUInt("ddgiProbeRelocationEnabled", config.DdgiProbeRelocationEnabled ? 1u : 0u);
 			lightingWriter.SetFloat("shadowMaxDistance", config.ShadowMaxDistance);
 		lightingWriter.SetFloat("nearPlane", config.NearPlane);
 		lightingWriter.SetFloat("farPlane", config.FarPlane);
