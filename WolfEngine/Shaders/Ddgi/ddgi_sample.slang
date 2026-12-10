@@ -243,6 +243,14 @@ DdgiShSample SampleDdgiSh(
     Texture2D<float4> relocationDecisionTex = GetTexture(params.relocationDecisionHandle);
     SamplerState linearSampler = GetSampler(params.samplerHandle);
 
+    // The physical slot of the base probe, wrapped once. Its neighbours are at most one past it on
+    // each axis, so they wrap with a compare instead of three integer modulos and the divisions that
+    // turning a logical index back into a coordinate costs, which on Apple GPUs is emulated.
+    int3 probeCount = int3(params.probeCount);
+    int3 physicalBaseCoord = int3(
+        DdgiPositiveModulo(baseCoord.x + params.storageOffset.x, probeCount.x),
+        DdgiPositiveModulo(baseCoord.y + params.storageOffset.y, probeCount.y),
+        DdgiPositiveModulo(baseCoord.z + params.storageOffset.z, probeCount.z));
     float3 coefficientL0 = 0.0f.xxx;
     float3 coefficientLy = 0.0f.xxx;
     float3 coefficientLz = 0.0f.xxx;
@@ -269,12 +277,13 @@ DdgiShSample SampleDdgiSh(
                     continue;
                 }
 
-                uint probeIndex = uint(coord.x) +
-                    uint(coord.y) * params.probeCount.x +
-                    uint(coord.z) * params.probeCount.x * params.probeCount.y;
                 float3 tri = lerp(1.0f.xxx - fracPart, fracPart, float3(x, y, z));
                 float trilinearWeight = tri.x * tri.y * tri.z;
-                uint physicalProbeIndex = DdgiPhysicalProbeIndex(params, probeIndex);
+                int3 physicalCoord = physicalBaseCoord + int3(x, y, z);
+                physicalCoord = select(physicalCoord >= probeCount, physicalCoord - probeCount, physicalCoord);
+                uint physicalProbeIndex = uint(physicalCoord.x) +
+                    uint(physicalCoord.y) * params.probeCount.x +
+                    uint(physicalCoord.z) * params.probeCount.x * params.probeCount.y;
                 uint2 probePixel = DdgiCoefficientPixel(params, physicalProbeIndex);
 
                 // Every fetch for this probe is issued before any of them is tested. They do not depend on
