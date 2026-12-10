@@ -280,12 +280,19 @@ internal sealed class FoliageRuntimeCache
 			return null;
 		}
 
-		var signature = CreateSignature(terrain);
-		if (_entries.TryGetValue(terrain, out var entry) &&
-		    entry.Signature.AsSpan().SequenceEqual(signature))
+		if (_entries.TryGetValue(terrain, out var entry))
 		{
-			return entry.Runtime;
+			var comparer = new BuildSignatureComparer(entry.Signature);
+			WriteSignature(terrain, ref comparer);
+			if (comparer.Matches)
+			{
+				return entry.Runtime;
+			}
 		}
+
+		var recorder = new BuildSignatureRecorder();
+		WriteSignature(terrain, ref recorder);
+		var signature = recorder.ToArray();
 
 		var types = new FoliageTypeRuntime?[foliage.Types.Count];
 		for (var i = 0; i < types.Length; i++)
@@ -311,24 +318,21 @@ internal sealed class FoliageRuntimeCache
 	}
 
 	/// <summary>Everything a rebuild depends on, compared by reference and value.</summary>
-	private static object?[] CreateSignature(TerrainAsset terrain)
+	private static void WriteSignature<TSink>(TerrainAsset terrain, ref TSink signature)
+		where TSink : struct, IBuildSignatureSink
 	{
 		var foliage = terrain.Foliage;
-		var signature = new object?[foliage.Types.Count * 5 + 2];
-		signature[0] = foliage.Revision;
-		signature[1] = terrain.Revision;
+		signature.AddValue<int>(foliage.Revision);
+		signature.AddValue<int>(terrain.Revision);
 		for (var i = 0; i < foliage.Types.Count; i++)
 		{
 			var type = foliage.Types[i].Asset;
-			var offset = 2 + i * 5;
-			signature[offset] = type;
-			signature[offset + 1] = type?.Prefab.Asset;
-			signature[offset + 2] = type?.CullDistance;
-			signature[offset + 3] = type?.ShadowDistance;
-			signature[offset + 4] = type?.RayTracingDistance;
+			signature.Add(type);
+			signature.Add(type?.Prefab.Asset);
+			signature.AddValue(type?.CullDistance);
+			signature.AddValue(type?.ShadowDistance);
+			signature.AddValue(type?.RayTracingDistance);
 		}
-
-		return signature;
 	}
 
 	private sealed record Entry(TerrainFoliageRuntime Runtime, object?[] Signature);

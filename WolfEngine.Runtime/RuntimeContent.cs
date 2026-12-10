@@ -66,6 +66,8 @@ public sealed class RuntimeAssetStore : IRuntimeAssetStore, IAssetInstanceRegist
 	private readonly IMaterialFactory _materials;
 	private readonly IMaterialTypeRegistry _materialTypes;
 	private readonly RuntimeAssetCache _cache = new();
+	// Kept so each lookup does not turn the method into a new delegate; renderers look assets up every frame.
+	private readonly Func<RuntimeAssetKey, object?> _loadUncached;
 	private readonly ConcurrentDictionary<string, WeakReference<Mesh>> _meshesByContentHash = new(StringComparer.Ordinal);
 
 	public RuntimeAssetStore(WolfPackCatalog catalog, ITextureFactory textures, IMaterialFactory materials, IMaterialTypeRegistry materialTypes)
@@ -74,6 +76,7 @@ public sealed class RuntimeAssetStore : IRuntimeAssetStore, IAssetInstanceRegist
 		_textures = textures;
 		_materials = materials;
 		_materialTypes = materialTypes;
+		_loadUncached = LoadUncached;
 	}
 
 	public T? Load<T>(Guid id) where T : class => Load(id, typeof(T)) as T;
@@ -86,7 +89,7 @@ public sealed class RuntimeAssetStore : IRuntimeAssetStore, IAssetInstanceRegist
 			return null;
 		}
 
-		return _cache.GetOrLoad(new RuntimeAssetKey(id, expectedType), LoadUncached);
+		return _cache.GetOrLoad(new RuntimeAssetKey(id, expectedType), _loadUncached);
 	}
 
 	/// <summary>

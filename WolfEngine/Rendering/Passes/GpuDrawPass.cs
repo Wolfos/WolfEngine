@@ -30,6 +30,9 @@ public sealed partial class GpuDrawPass
 	private readonly ComputeKernel _detailGenerate;
 	private readonly BindlessResourceRegistry _bindlessRegistry;
 	private readonly GpuDrawResources _gpuDrawResources;
+	private readonly Dictionary<string, IGfxBuffer?> _gbufferPassResources = new(StringComparer.Ordinal);
+	private readonly GraphicsPassBindingSetCache _gbufferPassBindingSets = new();
+	private readonly ScratchList<GBufferExecutionBucket> _gbufferBuckets = new();
 	private readonly GpuDrawHardeningStats _hardeningStats;
 	private readonly IRenderer _renderer;
 	private readonly IndirectDrawRecords _records;
@@ -1577,17 +1580,15 @@ public sealed partial class GpuDrawPass
 			return null;
 		}
 
-		return GraphicsPassBindingSet.FromReflection(variant.Reflection,
-			new Dictionary<string, IGfxBuffer?>(StringComparer.Ordinal)
-			{
-				["CameraParams"] = _gpuDrawResources.CameraBuffer,
-				["g_TerrainMaterialTable"] = _gpuDrawResources.TerrainMaterialBuffer,
-				["g_TerrainLayerTable"] = _gpuDrawResources.TerrainLayerBuffer,
-				["g_SkinVertices"] = _gpuDrawResources.SkinVertexBuffer,
-				["g_BoneMatrices"] = _gpuDrawResources.BoneMatrixBuffer,
-				["g_SkinnedInstances"] = _gpuDrawResources.SkinnedInstanceBuffer
-			},
-			SharedDrawPerDrawBindings.ResourceNames);
+		// Refilled in place each time: the cache compares buffers, so replaced ones still rebuild the set.
+		var resources = _gbufferPassResources;
+		resources["CameraParams"] = _gpuDrawResources.CameraBuffer;
+		resources["g_TerrainMaterialTable"] = _gpuDrawResources.TerrainMaterialBuffer;
+		resources["g_TerrainLayerTable"] = _gpuDrawResources.TerrainLayerBuffer;
+		resources["g_SkinVertices"] = _gpuDrawResources.SkinVertexBuffer;
+		resources["g_BoneMatrices"] = _gpuDrawResources.BoneMatrixBuffer;
+		resources["g_SkinnedInstances"] = _gpuDrawResources.SkinnedInstanceBuffer;
+		return _gbufferPassBindingSets.Get(variant.Reflection, resources, SharedDrawPerDrawBindings.ResourceNames);
 	}
 
 	private IGfxPipeline? GetGBufferPipeline(GpuDrawExecutionLaneDefinition lane) =>
@@ -1937,10 +1938,12 @@ public sealed partial class GpuDrawPass
 		public IGfxPipeline? GetPipeline(GpuDrawExecutionLaneDefinition lane) => _pass.GetGBufferPipeline(lane);
 	}
 
-	public List<GBufferExecutionBucket> BuildGBufferBuckets()
+	/// <remarks>The buckets are valid only until the next call, which reuses their storage.</remarks>
+	public ReadOnlyMemory<GBufferExecutionBucket> BuildGBufferBuckets()
 	{
 		var laneDefinitions = GpuDrawExecutionLanes.GetDefinitionsForPass(DrawPassParticipation.GBuffer);
-		var buckets = new List<GBufferExecutionBucket>(laneDefinitions.Length);
+		var buckets = _gbufferBuckets;
+		buckets.Clear();
 		var activeIndirectSlot = _gpuDrawResources.ActiveIndirectCommandSlot;
 		for (var i = 0; i < laneDefinitions.Length; i++)
 		{
@@ -1964,7 +1967,7 @@ public sealed partial class GpuDrawPass
 				GBufferCommandSet.GetAllocatedPages(activeIndirectSlot, laneDefinition.ExecutionIndex)));
 		}
 
-		return buckets;
+		return buckets.AsMemory();
 	}
 
 	internal static bool ShouldApplyInstanceUpdate(

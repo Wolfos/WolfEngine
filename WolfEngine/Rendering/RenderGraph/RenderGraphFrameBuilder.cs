@@ -2391,7 +2391,7 @@ internal sealed class RenderGraphFrameBuilder
 			DrawCountPerBucketBuffer = _gpuDrawResources.DrawCountPerBucketBuffer,
 			DrawExecutionRangePerBucketBuffer = _gpuDrawResources.DrawExecutionRangePerBucketBuffer,
 			MaterialGenerationBuffer = _gpuDrawResources.MaterialGenerationBuffer,
-			Buckets = bucketList.ToArray(),
+			Buckets = bucketList,
 			FallbackMaxCommandCount = _gpuDrawResources.ActiveDrawCommandUpperBound,
 			IndirectCommandSlot = _gpuDrawResources.ActiveIndirectCommandSlot,
 			CompactedExecutionRangeBuffer = _gpuDrawPass.GBufferCompactedExecutionRangeBuffer,

@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Abstraction;
 namespace WolfEngine.Rendering;
 
 /// <summary>
-/// Runtime data handed to a pass while it is executing.
+/// Runtime data handed to a pass while it is executing. Do not keep it: the graph hands the same object to the next pass.
 /// Responsible for exposing resolved GPU resources and frame-level services.
 /// </summary>
 public sealed class RenderGraphContext
@@ -30,12 +30,22 @@ public sealed class RenderGraphContext
 	}
 
 	/// <summary>
+	/// Points this context at the next pass the graph executes. The graph reuses one context for all its passes rather
+	/// than allocating one per pass every frame, which is why a context is only valid while its pass executes.
+	/// </summary>
+	internal void BeginPass(RenderGraphPass node)
+	{
+		Node = node;
+		PassName = node.Name;
+	}
+
+	/// <summary>
 	/// The graph node being executed, whose declaration <see cref="GetTexture"/> and <see cref="GetBuffer"/> check
 	/// in Debug builds. Null for a context built outside the graph, such as in a test.
 	/// </summary>
-	internal RenderGraphPass? Node { get; }
+	internal RenderGraphPass? Node { get; private set; }
 
-	public string PassName { get; }
+	public string PassName { get; private set; }
 
 	public RenderGraphResourceRegistry ResourceRegistry { get; }
 	

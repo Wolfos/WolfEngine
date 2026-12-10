@@ -71,23 +71,23 @@ internal readonly struct CloudCompositeBinding
 	/// <summary>Writes the binding into the field at <paramref name="path"/>, by default <c>cloudComposite</c>.</summary>
 	public void Write(ShaderPropertyWriter writer, string path = "cloudComposite")
 	{
-		writer.SetUInt(path + ".flags", Flags);
+		writer.SetUInt(CachedNames.Member(path, "flags"), Flags);
 		if (Flags == 0u)
 		{
 			return;
 		}
 
-		writer.SetUInt(path + ".colorHandle", Color.Value);
-		writer.SetUInt(path + ".depthHandle", Depth.Value);
-		writer.SetUInt(path + ".shadowHandle", Shadow.Value);
-		writer.SetVector4(path + ".trace", new Vector4(TraceSize, 0.0f, 0.0f));
+		writer.SetUInt(CachedNames.Member(path, "colorHandle"), Color.Value);
+		writer.SetUInt(CachedNames.Member(path, "depthHandle"), Depth.Value);
+		writer.SetUInt(CachedNames.Member(path, "shadowHandle"), Shadow.Value);
+		writer.SetVector4(CachedNames.Member(path, "trace"), new Vector4(TraceSize, 0.0f, 0.0f));
 		writer.SetVector4(
-			path + ".shadowMap",
+			CachedNames.Member(path, "shadowMap"),
 			new Vector4(
 				ShadowMapCentre.X,
 				ShadowMapCentre.Y,
 				1.0f / CloudViewResources.ShadowMapExtentMetres,
 				BaseHeightAboveCamera));
-		writer.SetVector4(path + ".sunDirection", new Vector4(SunDirection, 0.0f));
+		writer.SetVector4(CachedNames.Member(path, "sunDirection"), new Vector4(SunDirection, 0.0f));
 	}
 }

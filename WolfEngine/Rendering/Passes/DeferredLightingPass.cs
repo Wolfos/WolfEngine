@@ -437,13 +437,13 @@ public sealed class DeferredLightingPass
 			var colorScale = sceneData.SunLightAttenuation.GetColorScale(light, forward);
 
 			lightingWriter.SetColorRGBA(
-				$"directionalLights[{directionalLightCount}].colorIntensity",
+				CachedNames.Indexed("directionalLights", directionalLightCount, ".colorIntensity"),
 				new ColorRGBA(
 					light.Color.R * colorScale.X,
 					light.Color.G * colorScale.Y,
 					light.Color.B * colorScale.Z,
 					light.Intensity));
-			lightingWriter.SetVector4($"directionalLights[{directionalLightCount}].directionAndType", new Vector4(forward, 0.0f));
+			lightingWriter.SetVector4(CachedNames.Indexed("directionalLights", directionalLightCount, ".directionAndType"), new Vector4(forward, 0.0f));
 			directionalLightCount++;
 		}
 		lightingWriter.SetUInt("directionalLightCount", (uint)directionalLightCount);

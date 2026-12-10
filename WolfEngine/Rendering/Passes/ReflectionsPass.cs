@@ -305,7 +305,7 @@ public sealed class ReflectionsPass
 		settingsWriter.SetUInt("colorPyramidValid", config.ColorPyramidValid ? 1u : 0u);
 		for (var level = 0; level < config.ColorPyramidLevels.Length; level++)
 		{
-			settingsWriter.SetUInt($"colorPyramidHandles[{level}]", config.ColorPyramidLevels[level].Value);
+			settingsWriter.SetUInt(CachedNames.Indexed("colorPyramidHandles", level), config.ColorPyramidLevels[level].Value);
 		}
 
 		if (config.Mode == ReflectionMode.RayTraced)
@@ -333,14 +333,14 @@ public sealed class ReflectionsPass
 				}
 				var colorScale = sceneData.SunLightAttenuation.GetColorScale(light, forward);
 				settingsWriter.SetColorRGBA(
-					$"directionalLights[{directionalLightCount}].colorIntensity",
+					CachedNames.Indexed("directionalLights", directionalLightCount, ".colorIntensity"),
 					new ColorRGBA(
 						light.Color.R * colorScale.X,
 						light.Color.G * colorScale.Y,
 						light.Color.B * colorScale.Z,
 						light.Intensity));
 				settingsWriter.SetVector4(
-					$"directionalLights[{directionalLightCount}].directionAndType",
+					CachedNames.Indexed("directionalLights", directionalLightCount, ".directionAndType"),
 					new Vector4(forward, 0.0f));
 				directionalLightCount++;
 			}

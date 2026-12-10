@@ -39,6 +39,11 @@ public sealed class RenderGraphCompiler
 
 	private readonly RenderGraphResourceRegistry _registry;
 	private readonly Dictionary<int, ResourceState> _resourceStates = new();
+	// Scratch for alias assignment, kept between compiles: the graph is compiled every frame.
+	private readonly Dictionary<int, (int FirstUse, int LastUse, TextureDescriptor Descriptor)> _lifetimesByHandle = new();
+	private readonly List<TransientLifetime> _lifetimes = new();
+	private readonly List<AliasSlot> _slots = new();
+	private readonly Dictionary<int, int> _aliasAssignments = new();
 
 	public RenderGraphCompiler(RenderGraphResourceRegistry registry)
 	{
@@ -114,9 +119,13 @@ public sealed class RenderGraphCompiler
 		}
 	}
 
+	/// <remarks>The dictionary is reused, so it holds this answer only until the next call.</remarks>
 	private Dictionary<int, int> BuildTransientAliasAssignments(IReadOnlyList<RenderGraphPass> passes)
 	{
-		var lifetimesByHandle = new Dictionary<int, (int FirstUse, int LastUse, TextureDescriptor Descriptor)>();
+		var lifetimesByHandle = _lifetimesByHandle;
+		lifetimesByHandle.Clear();
+		var assignments = _aliasAssignments;
+		assignments.Clear();
 		for (var passIndex = 0; passIndex < passes.Count; passIndex++)
 		{
 			var pass = passes[passIndex];
@@ -143,10 +152,11 @@ public sealed class RenderGraphCompiler
 
 		if (lifetimesByHandle.Count == 0)
 		{
-			return new Dictionary<int, int>();
+			return assignments;
 		}
 
-		var lifetimes = new List<TransientLifetime>(lifetimesByHandle.Count);
+		var lifetimes = _lifetimes;
+		lifetimes.Clear();
 		foreach (var (handleId, lifetime) in lifetimesByHandle)
 		{
 			lifetimes.Add(new TransientLifetime(handleId, lifetime.FirstUse, lifetime.LastUse, lifetime.Descriptor));
@@ -158,8 +168,8 @@ public sealed class RenderGraphCompiler
 			return firstCmp != 0 ? firstCmp : a.LastUse.CompareTo(b.LastUse);
 		});
 
-		var assignments = new Dictionary<int, int>(lifetimes.Count);
-		var slots = new List<AliasSlot>();
+		var slots = _slots;
+		slots.Clear();
 		var nextSlotId = 1;
 		for (var i = 0; i < lifetimes.Count; i++)
 		{

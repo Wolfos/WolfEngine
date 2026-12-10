@@ -107,7 +107,7 @@ public sealed class DdgiFinalGatherSvgfPass
 		for (var iteration = 0; iteration < resources.DdgiFinalGatherFilterIterations; iteration++)
 		{
 			var (source, output) = GetFilterTargets(resources, handles, iteration);
-			graph.AddPass($"DDGI Final Gather SVGF Filter {iteration}", PassKind.Compute)
+			graph.AddPass(CachedNames.Numbered("DDGI Final Gather SVGF Filter", iteration), PassKind.Compute)
 				.ReadTexture(resources.DdgiFinalGatherTrace, ResourceState.ShaderResource)
 				.ReadTexture(guide, ResourceState.ShaderResource)
 				.ReadTexture(source, ResourceState.ShaderResource)

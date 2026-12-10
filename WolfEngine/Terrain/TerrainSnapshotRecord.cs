@@ -299,4 +299,21 @@ public readonly struct TerrainResolvedLayer
 	public bool AutoMaterial { get; }
 	public bool UseMinimumSlope { get; }
 	public float MinimumSlopeDegrees { get; }
+
+	/// <summary>Exactly the same textures, revisions and settings.</summary>
+	public bool IsSameAs(in TerrainResolvedLayer other)
+	{
+		return ReferenceEquals(Albedo, other.Albedo) &&
+		       AlbedoResourceRevision == other.AlbedoResourceRevision &&
+		       ReferenceEquals(Normal, other.Normal) &&
+		       NormalResourceRevision == other.NormalResourceRevision &&
+		       ReferenceEquals(Orm, other.Orm) &&
+		       OrmResourceRevision == other.OrmResourceRevision &&
+		       ReferenceEquals(Height, other.Height) &&
+		       HeightResourceRevision == other.HeightResourceRevision &&
+		       Scale.Equals(other.Scale) &&
+		       AutoMaterial == other.AutoMaterial &&
+		       UseMinimumSlope == other.UseMinimumSlope &&
+		       MinimumSlopeDegrees.Equals(other.MinimumSlopeDegrees);
+	}
 }

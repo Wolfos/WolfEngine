@@ -32,6 +32,13 @@ public sealed class TransparentForwardPass
 	private readonly GraphicsShader _environmentShader;
 	private readonly GraphicsShader _debugShader;
 	private readonly GpuDrawResources _gpuDrawResources;
+	private readonly Dictionary<string, IGfxBuffer?> _passResources = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, IGfxBuffer?> _prepassPassResources = new(StringComparer.Ordinal);
+	private readonly GraphicsPassBindingSetCache _passBindingSets = new();
+	private readonly GraphicsPassBindingSetCache _prepassPassBindingSets = new();
+	private readonly ScratchList<TransparentExecutionBucket> _buckets = new();
+	private readonly ScratchList<TransparentExecutionBucket> _prepassBuckets = new();
+	private readonly Dictionary<GpuDrawExecutionKey, string> _prepassBucketNames = new();
 	private readonly PerViewIndirectCommandSets _indirectCommandSets;
 	private DescriptorHandle _linearSampler = DescriptorHandle.Invalid;
 	private DescriptorHandle _shadowSampler = DescriptorHandle.Invalid;
@@ -113,20 +120,20 @@ public sealed class TransparentForwardPass
 	{
 		if (GetLaneSet(prepass).TryGet(lane.Key, out var variant) == false)
 			return null;
-		return GraphicsPassBindingSet.FromReflection(variant.Reflection,
-			new Dictionary<string, IGfxBuffer?>(StringComparer.Ordinal)
-			{
-				["CameraParams"] = _gpuDrawResources.CameraBuffer,
-				["TransparentEnvironmentParams"] = prepass
-					? _gpuDrawResources.ReflectionPrepassEnvironmentBuffer
-					: _gpuDrawResources.TransparentEnvironmentBuffer,
-				["LightingParams"] = _gpuDrawResources.TransparentLightingBuffer,
-				["DdgiDebugParams"] = _gpuDrawResources.DdgiDebugBuffer,
-				["g_PointLights"] = _gpuDrawResources.ClusterPointLightBuffer,
-				["g_ClusterHeaders"] = _gpuDrawResources.ClusterHeaderBuffer,
-				["g_ClusterLightIndices"] = _gpuDrawResources.ClusterLightIndexBuffer
-			},
-			SharedDrawPerDrawBindings.ResourceNames);
+
+		// Refilled in place each time: the cache compares buffers, so replaced ones still rebuild the set.
+		var resources = prepass ? _prepassPassResources : _passResources;
+		resources["CameraParams"] = _gpuDrawResources.CameraBuffer;
+		resources["TransparentEnvironmentParams"] = prepass
+			? _gpuDrawResources.ReflectionPrepassEnvironmentBuffer
+			: _gpuDrawResources.TransparentEnvironmentBuffer;
+		resources["LightingParams"] = _gpuDrawResources.TransparentLightingBuffer;
+		resources["DdgiDebugParams"] = _gpuDrawResources.DdgiDebugBuffer;
+		resources["g_PointLights"] = _gpuDrawResources.ClusterPointLightBuffer;
+		resources["g_ClusterHeaders"] = _gpuDrawResources.ClusterHeaderBuffer;
+		resources["g_ClusterLightIndices"] = _gpuDrawResources.ClusterLightIndexBuffer;
+		var cache = prepass ? _prepassPassBindingSets : _passBindingSets;
+		return cache.Get(variant.Reflection, resources, SharedDrawPerDrawBindings.ResourceNames);
 	}
 
 	public TransparentForwardPassConfig BuildConfig(
@@ -235,7 +242,7 @@ public sealed class TransparentForwardPass
 			ClusterLightIndexBuffer = gpuDrawResources.ClusterLightIndexBuffer,
 			MaterialGenerationBuffer = gpuDrawResources.MaterialGenerationBuffer,
 			DrawExecutionRangePerBucketBuffer = gpuDrawResources.DrawExecutionRangePerBucketBuffer,
-			Buckets = buckets.ToArray(),
+			Buckets = buckets.AsMemory(),
 			FallbackMaxCommandCount = gpuDrawResources.ActiveDrawCommandUpperBound,
 			PackedVertexBuffer = gpuDrawResources.PackedMeshVertexBuffer,
 			PackedIndexBuffer = gpuDrawResources.PackedMeshIndexBuffer,
@@ -312,13 +319,13 @@ public sealed class TransparentForwardPass
 			var colorScale = sceneData.SunLightAttenuation.GetColorScale(light, forward);
 
 			lightingWriter.SetColorRGBA(
-				$"directionalLights[{directionalLightCount}].colorIntensity",
+				CachedNames.Indexed("directionalLights", directionalLightCount, ".colorIntensity"),
 				new ColorRGBA(
 					light.Color.R * colorScale.X,
 					light.Color.G * colorScale.Y,
 					light.Color.B * colorScale.Z,
 					light.Intensity));
-			lightingWriter.SetVector4($"directionalLights[{directionalLightCount}].directionAndType", new Vector4(forward, 0.0f));
+			lightingWriter.SetVector4(CachedNames.Indexed("directionalLights", directionalLightCount, ".directionAndType"), new Vector4(forward, 0.0f));
 			directionalLightCount++;
 		}
 		lightingWriter.SetUInt("directionalLightCount", (uint)directionalLightCount);
@@ -500,7 +507,7 @@ public sealed class TransparentForwardPass
 		var fallbackCount = _gpuDrawResources.ActiveDrawCommandUpperBound == 0
 			? (uint)GpuDrawResources.MaxDrawCount
 			: _gpuDrawResources.ActiveDrawCommandUpperBound;
-		ExecuteBuckets(commandList, CollectionsMarshal.AsSpan(buckets), _gpuDrawResources, fallbackCount);
+		ExecuteBuckets(commandList, buckets.AsSpan(), _gpuDrawResources, fallbackCount);
 		commandList.EndPass();
 	}
 
@@ -512,10 +519,12 @@ public sealed class TransparentForwardPass
 		}
 	}
 
-	private List<TransparentExecutionBucket> BuildBuckets(IGfxDevice device, GpuDrawResources gpuDrawResources, bool prepass = false)
+	/// <remarks>The list is reused, so what it holds is valid only until the next build of the same kind.</remarks>
+	private ScratchList<TransparentExecutionBucket> BuildBuckets(IGfxDevice device, GpuDrawResources gpuDrawResources, bool prepass = false)
 	{
 		var laneDefinitions = GpuDrawExecutionLanes.GetDefinitionsForPass(DrawPassParticipation.ForwardTransparent);
-		var buckets = new List<TransparentExecutionBucket>(laneDefinitions.Length);
+		var buckets = prepass ? _prepassBuckets : _buckets;
+		buckets.Clear();
 		var activeIndirectSlot = gpuDrawResources.ActiveIndirectCommandSlot;
 		var indirectCommandSet = _indirectCommandSets.Get(
 			gpuDrawResources.ActiveViewIndex,
@@ -534,7 +543,7 @@ public sealed class TransparentForwardPass
 				laneDefinition.DrawKind,
 				laneDefinition.BucketId,
 				laneDefinition.ExecutionIndex,
-				prepass ? $"ReflectionPrepass.{laneDefinition.ShaderVariant}" : laneDefinition.DebugName,
+				prepass ? GetPrepassBucketName(laneDefinition) : laneDefinition.DebugName,
 				lane.BufferBindings,
 				GetPassBindingSet(laneDefinition, prepass)
 					?? throw new InvalidOperationException($"Missing pass bindings for transparent lane '{laneDefinition.DebugName}'."),
@@ -543,6 +552,17 @@ public sealed class TransparentForwardPass
 		}
 
 		return buckets;
+	}
+
+	private string GetPrepassBucketName(GpuDrawExecutionLaneDefinition lane)
+	{
+		if (_prepassBucketNames.TryGetValue(lane.Key, out var name) == false)
+		{
+			name = $"ReflectionPrepass.{lane.ShaderVariant}";
+			_prepassBucketNames.Add(lane.Key, name);
+		}
+
+		return name;
 	}
 
 	/// <summary>

@@ -315,13 +315,22 @@ public sealed class RenderGraphResourceRegistry
 		return handle;
 	}
 
-	internal void AssignTransientTextureSlots(IReadOnlyDictionary<int, int> handleToSlotAssignments)
+	// Scratch for AssignTransientTextureSlots, which runs every frame.
+	private readonly Dictionary<int, TexturePoolKey> _slotCompatibility = new();
+
+	internal void AssignTransientTextureSlots(Dictionary<int, int> handleToSlotAssignments)
 	{
 		// The compiler numbers alias slots from 1, while unused transients have no assignment. Their raw
 		// handle IDs can equal a compiler slot from another view (for example a hidden or skipped pass),
 		// even when the descriptors differ. Reserve a separate range for those unassigned handles.
-		var maxAssignedSlotId = handleToSlotAssignments.Values.DefaultIfEmpty(0).Max();
-		var slotCompatibility = new Dictionary<int, TexturePoolKey>();
+		var maxAssignedSlotId = 0;
+		foreach (var assignedSlotId in handleToSlotAssignments.Values)
+		{
+			maxAssignedSlotId = Math.Max(maxAssignedSlotId, assignedSlotId);
+		}
+
+		var slotCompatibility = _slotCompatibility;
+		slotCompatibility.Clear();
 		foreach (var (handleId, record) in _textures)
 		{
 			if (record.IsTransient == false)
@@ -553,12 +562,8 @@ public sealed class RenderGraphResourceRegistry
 		IGfxTexture texture;
 		if (_availableTransientTextures.TryGetValue(key, out var pool) && pool.Count > 0)
 		{
+			// An emptied stack stays: the frame returns its textures to it, and recreating it would be garbage.
 			var pooled = pool.Pop();
-			if (pool.Count == 0)
-			{
-				_availableTransientTextures.Remove(key);
-			}
-
 			texture = pooled.Texture;
 			state = pooled.LastKnownState;
 		}
