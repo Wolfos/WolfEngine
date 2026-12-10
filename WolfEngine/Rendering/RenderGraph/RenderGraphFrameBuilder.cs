@@ -75,6 +75,9 @@ public readonly struct RenderViewResources
 	public RenderGraphResourceHandle DdgiProbeStateWrite { get; init; }
 	public RenderGraphResourceHandle DdgiProbeActivity { get; init; }
 	public RenderGraphResourceHandle DdgiProbeActivityMarks { get; init; }
+
+	/// <summary>This frame's probes packed for sampling; written at the end of the DDGI update.</summary>
+	public RenderGraphResourceHandle DdgiProbeSample { get; init; }
 	public Vector3 DdgiRuntimeOrigin { get; init; }
 	public Int3 DdgiStorageOffset { get; init; }
 	public Int3 DdgiScrollDelta { get; init; }
@@ -537,6 +540,7 @@ internal sealed class RenderGraphFrameBuilder
 		var ddgiProbeStateWriteHandle = default(RenderGraphResourceHandle);
 		var ddgiProbeActivityHandle = default(RenderGraphResourceHandle);
 		var ddgiProbeActivityMarksHandle = default(RenderGraphResourceHandle);
+		var ddgiProbeSampleHandle = default(RenderGraphResourceHandle);
 		var ddgiRuntimeOrigin = config.DiffuseGlobalIllumination.Origin;
 		var ddgiStorageOffset = default(Int3);
 		var ddgiScrollDelta = default(Int3);
@@ -921,6 +925,13 @@ internal sealed class RenderGraphFrameBuilder
 					TextureFormat.R32Uint,
 					TextureUsage.UnorderedAccess,
 					new ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f)));
+				var probeSampleTextureSize = DdgiUtilities.GetProbeSampleTextureSize(ddgiGridShape);
+				ddgiProbeSampleHandle = _resources.CreateTransientTexture(new TextureDescriptor(
+					probeSampleTextureSize.X,
+					probeSampleTextureSize.Y,
+					TextureFormat.Rgba16Float,
+					TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
+					new ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f)));
 				ddgiFinalContributionHandle = _resources.CreateTransientTexture(new TextureDescriptor(
 					sceneFramebufferSize.X,
 					sceneFramebufferSize.Y,
@@ -1064,6 +1075,7 @@ internal sealed class RenderGraphFrameBuilder
 			DdgiProbeStateWrite = ddgiProbeStateWriteHandle,
 			DdgiProbeActivity = ddgiProbeActivityHandle,
 			DdgiProbeActivityMarks = ddgiProbeActivityMarksHandle,
+			DdgiProbeSample = ddgiProbeSampleHandle,
 			DdgiRuntimeOrigin = ddgiRuntimeOrigin,
 			DdgiStorageOffset = ddgiStorageOffset,
 			DdgiScrollDelta = ddgiScrollDelta,
@@ -1477,7 +1489,8 @@ internal sealed class RenderGraphFrameBuilder
 		    _view.FrameResources.DdgiProbeStateRead.IsValid &&
 		    _view.FrameResources.DdgiProbeStateWrite.IsValid &&
 		    _view.FrameResources.DdgiProbeActivity.IsValid &&
-		    _view.FrameResources.DdgiProbeActivityMarks.IsValid)
+		    _view.FrameResources.DdgiProbeActivityMarks.IsValid &&
+		    _view.FrameResources.DdgiProbeSample.IsValid)
 		{
 			_ddgiPass.AddNodes(graph, _view);
 

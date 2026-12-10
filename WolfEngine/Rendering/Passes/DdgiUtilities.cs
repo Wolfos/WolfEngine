@@ -119,6 +119,18 @@ public static class DdgiUtilities
 		return new Int2(shape.AtlasColumns, shape.AtlasRows);
 	}
 
+	/// <summary>Texels per probe in the probe sample texture. Matches DDGI_PROBE_SAMPLE_TEXELS in ddgi_sample.slang.</summary>
+	public const int ProbeSampleTexelsPerProbe = 4;
+
+	/// <summary>
+	/// The texture shading samples probes from: each probe's slot in the probe-state layout widened to
+	/// <see cref="ProbeSampleTexelsPerProbe"/> adjacent texels.
+	/// </summary>
+	public static Int2 GetProbeSampleTextureSize(DdgiGridShape shape)
+	{
+		return new Int2(shape.AtlasColumns * ProbeSampleTexelsPerProbe, shape.AtlasRows);
+	}
+
 	public static ulong GetIrradianceEstimatorBufferSize(DdgiGridShape shape)
 	{
 		return checked((ulong)shape.ProbeCount * IrradianceEstimatorDirectionCount * IrradianceEstimatorStride);

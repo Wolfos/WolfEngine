@@ -18,13 +18,8 @@ cbuffer BindlessHandles : register(b0)
     uint gbufferDepthHandle;
     uint ambientOcclusionHandle;
     uint reflectionsHandle;
-    uint ddgiIrradianceL0Handle;
-    uint ddgiIrradianceLyHandle;
-    uint ddgiIrradianceLzHandle;
-    uint ddgiIrradianceLxHandle;
+    uint ddgiProbeSampleHandle;
     uint ddgiVisibilityHandle;
-    uint ddgiProbeStateHandle;
-    uint ddgiProbeActivityHandle;
     uint ddgiProbeRelocationDecisionHandle;
     uint ddgiFinalContributionHandle;
     uint ddgiProbeBaseWeightDebugHandle;
@@ -91,7 +86,6 @@ cbuffer LightingParams : register(b2)
     float ddgiViewBias;
     float ddgiHorizontalBlendDistance;
     float ddgiVerticalBlendDistance;
-    uint ddgiProbeRelocationEnabled;
     float shadowMaxDistance;
     float nearPlane;
     float farPlane;
@@ -139,14 +133,8 @@ DdgiSampleParams MakeDdgiSampleParams()
     params.horizontalBlendDistance = ddgiHorizontalBlendDistance;
     params.verticalBlendDistance = ddgiVerticalBlendDistance;
     params.enabled = ddgiEnabled;
-    params.probeRelocationEnabled = ddgiProbeRelocationEnabled;
-    params.irradianceL0Handle = ddgiIrradianceL0Handle;
-    params.irradianceLyHandle = ddgiIrradianceLyHandle;
-    params.irradianceLzHandle = ddgiIrradianceLzHandle;
-    params.irradianceLxHandle = ddgiIrradianceLxHandle;
+    params.probeSampleHandle = ddgiProbeSampleHandle;
     params.visibilityHandle = ddgiVisibilityHandle;
-    params.probeStateHandle = ddgiProbeStateHandle;
-    params.probeActivityHandle = ddgiProbeActivityHandle;
     params.relocationDecisionHandle = ddgiProbeRelocationDecisionHandle;
     params.samplerHandle = samplerHandle;
     return params;

@@ -37,6 +37,12 @@ cbuffer BindlessHandles : register(b0)
     uint probeActivityWriteHandle;
     uint probeActivityMarksHandle;
     uint probeRelocationDecisionHandle;
+    /// Read views of this frame's irradiance coefficients, for the probe sample pack.
+    uint irradianceL0CurrentHandle;
+    uint irradianceLyCurrentHandle;
+    uint irradianceLzCurrentHandle;
+    uint irradianceLxCurrentHandle;
+    uint probeSampleWriteHandle;
     SkyEnvironment skyEnvironment;
     uint samplerHandle;
     uint errorTextureHandle;

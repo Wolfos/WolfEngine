@@ -19,6 +19,7 @@ public sealed class DdgiPass
 	private readonly ComputeKernel _relocationTrace;
 	private readonly ComputeKernel _relocate;
 	private readonly ComputeKernel _irradianceIntegrate;
+	private readonly ComputeKernel _probeSamplePack;
 	private readonly BindlessResourceRegistry _bindlessRegistry;
 	private readonly Dictionary<int, ComputeKernel> _visibilityIntegrateKernels = new();
 	private DescriptorHandle _linearSampler = DescriptorHandle.Invalid;
@@ -45,6 +46,7 @@ public sealed class DdgiPass
 	private readonly Action<RenderGraphContext> _traceExecute;
 	private readonly Action<RenderGraphContext> _irradianceIntegrateExecute;
 	private readonly Action<RenderGraphContext> _visibilityIntegrateExecute;
+	private readonly Action<RenderGraphContext> _probeSamplePackExecute;
 
 	internal DdgiPass(
 		ShaderSource shaderSource,
@@ -61,6 +63,7 @@ public sealed class DdgiPass
 		_relocationTrace = new ComputeKernel(shaderSource, EngineShaderPrograms.DdgiTrace, "DdgiRelocationTraceCS");
 		_relocate = new ComputeKernel(shaderSource, EngineShaderPrograms.DdgiRelocate, "DdgiRelocationSolveCS");
 		_irradianceIntegrate = new ComputeKernel(shaderSource, EngineShaderPrograms.DdgiIrradianceIntegrate, "DdgiIrradianceIntegrateCS");
+		_probeSamplePack = new ComputeKernel(shaderSource, EngineShaderPrograms.DdgiProbePack, "DdgiProbeSamplePackCS");
 		_bindlessRegistry = bindlessRegistry ?? throw new ArgumentNullException(nameof(bindlessRegistry));
 		_renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
 		_gpuDrawResources = gpuDrawResources ?? throw new ArgumentNullException(nameof(gpuDrawResources));
@@ -71,6 +74,7 @@ public sealed class DdgiPass
 		_traceExecute = context => RecordTrace(context, in GetBuiltConfig(context, "trace"));
 		_irradianceIntegrateExecute = context => RecordIrradianceIntegrate(context, in GetBuiltConfig(context, "irradiance integrate"));
 		_visibilityIntegrateExecute = context => RecordVisibilityIntegrate(context, in GetBuiltConfig(context, "visibility integrate"));
+		_probeSamplePackExecute = context => RecordProbeSamplePack(context, in GetBuiltConfig(context, "probe sample pack"));
 	}
 
 	/// <summary>
@@ -88,7 +92,8 @@ public sealed class DdgiPass
 
 	/// <summary>
 	/// Adds the probe update's nodes: classify, the optional relocation trace, relocation solve, the probe trace,
-	/// and the irradiance and visibility integration into this frame's history.
+	/// the irradiance and visibility integration into this frame's history, and the pack of this frame's probes
+	/// into the layout shading samples them from.
 	/// </summary>
 	internal void AddNodes(RenderGraph graph, RenderViewState view)
 	{
@@ -116,7 +121,8 @@ public sealed class DdgiPass
 			.WriteTexture(resources.DdgiProbeRelocationDecision, ResourceState.UnorderedAccess)
 			.WriteBuffer(resources.DdgiIrradianceEstimator, ResourceState.UnorderedAccess)
 			.WriteTexture(resources.DdgiProbeActivityMarks, ResourceState.UnorderedAccess)
-			.WriteTexture(resources.DdgiProbeActivity, ResourceState.UnorderedAccess);
+			.WriteTexture(resources.DdgiProbeActivity, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiProbeSample, ResourceState.UnorderedAccess);
 		if (resources.SkyEnvironment.ViewEnvironment.IsValid)
 		{
 			classifyBuilder.ReadTexture(resources.SkyEnvironment.ViewEnvironment, ResourceState.ShaderResource);
@@ -186,6 +192,16 @@ public sealed class DdgiPass
 			.ReadTexture(resources.DdgiVisibilityHistoryRead, ResourceState.ShaderResource)
 			.WriteTexture(resources.DdgiVisibilityHistoryWrite, ResourceState.UnorderedAccess)
 			.SetExecute(_visibilityIntegrateExecute);
+
+		graph.AddPass("DDGI Probe Sample Pack", PassKind.Compute)
+			.ReadTexture(resources.DdgiProbeActivity, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiProbeStateWrite, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceL0HistoryWrite, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceLyHistoryWrite, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceLzHistoryWrite, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceLxHistoryWrite, ResourceState.ShaderResource)
+			.WriteTexture(resources.DdgiProbeSample, ResourceState.UnorderedAccess)
+			.SetExecute(_probeSamplePackExecute);
 	}
 
 	private void ExecuteClassify(RenderGraphContext context)
@@ -330,6 +346,7 @@ public sealed class DdgiPass
 			RelocatePipeline = _relocate.GetPipeline(device),
 			IrradianceIntegratePipeline = _irradianceIntegrate.GetPipeline(device),
 			VisibilityIntegratePipeline = visibilityIntegratePipeline,
+			ProbeSamplePackPipeline = _probeSamplePack.GetPipeline(device),
 			TopLevelAccelerationStructure = rayTracingSceneResources.TopLevelAccelerationStructure,
 			TraceIrradianceHandle = _bindlessRegistry.RegisterRwTexture(context.GetTexture(resources.DdgiTraceIrradiance)),
 			TraceVisibilityHandle = _bindlessRegistry.RegisterRwTexture(context.GetTexture(resources.DdgiTraceVisibility)),
@@ -353,6 +370,11 @@ public sealed class DdgiPass
 			ProbeActivityMarksHandle = _bindlessRegistry.RegisterRwTexture(context.GetTexture(resources.DdgiProbeActivityMarks)),
 			ProbeActivityMarksTexture = context.GetTexture(resources.DdgiProbeActivityMarks),
 			ProbeRelocationDecisionHandle = _bindlessRegistry.RegisterRwTexture(context.GetTexture(resources.DdgiProbeRelocationDecision)),
+			IrradianceL0CurrentHandle = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiIrradianceL0HistoryWrite)),
+			IrradianceLyCurrentHandle = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiIrradianceLyHistoryWrite)),
+			IrradianceLzCurrentHandle = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiIrradianceLzHistoryWrite)),
+			IrradianceLxCurrentHandle = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiIrradianceLxHistoryWrite)),
+			ProbeSampleWriteHandle = _bindlessRegistry.RegisterRwTexture(context.GetTexture(resources.DdgiProbeSample)),
 			SkyEnvironment = resources.SkyEnvironment.Resolve(context, _bindlessRegistry),
 				SamplerHandle = _linearSampler,
 				ErrorTextureHandle = _bindlessRegistry.ErrorTextureHandle,
@@ -506,6 +528,17 @@ public sealed class DdgiPass
 		commandList.Dispatch((uint)config.GridShape.ProbeCount, 1, 1);
 	}
 
+	public void RecordProbeSamplePack(RenderGraphContext context, in DdgiPassConfig config)
+	{
+		var commandList = context.CommandList;
+		commandList.BindPipeline(config.ProbeSamplePackPipeline);
+		WriteBindlessConstants(_probeSamplePack.Writer("BindlessHandles"), commandList, config);
+		WriteSettingsConstants(_probeSamplePack.Writer("DdgiSettings"), commandList, config);
+		var threadGroupSize = _probeSamplePack.ThreadGroupSize;
+		var (dispatchX, dispatchY, dispatchZ) = threadGroupSize.GetDispatchGroupCount((uint)config.GridShape.ProbeCount, 1u);
+		commandList.Dispatch(dispatchX, dispatchY, dispatchZ);
+	}
+
 	public void RecordRelocate(RenderGraphContext context, in DdgiPassConfig config, int iteration)
 	{
 		var commandList = context.CommandList;
@@ -570,6 +603,11 @@ public sealed class DdgiPass
 		bindlessWriter.SetUInt("probeActivityWriteHandle", config.ProbeActivityWriteHandle.Value);
 		bindlessWriter.SetUInt("probeActivityMarksHandle", config.ProbeActivityMarksHandle.Value);
 		bindlessWriter.SetUInt("probeRelocationDecisionHandle", config.ProbeRelocationDecisionHandle.Value);
+		bindlessWriter.SetUInt("irradianceL0CurrentHandle", config.IrradianceL0CurrentHandle.Value);
+		bindlessWriter.SetUInt("irradianceLyCurrentHandle", config.IrradianceLyCurrentHandle.Value);
+		bindlessWriter.SetUInt("irradianceLzCurrentHandle", config.IrradianceLzCurrentHandle.Value);
+		bindlessWriter.SetUInt("irradianceLxCurrentHandle", config.IrradianceLxCurrentHandle.Value);
+		bindlessWriter.SetUInt("probeSampleWriteHandle", config.ProbeSampleWriteHandle.Value);
 		config.SkyEnvironment.Write(bindlessWriter);
 		bindlessWriter.SetUInt("samplerHandle", config.SamplerHandle.Value);
 		bindlessWriter.SetUInt("errorTextureHandle", config.ErrorTextureHandle.Value);

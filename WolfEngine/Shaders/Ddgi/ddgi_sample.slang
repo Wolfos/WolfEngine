@@ -32,15 +32,10 @@ struct DdgiSampleParams
     float horizontalBlendDistance;
     float verticalBlendDistance;
     uint enabled;
-    uint probeRelocationEnabled;
 
-    uint irradianceL0Handle;
-    uint irradianceLyHandle;
-    uint irradianceLzHandle;
-    uint irradianceLxHandle;
+    /// This frame's probes in the packed sampling layout; see DdgiStoreProbeSample.
+    uint probeSampleHandle;
     uint visibilityHandle;
-    uint probeStateHandle;
-    uint probeActivityHandle;
     uint relocationDecisionHandle;
     uint samplerHandle;
 };
@@ -101,6 +96,59 @@ float2 DdgiOctEncode(float3 n)
         enc = (1.0f - abs(enc.yx)) * select(enc.xy >= 0.0f, 1.0f.xx, -1.0f.xx);
     }
     return enc;
+}
+
+/// Texels per probe in the probe sample texture, side by side in a row: the probe's slot at
+/// (physical % columns, physical / columns) in the probe-state layout becomes texels
+/// (slot.x * DDGI_PROBE_SAMPLE_TEXELS + i, slot.y).
+static const uint DDGI_PROBE_SAMPLE_TEXELS = 4u;
+
+/// What sampling needs from one probe, gathered from the classify, relocation and irradiance
+/// outputs into one texture, so a shading point reads four adjacent texels per probe instead of
+/// six textures.
+struct DdgiProbeSample
+{
+    /// Whether the probe is active and stable this frame. An unusable probe stores zeroes in
+    /// every other field.
+    bool usable;
+    /// World-space relocation offset, already zero when relocation is disabled.
+    float3 relocationOffset;
+    float3 coefficientL0;
+    float3 coefficientLy;
+    float3 coefficientLz;
+    float3 coefficientLx;
+};
+
+/// Writes a probe in the packed layout, all half-precision like its sources:
+///   0: relocation offset xyz, usable (0 or 1)
+///   1: L0 rgb, Ly r
+///   2: Ly gb, Lz rg
+///   3: Lz b, Lx rgb
+void DdgiStoreProbeSample(RWTexture2D<float4> target, uint2 probeSlot, DdgiProbeSample sample)
+{
+    uint2 texel = uint2(probeSlot.x * DDGI_PROBE_SAMPLE_TEXELS, probeSlot.y);
+    target[texel] = float4(sample.relocationOffset, sample.usable ? 1.0f : 0.0f);
+    target[texel + uint2(1u, 0u)] = float4(sample.coefficientL0, sample.coefficientLy.r);
+    target[texel + uint2(2u, 0u)] = float4(sample.coefficientLy.gb, sample.coefficientLz.rg);
+    target[texel + uint2(3u, 0u)] = float4(sample.coefficientLz.b, sample.coefficientLx);
+}
+
+DdgiProbeSample DdgiLoadProbeSample(Texture2D<float4> source, uint2 probeSlot)
+{
+    int2 texel = int2(probeSlot.x * DDGI_PROBE_SAMPLE_TEXELS, probeSlot.y);
+    float4 texel0 = source.Load(int3(texel, 0));
+    float4 texel1 = source.Load(int3(texel + int2(1, 0), 0));
+    float4 texel2 = source.Load(int3(texel + int2(2, 0), 0));
+    float4 texel3 = source.Load(int3(texel + int2(3, 0), 0));
+
+    DdgiProbeSample sample;
+    sample.usable = texel0.w > 0.5f;
+    sample.relocationOffset = texel0.xyz;
+    sample.coefficientL0 = texel1.rgb;
+    sample.coefficientLy = float3(texel1.a, texel2.rg);
+    sample.coefficientLz = float3(texel2.ba, texel3.r);
+    sample.coefficientLx = texel3.gba;
+    return sample;
 }
 
 uint3 DdgiLogicalCoordFromIndex(uint logicalProbeIndex, uint3 probeCount)
@@ -233,13 +281,8 @@ DdgiShSample SampleDdgiSh(
     float3 baseFloat = floor(sampleGrid);
     float3 fracPart = saturate(sampleGrid - baseFloat);
     int3 baseCoord = int3(baseFloat);
-    Texture2D<float4> irradianceL0Tex = GetTexture(params.irradianceL0Handle);
-    Texture2D<float4> irradianceLyTex = GetTexture(params.irradianceLyHandle);
-    Texture2D<float4> irradianceLzTex = GetTexture(params.irradianceLzHandle);
-    Texture2D<float4> irradianceLxTex = GetTexture(params.irradianceLxHandle);
+    Texture2D<float4> probeSampleTex = GetTexture(params.probeSampleHandle);
     Texture2D<float4> visibilityTex = GetTexture(params.visibilityHandle);
-    Texture2D<float4> probeStateTex = GetTexture(params.probeStateHandle);
-    Texture2D<float4> probeActivityTex = GetTexture(params.probeActivityHandle);
     Texture2D<float4> relocationDecisionTex = GetTexture(params.relocationDecisionHandle);
     SamplerState linearSampler = GetSampler(params.samplerHandle);
 
@@ -286,24 +329,12 @@ DdgiShSample SampleDdgiSh(
                     uint(physicalCoord.z) * params.probeCount.x * params.probeCount.y;
                 uint2 probePixel = DdgiCoefficientPixel(params, physicalProbeIndex);
 
-                // Every fetch for this probe is issued before any of them is tested. They do not depend on
-                // each other, so they are all in flight at once, where skipping on activity, then on state,
-                // then reading the coefficients made each wait for the one before. A rejected probe is then
-                // dropped with selects rather than a branch, so whatever its slots hold never reaches the
-                // sums, NaN included.
-                float probeActivity = probeActivityTex.Load(int3(probePixel, 0)).x;
-                float4 probeState = probeStateTex.Load(int3(probePixel, 0));
-                float3 probeL0 = irradianceL0Tex.Load(int3(probePixel, 0)).rgb;
-                float3 probeLy = irradianceLyTex.Load(int3(probePixel, 0)).rgb;
-                float3 probeLz = irradianceLzTex.Load(int3(probePixel, 0)).rgb;
-                float3 probeLx = irradianceLxTex.Load(int3(probePixel, 0)).rgb;
-                bool probeUsable =
-                    probeActivity > 0.5f &&
-                    uint(round(max(probeState.w, 0.0f))) == 1u;
-                float3 relocationOffset =
-                    probeUsable && params.probeRelocationEnabled != 0u
-                    ? probeState.xyz
-                    : 0.0f.xxx;
+                // All four texels are fetched before any is tested, so they are in flight at once. A
+                // rejected probe stores zeroes, and its weight is dropped with a select rather than a
+                // branch.
+                DdgiProbeSample probe = DdgiLoadProbeSample(probeSampleTex, probePixel);
+                bool probeUsable = probe.usable;
+                float3 relocationOffset = probe.relocationOffset;
                 float3 probePosition = DdgiProbePosition(params, uint3(coord)) + relocationOffset;
                 float3 toSurface = biasedPos - probePosition;
                 float distanceToProbe = length(toSurface);
@@ -341,10 +372,10 @@ DdgiShSample SampleDdgiSh(
                     relocationDecisionDebugSum +=
                         relocationDecisionTex.Load(int3(probePixel, 0)).rgb * probeWeight;
                 }
-                coefficientL0 += probeUsable ? probeL0 * probeWeight : 0.0f.xxx;
-                coefficientLy += probeUsable ? probeLy * probeWeight : 0.0f.xxx;
-                coefficientLz += probeUsable ? probeLz * probeWeight : 0.0f.xxx;
-                coefficientLx += probeUsable ? probeLx * probeWeight : 0.0f.xxx;
+                coefficientL0 += probe.coefficientL0 * probeWeight;
+                coefficientLy += probe.coefficientLy * probeWeight;
+                coefficientLz += probe.coefficientLz * probeWeight;
+                coefficientLx += probe.coefficientLx * probeWeight;
                 weightSum += probeWeight;
             }
         }
