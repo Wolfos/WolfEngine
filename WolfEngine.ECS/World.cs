@@ -877,6 +877,18 @@ public class World
 
     internal bool TryGetWorldPoseAndScale(Entity entity, out Vector3 position, out Quaternion rotation, out Vector3 scale)
     {
+        var found = TryGetWorldPoseAndSignedScale(entity, out position, out rotation, out scale);
+        scale = new Vector3(MathF.Abs(scale.X), MathF.Abs(scale.Y), MathF.Abs(scale.Z));
+        return found;
+    }
+
+    /// <summary>
+    /// Decomposes the entity's world transform keeping the sign of its scale. Under a mirrored transform one axis of
+    /// <paramref name="scale"/> is negative and <paramref name="rotation"/> is the proper rotation that remains, so
+    /// scaling a local offset by <paramref name="scale"/> and then rotating it lands where the world matrix puts it.
+    /// </summary>
+    internal bool TryGetWorldPoseAndSignedScale(Entity entity, out Vector3 position, out Quaternion rotation, out Vector3 scale)
+    {
         position = Vector3.Zero;
         rotation = Quaternion.Identity;
         scale = Vector3.One;
@@ -896,7 +908,6 @@ public class World
         }
 
         rotation = rotation.LengthSquared() > 0.0f ? Quaternion.Normalize(rotation) : Quaternion.Identity;
-        scale = new Vector3(MathF.Abs(scale.X), MathF.Abs(scale.Y), MathF.Abs(scale.Z));
         return true;
     }
 

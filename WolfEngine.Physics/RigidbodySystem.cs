@@ -587,7 +587,7 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		var worldPosition = Vector3.Zero;
 		var worldRotation = Quaternion.Identity;
 		var worldScale = Vector3.One;
-		world.TryGetWorldPoseAndScale(entity, out worldPosition, out worldRotation, out worldScale);
+		world.TryGetWorldPoseAndSignedScale(entity, out worldPosition, out worldRotation, out worldScale);
 
 		if (TryCreateShapeDefinition(world, entity, colliderKind, worldScale, collisionFilter, out var shapeDefinition) == false)
 		{
@@ -676,7 +676,7 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 				return false;
 			}
 
-			var terrainScale = SanitizeTerrainScale(worldScale);
+			var terrainScale = SanitizeTerrainScale(Vector3.Abs(worldScale));
 			var sampleSpacing = new Vector3(
 				runtime.SampleSpacing.X * terrainScale.X,
 				runtime.ResolvedHeightScale * terrainScale.Y,
@@ -716,7 +716,7 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 
 	private static PhysicsShapeDefinition CreateBoxShapeDefinition(BoxCollider collider, Vector3 worldScale)
 	{
-		var halfExtents = Vector3.Max(new Vector3(0.001f), Multiply(collider.HalfExtents, worldScale));
+		var halfExtents = Vector3.Max(new Vector3(0.001f), Vector3.Abs(Multiply(collider.HalfExtents, worldScale)));
 		var center = Multiply(collider.Center, worldScale);
 		return PhysicsShapeDefinition.CreateBox(halfExtents, center);
 	}
@@ -1205,7 +1205,7 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		collider.CachedHalfExtents = collider.HalfExtents;
 		collider.CachedCenter = collider.Center;
 		collider.CachedWorldScale = worldScale;
-		collider.CachedScaledHalfExtents = Vector3.Max(new Vector3(0.001f), Multiply(collider.HalfExtents, worldScale));
+		collider.CachedScaledHalfExtents = Vector3.Max(new Vector3(0.001f), Vector3.Abs(Multiply(collider.HalfExtents, worldScale)));
 		collider.CachedScaledCenter = Multiply(collider.Center, worldScale);
 		collider.CachedLayer = ClampLayer(collisionFilter.Layer);
 		collider.CachedCollidesWith = collisionFilter.CollidesWith;
