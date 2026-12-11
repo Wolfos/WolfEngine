@@ -526,6 +526,18 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
                         targetLight.HorizonFade = lightValue.HorizonFade;
                     });
                 }
+
+				if (DrawWithMixedValue(
+					IsMixed(scene, typeof(Light), [nameof(Light.ShadowStrength)]),
+					() => EditorUIUtility.InputFloat("Shadow strength", ref lightValue.ShadowStrength)))
+				{
+					var nextStrength = Math.Clamp(lightValue.ShadowStrength, 0.0f, 1.0f);
+					ApplyLightEdit(scene, target =>
+					{
+						ref var targetLight = ref world.GetComponent<Light>(target);
+						targetLight.ShadowStrength = nextStrength;
+					});
+				}
             }
 
             ImGui.PopID();

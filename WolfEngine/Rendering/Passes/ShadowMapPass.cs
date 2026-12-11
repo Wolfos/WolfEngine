@@ -70,7 +70,13 @@ public sealed class ShadowMapPass
 			_currentFrameData = CreateDisabledFrameData(resolvedConfig);
 			return;
 		}
-		if (TryBuildShadowCascades(sceneData, resolvedConfig, out var matrices, out var splits, out var shadowedLightIndex))
+		if (TryBuildShadowCascades(
+				sceneData,
+				resolvedConfig,
+				out var matrices,
+				out var splits,
+				out var shadowedLightIndex,
+				out var shadowStrength))
 		{
 			_currentFrameData = new ShadowFrameData(
 				enabled: true,
@@ -86,7 +92,7 @@ public sealed class ShadowMapPass
 				shadowedDirectionalLightIndex: shadowedLightIndex,
 				depthBiases: ComputeCascadeDepthBiases(splits, resolvedConfig),
 				normalOffsets: ComputeCascadeNormalOffsets(splits, resolvedConfig),
-				strength: DefaultStrength,
+				strength: shadowStrength,
 				mapResolution: resolvedConfig.CascadeResolution);
 			return;
 		}
@@ -101,7 +107,7 @@ public sealed class ShadowMapPass
 	{
 		ValidateCascadeIndex(cascadeIndex);
 		var matrix = _currentFrameData.GetCascadeViewProjection(cascadeIndex);
-		if (!tightCulling || !TryGetShadowedDirectionalLight(sceneData, out var lightDirection, out _))
+		if (!tightCulling || !TryGetShadowedDirectionalLight(sceneData, out var lightDirection, out _, out _))
 		{
 			FrustumCulling.ExtractPlanes(matrix, destination);
 			return 6;
@@ -463,13 +469,14 @@ public sealed class ShadowMapPass
 		in ResolvedShadowMapConfig config,
 		out Matrix4x4[] cascadeMatrices,
 		out float[] cascadeSplits,
-		out int shadowedLightIndex)
+		out int shadowedLightIndex,
+		out float shadowStrength)
 	{
 		cascadeMatrices = new Matrix4x4[MaxCascadeCount];
 		cascadeSplits = new float[MaxCascadeCount];
 		shadowedLightIndex = -1;
 
-		if (TryGetShadowedDirectionalLight(sceneData, out var lightDirection, out shadowedLightIndex) == false)
+		if (TryGetShadowedDirectionalLight(sceneData, out var lightDirection, out shadowedLightIndex, out shadowStrength) == false)
 		{
 			return false;
 		}
@@ -491,10 +498,12 @@ public sealed class ShadowMapPass
 	private static bool TryGetShadowedDirectionalLight(
 		SceneDrawData sceneData,
 		out Vector3 lightDirection,
-		out int shadowedLightIndex)
+		out int shadowedLightIndex,
+		out float shadowStrength)
 	{
 		lightDirection = Vector3.Zero;
 		shadowedLightIndex = -1;
+		shadowStrength = DefaultStrength;
 		var directionalLightCount = 0;
 		if (sceneData.Lights.Count == 0)
 		{
@@ -517,6 +526,7 @@ public sealed class ShadowMapPass
 
 			lightDirection = Vector3.Normalize(forward);
 			shadowedLightIndex = directionalLightCount;
+			shadowStrength = Math.Clamp(packet.Light.ShadowStrength, 0.0f, 1.0f);
 			return true;
 		}
 
