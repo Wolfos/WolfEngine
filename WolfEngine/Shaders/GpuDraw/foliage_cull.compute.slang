@@ -192,7 +192,10 @@ void CSCullFoliage(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThr
     float chunkRadius = length(chunk.cullMax.xyz - chunk.cullMin.xyz) * 0.5f * setScale;
     float3 chunkRelativeCenter = chunkCenter - cameraPosition.xyz;
     float chunkDistance = isShadowView ? chunk.cullMax.w : chunk.cullMin.w;
-    if (length(chunkRelativeCenter) - chunkRadius > chunkDistance ||
+    // A distance of 0 draws nothing, not just what is farther than its bounds' radius: a shadow distance of 0 means the
+    // foliage never casts a shadow, however close the camera is.
+    if (chunkDistance <= 0.0f ||
+        length(chunkRelativeCenter) - chunkRadius > chunkDistance ||
         GetVisibleViewMask(chunkRelativeCenter, chunkRadius) == 0u)
     {
         return;
@@ -218,7 +221,8 @@ void CSCullFoliage(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThr
         float radius = type.boundsCenterRadius.w * instance.maxScale * setScale;
         float3 relativeCenter = center - cameraPosition.xyz;
         float maxDistance = isShadowView ? type.distances.y : type.distances.x;
-        if (length(relativeCenter) - radius > maxDistance)
+        if (maxDistance <= 0.0f ||
+            length(relativeCenter) - radius > maxDistance)
         {
             continue;
         }
