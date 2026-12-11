@@ -112,6 +112,44 @@ public sealed class TerrainTests
 	}
 
 	[Test]
+	public void EnsureBuilt_SkirtVerticesCarryTheirVertexStepInsteadOfAFixedDepth()
+	{
+		// A fixed skirt depth (once 5% of the height scale, 30 m on a 600 m terrain) hung as walls into caves under
+		// the surface. The vertex shader now sizes each skirt from the ground around it, so the mesh only marks them.
+		using var registry = new TestAssetRegistry();
+		var heightmapId = Guid.NewGuid();
+		registry.Register(heightmapId, CreateHeightTexture("height-5x5", 5, 5));
+
+		var component = new TerrainComponent
+		{
+			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
+			WorldSizeMeters = new Vector2(64.0f, 64.0f),
+			HeightScaleMeters = 600.0f,
+			ChunkSizeMeters = 64.0f,
+			LodCount = 3,
+			Lod0ResolutionInQuads = 4,
+			LodDistancesMeters = [120.0f, 320.0f]
+		};
+		var runtime = new TerrainRuntimeData();
+
+		Assert.That(runtime.EnsureBuilt(component), Is.True);
+
+		for (var lodIndex = 0; lodIndex < runtime.SharedLodMeshes.Count; lodIndex++)
+		{
+			var quadsPerAxis = Math.Max(1, 4 >> lodIndex);
+			var surfaceVertexCount = (quadsPerAxis + 1) * (quadsPerAxis + 1);
+			var vertices = runtime.SharedLodMeshes[lodIndex].Vertices;
+			var expectedSkirtY = -1.0f / quadsPerAxis;
+
+			for (var i = 0; i < vertices.Length; i++)
+			{
+				var expectedY = i < surfaceVertexCount ? 0.0f : expectedSkirtY;
+				Assert.That(vertices[i].Y, Is.EqualTo(expectedY), $"LOD {lodIndex}, vertex {i}");
+			}
+		}
+	}
+
+	[Test]
 	public void TerrainComponent_RayTracingResolutionDefaultsAndClamps()
 	{
 		var component = new TerrainComponent();

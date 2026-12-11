@@ -1026,33 +1026,35 @@ public sealed class TerrainRuntimeData
 			}
 		}
 
-		var skirtDepth = (_resolvedChunkSizeMeters / Math.Max(quadsPerAxis, 1)) * 2.0f + _resolvedHeightScale * 0.05f;
+		// Skirt vertices carry their vertex step as a negative y; the vertex shader (ResolveTerrainVertexHeight in
+		// terrain_height_sampling.slang) hangs each one only as far below the edge as the ground around it needs.
+		var skirtMarker = -GetSkirtVertexStep(quadsPerAxis);
 		var topStart = vertices.Count;
 		for (var x = 0; x < vertsPerAxis; x++)
 		{
 			var u = quadsPerAxis > 0 ? x / (float)quadsPerAxis : 0.0f;
-			AddVertex(u, 0.0f, -skirtDepth);
+			AddVertex(u, 0.0f, skirtMarker);
 		}
 
 		var bottomStart = vertices.Count;
 		for (var x = 0; x < vertsPerAxis; x++)
 		{
 			var u = quadsPerAxis > 0 ? x / (float)quadsPerAxis : 0.0f;
-			AddVertex(u, 1.0f, -skirtDepth);
+			AddVertex(u, 1.0f, skirtMarker);
 		}
 
 		var leftStart = vertices.Count;
 		for (var y = 0; y < vertsPerAxis; y++)
 		{
 			var v = quadsPerAxis > 0 ? y / (float)quadsPerAxis : 0.0f;
-			AddVertex(0.0f, v, -skirtDepth);
+			AddVertex(0.0f, v, skirtMarker);
 		}
 
 		var rightStart = vertices.Count;
 		for (var y = 0; y < vertsPerAxis; y++)
 		{
 			var v = quadsPerAxis > 0 ? y / (float)quadsPerAxis : 0.0f;
-			AddVertex(1.0f, v, -skirtDepth);
+			AddVertex(1.0f, v, skirtMarker);
 		}
 
 		for (var x = 0; x < vertsPerAxis - 1; x++)
@@ -1086,6 +1088,12 @@ public sealed class TerrainRuntimeData
 			indices.Add((uint)b);
 			indices.Add((uint)skirtB);
 		}
+	}
+
+	/// <summary>The spacing of a shared chunk mesh's vertices in chunk uv, which its skirt vertices store negated as y.</summary>
+	internal static float GetSkirtVertexStep(int quadsPerAxis)
+	{
+		return 1.0f / Math.Max(quadsPerAxis, 1);
 	}
 
 	/// <summary>

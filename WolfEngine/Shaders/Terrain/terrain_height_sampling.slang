@@ -311,3 +311,47 @@ float3 ComputeTerrainNormalTiled(TerrainHeightNeighborhood neighborhood, float2 
     float3 normal = cross(tangentZ, tangentX);
     return dot(normal, normal) > 1e-20f ? normalize(normal) : float3(0.0f, 1.0f, 0.0f);
 }
+
+// The height of a vertex of a shared terrain chunk mesh, in the terrain's local space. Surface vertices sit on the
+// heightmap. Skirt vertices, which the mesh marks with a negative y holding its vertex step (1 / quads per axis, in
+// chunk uv), hang below the chunk's edge far enough to hide the crack where it meets a neighbour one level of detail
+// coarser or finer.
+//
+// Between two of this chunk's vertices a coarser neighbour's edge is a straight line through vertices one step to either
+// side, and a finer neighbour's edge bends at most down to its vertices half a step to either side. Hanging the skirt to
+// the lowest of those heights covers both, so the skirt is only as deep as the ground around it is rough. Both axes are
+// sampled because a corner vertex belongs to two edges. A fixed depth had to suit the steepest cliff in the world, and
+// at tens of metres those skirts hung as walls into anything under the surface, such as a cave below a terrain hole.
+[ForceInline]
+float ResolveTerrainVertexHeight(
+    TerrainHeightNeighborhood neighborhood,
+    float2 terrainUv,
+    float meshVertexY,
+    GpuInstanceData instanceData)
+{
+    float surfaceHeight = SampleTerrainHeightTiled(neighborhood, terrainUv);
+    if (meshVertexY >= 0.0f)
+    {
+        return surfaceHeight;
+    }
+
+    float vertexStep = -meshVertexY;
+    float2 stepUv = vertexStep * instanceData.terrainHeightmapUvScaleOffset.xy;
+    float lowest = surfaceHeight;
+    [loop]
+    for (int i = 0; i < 8; i++)
+    {
+        float distance = (i & 2) == 0 ? 0.5f : 1.0f;
+        float direction = (i & 1) == 0 ? -1.0f : 1.0f;
+        float2 offset = (i & 4) == 0
+            ? float2(stepUv.x, 0.0f)
+            : float2(0.0f, stepUv.y);
+        lowest = min(lowest, SampleTerrainHeightTiled(neighborhood, terrainUv + offset * distance * direction));
+    }
+
+    // A little more than the ground needs, so rasterisation never leaves a pixel gap along the seam.
+    float chunkSize = max(instanceData.terrainChunkOriginSize.z, instanceData.terrainChunkOriginSize.w);
+    float margin = 0.25f * vertexStep * chunkSize;
+
+    return lowest - margin;
+}
