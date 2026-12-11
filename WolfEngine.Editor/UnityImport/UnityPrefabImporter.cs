@@ -110,7 +110,8 @@ public sealed class UnityPrefabImporter
 		string targetFolder,
 		ICollection<string> warnings,
 		UnityComponentConverters? converters,
-		float localLightIntensityScale)
+		float localLightIntensityScale,
+		float directionalLightIntensityScale = UnityLightConversion.DaylightIntensityScale)
 	{
 		return new UnityImportSession(
 			export,
@@ -118,7 +119,8 @@ public sealed class UnityPrefabImporter
 			ProjectPathUtility.NormalizeAssetsFolderPath(targetFolder),
 			warnings,
 			converters,
-			localLightIntensityScale);
+			localLightIntensityScale,
+			directionalLightIntensityScale);
 	}
 
 	internal IReadOnlyDictionary<string, UnityConvertedPrefab> Import(

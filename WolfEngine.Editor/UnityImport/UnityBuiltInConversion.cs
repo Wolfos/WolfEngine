@@ -278,6 +278,42 @@ public static class UnityLightConversion
 		return MathF.Pow(2.0f, -ev100);
 	}
 
+	/// <summary>The range a converted directional light gets, which directional lights don't use.</summary>
+	public const float DirectionalRange = 25.0f;
+
+	/// <summary>
+	/// A Unity directional light as a WolfEngine one: its lux times <paramref name="intensityScale"/>, fading out at the
+	/// horizon. Its colour is taken as it is, times its colour temperature, as the directional lights of export format 1
+	/// always were.
+	/// </summary>
+	public static Light DescribeDirectional(UnityLocalLightExport light, float intensityScale)
+	{
+		ArgumentNullException.ThrowIfNull(light);
+
+		return new Light
+		{
+			Type = LightType.Directional,
+			Intensity = light.Intensity * intensityScale,
+			Range = DirectionalRange,
+			Color = GetDirectionalColor(light.Color, light.UseColorTemperature, light.ColorTemperature),
+			HorizonFade = true
+		};
+	}
+
+	/// <summary>A directional light's colour: Unity's colour as it is, times its colour temperature when it uses one.</summary>
+	public static ColorRGBA GetDirectionalColor(float[] unityColor, bool useColorTemperature, float colorTemperature)
+	{
+		ArgumentNullException.ThrowIfNull(unityColor);
+
+		var color = UnitySpace.ToVector3(unityColor.Take(3).ToArray());
+		if (useColorTemperature)
+		{
+			color *= UnitySpace.ColorTemperatureToLinear(colorTemperature);
+		}
+
+		return new ColorRGBA(color.X, color.Y, color.Z, 1.0f);
+	}
+
 	/// <returns>Null, with <paramref name="skipReason"/>, for a light WolfEngine has nothing like.</returns>
 	public static UnityLocalLightPlan? Describe(UnityLocalLightExport light, float intensityScale, out string? skipReason)
 	{
@@ -309,7 +345,7 @@ public static class UnityLightConversion
 				break;
 
 			case "Directional":
-				skipReason = "the scene's light list brings them in instead";
+				skipReason = "directional lights take the import's directional scale; see DescribeDirectional";
 				return null;
 
 			default:

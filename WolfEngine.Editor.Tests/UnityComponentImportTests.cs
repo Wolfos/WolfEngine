@@ -223,6 +223,28 @@ public sealed class UnityComponentImportTests
 	}
 
 	[Test]
+	public void DirectionalLight_TakesTheDirectionalScaleAndKeepsItsColour()
+	{
+		var sun = new UnityLocalLightExport
+		{
+			Type = "Directional",
+			Intensity = 106001.48f,
+			IntensityUnit = "Lux",
+			Color = [0.5f, 1.0f, 1.0f, 1.0f]
+		};
+
+		var light = UnityLightConversion.DescribeDirectional(sun, UnityLightConversion.DaylightIntensityScale);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(light.Type, Is.EqualTo(LightType.Directional));
+			Assert.That(light.Intensity, Is.EqualTo(106001.48f / 32768.0f).Within(0.0001f));
+			Assert.That(light.Color.R, Is.EqualTo(0.5f));
+			Assert.That(light.HorizonFade, Is.True);
+		});
+	}
+
+	[Test]
 	public void DisabledLight_KeepsItsIntensity()
 	{
 		// The import adds the light as a disabled component, so switching it on lights it as Unity would.
@@ -530,6 +552,7 @@ public sealed class UnityComponentImportTests
 		var torch = Find(scene, "Added Torch");
 		var lever = Find(scene, "Lever");
 		var group = Find(scene, "Group");
+		var dayNight = Find(scene, "Day Night");
 
 		Assert.Multiple(() =>
 		{
@@ -562,7 +585,23 @@ public sealed class UnityComponentImportTests
 			Assert.That(world.GetComponent<LocalTransform>(doorA).LocalPosition, Is.EqualTo(new Vector3(5.0f, 0.0f, 0.0f)));
 
 			var components = report.Components;
-			Assert.That(components.SceneObjects, Is.EqualTo(3));
+			// From format 2 a directional light comes on its node, so a sun stays under what turns it, and the scene's light
+			// list adds no second one.
+			var suns = new List<Entity>();
+			foreach (var entry in world.ViewIncludingDisabled<NameComponent>())
+			{
+				if (entry.First.Name == "Sun")
+				{
+					suns.Add(entry.Entity);
+				}
+			}
+
+			Assert.That(suns, Has.Count.EqualTo(1));
+			Assert.That(world.GetComponent<Parent>(suns[0]).Value, Is.EqualTo(dayNight));
+			Assert.That(world.GetComponent<Light>(suns[0]).Type, Is.EqualTo(LightType.Directional));
+			Assert.That(world.GetComponent<Light>(suns[0]).Intensity, Is.EqualTo(1.0f).Within(0.0001f));
+
+			Assert.That(components.SceneObjects, Is.EqualTo(5));
 			Assert.That(components.RemovedPrefabObjects, Is.EqualTo(1));
 			Assert.That(components.Lights, Is.EqualTo(new Dictionary<string, int> { ["Point"] = 1, ["Spot"] = 1 }));
 			Assert.That(components.Colliders, Is.EqualTo(new Dictionary<string, int> { ["Box"] = 2, ["Capsule"] = 1 }));
@@ -1402,7 +1441,21 @@ public sealed class UnityComponentImportTests
 					"position": [0, 2, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
 					"components": [], "colliders": [],
 					"light": { "type": "Spot", "enabled": true, "color": [1, 0.8, 0.6, 1], "intensity": 800, "intensityUnit": "Candela", "range": 20, "spotAngle": 60 }
+				},
+				{
+					"id": "s6", "parent": null, "name": "Day Night", "active": true,
+					"position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1],
+					"components": [], "colliders": []
+				},
+				{
+					"id": "s7", "parent": "s6", "name": "Sun", "active": true,
+					"position": [0, 0, 0], "rotation": [0.5, 0, 0, 0.8660254], "scale": [1, 1, 1],
+					"components": [], "colliders": [],
+					"light": { "type": "Directional", "enabled": true, "color": [1, 1, 1, 1], "intensity": 32768, "intensityUnit": "Lux", "range": 10 }
 				}
+			],
+			"lights": [
+				{ "name": "Sun", "type": "Directional", "position": [0, 0, 0], "rotation": [0.5, 0, 0, 0.8660254], "scale": [1, 1, 1], "color": [1, 1, 1, 1], "intensity": 32768, "range": 10 }
 			],
 			"meshes": [],
 			"materials": []

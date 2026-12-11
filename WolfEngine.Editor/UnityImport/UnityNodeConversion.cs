@@ -16,7 +16,8 @@ internal sealed class UnityImportSession(
 	string targetFolder,
 	ICollection<string> warnings,
 	UnityComponentConverters? converters,
-	float localLightIntensityScale)
+	float localLightIntensityScale,
+	float directionalLightIntensityScale = UnityLightConversion.DaylightIntensityScale)
 {
 	private readonly HashSet<string> _reservedNames = new(StringComparer.OrdinalIgnoreCase);
 
@@ -26,6 +27,9 @@ internal sealed class UnityImportSession(
 	public ICollection<string> Warnings { get; } = warnings;
 	public UnityComponentConverters? Converters { get; } = converters;
 	public float LocalLightIntensityScale { get; } = localLightIntensityScale;
+
+	/// <summary>The scale for directional lights, the import's <c>LightIntensityScale</c>.</summary>
+	public float DirectionalLightIntensityScale { get; } = directionalLightIntensityScale;
 	public Dictionary<string, List<Guid?>> Meshes { get; } = new(StringComparer.Ordinal);
 	public Dictionary<string, Guid> Materials { get; } = new(StringComparer.Ordinal);
 	public Dictionary<string, Guid> Textures { get; } = new(StringComparer.Ordinal);
@@ -513,6 +517,14 @@ internal sealed class UnityNodeComponentConversion(Func<UnityImportSession, stri
 
 	private static void AddLight(UnityImportSession session, World world, Entity entity, UnityNodeExport node, UnityLocalLightExport light)
 	{
+		if (string.Equals(light.Type, "Directional", StringComparison.Ordinal))
+		{
+			world.AddComponent(entity, UnityLightConversion.DescribeDirectional(light, session.DirectionalLightIntensityScale));
+			world.SetEnabled<Light>(entity, light.Enabled);
+
+			return;
+		}
+
 		var plan = UnityLightConversion.Describe(light, session.LocalLightIntensityScale, out var skipReason);
 		if (plan is null)
 		{
