@@ -127,7 +127,7 @@ VSOutput vertexShader(VSInput input)
         localPosition.x = instanceData.terrainChunkOriginSize.x + input.position.x * instanceData.terrainChunkOriginSize.z;
         int2 homeTile = GetTerrainChunkTile(terrainData, instanceData.terrainChunkOriginSize);
         TerrainHeightNeighborhood heights = LoadTerrainHeightNeighborhood(g_TerrainLayerTable, terrainData, homeTile);
-        localPosition.y = SampleTerrainHeightTiled(heights, terrainUv) + input.position.y;
+        localPosition.y = ResolveTerrainVertexHeight(heights, terrainUv, input.position.y, instanceData);
         localPosition.z = instanceData.terrainChunkOriginSize.y + input.position.z * instanceData.terrainChunkOriginSize.w;
     }
 #endif
