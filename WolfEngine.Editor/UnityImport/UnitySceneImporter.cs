@@ -1990,23 +1990,21 @@ public sealed class UnitySceneImporter
 	{
 		foreach (var light in context.Export.Lights)
 		{
+			// From format 2 every light comes with the node it sits on, directional lights too, so a sun stays a child of
+			// whatever turns it, such as a day and night cycle. The list remains for format 1, which has only these.
+			if (context.Export.FormatVersion >= 2)
+			{
+				continue;
+			}
+
 			if (string.Equals(light.Type, "Directional", StringComparison.Ordinal) == false)
 			{
-				// From format 2 other lights come with the node they sit on.
-				if (context.Export.FormatVersion < 2)
-				{
-					context.Warnings.Add($"Light '{light.Name}' is a {light.Type} light; this export format carries only directional lights.");
-				}
+				context.Warnings.Add($"Light '{light.Name}' is a {light.Type} light; this export format carries only directional lights.");
 
 				continue;
 			}
 
-			var color = UnitySpace.ToVector3(light.Color.Take(3).ToArray());
-			if (light.UseColorTemperature)
-			{
-				color *= UnitySpace.ColorTemperatureToLinear(light.ColorTemperature);
-			}
-
+			var color = UnityLightConversion.GetDirectionalColor(light.Color, light.UseColorTemperature, light.ColorTemperature);
 			var entity = scene.World.CreateEntity(
 				string.IsNullOrWhiteSpace(light.Name) ? "Sun" : light.Name,
 				UnitySpace.ToVector3(light.Position),
@@ -2016,8 +2014,8 @@ public sealed class UnitySceneImporter
 			{
 				Type = LightType.Directional,
 				Intensity = light.Intensity * context.Request.LightIntensityScale,
-				Range = 25.0f,
-				Color = new ColorRGBA(color.X, color.Y, color.Z, 1.0f),
+				Range = UnityLightConversion.DirectionalRange,
+				Color = color,
 				HorizonFade = true
 			});
 		}
@@ -2223,7 +2221,8 @@ public sealed class UnitySceneImporter
 				targetFolder,
 				Warnings,
 				request.ComponentConverters,
-				request.LocalLightIntensityScale);
+				request.LocalLightIntensityScale,
+				request.LightIntensityScale);
 		}
 
 		public UnitySceneImportRequest Request { get; }
