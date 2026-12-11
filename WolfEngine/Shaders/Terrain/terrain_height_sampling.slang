@@ -25,6 +25,9 @@ struct TerrainTileEntry
     // The source level the textures' top mip holds; sample positions are scaled down by it.
     uint residentMip;
     bool present;
+    // The tile's hole mask, sixteen cells to an R16 texel (see TerrainHoleMask.cs); 0 when the tile has no holes.
+    uint holeMaskHandle;
+    bool hasHoles;
 };
 
 // The indirection table shares the terrain layer table with the layers; GpuTerrainLayerUpdateData.ForTile in
@@ -40,6 +43,8 @@ TerrainTileEntry LoadTerrainTileEntry(
     entry.layerWeightMapHandle = 0u;
     entry.residentMip = 0u;
     entry.present = false;
+    entry.holeMaskHandle = 0u;
+    entry.hasHoles = false;
     int2 cell = tile - int2(terrainData.tileGridMinX, terrainData.tileGridMinY);
     if (cell.x < 0 ||
         cell.y < 0 ||
@@ -55,7 +60,32 @@ TerrainTileEntry LoadTerrainTileEntry(
     entry.layerWeightMapHandle = row.ormHandle;
     entry.residentMip = row.heightHandle;
     entry.present = row.hasHeight != 0u;
+    entry.holeMaskHandle = row.autoMaterial;
+    entry.hasHoles = row.useMinimumSlope != 0u;
     return entry;
+}
+
+// Whether the heightmap cell under a uv of a tile (0 to 1 across it) is a hole. Cell (x, y) is the square between
+// samples x and x + 1, y and y + 1; bit (x % 16) of texel (x / 16, y) of the tile's hole mask is set for a hole. The
+// mask is always resident at the top level. Tiles without holes cost one table read.
+[ForceInline]
+bool IsTerrainHoleAt(
+    StructuredBuffer<GpuTerrainLayerData> layerTable,
+    GpuTerrainMaterialData terrainData,
+    int2 tile,
+    float2 tileUv)
+{
+    TerrainTileEntry entry = LoadTerrainTileEntry(layerTable, terrainData, tile);
+    if (entry.hasHoles == false)
+    {
+        return false;
+    }
+
+    int2 cells = int2(max(int(terrainData.heightmapWidth) - 1, 1), max(int(terrainData.heightmapHeight) - 1, 1));
+    int2 cell = clamp(int2(floor(tileUv * float2(cells))), int2(0, 0), cells - 1);
+    float packed = GetTexture(entry.holeMaskHandle).Load(int3(cell.x >> 4, cell.y, 0)).r;
+    uint texel = uint(round(packed * 65535.0f));
+    return ((texel >> uint(cell.x & 15)) & 1u) != 0u;
 }
 
 float2 GetTerrainTileSize(GpuTerrainMaterialData terrainData)

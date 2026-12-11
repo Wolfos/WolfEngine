@@ -6,7 +6,7 @@ namespace WolfEngine.AssetPipeline;
 
 /// <summary>
 /// The format a built game loads terrains from: the shared settings, a table of tiles with each tile's byte range,
-/// then one block per tile holding its height levels and its layer maps' full mip chains. Mips are generated here, at
+/// then one block per tile holding its height levels, its layer maps' full mip chains and its hole mask, if it has one. Mips are generated here, at
 /// cook time; source tile files hold only top mips.
 /// </summary>
 /// <remarks>
@@ -16,8 +16,8 @@ namespace WolfEngine.AssetPipeline;
 /// </remarks>
 public static class TerrainCookedSerializer
 {
-	/// <summary>Version 2 added the placed foliage section.</summary>
-	public const int CurrentVersion = 2;
+	/// <summary>Version 2 added the placed foliage section, version 3 each tile's hole mask.</summary>
+	public const int CurrentVersion = 3;
 
 	/// <summary>Height levels stop once a tile is this many samples across, or no longer halves exactly.</summary>
 	public const int MinimumHeightLevelSamples = 17;
@@ -226,6 +226,12 @@ public static class TerrainCookedSerializer
 			WriteMip(writer, layerMips.Weights[i]);
 		}
 
+		writer.Write(tile.HoleMask is not null);
+		if (tile.HoleMask is not null)
+		{
+			WriteMip(writer, tile.HoleMask.MipLevels[0]);
+		}
+
 		writer.Flush();
 
 		return stream.ToArray();
@@ -250,11 +256,18 @@ public static class TerrainCookedSerializer
 			weightMips[i] = ReadMip(reader);
 		}
 
+		Texture? holeMask = null;
+		if (reader.ReadBoolean())
+		{
+			holeMask = TerrainHoleMask.CreateTexture(TerrainTile.GetTextureName(name, coordinate, "holes"), ReadMip(reader));
+		}
+
 		return new TerrainTile(
 			coordinate,
 			new Texture(TerrainTile.GetTextureName(name, coordinate, "height"), topHeights.Width, topHeights.Height, false, TextureFormat.R16Unorm, [topHeights]),
 			new Texture(TerrainTile.GetTextureName(name, coordinate, "layer_indices"), indexMips[0].Width, indexMips[0].Height, false, TextureFormat.Rgba8Uint, indexMips),
-			new Texture(TerrainTile.GetTextureName(name, coordinate, "layer_weights"), weightMips[0].Width, weightMips[0].Height, false, TextureFormat.Rgba8Unorm, weightMips));
+			new Texture(TerrainTile.GetTextureName(name, coordinate, "layer_weights"), weightMips[0].Width, weightMips[0].Height, false, TextureFormat.Rgba8Unorm, weightMips),
+			holeMask);
 	}
 
 	private static void WriteMip(BinaryWriter writer, TextureMipData mip)

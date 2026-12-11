@@ -58,6 +58,7 @@ public sealed class TerrainRuntimeData
 	private int _layoutRayTracingResolution;
 	private float[] _layoutLodDistances = Array.Empty<float>();
 	private bool _built;
+	private bool _chunkHolesStale = true;
 
 	public IReadOnlyList<TerrainChunkRuntime> Chunks => _chunks;
 	public IReadOnlyList<TerrainRayTracingChunkRuntime> RayTracingChunks => _rayTracingChunks;
@@ -123,6 +124,7 @@ public sealed class TerrainRuntimeData
 		}
 
 		RefreshChunkHeightRanges();
+		RefreshChunkHoles();
 		ApplyPendingRayTracingDirtyRegions();
 		_built = _sharedLodMeshes.Length > 0 && _chunks.Count > 0;
 		return _built;
@@ -337,10 +339,16 @@ public sealed class TerrainRuntimeData
 				continue;
 			}
 
+			var source = tile.Source;
 			for (var y = 0; y < tile.SampleHeight - 1; y++)
 			{
 				for (var x = 0; x < tile.SampleWidth - 1; x++)
 				{
+					if (source.IsHole(x, y))
+					{
+						continue;
+					}
+
 					var p00 = GetLocalVertexPosition(tile, x, y);
 					var p10 = GetLocalVertexPosition(tile, x + 1, y);
 					var p01 = GetLocalVertexPosition(tile, x, y + 1);
@@ -391,6 +399,12 @@ public sealed class TerrainRuntimeData
 		var sampleZ = Math.Clamp(samplePosition.Y, 0.0f, tile.SampleHeight - 1);
 		var cellX = Math.Min((int)MathF.Floor(sampleX), tile.SampleWidth - 2);
 		var cellZ = Math.Min((int)MathF.Floor(sampleZ), tile.SampleHeight - 2);
+		if (tile.Source.IsHole(cellX, cellZ))
+		{
+			// A hole has no surface.
+			return false;
+		}
+
 		var tx = Math.Clamp(sampleX - cellX, 0.0f, 1.0f);
 		var tz = Math.Clamp(sampleZ - cellZ, 0.0f, 1.0f);
 		var heights = tile.Heights;
@@ -492,6 +506,7 @@ public sealed class TerrainRuntimeData
 		}
 
 		var changedTiles = new List<TerrainTileRuntime>();
+		var holesChanged = tileSetChanged;
 		for (var i = 0; i < _orderedTiles.Length; i++)
 		{
 			var tile = _orderedTiles[i];
@@ -504,12 +519,27 @@ public sealed class TerrainRuntimeData
 
 				changedTiles.Add(tile);
 			}
+
+			if (tile.ConsumeHolesChanged())
+			{
+				holesChanged = true;
+			}
 		}
 
 		if (changedTiles.Count > 0)
 		{
 			RebuildNormals(changedTiles);
 			UpdateBounds();
+		}
+
+		if (holesChanged)
+		{
+			_chunkHolesStale = true;
+		}
+
+		if (changedTiles.Count > 0 ||
+		    holesChanged)
+		{
 			RuntimeVersion++;
 		}
 
@@ -812,6 +842,7 @@ public sealed class TerrainRuntimeData
 		}
 
 		BuildChunks(chunksPerTile);
+		_chunkHolesStale = true;
 		_chunkNeighbors = FindChunkNeighbors(_chunks);
 		CaptureRenderLayoutState();
 	}
@@ -855,7 +886,8 @@ public sealed class TerrainRuntimeData
 				tile.Coordinate,
 				heightmap,
 				tile.ResolveLayerIndexSamplingTexture(tile.Source.LayerIndexMap),
-				tile.Source.LayerWeightMap);
+				tile.Source.LayerWeightMap,
+				holeMask: tile.Source.HoleMask);
 			if (changed == false &&
 			    tiles[i].HasSameTextures(_drawTileSet!.Tiles[i]) == false)
 			{
@@ -889,6 +921,11 @@ public sealed class TerrainRuntimeData
 			if (tile.LayerWeightMap is not null)
 			{
 				resourceScheduler.EnsureTextureResources(tile.LayerWeightMap);
+			}
+
+			if (tile.HoleMask is not null)
+			{
+				resourceScheduler.EnsureTextureResources(tile.HoleMask);
 			}
 		}
 
@@ -1168,6 +1205,46 @@ public sealed class TerrainRuntimeData
 
 			var (minHeight, maxHeight) = tile.GetHeightRange(chunk.InstanceData.HeightmapUvScaleOffset);
 			chunk.SetHeightRange(minHeight * _resolvedHeightScale, maxHeight * _resolvedHeightScale, tile.HeightsVersion);
+		}
+	}
+
+	/// <summary>
+	/// Marks the chunks a hole cuts through, which draw in the alpha-test lane, and gives their ray-tracing geometry the
+	/// quads to leave out. Runs when a tile's holes change or the chunk layout is rebuilt.
+	/// </summary>
+	private void RefreshChunkHoles()
+	{
+		if (_chunkHolesStale == false)
+		{
+			return;
+		}
+
+		_chunkHolesStale = false;
+		for (var i = 0; i < _chunks.Count; i++)
+		{
+			var chunk = _chunks[i];
+			var rayTracingChunk = _rayTracingChunks[i];
+			if (_tiles.TryGetValue(chunk.Tile, out var tile) == false ||
+			    tile.Source.HoleMask is null)
+			{
+				chunk.SetHasHoles(false);
+				rayTracingChunk.SetHoleQuads(null);
+				continue;
+			}
+
+			var mask = tile.Source.HoleMask.MipLevels[0];
+			var cellsX = tile.Source.HoleCellsX;
+			var cellsY = tile.Source.HoleCellsY;
+			var uvScaleOffset = chunk.InstanceData.HeightmapUvScaleOffset;
+			var minCellX = (int)MathF.Floor(uvScaleOffset.Z * cellsX);
+			var minCellY = (int)MathF.Floor(uvScaleOffset.W * cellsY);
+			var maxCellX = (int)MathF.Ceiling((uvScaleOffset.Z + uvScaleOffset.X) * cellsX);
+			var maxCellY = (int)MathF.Ceiling((uvScaleOffset.W + uvScaleOffset.Y) * cellsY);
+			var hasHoles = TerrainHoleMask.AnyHoleInRegion(mask, minCellX, minCellY, maxCellX - minCellX, maxCellY - minCellY);
+			chunk.SetHasHoles(hasHoles);
+			rayTracingChunk.SetHoleQuads(hasHoles
+				? TerrainChunkHoleQuads.Create(mask, cellsX, cellsY, uvScaleOffset, rayTracingChunk.ResolutionInQuads)
+				: null);
 		}
 	}
 
@@ -1726,6 +1803,20 @@ public sealed class TerrainTileRuntime
 	/// <summary>Changes whenever the sampled heights do.</summary>
 	internal int HeightsVersion { get; private set; }
 
+	private int _sampledHolesVersion = -1;
+
+	/// <summary>Whether the source tile's holes changed since the last call, which then counts them as seen.</summary>
+	internal bool ConsumeHolesChanged()
+	{
+		if (_sampledHolesVersion == Source.HolesVersion)
+		{
+			return false;
+		}
+
+		_sampledHolesVersion = Source.HolesVersion;
+		return true;
+	}
+
 	internal bool HasSourceChanged()
 	{
 		var heightmap = Source.Heightmap;
@@ -1887,7 +1978,19 @@ public sealed class TerrainChunkRuntime
 
 	/// <summary>The sphere the chunk is culled by, which spans the terrain's whole height scale.</summary>
 	public BoundingSphere LocalBounds { get; }
-	public TerrainChunkInstanceData InstanceData { get; }
+
+	/// <summary>Where the chunk lies in its tile, and whether a hole cuts through it.</summary>
+	public TerrainChunkInstanceData InstanceData { get; private set; }
+
+	internal void SetHasHoles(bool hasHoles)
+	{
+		if (InstanceData.HasHoles == hasHoles)
+		{
+			return;
+		}
+
+		InstanceData = InstanceData.WithHoles(hasHoles);
+	}
 
 	/// <summary>The local bounds of the chunk's ground, at its lowest and highest samples.</summary>
 	public Vector3 LocalSurfaceMin { get; private set; }
@@ -1930,6 +2033,19 @@ public sealed class TerrainRayTracingChunkRuntime
 	public TerrainChunkInstanceData InstanceData { get; }
 	public int GeometryRevision { get; private set; }
 
+	/// <summary>The quads a hole removes from the chunk's ray-tracing geometry, or null when none do.</summary>
+	public TerrainChunkHoleQuads? HoleQuads { get; private set; }
+
+	internal void SetHoleQuads(TerrainChunkHoleQuads? holeQuads)
+	{
+		if (TerrainChunkHoleQuads.AreEqual(HoleQuads, holeQuads))
+		{
+			return;
+		}
+
+		HoleQuads = holeQuads;
+	}
+
 	public void IncrementGeometryRevision()
 	{
 		GeometryRevision = GeometryRevision == int.MaxValue ? 1 : GeometryRevision + 1;
@@ -1943,7 +2059,8 @@ public sealed class TerrainRayTracingChunkRuntime
 			GeometryRevision,
 			InstanceData.ChunkOriginSize,
 			InstanceData.HeightmapUvScaleOffset,
-			Tile);
+			Tile,
+			HoleQuads);
 	}
 }
 

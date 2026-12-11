@@ -297,11 +297,19 @@ PSOutput fragmentShader(VSOutput input)
     GpuInstanceData instanceData = g_InstanceTable[input.instanceId];
     uint materialIndex = ResolveMaterialIndex(instanceData.materialHandle);
     GpuTerrainMaterialData terrainData = g_TerrainMaterialTable[materialIndex];
+    int2 homeTile = GetTerrainChunkTile(terrainData, instanceData.terrainChunkOriginSize);
+#ifdef WOLF_ALPHA_CLIP
+    // Only chunks with a hole in them draw in the alpha-test lane, so the rest of the terrain keeps early depth testing.
+    if (IsTerrainHoleAt(g_TerrainLayerTable, terrainData, homeTile, input.uv))
+    {
+        discard;
+    }
+#endif
 
     TerrainLayerBlend blend = SampleTerrainLayerBlendTiled(
         g_TerrainLayerTable,
         terrainData,
-        GetTerrainChunkTile(terrainData, instanceData.terrainChunkOriginSize),
+        homeTile,
         input.uv,
         input.normal);
     blend.weights = MaskInactiveTerrainLayers(blend.weights, terrainData.layerCount);

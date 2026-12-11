@@ -692,11 +692,20 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 				}
 
 				var minCorner = runtime.TileLayout.GetTileMinCorner(tile.Coordinate);
+				var samples = tile.HeightSamples.ToArray();
+				var holePatch = Array.Empty<Vector3>();
+				if (tile.Source.HasHoles)
+				{
+					var source = tile.Source;
+					holePatch = HeightfieldHoles.Cut(samples, tile.SampleWidth, source.IsHole).PatchTriangles;
+				}
+
 				tiles[i] = new PhysicsHeightfieldTile(
-					tile.HeightSamples.ToArray(),
+					samples,
 					new Vector3(minCorner.X * terrainScale.X, 0.0f, minCorner.Y * terrainScale.Z),
 					sampleSpacing,
-					(uint)tile.SampleWidth);
+					(uint)tile.SampleWidth,
+					holePatch);
 			}
 
 			if (tiles.Length == 0)
@@ -1299,33 +1308,63 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 	/// One Jolt heightfield per terrain tile, each placed by its offset. A terrain of one tile is that heightfield alone;
 	/// more tiles are combined into a static compound, so the terrain stays one body however many tiles it has.
 	/// </summary>
+	/// <remarks>
+	/// A tile with holes has its hole cells' samples marked as no collision, and the solid triangles that marking took
+	/// with it come back as a small mesh beside the heightfield; see <see cref="HeightfieldHoles"/>.
+	/// </remarks>
 	private static Shape CreateTerrainShape(PhysicsHeightfieldTile[] tiles)
 	{
-		if (tiles.Length == 1)
+		if (tiles.Length == 1 &&
+		    tiles[0].HolePatchTriangles.Length == 0)
 		{
 			return CreateHeightfieldShape(tiles[0]);
 		}
 
 		using var compoundSettings = new StaticCompoundShapeSettings();
-		var tileSettings = new HeightFieldShapeSettings[tiles.Length];
+		var childSettings = new List<ShapeSettings>(tiles.Length);
 		try
 		{
 			for (var i = 0; i < tiles.Length; i++)
 			{
 				var tile = tiles[i];
-				tileSettings[i] = new HeightFieldShapeSettings(tile.HeightSamples.AsSpan(), tile.Offset, tile.Scale, tile.SampleCount);
-				compoundSettings.AddShape(Vector3.Zero, Quaternion.Identity, tileSettings[i]);
+				var heightfield = new HeightFieldShapeSettings(tile.HeightSamples.AsSpan(), tile.Offset, tile.Scale, tile.SampleCount);
+				childSettings.Add(heightfield);
+				compoundSettings.AddShape(Vector3.Zero, Quaternion.Identity, heightfield);
+				if (tile.HolePatchTriangles.Length == 0)
+				{
+					continue;
+				}
+
+				var patch = CreateHolePatchSettings(tile);
+				childSettings.Add(patch);
+				compoundSettings.AddShape(Vector3.Zero, Quaternion.Identity, patch);
 			}
 
 			return new StaticCompoundShape(compoundSettings);
 		}
 		finally
 		{
-			for (var i = 0; i < tileSettings.Length; i++)
+			for (var i = 0; i < childSettings.Count; i++)
 			{
-				tileSettings[i]?.Dispose();
+				childSettings[i].Dispose();
 			}
 		}
+	}
+
+	/// <summary>The solid triangles beside a tile's holes, placed as the tile's heightfield places its samples.</summary>
+	private static MeshShapeSettings CreateHolePatchSettings(PhysicsHeightfieldTile tile)
+	{
+		var corners = tile.HolePatchTriangles;
+		var triangles = new Triangle[corners.Length / 3];
+		for (var i = 0; i < triangles.Length; i++)
+		{
+			var a = tile.Offset + (corners[i * 3] * tile.Scale);
+			var b = tile.Offset + (corners[i * 3 + 1] * tile.Scale);
+			var c = tile.Offset + (corners[i * 3 + 2] * tile.Scale);
+			triangles[i] = new Triangle(a, b, c, 0);
+		}
+
+		return new MeshShapeSettings(triangles.AsSpan());
 	}
 
 	private static Shape CreateHeightfieldShape(PhysicsHeightfieldTile tile)

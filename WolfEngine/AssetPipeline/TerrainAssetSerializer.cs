@@ -20,8 +20,8 @@ public static class TerrainAssetSerializer
 	/// <summary>The header version this code writes. Version 1 is the one-heightmap binary format.</summary>
 	public const int CurrentVersion = 2;
 
-	/// <summary>The tile file version this code writes.</summary>
-	public const int CurrentTileVersion = 1;
+	/// <summary>The tile file version this code writes. Version 2 added the hole mask; version 1 files have no holes.</summary>
+	public const int CurrentTileVersion = 2;
 
 	private static ReadOnlySpan<byte> LegacyMagic => "WETR"u8;
 	private static ReadOnlySpan<byte> TileMagic => "WETT"u8;
@@ -124,7 +124,13 @@ public static class TerrainAssetSerializer
 		var tilePath = GetTilePath(terrainPath, tile.Coordinate);
 		Directory.CreateDirectory(Path.GetDirectoryName(tilePath)!);
 		using var buffer = new MemoryStream();
-		WriteTile(buffer, tile.Coordinate, tile.Heightmap.MipLevels[0], tile.LayerIndexMap.MipLevels[0], tile.LayerWeightMap.MipLevels[0]);
+		WriteTile(
+			buffer,
+			tile.Coordinate,
+			tile.Heightmap.MipLevels[0],
+			tile.LayerIndexMap.MipLevels[0],
+			tile.LayerWeightMap.MipLevels[0],
+			tile.HoleMask?.MipLevels[0]);
 		WriteAtomically(tilePath, buffer.ToArray());
 	}
 
@@ -144,7 +150,13 @@ public static class TerrainAssetSerializer
 
 		Directory.CreateDirectory(Path.GetDirectoryName(tilePath)!);
 		using var buffer = new MemoryStream();
-		WriteTile(buffer, snapshot.Coordinate, snapshot.Heightmap!.MipLevels[0], snapshot.LayerIndexMap!.MipLevels[0], snapshot.LayerWeightMap!.MipLevels[0]);
+		WriteTile(
+			buffer,
+			snapshot.Coordinate,
+			snapshot.Heightmap!.MipLevels[0],
+			snapshot.LayerIndexMap!.MipLevels[0],
+			snapshot.LayerWeightMap!.MipLevels[0],
+			snapshot.HoleMask?.MipLevels[0]);
 		WriteAtomically(tilePath, buffer.ToArray());
 	}
 
@@ -198,8 +210,8 @@ public static class TerrainAssetSerializer
 			}
 
 			using var tileStream = File.OpenRead(tilePath);
-			var (heights, indices, weights) = ReadTile(tileStream, coordinate, tilePath);
-			terrain.AddLoadedTile(TerrainTile.Create(name, coordinate, heights, indices, weights));
+			var maps = ReadTile(tileStream, coordinate, tilePath);
+			terrain.AddLoadedTile(TerrainTile.Create(name, coordinate, maps.Heights, maps.LayerIndices, maps.LayerWeights, maps.Holes));
 		}
 
 		TerrainFoliageSerializer.ReadAll(path, terrain);
@@ -257,8 +269,17 @@ public static class TerrainAssetSerializer
 		return Convert.ToHexString(hash.GetHashAndReset());
 	}
 
-	/// <summary>Writes a tile file: its coordinate, its top-mip heights and its top-mip layer maps.</summary>
-	public static void WriteTile(Stream stream, TerrainTileCoordinate coordinate, TextureMipData heights, TextureMipData layerIndices, TextureMipData layerWeights)
+	/// <summary>
+	/// Writes a tile file: its coordinate, its top-mip heights, its top-mip layer maps and its hole mask, packed as
+	/// <see cref="TerrainHoleMask"/> describes, or none.
+	/// </summary>
+	public static void WriteTile(
+		Stream stream,
+		TerrainTileCoordinate coordinate,
+		TextureMipData heights,
+		TextureMipData layerIndices,
+		TextureMipData layerWeights,
+		TextureMipData? holes = null)
 	{
 		ArgumentNullException.ThrowIfNull(stream);
 
@@ -274,10 +295,25 @@ public static class TerrainAssetSerializer
 		writer.Write(layerIndices.Height);
 		writer.Write(layerIndices.Data, 0, layerIndices.Width * layerIndices.Height * 4);
 		writer.Write(layerWeights.Data, 0, layerWeights.Width * layerWeights.Height * 4);
+		if (holes is { } mask &&
+		    TerrainHoleMask.HasAnyHole(mask))
+		{
+			writer.Write(mask.Width);
+			writer.Write(mask.Height);
+			writer.Write(mask.Data, 0, mask.Width * mask.Height * 2);
+		}
+		else
+		{
+			writer.Write(0);
+			writer.Write(0);
+		}
 	}
 
-	/// <summary>Reads a tile file's top mips, checking it belongs at <paramref name="expectedCoordinate"/>.</summary>
-	public static (TextureMipData Heights, TextureMipData LayerIndices, TextureMipData LayerWeights) ReadTile(
+	/// <summary>
+	/// Reads a tile file's top mips and hole mask, checking it belongs at <paramref name="expectedCoordinate"/>. A tile
+	/// without holes, and every version 1 file, reads with a null hole mask.
+	/// </summary>
+	public static TerrainTileMaps ReadTile(
 		Stream stream,
 		TerrainTileCoordinate expectedCoordinate,
 		string description)
@@ -292,9 +328,10 @@ public static class TerrainAssetSerializer
 		}
 
 		var version = reader.ReadInt32();
-		if (version != CurrentTileVersion)
+		if (version < 1 ||
+		    version > CurrentTileVersion)
 		{
-			throw new InvalidDataException($"Terrain tile '{description}' has unsupported version {version}. Expected {CurrentTileVersion}.");
+			throw new InvalidDataException($"Terrain tile '{description}' has unsupported version {version}. Expected 1 to {CurrentTileVersion}.");
 		}
 
 		var coordinate = new TerrainTileCoordinate(reader.ReadInt32(), reader.ReadInt32());
@@ -310,11 +347,23 @@ public static class TerrainAssetSerializer
 		var layerHeight = reader.ReadInt32();
 		var indices = ReadExactly(reader, layerWidth * layerHeight * 4, description);
 		var weights = ReadExactly(reader, layerWidth * layerHeight * 4, description);
+		TextureMipData? holes = null;
+		if (version >= 2)
+		{
+			var holeWidth = reader.ReadInt32();
+			var holeHeight = reader.ReadInt32();
+			if (holeWidth > 0 &&
+			    holeHeight > 0)
+			{
+				holes = new TextureMipData(holeWidth, holeHeight, ReadExactly(reader, holeWidth * holeHeight * 2, description));
+			}
+		}
 
-		return (
+		return new TerrainTileMaps(
 			new TextureMipData(heightWidth, heightHeight, heights),
 			new TextureMipData(layerWidth, layerHeight, indices),
-			new TextureMipData(layerWidth, layerHeight, weights));
+			new TextureMipData(layerWidth, layerHeight, weights),
+			holes);
 	}
 
 	private static TerrainHeader ReadHeader(byte[] bytes, string description)
@@ -554,6 +603,13 @@ public static class TerrainAssetSerializer
 		return (element.GetProperty("X").GetInt32(), element.GetProperty("Y").GetInt32());
 	}
 }
+
+/// <summary>One tile file's top mips, and its packed hole mask or null when it has no holes.</summary>
+public readonly record struct TerrainTileMaps(
+	TextureMipData Heights,
+	TextureMipData LayerIndices,
+	TextureMipData LayerWeights,
+	TextureMipData? Holes);
 
 /// <summary>A terrain file's shared settings and tile list. Zero sizes and an empty layer set id mean unset.</summary>
 public sealed record TerrainHeader(

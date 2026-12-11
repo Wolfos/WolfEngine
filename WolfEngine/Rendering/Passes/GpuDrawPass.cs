@@ -112,7 +112,9 @@ public sealed partial class GpuDrawPass
 		uint LayerIndexMapHandle,
 		uint LayerWeightMapHandle,
 		uint ResidentMip,
-		bool Present);
+		bool Present,
+		uint HoleMaskHandle,
+		bool HasHoles);
 
 	internal GpuDrawPass(ShaderSource shaderSource,
 		BindlessResourceRegistry bindlessRegistry, GpuDrawResources gpuDrawResources,
@@ -453,6 +455,11 @@ public sealed partial class GpuDrawPass
 				bucketId = cachedState.ExecutionKey.BucketId;
 				sidedness = cachedState.ExecutionKey.Sidedness;
 				executionLaneIndex = cachedState.ExecutionIndex;
+			}
+
+			if (drawKind == GpuDrawKind.Terrain)
+			{
+				bucketId = GpuDrawClassification.ResolveTerrainChunkBucketId(bucketId, update.TerrainInstanceData);
 			}
 
 			var executionKey = GpuDrawClassification.ResolveExecutionKey(
@@ -1024,7 +1031,9 @@ public sealed partial class GpuDrawPass
 			var heightmapHandle = RegisterTerrainTexture(tile.Heightmap);
 			var layerIndexMapHandle = RegisterTerrainTexture(tile.LayerIndexMap);
 			var layerWeightMapHandle = RegisterTerrainTexture(tile.LayerWeightMap);
-			if (heightmapHandle == errorHandle)
+			var holeMaskHandle = tile.HoleMask is null ? 0u : RegisterTerrainTexture(tile.HoleMask);
+			if (heightmapHandle == errorHandle ||
+			    holeMaskHandle == errorHandle)
 			{
 				ready = false;
 			}
@@ -1036,7 +1045,9 @@ public sealed partial class GpuDrawPass
 				layerIndexMapHandle,
 				layerWeightMapHandle,
 				(uint)tile.ResidentMip,
-				true);
+				true,
+				holeMaskHandle,
+				tile.HoleMask is not null);
 		}
 
 		var result = new TerrainTileRows(tileSet, rows, ready);
@@ -1057,7 +1068,9 @@ public sealed partial class GpuDrawPass
 				row.LayerIndexMapHandle,
 				row.LayerWeightMapHandle,
 				row.ResidentMip,
-				row.Present));
+				row.Present,
+				row.HoleMaskHandle,
+				row.HasHoles));
 		}
 	}
 

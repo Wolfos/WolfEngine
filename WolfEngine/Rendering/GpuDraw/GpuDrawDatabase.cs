@@ -1108,7 +1108,8 @@ public sealed class GpuDrawDatabase
 	private static bool TerrainInstanceEquals(in TerrainChunkInstanceData left, in TerrainChunkInstanceData right)
 	{
 		return left.ChunkOriginSize.Equals(right.ChunkOriginSize) &&
-		       left.HeightmapUvScaleOffset.Equals(right.HeightmapUvScaleOffset);
+		       left.HeightmapUvScaleOffset.Equals(right.HeightmapUvScaleOffset) &&
+		       left.HasHoles == right.HasHoles;
 	}
 
 	private static bool TerrainRayTracingChunkEquals(in TerrainRayTracingChunkData left, in TerrainRayTracingChunkData right)
@@ -1116,7 +1117,8 @@ public sealed class GpuDrawDatabase
 		return left.ChunkIndex == right.ChunkIndex &&
 		       left.ResolutionInQuads == right.ResolutionInQuads &&
 		       left.GeometryRevision == right.GeometryRevision &&
-		       left.Tile == right.Tile;
+		       left.Tile == right.Tile &&
+		       ReferenceEquals(left.HoleQuads, right.HoleQuads);
 	}
 
 	private static bool TerrainLayerEquals(in TerrainResolvedLayer left, in TerrainResolvedLayer right)

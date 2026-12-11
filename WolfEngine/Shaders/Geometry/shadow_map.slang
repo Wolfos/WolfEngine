@@ -169,6 +169,18 @@ void fragmentShader(VSOutput input)
     }
 
     GpuInstanceData instanceData = g_InstanceTable[input.instanceId];
+#ifdef WOLF_SHADOW_TERRAIN
+    // A terrain chunk in the alpha-test lane has holes; the hole cells cast no shadow.
+    GpuTerrainMaterialData terrainData = g_TerrainMaterialTable[ResolveMaterialIndex(instanceData.materialHandle)];
+    if (IsTerrainHoleAt(
+        g_TerrainLayerTable,
+        terrainData,
+        GetTerrainChunkTile(terrainData, instanceData.terrainChunkOriginSize),
+        input.uv))
+    {
+        discard;
+    }
+#else
     uint materialIndex = 0;
     uint materialHandle = instanceData.materialHandle;
     if (IsPackedHandleValid(materialHandle))
@@ -191,5 +203,6 @@ void fragmentShader(VSOutput input)
     {
         discard;
     }
+#endif
 #endif
 }

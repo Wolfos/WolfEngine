@@ -249,7 +249,8 @@ public sealed class TerrainAuthoringService : ITerrainAuthoringService
 			stroke.LayerTiles[layerBefore.Coordinate].ApplyMaps(
 				layerBefore.Heightmap!,
 				layerBefore.LayerIndexMap!,
-				layerBefore.LayerWeightMap!);
+				layerBefore.LayerWeightMap!,
+				layerBefore.HoleMask);
 		}
 	}
 

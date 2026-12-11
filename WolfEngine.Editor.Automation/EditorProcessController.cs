@@ -457,6 +457,12 @@ public sealed partial class EditorProcessController : IAsyncDisposable
 			renderConfigPath,
 			cancellationToken);
 
+	public Task<UnityTerrainHolesImportResult> ImportUnityTerrainHolesAsync(
+		string exportFolder,
+		string scenePath,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().ImportUnityTerrainHolesAsync(exportFolder, scenePath, cancellationToken);
+
 	public Task<UnityWaterImportResult> ImportUnityWaterAsync(
 		string exportFolder,
 		string unityProjectPath,

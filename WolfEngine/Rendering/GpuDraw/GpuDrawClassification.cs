@@ -25,7 +25,30 @@ public static class GpuDrawClassification
 		                bucketId != GpuDrawBucketId.Impostor &&
 		                mesh?.IsSkinned == true;
 
-		return new GpuDrawExecutionKey(drawKind, bucketId, sidedness, isSkinned, ReversesWinding(world));
+		var key = new GpuDrawExecutionKey(drawKind, bucketId, sidedness, isSkinned, ReversesWinding(world));
+		if (key.ReverseWinding &&
+		    GpuDrawExecutionLanes.TryGetDefinition(key, out _) == false)
+		{
+			// Lanes without a mirrored counterpart draw mirrored instances as they are; see GpuDrawExecutionLanes.
+			return key with { ReverseWinding = false };
+		}
+
+		return key;
+	}
+
+	/// <summary>
+	/// The bucket a terrain chunk draws in: the alpha-test bucket when holes cut through it, so only those chunks pay for
+	/// discarding pixels, and its material's bucket otherwise.
+	/// </summary>
+	public static GpuDrawBucketId ResolveTerrainChunkBucketId(GpuDrawBucketId materialBucketId, in TerrainChunkInstanceData instanceData)
+	{
+		if (instanceData.HasHoles &&
+		    materialBucketId == GpuDrawBucketId.Opaque)
+		{
+			return GpuDrawBucketId.AlphaTest;
+		}
+
+		return materialBucketId;
 	}
 
 	public static bool TryResolveBucketId(GpuDrawKind drawKind, Material material, out GpuDrawBucketId bucketId)

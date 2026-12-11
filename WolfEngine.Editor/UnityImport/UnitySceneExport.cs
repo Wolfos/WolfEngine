@@ -107,6 +107,27 @@ public sealed class UnitySceneExport
 	}
 
 	/// <summary>
+	/// Reads a terrain's holes: <see cref="UnityTerrainExport.HolesResolution"/> squared bytes, 1 for a hole cell, rows
+	/// along Z. Null for a terrain without holes, and for an export written before holes were exported.
+	/// </summary>
+	public byte[]? ReadHoles(UnityTerrainExport terrain)
+	{
+		if (string.IsNullOrEmpty(terrain.HolesFile))
+		{
+			return null;
+		}
+
+		var bytes = File.ReadAllBytes(Path.Combine(FolderPath, terrain.HolesFile));
+		var expected = terrain.HolesResolution * terrain.HolesResolution;
+		if (bytes.Length != expected)
+		{
+			throw new InvalidDataException($"'{terrain.HolesFile}' holds {bytes.Length} bytes; {terrain.HolesResolution}² hole cells need {expected}.");
+		}
+
+		return bytes;
+	}
+
+	/// <summary>
 	/// Reads a terrain's detail maps: one plane per detail prototype of detail resolution squared 16-bit values, rows
 	/// along Z. Empty for an export written before detail was exported.
 	/// </summary>
@@ -147,6 +168,12 @@ public sealed class UnityTerrainExport
 	public string HeightsFile { get; set; } = string.Empty;
 	public int AlphamapResolution { get; set; }
 	public string AlphamapFile { get; set; } = string.Empty;
+
+	/// <summary>Hole cells along each side: one fewer than the heightmap resolution.</summary>
+	public int HolesResolution { get; set; }
+
+	/// <summary>The holes file, written only for a terrain with holes; see <see cref="UnitySceneExport.ReadHoles"/>.</summary>
+	public string? HolesFile { get; set; }
 	public List<UnityTerrainLayerExport> Layers { get; set; } = [];
 	public List<UnityTreePrototypeExport> TreePrototypes { get; set; } = [];
 	public List<UnityTreeExport> Trees { get; set; } = [];

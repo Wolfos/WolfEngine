@@ -512,6 +512,13 @@ public sealed partial class EditorAutomationTools
 			renderConfigPath,
 			cancellationToken);
 
+	[McpServerTool(Name = "import_unity_terrain_holes"), Description("Cut the terrain holes of a Unity export into the terrains of a scene an earlier import made, without reimporting anything else, and open the scene. Each terrain whose tiles are exactly a group of the export's terrains takes their holes; tile files whose holes changed are written and the terrain reimported. The scene file is not changed. Returns per terrain the tiles with holes, the hole cells and the tiles written.")]
+	public Task<UnityTerrainHolesImportResult> ImportUnityTerrainHoles(
+		[Description("Folder the Unity exporter wrote, holding scene.json and terrain_N_holes.u8 files.")] string exportFolder,
+		[Description("Project path of the scene whose terrains take the holes, for example Assets/Scenes/Terrains/Terrains.scene.json.")] string scenePath,
+		CancellationToken cancellationToken = default) =>
+		_controller.ImportUnityTerrainHolesAsync(exportFolder, scenePath, cancellationToken);
+
 	[McpServerTool(Name = "import_unity_water"), Description("Add the water of a Unity export to an existing scene, replacing any water bodies it has, save it, and open it. Rivers are rebuilt from the water tool's surface strips and lakes from their outlines, with Water materials converted from the export; Crest water becomes an ocean and a river or lake per spline that sets the water's height. Returns the rivers, lakes and ocean imported and what was skipped and approximated.")]
 	public Task<UnityWaterImportResult> ImportUnityWater(
 		[Description("Folder the Unity exporter wrote, holding scene.json.")] string exportFolder,

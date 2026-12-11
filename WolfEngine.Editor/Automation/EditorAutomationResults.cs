@@ -48,6 +48,12 @@ public sealed record UnitySceneImportResult(
 	long EditorFrameSequence,
 	long RenderFrameSequence);
 
+/// <summary>The holes a Unity export cut into a scene's terrains, and the frames completed once the scene reopened.</summary>
+public sealed record UnityTerrainHolesImportResult(
+	UnityTerrainHolesImportReport Report,
+	long EditorFrameSequence,
+	long RenderFrameSequence);
+
 public sealed record UnityWaterImportResult(
 	UnityWaterImportReport Report,
 	long EditorFrameSequence,

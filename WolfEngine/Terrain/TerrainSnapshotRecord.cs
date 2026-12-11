@@ -1,4 +1,5 @@
 using System.Numerics;
+using WolfEngine.Rendering;
 using WolfEngine.Mathematics;
 
 namespace WolfEngine;
@@ -152,9 +153,12 @@ public readonly struct TerrainDrawTile
 		Texture? heightmap,
 		Texture? layerIndexMap,
 		Texture? layerWeightMap,
-		int residentMip = 0)
+		int residentMip = 0,
+		Texture? holeMask = null)
 	{
 		Coordinate = coordinate;
+		HoleMask = holeMask;
+		HoleMaskResourceRevision = holeMask?.ResourceRevision ?? 0;
 		Heightmap = heightmap;
 		HeightmapResourceRevision = heightmap?.ResourceRevision ?? 0;
 		LayerIndexMap = layerIndexMap;
@@ -175,6 +179,10 @@ public readonly struct TerrainDrawTile
 	public int LayerWeightMapResourceRevision { get; }
 	public int ResidentMip { get; }
 
+	/// <summary>The tile's packed hole mask (see <see cref="TerrainHoleMask"/>), or null when it has no holes.</summary>
+	public Texture? HoleMask { get; }
+	public int HoleMaskResourceRevision { get; }
+
 	/// <summary>Whether both draw the same textures at the same revisions.</summary>
 	public bool HasSameTextures(in TerrainDrawTile other)
 	{
@@ -185,20 +193,31 @@ public readonly struct TerrainDrawTile
 		       LayerIndexMapResourceRevision == other.LayerIndexMapResourceRevision &&
 		       ReferenceEquals(LayerWeightMap, other.LayerWeightMap) &&
 		       LayerWeightMapResourceRevision == other.LayerWeightMapResourceRevision &&
+		       ReferenceEquals(HoleMask, other.HoleMask) &&
+		       HoleMaskResourceRevision == other.HoleMaskResourceRevision &&
 		       ResidentMip == other.ResidentMip;
 	}
 }
 
 public readonly struct TerrainChunkInstanceData
 {
-	public TerrainChunkInstanceData(Vector4 chunkOriginSize, Vector4 heightmapUvScaleOffset)
+	public TerrainChunkInstanceData(Vector4 chunkOriginSize, Vector4 heightmapUvScaleOffset, bool hasHoles = false)
 	{
 		ChunkOriginSize = chunkOriginSize;
 		HeightmapUvScaleOffset = heightmapUvScaleOffset;
+		HasHoles = hasHoles;
 	}
 
 	public Vector4 ChunkOriginSize { get; }
 	public Vector4 HeightmapUvScaleOffset { get; }
+
+	/// <summary>Whether a hole cuts through the chunk, which draws it in the alpha-test lane; see docs/terrain.md.</summary>
+	public bool HasHoles { get; }
+
+	public TerrainChunkInstanceData WithHoles(bool hasHoles)
+	{
+		return new TerrainChunkInstanceData(ChunkOriginSize, HeightmapUvScaleOffset, hasHoles);
+	}
 }
 
 public readonly struct TerrainChunkDrawRecord
@@ -241,7 +260,8 @@ public readonly struct TerrainRayTracingChunkData
 		int geometryRevision,
 		Vector4 chunkOriginSize,
 		Vector4 heightmapUvScaleOffset,
-		TerrainTileCoordinate tile = default)
+		TerrainTileCoordinate tile = default,
+		TerrainChunkHoleQuads? holeQuads = null)
 	{
 		ChunkIndex = chunkIndex;
 		ResolutionInQuads = resolutionInQuads;
@@ -249,6 +269,7 @@ public readonly struct TerrainRayTracingChunkData
 		ChunkOriginSize = chunkOriginSize;
 		HeightmapUvScaleOffset = heightmapUvScaleOffset;
 		Tile = tile;
+		HoleQuads = holeQuads;
 	}
 
 	public int ChunkIndex { get; }
@@ -259,6 +280,93 @@ public readonly struct TerrainRayTracingChunkData
 
 	/// <summary>The tile the chunk lies in; its heights are sampled from this tile and its neighbours.</summary>
 	public TerrainTileCoordinate Tile { get; }
+
+	/// <summary>
+	/// The quads holes remove from the chunk's ray-tracing geometry, or null when no hole reaches it. A new instance
+	/// stands for a change, so a renderer can compare by reference.
+	/// </summary>
+	public TerrainChunkHoleQuads? HoleQuads { get; }
+}
+
+/// <summary>
+/// Which quads of a terrain chunk's ray-tracing grid a hole removes: a quad goes when the heightmap cell under its centre
+/// is a hole. The ray-tracing geometry keeps the quad's place in its index buffer as degenerate triangles, so a hit's
+/// primitive index still names its quad. Immutable.
+/// </summary>
+public sealed class TerrainChunkHoleQuads
+{
+	private readonly bool[] _quads;
+
+	private TerrainChunkHoleQuads(int resolutionInQuads, bool[] quads)
+	{
+		ResolutionInQuads = resolutionInQuads;
+		_quads = quads;
+	}
+
+	public int ResolutionInQuads { get; }
+
+	/// <summary>Quads per row and column, row by row along Z.</summary>
+	public ReadOnlySpan<bool> Quads => _quads;
+
+	public bool IsHole(int quadX, int quadY)
+	{
+		return _quads[quadY * ResolutionInQuads + quadX];
+	}
+
+	/// <summary>
+	/// The hole quads of a chunk spanning <paramref name="uvScaleOffset"/> of a tile (size in XY, corner in ZW), or
+	/// null when none of its quads is over a hole.
+	/// </summary>
+	public static TerrainChunkHoleQuads? Create(
+		TextureMipData holeMask,
+		int cellsX,
+		int cellsY,
+		Vector4 uvScaleOffset,
+		int resolutionInQuads)
+	{
+		if (resolutionInQuads < 1)
+		{
+			return null;
+		}
+
+		var quads = new bool[resolutionInQuads * resolutionInQuads];
+		var any = false;
+		for (var quadY = 0; quadY < resolutionInQuads; quadY++)
+		{
+			var v = uvScaleOffset.W + ((quadY + 0.5f) / resolutionInQuads * uvScaleOffset.Y);
+			var cellY = Math.Clamp((int)MathF.Floor(v * cellsY), 0, cellsY - 1);
+			for (var quadX = 0; quadX < resolutionInQuads; quadX++)
+			{
+				var u = uvScaleOffset.Z + ((quadX + 0.5f) / resolutionInQuads * uvScaleOffset.X);
+				var cellX = Math.Clamp((int)MathF.Floor(u * cellsX), 0, cellsX - 1);
+				if (TerrainHoleMask.IsHole(holeMask, cellX, cellY))
+				{
+					quads[quadY * resolutionInQuads + quadX] = true;
+					any = true;
+				}
+			}
+		}
+
+		return any ? new TerrainChunkHoleQuads(resolutionInQuads, quads) : null;
+	}
+
+	/// <summary>Whether both remove the same quads; two nulls are equal.</summary>
+	public static bool AreEqual(TerrainChunkHoleQuads? left, TerrainChunkHoleQuads? right)
+	{
+		if (ReferenceEquals(left, right))
+		{
+			return true;
+		}
+
+		if (left is null ||
+		    right is null)
+		{
+			return false;
+		}
+
+		return left.ResolutionInQuads == right.ResolutionInQuads &&
+		       left._quads.AsSpan().SequenceEqual(right._quads);
+	}
 }
 
 public readonly struct TerrainResolvedLayer

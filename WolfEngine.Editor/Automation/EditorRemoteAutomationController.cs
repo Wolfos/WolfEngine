@@ -937,6 +937,31 @@ public sealed partial class EditorRemoteAutomationController
 		}, cancellationToken);
 
 	/// <summary>
+	/// Cuts a Unity export's terrain holes into a saved scene's terrains through
+	/// <see cref="UnitySceneImporter.ImportTerrainHoles"/>, then opens the scene.
+	/// </summary>
+	public Task<UnityTerrainHolesImportResult> ImportUnityTerrainHolesAsync(
+		string exportFolder,
+		string scenePath,
+		CancellationToken cancellationToken) =>
+		EnqueueAsync(async () =>
+		{
+			if (_playSession.State != EditorPlayState.Edit)
+			{
+				throw new InvalidOperationException("Stop Play mode before importing terrain holes.");
+			}
+
+			var scene = ResolveSceneAsset(scenePath);
+			var report = _unitySceneImporter.ImportTerrainHoles(new UnityTerrainHolesImportRequest(exportFolder, scene.Id));
+			await _commandService.LoadSceneForAutomationAsync(report.SceneId, cancellationToken).ConfigureAwait(false);
+
+			return new UnityTerrainHolesImportResult(
+				report,
+				_editorFrameCoordinator.CompletedSequence,
+				_renderFrameCoordinator.CompletedSequence);
+		}, cancellationToken);
+
+	/// <summary>
 	/// Adds a Unity export's water to a saved scene through <see cref="UnitySceneImporter.ImportWater"/>, then opens it.
 	/// </summary>
 	public Task<UnityWaterImportResult> ImportUnityWaterAsync(
