@@ -1031,9 +1031,12 @@ public sealed partial class GpuDrawPass
 			var heightmapHandle = RegisterTerrainTexture(tile.Heightmap);
 			var layerIndexMapHandle = RegisterTerrainTexture(tile.LayerIndexMap);
 			var layerWeightMapHandle = RegisterTerrainTexture(tile.LayerWeightMap);
-			var holeMaskHandle = tile.HoleMask is null ? 0u : RegisterTerrainTexture(tile.HoleMask);
+			// A tile without holes leaves its mask handle at 0, which can also be the error texture's handle, so only a
+			// mask the tile has can hold it back.
+			var hasHoles = tile.HoleMask is not null;
+			var holeMaskHandle = hasHoles ? RegisterTerrainTexture(tile.HoleMask) : 0u;
 			if (heightmapHandle == errorHandle ||
-			    holeMaskHandle == errorHandle)
+			    (hasHoles && holeMaskHandle == errorHandle))
 			{
 				ready = false;
 			}
@@ -1047,7 +1050,7 @@ public sealed partial class GpuDrawPass
 				(uint)tile.ResidentMip,
 				true,
 				holeMaskHandle,
-				tile.HoleMask is not null);
+				hasHoles);
 		}
 
 		var result = new TerrainTileRows(tileSet, rows, ready);
