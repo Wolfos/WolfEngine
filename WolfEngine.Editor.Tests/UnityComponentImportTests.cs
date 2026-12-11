@@ -618,6 +618,78 @@ public sealed class UnityComponentImportTests
 	}
 
 	[Test]
+	public void Import_CarriesUnityTerrainHolesOntoTheirTile()
+	{
+		using var environment = new ImportEnvironment();
+
+		// Unity rows run along +Z: the first byte is the cell at the terrain's south-west corner.
+		environment.WriteTerrainFixture(originHoles: [1, 0, 0, 1]);
+
+		environment.Import(null);
+		var terrain = TerrainAssetSerializer.Read(environment.GetAbsolutePath("Assets/Imported/Terrain/Terrain.terrain"), "Terrain");
+		var origin = terrain.GetTile(new TerrainTileCoordinate(0, 0));
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(origin.IsHole(0, 0), Is.True);
+			Assert.That(origin.IsHole(1, 1), Is.True);
+			Assert.That(origin.IsHole(1, 0), Is.False);
+			Assert.That(origin.IsHole(0, 1), Is.False);
+			Assert.That(terrain.GetTile(new TerrainTileCoordinate(1, 0)).HasHoles, Is.False);
+		});
+	}
+
+	[Test]
+	public void ImportTerrainHoles_AddsHolesToAnImportedSceneAndKeepsEverythingElse()
+	{
+		using var environment = new ImportEnvironment();
+		environment.WriteTerrainFixture();
+		var report = environment.Import(null);
+		var terrainPath = environment.GetAbsolutePath("Assets/Imported/Terrain/Terrain.terrain");
+		var before = TerrainAssetSerializer.Read(terrainPath, "Terrain");
+		Assert.That(before.Tiles.Any(tile => tile.HasHoles), Is.False);
+
+		environment.WriteTerrainFixture(originHoles: [0, 1, 0, 0]);
+		var holes = environment.ImportTerrainHoles(report.SceneId);
+		var after = TerrainAssetSerializer.Read(terrainPath, "Terrain");
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(holes.Warnings, Is.Empty);
+			Assert.That(holes.Terrains.Single().TilesWithHoles, Is.EqualTo(1));
+			Assert.That(holes.Terrains.Single().HoleCells, Is.EqualTo(1));
+			Assert.That(holes.Terrains.Single().TilesWritten, Is.EqualTo(1));
+			Assert.That(after.GetTile(new TerrainTileCoordinate(0, 0)).IsHole(1, 0), Is.True);
+			Assert.That(after.GetTile(new TerrainTileCoordinate(0, 0)).IsHole(0, 0), Is.False);
+			Assert.That(after.Foliage.Types, Has.Count.EqualTo(before.Foliage.Types.Count));
+			Assert.That(
+				after.GetTile(new TerrainTileCoordinate(0, 0)).Heightmap.MipLevels[0].Data,
+				Is.EqualTo(before.GetTile(new TerrainTileCoordinate(0, 0)).Heightmap.MipLevels[0].Data));
+		});
+
+		var again = environment.ImportTerrainHoles(report.SceneId);
+		Assert.That(again.Terrains.Single().TilesWritten, Is.Zero, "Holes already in place leave the files alone.");
+	}
+
+	[Test]
+	public void ApplyHoles_ResamplesUnityHolesOntoAFinerTile()
+	{
+		var terrain = new TerrainAsset("Fine", 5, 5, 4, 4);
+		var tile = terrain.AddTile(TerrainTileCoordinate.Origin);
+
+		var count = UnityTerrainConversion.ApplyHoles(tile, [0, 0, 1, 0], 2);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(count, Is.EqualTo(4));
+			Assert.That(tile.IsHole(0, 2) && tile.IsHole(1, 3), Is.True);
+			Assert.That(tile.IsHole(2, 2) || tile.IsHole(0, 1), Is.False);
+			Assert.That(UnityTerrainConversion.ApplyHoles(tile, null, 0), Is.Zero);
+			Assert.That(tile.HasHoles, Is.False);
+		});
+	}
+
+	[Test]
 	public void Import_TurnsCrestWaterIntoAnOceanRiversAndLakes_WithStableIds()
 	{
 		using var environment = new ImportEnvironment();
@@ -893,6 +965,11 @@ public sealed class UnityComponentImportTests
 				Cells: cells));
 		}
 
+		public UnityTerrainHolesImportReport ImportTerrainHoles(Guid sceneId)
+		{
+			return _importer.ImportTerrainHoles(new UnityTerrainHolesImportRequest(ExportFolder, sceneId));
+		}
+
 		/// <summary>
 		/// Adds a chunk scene exported with the fixture, <c>Chunk 16, 15</c> over (200, 0) to (400, 200): a door placed in
 		/// it, a rock, and a stray rock east of the chunk. Their ids start with the chunk's GUID, and the door's own ids
@@ -1142,7 +1219,10 @@ public sealed class UnityComponentImportTests
 		/// Adds two 10 m Unity terrains side by side to the fixture, each with one tree of the door prefab: one at the
 		/// origin and one east of it.
 		/// </summary>
-		public void WriteTerrainFixture()
+		/// <param name="originHoles">
+		/// Unity hole cells of the origin terrain, 2 by 2 and 1 for a hole, or null for a terrain without holes.
+		/// </param>
+		public void WriteTerrainFixture(byte[]? originHoles = null)
 		{
 			var scene = System.Text.Json.Nodes.JsonNode.Parse(SceneFixture)!.AsObject();
 			var terrains = new System.Text.Json.Nodes.JsonArray();
@@ -1151,6 +1231,14 @@ public sealed class UnityComponentImportTests
 				var stem = $"terrain_{i}";
 				File.WriteAllBytes(Path.Combine(ExportFolder, $"{stem}_heights.r16"), new byte[3 * 3 * 2]);
 				File.WriteAllBytes(Path.Combine(ExportFolder, $"{stem}_alphamaps.u8"), [255, 255, 255, 255]);
+				var holes = string.Empty;
+				if (i == 0 &&
+				    originHoles is not null)
+				{
+					File.WriteAllBytes(Path.Combine(ExportFolder, $"{stem}_holes.u8"), originHoles);
+					holes = $"\"holesResolution\": 2, \"holesFile\": \"{stem}_holes.u8\",";
+				}
+
 				terrains.Add(System.Text.Json.Nodes.JsonNode.Parse($$"""
 					{
 						"name": "Terrain_({{i * 10}}, 0)",
@@ -1160,6 +1248,7 @@ public sealed class UnityComponentImportTests
 						"heightsFile": "{{stem}}_heights.r16",
 						"alphamapResolution": 2,
 						"alphamapFile": "{{stem}}_alphamaps.u8",
+						{{holes}}
 						"layers": [ { "name": "Grass", "asset": "Assets/Grass.terrainlayer" } ],
 						"treePrototypes": [ { "prefab": "Assets/Door.prefab" } ],
 						"trees": [ { "prototype": 0, "position": [0.5, 0.5, 0.25], "rotation": 0, "widthScale": 1, "heightScale": 1 } ]

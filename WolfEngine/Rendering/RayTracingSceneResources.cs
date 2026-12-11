@@ -404,6 +404,13 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			{
 				if (_terrainInstances.TryGetValue(update.InstanceHandle.Value, out var terrainRecord))
 				{
+					if (ReferenceEquals(terrainRecord.RayTracingChunk.HoleQuads, update.TerrainRayTracingChunk.HoleQuads) == false)
+					{
+						// Holes change the index buffer, so the chunk's geometry is built again.
+						ReacquireTerrain(terrainRecord, update.World, terrainRecord.TerrainSurface, update.TerrainRayTracingChunk, device, ref statsBuilder);
+						return;
+					}
+
 					var updatedRecord = terrainRecord with
 					{
 						World = update.World,
@@ -505,6 +512,13 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			return;
 		}
 
+		if (hasExistingRecord &&
+		    ReferenceEquals(oldRecord.RayTracingChunk.HoleQuads, update.TerrainRayTracingChunk.HoleQuads) == false)
+		{
+			ReacquireTerrain(oldRecord, update.World, update.TerrainSurface.Value, update.TerrainRayTracingChunk, device, ref statsBuilder);
+			return;
+		}
+
 		if (hasExistingRecord == false ||
 		    oldRecord.RayTracingChunk.ResolutionInQuads != update.TerrainRayTracingChunk.ResolutionInQuads)
 		{
@@ -561,6 +575,29 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 		_terrainInstances[update.InstanceHandle.Value] = updatedRecord;
 	}
 
+	/// <summary>Replaces a terrain chunk's geometry with geometry built for new ray-tracing chunk data.</summary>
+	private void ReacquireTerrain(
+		in TerrainInstanceRecord oldRecord,
+		Matrix4x4 world,
+		in TerrainDrawSurface surface,
+		in TerrainRayTracingChunkData rayTracingChunk,
+		IGfxDevice device,
+		ref RayTracingSceneStatsBuilder statsBuilder)
+	{
+		DisposeTerrainRecord(oldRecord, device);
+		_terrainInstances.Remove(oldRecord.InstanceHandle);
+		_tlasDirty = true;
+		_instanceDescriptionsDirty = true;
+		statsBuilder.TopLevelRebuildReason |= RayTracingSceneRebuildReason.Mesh;
+		if (TryAcquireTerrain(oldRecord.InstanceHandle, world, surface, rayTracingChunk, device, out var newRecord))
+		{
+			_terrainInstances[oldRecord.InstanceHandle] = newRecord;
+			return;
+		}
+
+		statsBuilder.SkippedTerrainCount++;
+	}
+
 	private bool TryAcquireTerrain(in GpuDrawEntry entry, IGfxDevice device, out TerrainInstanceRecord record)
 	{
 		record = default;
@@ -615,7 +652,11 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			(ulong)vertexCount * TerrainRayTracingVertexStrideBytes,
 			BufferUsage.Vertex | BufferUsage.Structured,
 			BufferFlags.AllowUnorderedAccess | BufferFlags.AllowShaderResource));
-		var indexRecord = GetOrCreateTerrainIndexBuffer(device, resolution);
+		var ownsIndexBuffer = rayTracingChunk.HoleQuads is not null &&
+		                      rayTracingChunk.HoleQuads.ResolutionInQuads == resolution;
+		var indexRecord = ownsIndexBuffer
+			? CreateTerrainIndexBuffer(device, BuildTerrainIndices(resolution, rayTracingChunk.HoleQuads))
+			: GetOrCreateTerrainIndexBuffer(device, resolution);
 		var descriptor = new BottomLevelAccelerationStructureDescriptor(
 			vertexBuffer,
 			0,
@@ -634,7 +675,8 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			indexRecord.IndexBuffer,
 			accelerationStructure,
 			false,
-			true);
+			true,
+			ownsIndexBuffer);
 		if (QueueTerrainVertexUpdate(record))
 		{
 			record = record with { HasValidGeometry = true, VertexUpdatePending = false };
@@ -651,7 +693,13 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			return existing;
 		}
 
-		var indices = BuildTerrainIndices(resolution);
+		var record = CreateTerrainIndexBuffer(device, BuildTerrainIndices(resolution, null));
+		_terrainIndexBuffers[resolution] = record;
+		return record;
+	}
+
+	private static TerrainIndexBufferRecord CreateTerrainIndexBuffer(IGfxDevice device, uint[] indices)
+	{
 		var indexBuffer = device.CreateBuffer(new BufferDescriptor(
 			(ulong)indices.Length * sizeof(uint),
 			BufferUsage.Index,
@@ -661,12 +709,14 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			writableBuffer.Write<uint>(indices);
 		}
 
-		var record = new TerrainIndexBufferRecord(indexBuffer, (uint)indices.Length);
-		_terrainIndexBuffers[resolution] = record;
-		return record;
+		return new TerrainIndexBufferRecord(indexBuffer, (uint)indices.Length);
 	}
 
-	private static uint[] BuildTerrainIndices(int resolution)
+	/// <summary>
+	/// Two triangles per quad, row by row. A quad a hole removes keeps its place as two degenerate triangles, which
+	/// never intersect a ray, so a hit's primitive index still names its quad (see RtTryResolveTerrainUv).
+	/// </summary>
+	internal static uint[] BuildTerrainIndices(int resolution, TerrainChunkHoleQuads? holeQuads)
 	{
 		var indices = new uint[resolution * resolution * 6];
 		var write = 0;
@@ -679,6 +729,17 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 				var i1 = i0 + 1;
 				var i2 = i0 + (uint)vertsPerAxis;
 				var i3 = i2 + 1;
+				if (holeQuads is not null &&
+				    holeQuads.IsHole(x, y))
+				{
+					for (var corner = 0; corner < 6; corner++)
+					{
+						indices[write++] = i0;
+					}
+
+					continue;
+				}
+
 				indices[write++] = i0;
 				indices[write++] = i2;
 				indices[write++] = i1;
@@ -973,6 +1034,10 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 	{
 		QueueResourceRetirement(record.AccelerationStructure, device);
 		QueueResourceRetirement(record.VertexBuffer, device);
+		if (record.OwnsIndexBuffer)
+		{
+			QueueResourceRetirement(record.IndexBuffer, device);
+		}
 	}
 
 	private void QueueResourceRetirement(object resource, IGfxDevice device)
@@ -1219,6 +1284,10 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 	{
 		(record.AccelerationStructure as IDisposable)?.Dispose();
 		(record.VertexBuffer as IDisposable)?.Dispose();
+		if (record.OwnsIndexBuffer)
+		{
+			(record.IndexBuffer as IDisposable)?.Dispose();
+		}
 	}
 
 	private struct RayTracingSceneStatsBuilder
@@ -1246,7 +1315,8 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 		IGfxBuffer IndexBuffer,
 		IGfxBottomLevelAccelerationStructure AccelerationStructure,
 		bool HasValidGeometry,
-		bool VertexUpdatePending);
+		bool VertexUpdatePending,
+		bool OwnsIndexBuffer);
 
 	private readonly record struct TerrainIndexBufferRecord(IGfxBuffer IndexBuffer, uint IndexCount);
 

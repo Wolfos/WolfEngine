@@ -148,8 +148,16 @@ public sealed class TerrainAsset
 		return tile;
 	}
 
-	/// <summary>Adds a tile holding copies of the given maps, which must match the terrain's resolutions.</summary>
-	public TerrainTile AddTile(TerrainTileCoordinate coordinate, Texture heightmap, Texture layerIndexMap, Texture layerWeightMap)
+	/// <summary>
+	/// Adds a tile holding copies of the given maps, which must match the terrain's resolutions. A null hole mask gives a
+	/// tile without holes.
+	/// </summary>
+	public TerrainTile AddTile(
+		TerrainTileCoordinate coordinate,
+		Texture heightmap,
+		Texture layerIndexMap,
+		Texture layerWeightMap,
+		Texture? holeMask = null)
 	{
 		ArgumentNullException.ThrowIfNull(heightmap);
 		ArgumentNullException.ThrowIfNull(layerIndexMap);
@@ -159,7 +167,8 @@ public sealed class TerrainAsset
 			coordinate,
 			RenameTexture(heightmap, TerrainTile.GetTextureName(Name, coordinate, "height")),
 			RenameTexture(layerIndexMap, TerrainTile.GetTextureName(Name, coordinate, "layer_indices")),
-			RenameTexture(layerWeightMap, TerrainTile.GetTextureName(Name, coordinate, "layer_weights")));
+			RenameTexture(layerWeightMap, TerrainTile.GetTextureName(Name, coordinate, "layer_weights")),
+			holeMask is null ? null : RenameTexture(holeMask, TerrainTile.GetTextureName(Name, coordinate, "holes")));
 		InsertTile(tile);
 
 		return tile;
@@ -247,7 +256,7 @@ public sealed class TerrainAsset
 			var tile = _orderedTiles[i];
 			var heightmap = CreateResampledHeightmap(tile.Heightmap, heightmapResolution, heightmapResolution);
 			var (layerIndices, layerWeights) = CreateResampledLayerMaps(tile.LayerIndexMap, tile.LayerWeightMap, layerMapResolution, layerMapResolution);
-			tile.ApplyMaps(heightmap, layerIndices, layerWeights);
+			tile.ApplyMaps(heightmap, layerIndices, layerWeights, CreateResampledHoleMask(tile, heightmapResolution, heightmapResolution));
 		}
 
 		HeightmapWidth = heightmapResolution;
@@ -302,7 +311,7 @@ public sealed class TerrainAsset
 			LayerMapHeight = snapshot.LayerIndexMap.Height;
 			if (_tiles.TryGetValue(snapshot.Coordinate, out var tile))
 			{
-				tile.ApplyMaps(snapshot.Heightmap, snapshot.LayerIndexMap, snapshot.LayerWeightMap!);
+				tile.ApplyMaps(snapshot.Heightmap, snapshot.LayerIndexMap, snapshot.LayerWeightMap!, snapshot.HoleMask);
 				continue;
 			}
 
@@ -310,7 +319,10 @@ public sealed class TerrainAsset
 				snapshot.Coordinate,
 				RenameTexture(snapshot.Heightmap, TerrainTile.GetTextureName(Name, snapshot.Coordinate, "height")),
 				RenameTexture(snapshot.LayerIndexMap, TerrainTile.GetTextureName(Name, snapshot.Coordinate, "layer_indices")),
-				RenameTexture(snapshot.LayerWeightMap!, TerrainTile.GetTextureName(Name, snapshot.Coordinate, "layer_weights")));
+				RenameTexture(snapshot.LayerWeightMap!, TerrainTile.GetTextureName(Name, snapshot.Coordinate, "layer_weights")),
+				snapshot.HoleMask is null
+					? null
+					: RenameTexture(snapshot.HoleMask, TerrainTile.GetTextureName(Name, snapshot.Coordinate, "holes")));
 			tileSetChanged = true;
 		}
 
@@ -574,6 +586,22 @@ public sealed class TerrainAsset
 			Math.Min(globalY + height - 1, tileMinY + spanY));
 
 		return region.MinX <= region.MaxX && region.MinY <= region.MaxY;
+	}
+
+	/// <summary>The tile's holes at another heightmap resolution, each new cell a hole where the old cell under it was.</summary>
+	private static Texture? CreateResampledHoleMask(TerrainTile tile, int targetWidth, int targetHeight)
+	{
+		if (tile.HoleMask is null)
+		{
+			return null;
+		}
+
+		var cellsX = TerrainHoleMask.GetCellCount(targetWidth);
+		var cellsY = TerrainHoleMask.GetCellCount(targetHeight);
+		var holes = TerrainHoleMask.Resample(tile.ReadHoles(), tile.HoleCellsX, tile.HoleCellsY, cellsX, cellsY);
+		var packed = TerrainHoleMask.Pack(holes, cellsX, cellsY);
+
+		return packed is null ? null : TerrainHoleMask.CreateTexture(tile.HoleMask.Name, packed.Value);
 	}
 
 	private static Texture CreateResampledHeightmap(Texture source, int targetWidth, int targetHeight)

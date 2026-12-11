@@ -222,6 +222,25 @@ public sealed record UnityWaterImportRequest(
 	string UnityProjectPath,
 	IReadOnlyList<string>? AdditionalCrestWaterFiles = null);
 
+public sealed record UnityTerrainHolesImportRequest(string ExportFolder, Guid SceneId);
+
+/// <param name="Terrains">Each of the scene's terrains that matched a group of the export's terrains.</param>
+/// <param name="Warnings">Terrains that matched no group.</param>
+public sealed record UnityTerrainHolesImportReport(
+	Guid SceneId,
+	IReadOnlyList<UnityTerrainHolesImportSummary> Terrains,
+	IReadOnlyList<string> Warnings);
+
+/// <param name="TerrainPath">The terrain asset, project-relative.</param>
+/// <param name="TilesWithHoles">Its tiles that now have holes.</param>
+/// <param name="HoleCells">Hole cells across all its tiles.</param>
+/// <param name="TilesWritten">Tiles whose holes changed, and whose files were written.</param>
+public sealed record UnityTerrainHolesImportSummary(
+	string TerrainPath,
+	int TilesWithHoles,
+	int HoleCells,
+	int TilesWritten);
+
 /// <param name="ReplacedBodies">Water bodies the scene had before, which the import removed.</param>
 /// <param name="OceansImported">Crest oceans imported as ocean bodies: none or one.</param>
 public sealed record UnityWaterImportReport(
@@ -544,7 +563,8 @@ public sealed class UnitySceneImporter
 				layers.GetRemap(terrain),
 				out var discardedWeight);
 			context.DiscardedLayerWeight = MathF.Max(context.DiscardedLayerWeight, discardedWeight);
-			UnityTerrainConversion.AddTile(terrainAsset, tile.Coordinate, heights[tile.Coordinate], indices, weights);
+			var added = UnityTerrainConversion.AddTile(terrainAsset, tile.Coordinate, heights[tile.Coordinate], indices, weights);
+			UnityTerrainConversion.ApplyHoles(added, context.Export.ReadHoles(terrain), terrain.HolesResolution);
 		}
 
 		return (resampled, edgeStep);
@@ -1666,6 +1686,102 @@ public sealed class UnitySceneImporter
 	/// Adds an export's water to a scene imported before water was, or replaces the water it has, and saves the scene.
 	/// Nothing else in the scene changes.
 	/// </summary>
+	/// <summary>
+	/// Cuts the holes of a Unity export's terrains into a scene's terrains that an earlier import made, without importing
+	/// anything else: each terrain whose tiles are exactly a group of the export's terrains (see
+	/// <see cref="UnityTerrainGrouping"/>) takes those terrains' holes, and the tile files whose holes changed are
+	/// written and the terrain reimported. The scene itself is not changed.
+	/// </summary>
+	public UnityTerrainHolesImportReport ImportTerrainHoles(UnityTerrainHolesImportRequest request)
+	{
+		ArgumentNullException.ThrowIfNull(request);
+
+		if (_projectService.HasOpenProject == false)
+		{
+			throw new InvalidOperationException("Open a project before importing terrain holes.");
+		}
+
+		var export = UnitySceneExport.Load(request.ExportFolder);
+		var groups = UnityTerrainGrouping.Group(export.Terrains);
+		var scene = _sceneFactory.Load(request.SceneId);
+		var terrainIds = new HashSet<Guid>();
+		foreach (var entry in scene.World.ViewIncludingDisabled<TerrainComponent>())
+		{
+			if (entry.First.TerrainAsset.NodeId != Guid.Empty)
+			{
+				terrainIds.Add(entry.First.TerrainAsset.NodeId);
+			}
+		}
+
+		var terrains = new List<UnityTerrainHolesImportSummary>();
+		var warnings = new List<string>();
+		foreach (var terrainId in terrainIds)
+		{
+			if (_projectService.TryGetAsset(terrainId, out var asset) == false ||
+			    asset.Type != AssetType.Terrain)
+			{
+				continue;
+			}
+
+			var path = _projectService.GetAbsoluteAssetPath(asset.Id, asset.RelativeAssetPath);
+			var terrainAsset = TerrainAssetSerializer.Read(path, Path.GetFileNameWithoutExtension(path));
+			var group = FindGroupForTiles(groups, terrainAsset);
+			if (group is null)
+			{
+				warnings.Add($"Terrain '{asset.RelativeAssetPath}': no group of the export's terrains has exactly its tiles, so its holes were left as they are.");
+				continue;
+			}
+
+			var changedTiles = 0;
+			var holeCells = 0;
+			foreach (var groupTile in group.Tiles)
+			{
+				var tile = terrainAsset.GetTile(groupTile.Coordinate);
+				var before = tile.HolesVersion;
+				holeCells += UnityTerrainConversion.ApplyHoles(tile, export.ReadHoles(groupTile.Terrain), groupTile.Terrain.HolesResolution);
+				if (tile.HolesVersion == before)
+				{
+					continue;
+				}
+
+				TerrainAssetSerializer.WriteTile(path, tile);
+				changedTiles++;
+			}
+
+			if (changedTiles > 0)
+			{
+				_projectService.RefreshAssetSource(asset.RelativeAssetPath);
+			}
+
+			terrains.Add(new UnityTerrainHolesImportSummary(
+				asset.RelativeAssetPath,
+				group.Tiles.Count(tile => terrainAsset.GetTile(tile.Coordinate).HasHoles),
+				holeCells,
+				changedTiles));
+		}
+
+		return new UnityTerrainHolesImportReport(scene.AssetId, terrains, warnings);
+	}
+
+	private static UnityTerrainGroup? FindGroupForTiles(IReadOnlyList<UnityTerrainGroup> groups, TerrainAsset terrainAsset)
+	{
+		foreach (var group in groups)
+		{
+			if (group.Tiles.Count != terrainAsset.TileCount ||
+			    group.HeightmapResolution != terrainAsset.HeightmapWidth)
+			{
+				continue;
+			}
+
+			if (group.Tiles.All(tile => terrainAsset.ContainsTile(tile.Coordinate)))
+			{
+				return group;
+			}
+		}
+
+		return null;
+	}
+
 	public UnityWaterImportReport ImportWater(UnityWaterImportRequest request)
 	{
 		ArgumentNullException.ThrowIfNull(request);

@@ -313,7 +313,8 @@ public sealed class GpuDrawBucketHardeningTests
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.DoubleSided, true),
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Water, GpuDrawSidedness.SingleSided),
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Water, GpuDrawSidedness.DoubleSided),
-			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Impostor, GpuDrawSidedness.DoubleSided)
+			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Impostor, GpuDrawSidedness.DoubleSided),
+			new GpuDrawExecutionKey(GpuDrawKind.Terrain, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.SingleSided)
 		}));
 		Assert.That(
 			definitions.Select(definition => definition.ExecutionIndex),
@@ -369,7 +370,8 @@ public sealed class GpuDrawBucketHardeningTests
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.SingleSided, true),
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Opaque, GpuDrawSidedness.DoubleSided, true),
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.DoubleSided, true),
-			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Impostor, GpuDrawSidedness.DoubleSided)
+			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Impostor, GpuDrawSidedness.DoubleSided),
+			new GpuDrawExecutionKey(GpuDrawKind.Terrain, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.SingleSided)
 		}));
 		Assert.That(transparent.Where(definition => !definition.ReverseWinding).Select(definition => definition.Key), Is.EqualTo(new[]
 		{
@@ -390,7 +392,8 @@ public sealed class GpuDrawBucketHardeningTests
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.SingleSided, true),
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Opaque, GpuDrawSidedness.DoubleSided, true),
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.DoubleSided, true),
-			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Impostor, GpuDrawSidedness.DoubleSided)
+			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Impostor, GpuDrawSidedness.DoubleSided),
+			new GpuDrawExecutionKey(GpuDrawKind.Terrain, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.SingleSided)
 		}));
 	}
 }

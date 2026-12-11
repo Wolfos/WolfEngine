@@ -3,19 +3,26 @@ using WolfEngine.Rendering;
 namespace WolfEngine;
 
 /// <summary>
-/// One tile of a <see cref="TerrainAsset"/>: its heightmap and its two layer maps. A tile is addressed by the terrain
+/// One tile of a <see cref="TerrainAsset"/>: its heightmap, its two layer maps and its hole mask. A tile is addressed by the terrain
 /// and its <see cref="Coordinate"/>; it has no asset id of its own. On disk it is the terrain's
 /// <c>&lt;name&gt;.tiles/&lt;coordinate&gt;.terraintile</c> file. See docs/terrain.md.
 /// </summary>
 public sealed class TerrainTile
 {
-	internal TerrainTile(TerrainTileCoordinate coordinate, Texture heightmap, Texture layerIndexMap, Texture layerWeightMap)
+	internal TerrainTile(
+		TerrainTileCoordinate coordinate,
+		Texture heightmap,
+		Texture layerIndexMap,
+		Texture layerWeightMap,
+		Texture? holeMask = null)
 	{
 		Coordinate = coordinate;
 		Heightmap = heightmap ?? throw new ArgumentNullException(nameof(heightmap));
 		LayerIndexMap = layerIndexMap ?? throw new ArgumentNullException(nameof(layerIndexMap));
 		LayerWeightMap = layerWeightMap ?? throw new ArgumentNullException(nameof(layerWeightMap));
 		Validate(Heightmap, LayerIndexMap, LayerWeightMap);
+		ValidateHoleMask(Heightmap, holeMask);
+		HoleMask = holeMask;
 	}
 
 	public TerrainTileCoordinate Coordinate { get; }
@@ -35,18 +42,41 @@ public sealed class TerrainTile
 	/// <summary>The weights of <see cref="LayerIndexMap"/>'s layers as <see cref="TextureFormat.Rgba8Unorm"/>, summing to 255.</summary>
 	public Texture LayerWeightMap { get; }
 
+	/// <summary>
+	/// Which heightmap cells are holes, packed as <see cref="TerrainHoleMask"/> describes, or null when the tile has no
+	/// holes, which is most tiles. A hole has no surface: it is not drawn, casts no shadow, is not ray traced and has no
+	/// collision, so whatever is below the terrain, such as a cave, can be entered through it.
+	/// </summary>
+	public Texture? HoleMask { get; private set; }
+
+	/// <summary>Whether any cell of the tile is a hole.</summary>
+	public bool HasHoles => HoleMask is not null;
+
+	/// <summary>Changes whenever the hole mask does, including when it appears or goes.</summary>
+	public int HolesVersion { get; private set; }
+
+	/// <summary>Hole cells along X: one fewer than the height samples.</summary>
+	public int HoleCellsX => TerrainHoleMask.GetCellCount(Heightmap.Width);
+
+	/// <summary>Hole cells along Z.</summary>
+	public int HoleCellsY => TerrainHoleMask.GetCellCount(Heightmap.Height);
+
 	public int HeightmapWidth => Heightmap.Width;
 	public int HeightmapHeight => Heightmap.Height;
 	public int LayerMapWidth => LayerIndexMap.Width;
 	public int LayerMapHeight => LayerIndexMap.Height;
 
-	/// <summary>Replaces the tile's maps with copies of the given ones, as an undo or a resize does.</summary>
-	public void ApplyMaps(Texture heightmap, Texture layerIndexMap, Texture layerWeightMap)
+	/// <summary>
+	/// Replaces the tile's maps with copies of the given ones, as an undo or a resize does. A null hole mask leaves the
+	/// tile without holes.
+	/// </summary>
+	public void ApplyMaps(Texture heightmap, Texture layerIndexMap, Texture layerWeightMap, Texture? holeMask)
 	{
 		ArgumentNullException.ThrowIfNull(heightmap);
 		ArgumentNullException.ThrowIfNull(layerIndexMap);
 		ArgumentNullException.ThrowIfNull(layerWeightMap);
 		Validate(heightmap, layerIndexMap, layerWeightMap);
+		ValidateHoleMask(heightmap, holeMask);
 
 		Heightmap.ApplyTextureData(
 			heightmap.Width,
@@ -66,6 +96,7 @@ public sealed class TerrainTile
 			layerWeightMap.IsSrgb,
 			layerWeightMap.Format,
 			TerrainAsset.CloneMipLevels(layerWeightMap.MipLevels));
+		ReplaceHoleMask(holeMask?.MipLevels[0]);
 	}
 
 	/// <summary>Copies the tile's maps, for undo or for saving later.</summary>
@@ -76,7 +107,57 @@ public sealed class TerrainTile
 			Coordinate,
 			TerrainAsset.CloneTexture(Heightmap),
 			TerrainAsset.CloneTexture(LayerIndexMap),
-			TerrainAsset.CloneTexture(LayerWeightMap));
+			TerrainAsset.CloneTexture(LayerWeightMap),
+			HoleMask is null ? null : TerrainAsset.CloneTexture(HoleMask));
+	}
+
+	/// <summary>Whether a heightmap cell is a hole. Cell (x, y) spans samples x to x + 1 and y to y + 1.</summary>
+	public bool IsHole(int cellX, int cellY)
+	{
+		if (HoleMask is null)
+		{
+			return false;
+		}
+
+		return TerrainHoleMask.IsHole(HoleMask.MipLevels[0], cellX, cellY);
+	}
+
+	/// <summary>One flag per cell, row by row: <see cref="HoleCellsX"/> by <see cref="HoleCellsY"/>.</summary>
+	public bool[] ReadHoles()
+	{
+		if (HoleMask is null)
+		{
+			return new bool[HoleCellsX * HoleCellsY];
+		}
+
+		return TerrainHoleMask.Unpack(HoleMask.MipLevels[0], HoleCellsX, HoleCellsY);
+	}
+
+	/// <summary>
+	/// Sets a rectangle of cells to hole or solid, row by row. The mask is dropped once no cell is a hole, so a tile whose
+	/// holes are all filled costs nothing again.
+	/// </summary>
+	public void WriteHoles(int x, int y, int width, int height, ReadOnlySpan<bool> holes)
+	{
+		var cellsX = HoleCellsX;
+		var cellsY = HoleCellsY;
+		ValidateRegion(x, y, width, height, cellsX, cellsY, holes.Length);
+		var all = ReadHoles();
+		for (var row = 0; row < height; row++)
+		{
+			for (var column = 0; column < width; column++)
+			{
+				all[((y + row) * cellsX) + x + column] = holes[row * width + column];
+			}
+		}
+
+		ReplaceHoleMask(TerrainHoleMask.Pack(all, cellsX, cellsY));
+	}
+
+	/// <summary>Sets every cell, row by row, <see cref="HoleCellsX"/> by <see cref="HoleCellsY"/> flags.</summary>
+	public void SetHoles(ReadOnlySpan<bool> holes)
+	{
+		WriteHoles(0, 0, HoleCellsX, HoleCellsY, holes);
 	}
 
 	/// <summary>One height sample, from 0 to 65535.</summary>
@@ -178,6 +259,48 @@ public sealed class TerrainTile
 		LayerWeightMap.ApplyTextureData(weightMip.Width, weightMip.Height, false, TextureFormat.Rgba8Unorm, mips.Weights);
 	}
 
+	private void ReplaceHoleMask(TextureMipData? mask)
+	{
+		if (mask is { } packed &&
+		    TerrainHoleMask.HasAnyHole(packed) == false)
+		{
+			mask = null;
+		}
+
+		if (mask is null)
+		{
+			if (HoleMask is null)
+			{
+				return;
+			}
+
+			HoleMask = null;
+			HolesVersion++;
+			return;
+		}
+
+		if (HoleMask is not null &&
+		    HoleMask.MipLevels[0].Width == mask.Value.Width &&
+		    HoleMask.MipLevels[0].Height == mask.Value.Height &&
+		    HoleMask.MipLevels[0].Data.AsSpan().SequenceEqual(mask.Value.Data))
+		{
+			// The same holes: nothing to rebuild.
+			return;
+		}
+
+		var copy = new TextureMipData(mask.Value.Width, mask.Value.Height, mask.Value.Data.ToArray());
+		if (HoleMask is null)
+		{
+			HoleMask = TerrainHoleMask.CreateTexture(GetTextureName(Heightmap.Name, "holes"), copy);
+		}
+		else
+		{
+			HoleMask.ApplyTextureData(copy.Width, copy.Height, false, TextureFormat.R16Unorm, [copy]);
+		}
+
+		HolesVersion++;
+	}
+
 	/// <summary>A flat tile: every height zero and layer slot zero at full weight.</summary>
 	internal static TerrainTile CreateFlat(
 		string terrainName,
@@ -203,26 +326,63 @@ public sealed class TerrainTile
 			new TextureMipData(layerMapWidth, layerMapHeight, weights));
 	}
 
-	/// <summary>A tile from top mips, generating the layer maps' lower mips.</summary>
+	/// <summary>A tile from top mips, generating the layer maps' lower mips. A null or empty hole mask means no holes.</summary>
 	internal static TerrainTile Create(
 		string terrainName,
 		TerrainTileCoordinate coordinate,
 		TextureMipData heights,
 		TextureMipData layerIndices,
-		TextureMipData layerWeights)
+		TextureMipData layerWeights,
+		TextureMipData? holes = null)
 	{
 		var mips = TerrainLayerMapUtility.GenerateLayerMipChain(layerIndices, layerWeights);
+		var holeMask = holes is { } packed && TerrainHoleMask.HasAnyHole(packed)
+			? TerrainHoleMask.CreateTexture(GetTextureName(terrainName, coordinate, "holes"), packed)
+			: null;
 
 		return new TerrainTile(
 			coordinate,
 			new Texture(GetTextureName(terrainName, coordinate, "height"), heights.Width, heights.Height, false, TextureFormat.R16Unorm, [heights]),
 			new Texture(GetTextureName(terrainName, coordinate, "layer_indices"), layerIndices.Width, layerIndices.Height, false, TextureFormat.Rgba8Uint, mips.Indices),
-			new Texture(GetTextureName(terrainName, coordinate, "layer_weights"), layerWeights.Width, layerWeights.Height, false, TextureFormat.Rgba8Unorm, mips.Weights));
+			new Texture(GetTextureName(terrainName, coordinate, "layer_weights"), layerWeights.Width, layerWeights.Height, false, TextureFormat.Rgba8Unorm, mips.Weights),
+			holeMask);
 	}
 
 	internal static string GetTextureName(string terrainName, TerrainTileCoordinate coordinate, string map)
 	{
 		return $"{terrainName}:{coordinate.FileStem}:{map}";
+	}
+
+	/// <summary>A sibling map's name from the heightmap's, which <see cref="GetTextureName(string, TerrainTileCoordinate, string)"/> named.</summary>
+	private static string GetTextureName(string heightmapName, string map)
+	{
+		const string heightSuffix = ":height";
+		var stem = heightmapName.EndsWith(heightSuffix, StringComparison.Ordinal)
+			? heightmapName[..^heightSuffix.Length]
+			: heightmapName;
+
+		return $"{stem}:{map}";
+	}
+
+	/// <summary>A hole mask must be a packed R16Unorm top mip sized for the heightmap's cells.</summary>
+	internal static void ValidateHoleMask(Texture heightmap, Texture? holeMask)
+	{
+		if (holeMask is null)
+		{
+			return;
+		}
+
+		var cellsX = TerrainHoleMask.GetCellCount(heightmap.Width);
+		var cellsY = TerrainHoleMask.GetCellCount(heightmap.Height);
+		if (holeMask.Format != TextureFormat.R16Unorm ||
+		    holeMask.MipLevels.Length != 1 ||
+		    holeMask.Width != TerrainHoleMask.GetTexelWidth(cellsX) ||
+		    holeMask.Height != cellsY)
+		{
+			throw new InvalidOperationException(
+				$"A terrain hole mask for a {heightmap.Width}x{heightmap.Height} heightmap must be one R16Unorm mip of " +
+				$"{TerrainHoleMask.GetTexelWidth(cellsX)}x{cellsY} texels.");
+		}
 	}
 
 	internal static void Validate(Texture heightmap, Texture layerIndexMap, Texture layerWeightMap)
@@ -281,7 +441,7 @@ public sealed class TerrainTile
 }
 
 /// <summary>
-/// A copy of one terrain tile's maps, or of its absence, for undo and for saving. A snapshot with no maps
+/// A copy of one terrain tile's maps, its hole mask included, or of its absence, for undo and for saving. A snapshot with no maps
 /// (<see cref="Exists"/> false) records that the tile did not exist, so applying it removes the tile.
 /// </summary>
 public readonly record struct TerrainTileSnapshot(
@@ -289,7 +449,8 @@ public readonly record struct TerrainTileSnapshot(
 	TerrainTileCoordinate Coordinate,
 	Texture? Heightmap,
 	Texture? LayerIndexMap,
-	Texture? LayerWeightMap)
+	Texture? LayerWeightMap,
+	Texture? HoleMask = null)
 {
 	/// <summary>Whether the tile existed when the snapshot was taken.</summary>
 	public bool Exists => Heightmap is not null && LayerIndexMap is not null && LayerWeightMap is not null;
@@ -313,6 +474,7 @@ public readonly record struct TerrainTileSnapshot(
 			Coordinate,
 			TerrainAsset.CloneTexture(Heightmap!),
 			TerrainAsset.CloneTexture(LayerIndexMap!),
-			TerrainAsset.CloneTexture(LayerWeightMap!));
+			TerrainAsset.CloneTexture(LayerWeightMap!),
+			HoleMask is null ? null : TerrainAsset.CloneTexture(HoleMask));
 	}
 }

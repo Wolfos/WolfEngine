@@ -62,6 +62,54 @@ public static class UnityTerrainConversion
 		return terrain.AddTile(coordinate, heightmap, indexMap, weightMap);
 	}
 
+	/// <summary>
+	/// Cuts an exported Unity terrain's holes into a tile. Unity has a hole flag per heightmap cell, as WolfEngine does, so
+	/// cell (x, z) carries over as it is; holes at another resolution than the tile's cells, as when a terrain joins a
+	/// group with a finer heightmap, take the Unity cell under each tile cell's centre.
+	/// </summary>
+	/// <param name="holes">One byte per Unity hole cell, 1 for a hole, rows along +Z; null for a terrain without holes.</param>
+	/// <returns>How many of the tile's cells are holes.</returns>
+	public static int ApplyHoles(TerrainTile tile, byte[]? holes, int holesResolution)
+	{
+		ArgumentNullException.ThrowIfNull(tile);
+
+		var cellsX = tile.HoleCellsX;
+		var cellsY = tile.HoleCellsY;
+		var cells = new bool[cellsX * cellsY];
+		if (holes is null ||
+		    holesResolution < 1)
+		{
+			tile.SetHoles(cells);
+			return 0;
+		}
+
+		var source = new bool[holesResolution * holesResolution];
+		for (var i = 0; i < source.Length; i++)
+		{
+			source[i] = holes[i] != 0;
+		}
+
+		if (holesResolution != cellsX ||
+		    holesResolution != cellsY)
+		{
+			source = TerrainHoleMask.Resample(source, holesResolution, holesResolution, cellsX, cellsY);
+		}
+
+		var count = 0;
+		for (var i = 0; i < cells.Length; i++)
+		{
+			cells[i] = source[i];
+			if (cells[i])
+			{
+				count++;
+			}
+		}
+
+		tile.SetHoles(cells);
+
+		return count;
+	}
+
 	/// <summary>Packs per-layer weight planes into four-layer index and weight texels, Unity layer <c>i</c> as entry <c>i</c>.</summary>
 	public static (byte[] Indices, byte[] Weights) PackLayerMaps(
 		byte[] alphamaps,

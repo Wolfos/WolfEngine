@@ -28,7 +28,8 @@ namespace WolfEngine.UnityExporter
 	/// </remarks>
 	/// <remarks>
 	/// Folder contents: <c>scene.json</c>, and per terrain <c>terrain_N_heights.r16</c> (heightmap resolution squared
-	/// little-endian 16-bit heights, row-major with rows along Unity Z) and <c>terrain_N_alphamaps.u8</c> (one plane per
+	/// little-endian 16-bit heights, row-major with rows along Unity Z), <c>terrain_N_holes.u8</c> for a terrain with holes
+	/// (holes resolution squared bytes, 1 for a hole cell, same row order) and <c>terrain_N_alphamaps.u8</c> (one plane per
 	/// terrain layer of alphamap resolution squared bytes, same row order) and <c>terrain_N_details.u16</c> (one plane per
 	/// detail prototype of detail resolution squared little-endian 16-bit values, as <c>GetDetailLayer</c> returns them,
 	/// same row order). WolfEngine grows detail from terrain layers, so the importer reads the detail maps only to fit
@@ -272,6 +273,8 @@ namespace WolfEngine.UnityExporter
 			WriteHeights(data, Path.Combine(outputFolder, heightsFile));
 			WriteAlphamaps(data, Path.Combine(outputFolder, alphamapFile));
 			WriteDetails(data, Path.Combine(outputFolder, detailsFile));
+			var holesFile = $"terrain_{index}_holes.u8";
+			var hasHoles = WriteHoles(data, Path.Combine(outputFolder, holesFile));
 
 			json.BeginObject();
 			json.Write("name", terrain.name);
@@ -282,6 +285,11 @@ namespace WolfEngine.UnityExporter
 			json.Write("heightsFile", heightsFile);
 			json.Write("alphamapResolution", data.alphamapResolution);
 			json.Write("alphamapFile", alphamapFile);
+			json.Write("holesResolution", data.holesResolution);
+			if (hasHoles)
+			{
+				json.Write("holesFile", holesFile);
+			}
 			json.Write("treeDistance", terrain.treeDistance);
 			json.Write("treeBillboardDistance", terrain.treeBillboardDistance);
 
@@ -381,6 +389,43 @@ namespace WolfEngine.UnityExporter
 			}
 
 			File.WriteAllBytes(path, bytes);
+		}
+
+		/// <summary>
+		/// Writes one byte per hole cell, 1 for a hole, holes resolution squared, rows along Z, only when the terrain has a
+		/// hole. Unity's <c>GetHoles</c> returns true for solid ground.
+		/// </summary>
+		/// <returns>Whether the terrain has a hole, and so whether the file was written.</returns>
+		private static bool WriteHoles(TerrainData data, string path)
+		{
+			var resolution = data.holesResolution;
+			var solid = data.GetHoles(0, 0, resolution, resolution);
+			var bytes = new byte[resolution * resolution];
+			var hasHoles = false;
+			for (var z = 0; z < resolution; z++)
+			{
+				for (var x = 0; x < resolution; x++)
+				{
+					if (solid[z, x])
+					{
+						continue;
+					}
+
+					bytes[(z * resolution) + x] = 1;
+					hasHoles = true;
+				}
+			}
+
+			if (hasHoles)
+			{
+				File.WriteAllBytes(path, bytes);
+			}
+			else if (File.Exists(path))
+			{
+				File.Delete(path);
+			}
+
+			return hasHoles;
 		}
 
 		private static void WriteHeights(TerrainData data, string path)

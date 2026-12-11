@@ -58,15 +58,17 @@ shared edge cannot drift apart; `ReadHeightRegion` reads across tiles. Layer map
 
 ```
 Forest.terrain                 the header: shared settings and the tile list (JSON)
-Forest.tiles/x3_y-2.terraintile  one tile's heights and layer maps (binary, top mips)
+Forest.tiles/x3_y-2.terraintile  one tile's heights, layer maps and holes (binary, top mips)
 Forest.tiles/x3_y-2.foliage      one tile's placed foliage (binary, see foliage.md)
 ```
 
 The header lists tiles by file name, one per line, so adding a tile is a one-line diff. Heights and foliage are
 separate files so a sculptor and a foliage painter can work on the same tile at once.
 
-A `.terraintile` file is `WETT`, version 1, the tile coordinate, the heightmap's size and R16 samples, then the layer
-maps' size and their index and weight bytes. Lower layer mips are generated when a tile loads.
+A `.terraintile` file is `WETT`, version 2, the tile coordinate, the heightmap's size and R16 samples, the layer maps'
+size and their index and weight bytes, then the hole mask's size and texels (0 by 0 for a tile without holes; see
+[Holes](#holes)). Version 1 files have no hole section and still load, without holes. Lower layer mips are generated
+when a tile loads.
 
 `TerrainAssetSerializer` reads and writes both, and reads the one-heightmap format (`WETR`, version 1) as a single
 tile. The editor writes only the tiles an edit touched, then the header; saving a migrated terrain converts its file
@@ -76,7 +78,7 @@ so editing only a tile still reimports the terrain.
 ### Cooked format
 
 A game build cooks one file per terrain (`TerrainCookedSerializer`): the shared settings, a table of each tile's byte
-range, then per tile its height levels and its layer maps' full mip chains. Mips are generated at cook time; source
+range, then per tile its height levels, its layer maps' full mip chains and its hole mask, if it has one (version 3). Mips are generated at cook time; source
 files stay top-mip-only. Height levels are vertex-centred (each keeps every other sample, so 1025, 513, 257 and so on),
 so a shared edge stays identical at every level. Each tile's block can be read on its own, which is what streaming
 needs.
@@ -118,9 +120,43 @@ change by reference.
 ## Physics and queries
 
 Each tile is one Jolt heightfield. A terrain of one tile is that heightfield's body; more tiles are combined in a
-static compound, so the terrain stays one body. `TerrainRuntimeData.TrySampleSurface`, `TrySampleHeight`,
+static compound, so the terrain stays one body.
+
+Jolt has no per-cell holes: a sample set to its no-collision value removes the six triangles around it. A tile with
+holes (`HeightfieldHoles.Cut`) marks every sample whose four cells are all holes, then one end of the diagonal of each
+hole cell still standing, and adds the solid triangles that took with it back as a small mesh beside the heightfield,
+in the same compound. The collider therefore has exactly the cells the renderer cuts. A ray that runs exactly along a
+cell diagonal where heightfield and patch meet can slip between them; a capsule cannot. `TerrainRuntimeData.TrySampleSurface`, `TrySampleHeight`,
 `TrySampleNormal` and `TryRaycast` work across tiles: a point on an edge resolves to either tile, which store the same
 samples, and CPU normals at an edge sample the neighbour.
+
+## Holes
+
+A tile can cut holes in its ground, cell by cell, for cave mouths and the like: cell (x, y) is the quad between height
+samples x to x + 1 and y to y + 1, so a tile of 1025² samples has 1024² cells. `TerrainTile.HoleMask` stores them
+packed sixteen cells to an `R16Unorm` texel (`TerrainHoleMask`; there is no bindless integer texture), and is null
+for a tile without holes, which is almost every tile, so holes cost nothing where there are none. `SetHoles`,
+`WriteHoles`, `IsHole` and `ReadHoles` edit and read them; setting the holes a tile already has changes nothing.
+Snapshots, undo, `ResizeMaps` (nearest cell) and both file formats carry them.
+
+What each consumer makes of a hole:
+
+- **G-buffer and shadows:** only a chunk over at least one hole cell draws in the Terrain alpha-test lane
+  (`WOLF_ALPHA_CLIP`), whose fragment shaders discard fragments over a hole (`IsTerrainHoleAt` in
+  `terrain_height_sampling.slang`, reading the mask handle from the tile's indirection row: the row's spare
+  `autoMaterial` and `useMinimumSlope` fields carry the mask handle and whether the tile has holes). Every other chunk
+  keeps the opaque lane and early depth. Skirts are discarded with the cell their vertex belongs to, so a hole's edges
+  show no skirt.
+- **Ray tracing:** a chunk over holes gets its own index buffer in which each hole quad is two degenerate triangles,
+  so primitive indices still map to quads. A ray-tracing quad is a hole when the cell under its centre is; at the
+  default half resolution a cell is two quads a side, so the cut matches the g-buffer's.
+- **Detail foliage** generates no candidates over a hole.
+- **Physics:** see [Physics and queries](#physics-and-queries).
+- **CPU sampling:** `TrySampleSurface` and its siblings return false over a hole, and `TryRaycast` passes through it.
+
+The lane has no mirrored counterpart (the GPU-driven passes have 32 lanes, one bit each in the cull participation
+mask), so a terrain with a mirroring transform draws its holed chunks with its normal winding. Holes are imported from
+Unity (see `unity-import.md`); there is no hole brush yet.
 
 ## Editing
 
@@ -202,6 +238,7 @@ a 2048² layer map pair is 32 MB per tile before mips. Today every tile of a ter
 | Enumerate tiles | `TerrainAsset.Tiles`, `TileCount`, `TryGetTile`, `GetTile`, `ContainsTile`, `TryGetTileBounds` |
 | Add and remove tiles | `AddTile(coordinate)`, `AddTile(coordinate, heightmap, layerIndexMap, layerWeightMap)`, `RemoveTile` |
 | Read and write one tile | `TerrainTile.ReadHeight`, `ReadHeights`, `WriteHeights`, `ReadLayers`, `WriteLayers`, `ApplyMaps` |
+| Holes | `TerrainTile.HasHoles`, `HoleMask`, `IsHole`, `ReadHoles`, `WriteHoles`, `SetHoles`, `HolesVersion`; `TerrainHoleMask` |
 | Edit across tiles | `TerrainAsset.ReadHeightRegion`, `WriteHeightRegion`, `WriteLayerRegion` |
 | Map local space to tiles | `TerrainTileLayout` from `TerrainComponent.TryResolveTileLayout` or `TerrainAsset.GetLayout` |
 | Undo per tile | `TerrainTile.CaptureSnapshot`, `TerrainAsset.CaptureTileSnapshot`, `ApplyTileSnapshots`, `TerrainTileSnapshot.Absent` |

@@ -233,7 +233,13 @@ DetailPlant EvaluateCandidate(int2 cell)
         return plant;
     }
 
+    // Nothing grows in a terrain hole.
     float2 uv = (local - tileMinCorner) / GetTerrainTileSize(terrainData);
+    if (IsTerrainHoleAt(g_TerrainLayerTable, terrainData, tile, uv))
+    {
+        return plant;
+    }
+
     TerrainHeightNeighborhood heights = LoadTerrainHeightNeighborhood(g_TerrainLayerTable, terrainData, tile);
     float terrainHeight = SampleTerrainHeightTiled(heights, uv);
     float3 position = float3(local.x, terrainHeight, local.y);

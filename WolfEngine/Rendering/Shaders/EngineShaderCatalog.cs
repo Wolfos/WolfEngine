@@ -345,6 +345,8 @@ public sealed class EngineShaderCatalog
 							"WOLF_ALPHA_CLIP", $"WOLF_SHADOW_CASCADE_INDEX={cascade}"));
 						requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind,
 							"WOLF_SHADOW_TERRAIN", $"WOLF_SHADOW_CASCADE_INDEX={cascade}"));
+						requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind,
+							"WOLF_ALPHA_CLIP", "WOLF_SHADOW_TERRAIN", $"WOLF_SHADOW_CASCADE_INDEX={cascade}"));
 					}
 			}
 			else
@@ -394,8 +396,11 @@ public sealed class EngineShaderCatalog
 		 request.BackendKind == GraphicsBackendKind.D3D12 &&
 		 request.PixelEntryPoint == "solidFragmentShader");
 
+	// The terrain g-buffer's alpha clip cuts holes; see docs/terrain.md.
 	private static bool SupportsAlphaClip(ShaderProgramId id) =>
-		id == EngineShaderPrograms.GBuffer || id == EngineShaderPrograms.ShadowMap;
+		id == EngineShaderPrograms.GBuffer ||
+		id == EngineShaderPrograms.ShadowMap ||
+		id == EngineShaderPrograms.TerrainSharedGBuffer;
 
 	private static string[] GetComputeEntryPoints(ShaderProgramId id)
 	{

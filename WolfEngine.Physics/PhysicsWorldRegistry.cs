@@ -662,13 +662,16 @@ internal readonly record struct PhysicsShapeDefinition(
 
 /// <summary>
 /// One terrain tile's heightfield: heights from 0 to 1, row by row, placed with its first sample at
-/// <see cref="Offset"/> and scaled by <see cref="Scale"/> (sample spacing along X and Z, height scale along Y).
+/// <see cref="Offset"/> and scaled by <see cref="Scale"/> (sample spacing along X and Z, height scale along Y). Hole
+/// samples hold <see cref="HeightfieldHoles.NoCollisionValue"/>, and <see cref="HolePatchTriangles"/> are the solid
+/// triangles beside the holes that marking took with it, three corners each in sample space.
 /// </summary>
 internal readonly record struct PhysicsHeightfieldTile(
 	float[] HeightSamples,
 	Vector3 Offset,
 	Vector3 Scale,
-	uint SampleCount);
+	uint SampleCount,
+	Vector3[] HolePatchTriangles);
 
 internal readonly record struct PhysicsBodyDefinition(
 	PhysicsShapeDefinition Shape,

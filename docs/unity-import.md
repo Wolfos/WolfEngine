@@ -68,6 +68,7 @@ Beside it, per terrain:
 
 - `terrain_N_heights.r16`: 16-bit heights, row-major, rows along +Z.
 - `terrain_N_alphamaps.u8`: one byte plane per layer, in the same row order.
+- `terrain_N_holes.u8`: one byte per hole cell, 1 for a hole, at `holesResolution` (the heightmap's resolution less one), in the same row order. Written only for a terrain with holes, as `holesFile`.
 - `terrain_N_details.u16`: one 16-bit plane per detail prototype at the detail resolution, in the same row order, as `GetDetailLayer` returns it.
 
 `scene.json` also records the detail prototypes (prefab or texture, width and height ranges, align to ground, density), the detail scatter mode and resolution, and the terrain's detail distance and density.
@@ -84,6 +85,7 @@ Beside it, per terrain:
   - Heights carry over sample for sample, with the height scale set to the Unity height range. Terrains of one group at different heights or with different height ranges are re-encoded into one range and reported. Where neighbouring terrains disagree on a shared edge sample, every tile holding it gets the mean, and the largest step is reported.
   - The tiles' layers become one layer set, matched by Unity terrain layer asset, and each terrain's layer maps are written against it. A terrain whose alphamap is smaller than its group's largest is resampled to it and reported.
   - Chunks divide a tile evenly and start on a height sample: a power-of-two number of sample spacings near 64 m, at least 32 (62.5 m on BCAB's 1 km tiles of 1025², 625 m on its 10 km background). The nearest level is drawn at the heightmap's spacing and ray tracing at half that; the component default of 32 quads per 64 m smooths away most of a Unity heightmap's detail.
+  - Holes carry over cell for cell onto the tile's hole mask (`UnityTerrainConversion.ApplyHoles`); Unity's `GetHoles` reports solid cells, which the exporter inverts. See `terrain.md`, [Holes](terrain.md#holes).
   - Each layer map texel keeps its four heaviest Unity layers, the most a WolfEngine texel holds. The import reports the mean weight dropped; on the Forest demo it is zero.
   - The report's `Terrains` lists each terrain made: its Unity terrains, tile range, resolutions, layers, trees and what was reconciled.
 - **Layers:**
@@ -185,6 +187,7 @@ var report = importer.Import(new UnitySceneImportRequest(exportFolder, "Assets/I
 - Entities get ids derived from the scene's or prefab's path and the Unity object they came from (its export `id`). Entities the import adds of its own, such as a submesh's or a second collider's, derive theirs from their parent's and their name; an entity of a placed prefab, from the instance and the prefab entity.
 - Assets an earlier import wrote and this one does not are deleted, with their meta files.
 - Before writing, the import deletes the folder's files apart from their meta files. If it fails part way, restore the folder from version control.
+- **Holes only** (`UnitySceneImporter.ImportTerrainHoles`, automation tool `import_unity_terrain_holes(export_folder, scene_path)`): writes the holes of an export's terrains onto the terrains of an already imported scene, matching each terrain asset to the group of exported terrains with exactly its tiles and heightmap resolution, and rewrites only tiles whose holes changed. Heights, layers, foliage and the scene are left as they are, so hand edits survive; a terrain no group matches is reported and left alone.
 - **Checking the result:** the `get_scene_component_counts` automation tool counts the entities holding each component type, gameplay components included, and `raycast` casts a ray against the scene's colliders, in Play mode or the authoring scene.
 - **Headless:** the importer takes only project services, so a console tool can run it. Instantiating prefabs deserialises their components, so set an `AssetDatabase` instance registry first; one that loads no instances will do, since materials need the GPU.
 
@@ -197,7 +200,6 @@ var report = importer.Import(new UnitySceneImportRequest(exportFolder, "Assets/I
 - Material layers beyond the first, the dry colour variation, and planar and triplanar mapping.
 - Keeping edits made to an imported scene or its assets when importing again: `Replace` writes them as the export has them.
 - Meshes stored inside the Unity scene rather than as assets, such as R.A.M.'s roads, except on loose objects in a format 2 export.
-- Terrain holes.
 - Detail placement that does not follow the layers. That needs override paint (see `foliage.md`), which has no importer yet.
 - Grass billboard detail prototypes.
 - Unity terrains of different sizes or resolutions joined as tiles; they import as separate terrains.

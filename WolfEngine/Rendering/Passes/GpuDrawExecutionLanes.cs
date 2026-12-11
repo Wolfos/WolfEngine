@@ -291,14 +291,42 @@ public static class GpuDrawExecutionLanes
 				"GBuffer.ExecuteMeshImpostor",
 				"MeshImpostor",
 				string.Empty,
+				DrawPassParticipation.GBuffer | DrawPassParticipation.ShadowCaster),
+			// Terrain chunks with holes in them. The alpha clip discards the hole cells, which costs early depth
+			// testing, so only chunks with a hole draw here; see docs/terrain.md.
+			new GpuDrawExecutionLaneDefinition(
+				GpuDrawKind.Terrain,
+				GpuDrawBucketId.AlphaTest,
+				GpuDrawSidedness.SingleSided,
+				executionIndex: 16,
+				"GBuffer.ExecuteTerrainAlphaTest",
+				"TerrainAlphaTest",
+				"WOLF_ALPHA_CLIP",
 				DrawPassParticipation.GBuffer | DrawPassParticipation.ShadowCaster)
 		];
-		// Preserve existing indices and append a mirrored counterpart for every lane.
-		var mirrored = normal.Select(lane => new GpuDrawExecutionLaneDefinition(
-			lane.DrawKind, lane.BucketId, lane.Sidedness, lane.ExecutionIndex + normal.Length,
-			lane.DebugName + "Mirrored", lane.ShaderVariant + "Mirrored", lane.PreprocessorDefine,
-			lane.Participation, lane.IsSkinned, reverseWinding: true));
+		// Preserve existing indices and append a mirrored counterpart for every lane that needs one. Culling holds a
+		// lane mask of 32 bits, so lanes whose winding cannot matter go without: impostors build a card facing the view
+		// and draw without face culling, and terrain is never mirrored in practice, so a mirrored terrain's holed
+		// chunks draw in the unmirrored lane (see GpuDrawClassification.ResolveExecutionKey).
+		var mirrored = normal
+			.Where(HasMirroredLane)
+			.Select((lane, index) => new GpuDrawExecutionLaneDefinition(
+				lane.DrawKind, lane.BucketId, lane.Sidedness, normal.Length + index,
+				lane.DebugName + "Mirrored", lane.ShaderVariant + "Mirrored", lane.PreprocessorDefine,
+				lane.Participation, lane.IsSkinned, reverseWinding: true));
 		return new GpuDrawExecutionLaneRegistry(normal.Concat(mirrored).ToArray());
+	}
+
+	/// <summary>Whether a lane has a mirrored counterpart for draws whose transform reverses winding.</summary>
+	public static bool HasMirroredLane(GpuDrawExecutionLaneDefinition lane)
+	{
+		if (lane.BucketId == GpuDrawBucketId.Impostor)
+		{
+			return false;
+		}
+
+		return lane.DrawKind != GpuDrawKind.Terrain ||
+		       lane.BucketId != GpuDrawBucketId.AlphaTest;
 	}
 
 	public static GpuDrawExecutionLaneRegistry Registry => _registry;

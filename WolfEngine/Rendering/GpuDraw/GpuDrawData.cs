@@ -984,8 +984,8 @@ public readonly struct GpuTerrainLayerUpdateData
 	/// <summary>
 	/// A row of a terrain's indirection table, which shares the terrain layer table with the layers: row
 	/// <paramref name="rowIndex"/> after <paramref name="tableStart"/>. The layer row's first fields carry the tile's
-	/// heightmap, layer index map and layer weight map handles, its resident mip and whether it exists; see
-	/// LoadTerrainTileEntry in terrain_height_sampling.slang.
+	/// heightmap, layer index map and layer weight map handles, its resident mip and whether it exists, and its hole
+	/// mask's handle and whether it has holes; see LoadTerrainTileEntry in terrain_height_sampling.slang.
 	/// </summary>
 	public static GpuTerrainLayerUpdateData ForTile(
 		uint materialHandle,
@@ -995,7 +995,9 @@ public readonly struct GpuTerrainLayerUpdateData
 		uint layerIndexMapHandle,
 		uint layerWeightMapHandle,
 		uint residentMip,
-		bool present)
+		bool present,
+		uint holeMaskHandle = 0,
+		bool hasHoles = false)
 	{
 		return new GpuTerrainLayerUpdateData(
 			materialHandle,
@@ -1007,8 +1009,8 @@ public readonly struct GpuTerrainLayerUpdateData
 			residentMip,
 			present ? 1u : 0u,
 			0.0f,
-			0,
-			0,
+			holeMaskHandle,
+			hasHoles ? 1u : 0u,
 			0.0f,
 			0,
 			0);
