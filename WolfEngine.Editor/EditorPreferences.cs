@@ -301,6 +301,9 @@ public sealed class EditorWorkspacePreferences
 	public bool AnimationWorkspaceSeeded { get; set; }
 	public bool AnimationGraphWorkspaceRenamed { get; set; }
 	public bool AnimateWorkspaceSeeded { get; set; }
+
+	/// <summary>Whether the Console window was opened next to the Log in workspaces saved before it existed.</summary>
+	public bool ConsoleWindowSeeded { get; set; }
 	public int Version { get; set; }
 	public Guid ActiveWorkspaceId { get; set; }
 	public List<EditorWorkspacePreference> Workspaces { get; set; } = new();

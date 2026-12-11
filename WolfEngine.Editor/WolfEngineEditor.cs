@@ -154,7 +154,7 @@ public class WolfEngineEditor
 		_renderFeatures = serviceProvider.GetService(typeof(IRenderFeatureRegistry)) as IRenderFeatureRegistry;
 		_serviceProvider = serviceProvider;
 		_rigidbodySystem = serviceProvider.GetRequiredService<RigidbodySystem>();
-		_gameplayServices = new EditorGameplayServices(serviceProvider);
+		_gameplayServices = serviceProvider.GetRequiredService<EditorGameplayServices>();
 		_playModeCursorLock = ActivatorUtilities.CreateInstance<PlayModeCursorLock>(serviceProvider);
 		// After RuntimeSceneUnloading has detached the gameplay systems, so none still uses a disposed service.
 		_playSession.Stopped += ReleaseGameplayServices;

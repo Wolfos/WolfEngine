@@ -3,7 +3,12 @@ using WolfEngine.Profiling;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed record EditorWindowDescriptor(string Id, string DisplayName, EditorWindow Window);
+/// <summary>One editor window the Window menu can open.</summary>
+/// <param name="DockBesideId">
+/// A window this one joins as a tab the first time it opens without a saved position, so a window added after a layout
+/// was saved still lands where the default layout puts it. Null to open floating.
+/// </param>
+public sealed record EditorWindowDescriptor(string Id, string DisplayName, EditorWindow Window, string? DockBesideId = null);
 
 /// <summary>
 /// What one registered editor window looked like on the frame it was last submitted. Automation reads
@@ -53,7 +58,8 @@ public sealed class EditorWindowRegistry
 		AnimationClipInspectorWindow animationClipInspector,
 		AnimationClipTimelineWindow animationClipTimeline,
 		NavigationWindow navigation,
-		CoroutinesWindow coroutines)
+		CoroutinesWindow coroutines,
+		ConsoleWindow console)
 	{
 		_workspaces = workspaces;
 		_notifications = notifications;
@@ -66,6 +72,7 @@ public sealed class EditorWindowRegistry
 			new(EditorWindowIds.Assets, "Assets", assets),
 			new(EditorWindowIds.AssetEditor, "Asset Editor", assetEditor),
 			new(EditorWindowIds.Log, "Log", log),
+			new(EditorWindowIds.Console, "Console", console, DockBesideId: EditorWindowIds.Log),
 			new(EditorWindowIds.Profiler, "Profiler", profiler),
 			new(EditorWindowIds.MaterialImporter, "Material Importer", materialImporter),
 			new(EditorWindowIds.Preferences, "Preferences", preferences),
@@ -119,6 +126,7 @@ public sealed class EditorWindowRegistry
 			}
 			using (FrameProfiler.Instance.Measure(descriptor.DisplayName))
 			{
+				DockBesideOnFirstUse(workspace, descriptor);
 				descriptor.Window.DrawInWorkspace(scene, workspace.Id, descriptor.Id, () => _workspaces.CloseWindow(descriptor.Id));
 			}
 		}
@@ -133,6 +141,26 @@ public sealed class EditorWindowRegistry
 	}
 
 	public EditorWindowDescriptor Get(string id) => _windows.First(window => window.Id == id);
+
+	/// <summary>
+	/// Docks a window into the node of the window it belongs beside, if that one was drawn this frame. Dear ImGui applies
+	/// it only while the window has no saved settings, so a window the user moved stays where they put it.
+	/// </summary>
+	private void DockBesideOnFirstUse(EditorWorkspace workspace, EditorWindowDescriptor descriptor)
+	{
+		if (descriptor.DockBesideId is not { } besideId ||
+		    workspace.OpenWindows.Contains(besideId) == false)
+		{
+			return;
+		}
+
+		// The windows are drawn in registry order, so the other window's dock node is this frame's when it comes first.
+		var dockId = Get(besideId).Window.DockId;
+		if (dockId != 0)
+		{
+			ImGui.SetNextWindowDockID(dockId, ImGuiCond.FirstUseEver);
+		}
+	}
 
 	/// <summary>
 	/// Snapshots every registered window as of the last drawn frame. Windows that the active workspace

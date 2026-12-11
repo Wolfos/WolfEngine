@@ -1,4 +1,7 @@
+using Microsoft.Extensions.DependencyInjection;
+using WolfEngine.ConsoleCommands;
 using WolfEngine.Gameplay;
+using WolfEngine.Logging;
 
 namespace WolfEngine.Editor;
 
@@ -6,7 +9,8 @@ namespace WolfEngine.Editor;
 /// The gameplay module's services for the current Play session. They are created when gameplay first binds to a
 /// runtime world and kept across scene loads. <see cref="Release"/> disposes them when Play mode stops, and
 /// <see cref="Acquire"/> replaces them when the gameplay assembly was reloaded, so no service outlives the assembly
-/// its types come from.
+/// its types come from. The module's console commands are added to the engine's <see cref="ConsoleCommandRegistry"/>
+/// with its services and removed with them, so the console never runs a handler of an unloaded assembly.
 /// </summary>
 internal sealed class EditorGameplayServices
 {
@@ -21,6 +25,9 @@ internal sealed class EditorGameplayServices
 
 	/// <summary>Whether a Play session's services exist.</summary>
 	public bool IsActive => _current is not null;
+
+	/// <summary>The current Play session's gameplay services, falling back to the engine's, or null outside Play mode.</summary>
+	public IServiceProvider? Provider => _current?.Provider;
 
 	/// <summary>
 	/// The services of <paramref name="module"/>, loaded as gameplay assembly <paramref name="generation"/>. Returns the
@@ -41,6 +48,7 @@ internal sealed class EditorGameplayServices
 
 		_current = GameplayServices.Create(module, _engineServices);
 		_generation = generation;
+		RegisterConsoleCommands(_current);
 
 		return _current.Provider;
 	}
@@ -52,5 +60,25 @@ internal sealed class EditorGameplayServices
 		_current = null;
 		_generation = 0;
 		current?.Dispose();
+	}
+
+	private void RegisterConsoleCommands(GameplayServices services)
+	{
+		if (_engineServices.GetService<ConsoleCommandRegistry>() is not { } registry)
+		{
+			return;
+		}
+
+		var errors = services.RegisterConsoleCommands(registry);
+		if (errors.Count == 0)
+		{
+			return;
+		}
+
+		var log = _engineServices.GetService<ILogService>();
+		foreach (var error in errors)
+		{
+			log?.Error(error);
+		}
 	}
 }
