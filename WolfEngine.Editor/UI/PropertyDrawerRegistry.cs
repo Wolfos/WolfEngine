@@ -5,6 +5,7 @@ using ImGuiNET;
 using WolfEngine.AssetPipeline;
 using WolfEngine.ECS;
 using WolfEngine.Editor.Projects;
+using WolfEngine.Logging;
 using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.UI;
@@ -76,12 +77,18 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 	private readonly IProjectTypeResolver _typeResolver;
 	private readonly Dictionary<uint, string> _assetLinkSearchTexts = new();
 	private readonly SceneEntityRefPropertyDrawer _sceneEntityRefs;
+	private readonly PhysicsLayerPropertyDrawer _physicsLayers;
 
-	public PropertyDrawerRegistry(IEditorProjectService projectService, IProjectTypeResolver typeResolver)
+	public PropertyDrawerRegistry(
+		IEditorProjectService projectService,
+		IProjectTypeResolver typeResolver,
+		IGameplayAssemblyHost? gameplay = null,
+		ILogService? log = null)
 	{
 		_projectService = projectService ?? throw new ArgumentNullException(nameof(projectService));
 		_typeResolver = typeResolver ?? throw new ArgumentNullException(nameof(typeResolver));
 		_sceneEntityRefs = new SceneEntityRefPropertyDrawer(projectService);
+		_physicsLayers = new PhysicsLayerPropertyDrawer(gameplay, log);
 	}
 
 	public PropertyDrawerResult Draw(PropertyDrawerContext context)
@@ -96,6 +103,11 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		if (_sceneEntityRefs.TryDraw(context, out var sceneEntityRefResult))
 		{
 			return sceneEntityRefResult;
+		}
+
+		if (_physicsLayers.TryDraw(context, out var physicsLayerResult))
+		{
+			return physicsLayerResult;
 		}
 
 		if (TryDrawEntityLink(context, out var entityLinkResult))

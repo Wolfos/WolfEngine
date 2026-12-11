@@ -3,9 +3,44 @@
 WolfEngine's physics runs on Jolt through JoltPhysicsSharp 2.20.1. `RigidbodySystem` owns the simulation step and the
 queries. This page covers the parts gameplay builds characters from:
 
+- physics layers
 - the character controller
 - the scene queries
 - bone hitboxes
+
+## Physics layers
+
+Every collider, character and vehicle is on one of 32 layers, set by the entity's `CollisionFilter` (layer 0,
+`Default`, without one). Two bodies collide only when each one's `CollisionFilter.CollidesWith` holds the other's
+layer. Queries take their own layer mask and skip bodies on layers outside it.
+
+A game names its layers in code, once, the way it declares `PauseReason`s:
+
+```csharp
+public static class Layers
+{
+	public static readonly PhysicsLayer Interactable = new(6, "Interactable");
+	public static readonly PhysicsLayer Npc = new(8, "NPC");
+	public static readonly PhysicsLayer Player = new(9, "Player");
+}
+```
+
+Masks are built from them rather than from bits. `PhysicsLayerMask` converts to the `uint` the queries take:
+
+```csharp
+world.AddComponent(player, CollisionFilter.On(Layers.Player, PhysicsLayerMask.Everything));
+physics.TryRaycast(world, ray, reach, out var hit, Layers.Interactable | Layers.Npc);
+physics.TryRaycast(world, ray, reach, out var ground, PhysicsLayerMask.Everything.Except(Layers.Player));
+```
+
+Prefer a layer to `ignoredEntity` for keeping a character out of its own queries: the mask also skips its hitboxes
+and anything else on its layer.
+
+The editor reads the declared layers from the gameplay assembly and shows their names wherever a `uint` field is
+marked `[PhysicsLayer]` or `[PhysicsLayerMask]`, as `CollisionFilter`'s fields are; mark a component's own mask
+fields the same way. Unnamed layers show as "Layer N". Two names for one index are reported as a warning. The Unity
+importer keeps Unity's layer numbers, so declaring the Unity project's layers by the same indices names imported
+filters.
 
 The XML comments on each type have the API details. Placed-foliage collision is in [foliage.md](foliage.md).
 
