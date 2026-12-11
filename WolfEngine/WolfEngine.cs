@@ -22,6 +22,7 @@ public static class WolfEngine
 	public static void ConfigureServices(IServiceCollection services)
 	{
 		services.AddSingleton<ILogService, LogService>();
+		services.AddSingleton<ConsoleCommands.ConsoleCommandRegistry>();
 		services.AddSingleton<Gameplay.SceneLoadRequests>();
 		services.AddSingleton<Gameplay.ISceneLoadService>(sp => sp.GetRequiredService<Gameplay.SceneLoadRequests>());
 		services.AddSingleton<Gameplay.CellStreamingService>();
