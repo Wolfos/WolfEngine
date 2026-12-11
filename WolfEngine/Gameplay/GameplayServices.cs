@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using WolfEngine.ConsoleCommands;
 
 namespace WolfEngine.Gameplay;
 
@@ -11,6 +12,7 @@ namespace WolfEngine.Gameplay;
 public sealed class GameplayServices : IDisposable
 {
 	private readonly ServiceProvider _moduleServices;
+	private readonly List<IDisposable> _consoleCommandRegistrations = new();
 	private bool _disposed;
 
 	private GameplayServices(IGameplayModule module, ServiceProvider moduleServices, IServiceProvider provider)
@@ -52,8 +54,53 @@ public sealed class GameplayServices : IDisposable
 	}
 
 	/// <summary>
-	/// Disposes the services the module's registrations created, newest first. Instances the module passed in are left
-	/// alone. Safe to call more than once.
+	/// Constructs the console commands the module registered with
+	/// <see cref="ConsoleCommandServiceCollectionExtensions.AddConsoleCommand{TCommand}"/> and adds them to
+	/// <paramref name="registry"/>. <see cref="Dispose"/> removes them again, so a reloaded gameplay assembly leaves none
+	/// behind. A command whose name is taken is skipped; the others are still added.
+	/// </summary>
+	/// <returns>One message per command that could not be added, or for all of them if they could not be constructed.</returns>
+	public IReadOnlyList<string> RegisterConsoleCommands(ConsoleCommandRegistry registry)
+	{
+		ArgumentNullException.ThrowIfNull(registry);
+		ObjectDisposedException.ThrowIf(_disposed, this);
+
+		if (_consoleCommandRegistrations.Count > 0)
+		{
+			throw new InvalidOperationException("The gameplay console commands are already registered.");
+		}
+
+		var errors = new List<string>();
+		IEnumerable<ConsoleCommand> commands;
+		try
+		{
+			commands = _moduleServices.GetServices<ConsoleCommand>().ToArray();
+		}
+		catch (Exception exception)
+		{
+			errors.Add($"Gameplay console commands could not be created: {exception.Message}");
+
+			return errors;
+		}
+
+		foreach (var command in commands)
+		{
+			try
+			{
+				_consoleCommandRegistrations.Add(registry.Register(command));
+			}
+			catch (Exception exception)
+			{
+				errors.Add($"Gameplay console command {command.GetType().FullName} was not added: {exception.Message}");
+			}
+		}
+
+		return errors;
+	}
+
+	/// <summary>
+	/// Removes the module's console commands, then disposes the services the module's registrations created, newest
+	/// first. Instances the module passed in are left alone. Safe to call more than once.
 	/// </summary>
 	public void Dispose()
 	{
@@ -63,6 +110,12 @@ public sealed class GameplayServices : IDisposable
 		}
 
 		_disposed = true;
+		foreach (var registration in _consoleCommandRegistrations)
+		{
+			registration.Dispose();
+		}
+
+		_consoleCommandRegistrations.Clear();
 		_moduleServices.Dispose();
 	}
 
