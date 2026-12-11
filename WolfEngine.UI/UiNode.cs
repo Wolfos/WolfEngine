@@ -35,6 +35,22 @@ internal sealed class UiNode
 	/// </summary>
 	public Vector2 Translation { get; set; }
 
+	/// <summary>
+	/// The element's and its ancestors' CSS <c>transform</c>s combined, from its painted position
+	/// (<see cref="PaintLeft"/>, <see cref="PaintTop"/>) to the screen, in logical pixels. Identity unless something
+	/// above or at it is transformed; see <see cref="HasPaintTransform"/>.
+	/// </summary>
+	public Matrix3x2 PaintTransform { get; set; } = Matrix3x2.Identity;
+
+	/// <summary>The inverse of <see cref="PaintTransform"/>, which takes a screen point into the element's own space.</summary>
+	public Matrix3x2 PaintTransformInverse { get; set; } = Matrix3x2.Identity;
+
+	/// <summary>Whether <see cref="PaintTransform"/> is anything but identity, so untransformed trees keep the fast paths.</summary>
+	public bool HasPaintTransform { get; set; }
+
+	/// <summary>Where a point of the element's own painted space appears on screen.</summary>
+	public Vector2 ToScreen(Vector2 point) => HasPaintTransform ? Vector2.Transform(point, PaintTransform) : point;
+
 	/// <summary>Not drawn and not hit, because it or an ancestor is anchored to a point that has no place on screen.</summary>
 	public bool PaintHidden { get; set; }
 
@@ -67,6 +83,9 @@ internal sealed class UiNode
 		Identity = 0; Key = null; Hovered = Active = false; Events.Clear();
 		Focused = false;
 		Translation = Vector2.Zero;
+		PaintTransform = Matrix3x2.Identity;
+		PaintTransformInverse = Matrix3x2.Identity;
+		HasPaintTransform = false;
 		PaintHidden = false;
 		PaintOpacity = 1.0f;
 		ScrollOffset = Vector2.Zero;

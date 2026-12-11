@@ -497,6 +497,28 @@ public sealed class InteractionTests
 	}
 
 	[Test]
+	public void TransformsMoveWhereElementsAreHit()
+	{
+		using var h = new Harness<FocusMenu>("TransformedMenu.css");
+		h.Key(InputActionBinding.KeyEscape);
+		h.Model.Calls.Clear();
+
+		h.Click(150, 20);
+		Assert.That(h.Model.Calls, Is.Empty, "the menu was translated away from its layout box");
+
+		h.Click(350, 120);
+		Assert.That(h.Model.Calls, Is.EqualTo(new[] { "second" }));
+
+		// The third button's layout box, translated, spans 530–630 by 100–140; turned a quarter about its centre
+		// (580, 120) it spans 560–600 by 70–170.
+		h.Click(620, 120);
+		Assert.That(h.Model.Calls, Is.EqualTo(new[] { "second" }), "outside the turned button");
+
+		h.Click(580, 160);
+		Assert.That(h.Model.Calls, Is.EqualTo(new[] { "second", "third" }));
+	}
+
+	[Test]
 	public void OpacityIsAppliedOncePerGroup()
 	{
 		var sheet = CssStyleSheet.Parse(".parent { opacity: 0.5; }");

@@ -248,7 +248,7 @@ internal sealed partial class GameplayUiSurface
 			Scroll.BeginPass();
 			Anchors.HasAnchoredElements = false;
 
-			UpdatePaintState(_root!, Vector2.Zero, false, _host.WorldView);
+			UpdatePaintState(_root!, Vector2.Zero, Matrix3x2.Identity, false, _host.WorldView);
 
 			Opacity.EndPass();
 			Scroll.EndPass();
@@ -262,7 +262,12 @@ internal sealed partial class GameplayUiSurface
 		}
 	}
 
-	private void UpdatePaintState(UiNode node, Vector2 translation, bool hidden, Mathematics.ViewProjection? view)
+	private void UpdatePaintState(
+		UiNode node,
+		Vector2 translation,
+		Matrix3x2 parentTransform,
+		bool hidden,
+		Mathematics.ViewProjection? view)
 	{
 		if (node.Style.Display == false)
 		{
@@ -277,6 +282,21 @@ internal sealed partial class GameplayUiSurface
 		}
 
 		node.Translation = translation;
+		var transform = ResolveTransform(node) * parentTransform;
+		node.PaintTransform = transform;
+		node.HasPaintTransform = transform.IsIdentity == false;
+		if (node.HasPaintTransform &&
+		    Matrix3x2.Invert(transform, out var inverse))
+		{
+			node.PaintTransformInverse = inverse;
+		}
+		else
+		{
+			// A scale of zero collapses the element to nothing: it draws nothing and nothing can hit it.
+			node.PaintTransformInverse = Matrix3x2.Identity;
+			hidden |= node.HasPaintTransform;
+		}
+
 		node.PaintHidden = hidden;
 		node.PaintOpacity = Opacity.Evaluate(node, Now);
 
@@ -297,8 +317,43 @@ internal sealed partial class GameplayUiSurface
 		var childTranslation = translation - node.ScrollOffset;
 		foreach (var child in node.Children)
 		{
-			UpdatePaintState(child, childTranslation, hidden, view);
+			UpdatePaintState(child, childTranslation, transform, hidden, view);
 		}
+	}
+
+	/// <summary>The element's own <c>transform</c> about its <c>transform-origin</c>, in painted logical pixels.</summary>
+	private Matrix3x2 ResolveTransform(UiNode node)
+	{
+		var style = node.Style;
+		if (style.Transform.IsNone)
+		{
+			return Matrix3x2.Identity;
+		}
+
+		var size = new Vector2(node.Width, node.Height);
+		var originX = UiCssValues.Resolve(
+			style.TransformOrigin.X,
+			LogicalWidth,
+			LogicalHeight,
+			style.FontSize,
+			style.RootFontSize,
+			size.X);
+		var originY = UiCssValues.Resolve(
+			style.TransformOrigin.Y,
+			LogicalWidth,
+			LogicalHeight,
+			style.FontSize,
+			style.RootFontSize,
+			size.Y);
+		var origin = new Vector2(node.PaintLeft + originX, node.PaintTop + originY);
+
+		return style.Transform.Resolve(
+			origin,
+			size,
+			LogicalWidth,
+			LogicalHeight,
+			style.FontSize,
+			style.RootFontSize);
 	}
 
 	/// <summary>Whether the focused field's caret is in the visible half of its blink.</summary>

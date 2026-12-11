@@ -1,0 +1,5 @@
+.menu { flex-direction: row; gap: 10px; transform: translate(200px, 100px); }
+.item { width: 100px; height: 40px; background-color: #202020; }
+#third { transform: rotate(90deg); }
+.grid { flex-direction: row; flex-wrap: wrap; width: 220px; gap: 0; }
+.cell { width: 100px; height: 40px; margin: 5px; }
