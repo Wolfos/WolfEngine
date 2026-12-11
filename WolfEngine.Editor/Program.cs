@@ -46,6 +46,13 @@ public static class Program
 		services.AddSingleton<NavMeshBakeService>();
 		services.AddSingleton<NavMeshGizmoDrawer>();
 		services.AddSingleton<IEditorPlaySession, EditorPlaySession>();
+		services.AddSingleton<EditorGameplayServices>();
+		services.AddSingleton(provider => new EditorConsole(
+			provider.GetRequiredService<ConsoleCommands.ConsoleCommandRegistry>(),
+			provider.GetRequiredService<IEditorPlaySession>(),
+			provider.GetRequiredService<EditorGameplayServices>(),
+			provider,
+			provider.GetService<ILogService>()));
 		services.AddSingleton<EditorCameraContext>();
 		services.AddSingleton<EditorRenderViews>();
 		services.AddSingleton<IRenderViewHost>(provider => provider.GetRequiredService<RenderGraph>());
@@ -196,6 +203,7 @@ public static class Program
 		services.AddSingleton<ProfilerWindow>();
 		services.AddSingleton<NavigationWindow>();
 		services.AddSingleton<CoroutinesWindow>();
+		services.AddSingleton<ConsoleWindow>();
 		services.AddSingleton(provider => new LogWindow(
 			provider.GetRequiredService<IEditorLogStore>(),
 			provider.GetRequiredService<IIconManager>()));

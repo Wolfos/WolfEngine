@@ -424,6 +424,7 @@ public class EditorGui
 			Dock(EditorWindowIds.Assets, centerTopId);
 		}
 		Dock(EditorWindowIds.Log, bottomId);
+		Dock(EditorWindowIds.Console, bottomId);
 		Dock(EditorWindowIds.Components, rightId);
 		Dock(EditorWindowIds.AssetEditor, rightId);
 		NativeDockBuilder.Finish(dockspaceId);
