@@ -277,6 +277,43 @@ public sealed class RigidbodySystemTests
 	}
 
 	[Test]
+	public void PhysicsUpdate_BoxCenterOffsetFollowsMirroredTransform()
+	{
+		// A Unity prefab with a negative scale imports as a matrix that swaps X and Z, as BCAB's mirrored door walls do.
+		var world = new World(WorldTag.Game);
+		var entity = world.CreateEntity("Mirrored Door", CreateSwapXzMirror());
+		var collider = BoxCollider.CreateDefault();
+		collider.HalfExtents = new Vector3(0.5f, 1.0f, 0.125f);
+		collider.Center = new Vector3(-0.5f, 1.0f, 0.0f);
+		world.AddComponent(entity, collider);
+		using var system = new RigidbodySystem();
+
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+		var center = Vector3.Transform(collider.Center, CreateSwapXzMirror());
+		var hitSomething = system.TryRaycast(world, center + new Vector3(0.0f, 5.0f, 0.0f), new Vector3(0.0f, -10.0f, 0.0f), out var hit);
+
+		Assert.That(hitSomething, Is.True);
+		Assert.That(hit.Entity, Is.EqualTo(entity));
+		Assert.That(hit.Point.Y, Is.EqualTo(2.0f).Within(0.05f));
+	}
+
+	[Test]
+	public void PhysicsUpdate_MeshColliderFollowsMirroredTransform()
+	{
+		var world = new World(WorldTag.Game);
+		var entity = world.CreateEntity("Mirrored Mesh", CreateSwapXzMirror());
+		world.AddComponent(entity, CreateMeshCollider(CreateRaisedQuadMesh(), Guid.NewGuid()));
+		using var system = new RigidbodySystem();
+
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+		var hitSomething = system.TryRaycast(world, new Vector3(0.25f, 5.0f, 0.5f), new Vector3(0.0f, -10.0f, 0.0f), out var hit);
+
+		Assert.That(hitSomething, Is.True);
+		Assert.That(hit.Entity, Is.EqualTo(entity));
+		Assert.That(hit.Point.Y, Is.EqualTo(1.0f).Within(0.05f));
+	}
+
+	[Test]
 	public void PhysicsUpdate_SphereRadiusChangeRecreatesBody()
 	{
 		var world = new World(WorldTag.Game);
@@ -1794,6 +1831,15 @@ public sealed class RigidbodySystemTests
 	private static Mesh CreateRaisedQuadMesh()
 	{
 		return CreateQuadMesh(1.0f);
+	}
+
+	private static Matrix4x4 CreateSwapXzMirror()
+	{
+		return new Matrix4x4(
+			0.0f, 0.0f, 1.0f, 0.0f,
+			0.0f, 1.0f, 0.0f, 0.0f,
+			1.0f, 0.0f, 0.0f, 0.0f,
+			0.0f, 0.0f, 0.0f, 1.0f);
 	}
 
 	private static World CreateVehicleWorldWithGround(out Entity chassis)
