@@ -69,6 +69,8 @@ internal sealed class UiFrameBuilder
 		}
 
 		geometry.SetClip(clip);
+		var geometryTransform = GeometryTransform(node, scale);
+		geometry.SetTransform(geometryTransform);
 		var min = new Vector2(node.PaintLeft, node.PaintTop);
 		var max = min + new Vector2(node.Width, node.Height);
 		var radius = node.IsText ? 0.0f : ResolveRadius(node);
@@ -125,7 +127,15 @@ internal sealed class UiFrameBuilder
 
 		var childClip = clip;
 		var roundChildren = false;
-		if (node.Style.ClipOverflow)
+		if (node.Style.ClipOverflow &&
+		    node.HasPaintTransform)
+		{
+			// A transformed box need not line up with the screen, so it clips its children as a polygon rather than
+			// by narrowing the scissor rectangle.
+			geometry.PushRoundClip(min * scale, max * scale, radius * scale);
+			roundChildren = true;
+		}
+		else if (node.Style.ClipOverflow)
 		{
 			childClip = new Vector4(
 				MathF.Max(clip.X, min.X * scale),
@@ -152,6 +162,8 @@ internal sealed class UiFrameBuilder
 			Append(geometry, node.Children[i], opacity, scale, childClip);
 		}
 
+		geometry.SetTransform(geometryTransform);
+
 		if (field is not null && field.CaretVisible)
 		{
 			geometry.SetClip(childClip);
@@ -169,6 +181,22 @@ internal sealed class UiFrameBuilder
 			AppendScrollbar(geometry, node, vertical: true, opacity, scale);
 			AppendScrollbar(geometry, node, vertical: false, opacity, scale);
 		}
+	}
+
+	/// <summary>
+	/// The node's <see cref="UiNode.PaintTransform"/> for geometry that is already scaled to physical pixels: scale
+	/// back to logical pixels, transform, scale out again.
+	/// </summary>
+	private static Matrix3x2 GeometryTransform(UiNode node, float scale)
+	{
+		if (node.HasPaintTransform == false)
+		{
+			return Matrix3x2.Identity;
+		}
+
+		return Matrix3x2.CreateScale(1.0f / scale) *
+		       node.PaintTransform *
+		       Matrix3x2.CreateScale(scale);
 	}
 
 	/// <summary><c>border-radius</c> in logical pixels, with a percentage resolved against the box's smaller side.</summary>
@@ -395,7 +423,19 @@ internal sealed class UiGeometryBuilder : IDisposable
 	private readonly UiClipVertex[] _polygon = new UiClipVertex[UiClipping.MaxPolygonVertices];
 	private readonly UiClipVertex[] _polygonScratch = new UiClipVertex[UiClipping.MaxPolygonVertices];
 	private readonly Vector2[] _outline = new Vector2[UiClipping.MaxOutlinePoints];
+	private Matrix3x2 _transform = Matrix3x2.Identity;
+	private bool _transformed;
 	public void SetClip(Vector4 clip) => _clip = clip;
+
+	/// <summary>
+	/// Maps everything added from now on, and every round clip pushed, through <paramref name="transform"/> (physical
+	/// pixels to physical pixels). A transformed shape is cut and drawn as a polygon, as round clips are.
+	/// </summary>
+	public void SetTransform(Matrix3x2 transform)
+	{
+		_transform = transform;
+		_transformed = transform.IsIdentity == false;
+	}
 
 	/// <summary>
 	/// Clips everything added until <see cref="PopRoundClip"/> to a rounded rectangle, in physical pixels, on top of
@@ -405,9 +445,22 @@ internal sealed class UiGeometryBuilder : IDisposable
 	{
 		var count = UiClipping.RoundedRectOutline(min, max, radius, _outline);
 		_roundClipStarts.Add(_roundClipPoints.Count);
+		if (_transformed == false)
+		{
+			for (var i = 0; i < count; i++)
+			{
+				_roundClipPoints.Add(_outline[i]);
+			}
+
+			return;
+		}
+
+		// Clipping needs the outline clockwise on screen; a mirroring transform turns it, so it is walked backwards.
+		var mirrored = _transform.GetDeterminant() < 0;
 		for (var i = 0; i < count; i++)
 		{
-			_roundClipPoints.Add(_outline[i]);
+			var point = _outline[mirrored ? count - 1 - i : i];
+			_roundClipPoints.Add(Vector2.Transform(point, _transform));
 		}
 	}
 
@@ -423,6 +476,14 @@ internal sealed class UiGeometryBuilder : IDisposable
 	/// <summary>Cuts the polygon in <see cref="_polygon"/> by every round clip and adds what is left as a fan.</summary>
 	private void EmitClippedPolygon(int count, uint color)
 	{
+		if (_transformed)
+		{
+			for (var i = 0; i < count; i++)
+			{
+				_polygon[i] = new UiClipVertex(Vector2.Transform(_polygon[i].Position, _transform), _polygon[i].Uv);
+			}
+		}
+
 		var points = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_roundClipPoints);
 		for (var clip = 0; clip < _roundClipStarts.Count && count >= 3; clip++)
 		{
@@ -478,6 +539,7 @@ internal sealed class UiGeometryBuilder : IDisposable
 		_clip = null;
 		_roundClipPoints.Clear();
 		_roundClipStarts.Clear();
+		SetTransform(Matrix3x2.Identity);
 		_transferred = false;
 	}
 
@@ -485,7 +547,7 @@ internal sealed class UiGeometryBuilder : IDisposable
 	{
 		if (max.X <= min.X || max.Y <= min.Y || OutsideClip(min, max)) return;
 		BeginSolidBatch();
-		if (RoundClipped)
+		if (RoundClipped || _transformed)
 		{
 			var outlineCount = UiClipping.RoundedRectOutline(min, max, radius, _outline);
 			for (var i = 0; i < outlineCount; i++)
@@ -587,7 +649,7 @@ internal sealed class UiGeometryBuilder : IDisposable
 		}
 
 		BeginBatch(null, image, 0);
-		if (RoundClipped)
+		if (RoundClipped || _transformed)
 		{
 			EmitClippedQuad(min, max, uvMin, uvMax, color);
 			return;
@@ -613,7 +675,7 @@ internal sealed class UiGeometryBuilder : IDisposable
 	{
 		if (OutsideClip(min, max)) return;
 		BeginBatch(atlas, null, range);
-		if (RoundClipped)
+		if (RoundClipped || _transformed)
 		{
 			EmitClippedQuad(min, max, uvMin, uvMax, color);
 			return;
@@ -629,8 +691,28 @@ internal sealed class UiGeometryBuilder : IDisposable
 		_indices[_indexCount++] = first; _indices[_indexCount++] = first + 2; _indices[_indexCount++] = first + 3;
 	}
 
-	private bool OutsideClip(Vector2 min, Vector2 max) => _clip is { } clip &&
-		(max.X <= clip.X || max.Y <= clip.Y || min.X >= clip.Z || min.Y >= clip.W);
+	private bool OutsideClip(Vector2 min, Vector2 max)
+	{
+		if (_clip is not { } clip)
+		{
+			return false;
+		}
+
+		if (_transformed)
+		{
+			var a = Vector2.Transform(min, _transform);
+			var b = Vector2.Transform(new Vector2(max.X, min.Y), _transform);
+			var c = Vector2.Transform(max, _transform);
+			var d = Vector2.Transform(new Vector2(min.X, max.Y), _transform);
+			min = Vector2.Min(Vector2.Min(a, b), Vector2.Min(c, d));
+			max = Vector2.Max(Vector2.Max(a, b), Vector2.Max(c, d));
+		}
+
+		return max.X <= clip.X ||
+		       max.Y <= clip.Y ||
+		       min.X >= clip.Z ||
+		       min.Y >= clip.W;
+	}
 
 	private void AddCorner(Vector2 center, float radius, float startAngle, float endAngle, int segments, uint color)
 	{

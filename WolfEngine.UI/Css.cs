@@ -81,6 +81,15 @@ internal sealed record ComputedStyle
 	public UiBackgroundSize BackgroundSize { get; init; } = UiBackgroundSize.Auto;
 	public UiBackgroundPosition BackgroundPosition { get; init; } = UiBackgroundPosition.TopLeft;
 	public UiBackgroundRepeat BackgroundRepeat { get; init; } = UiBackgroundRepeat.Both;
+
+	/// <summary>
+	/// <c>transform</c>: moves, scales and rotates the element and its subtree where it is drawn and hit, after layout,
+	/// so its siblings keep their places.
+	/// </summary>
+	public UiTransform Transform { get; init; } = UiTransform.None;
+
+	/// <summary><c>transform-origin</c>, within the element's box. The CSS initial value is its centre.</summary>
+	public UiBackgroundPosition TransformOrigin { get; init; } = UiTransforms.CenterOrigin;
 }
 
 internal sealed class CssStyleSheet
@@ -161,6 +170,8 @@ internal sealed class CssStyleSheet
 		public UiBackgroundSize BackgroundSize;
 		public UiBackgroundPosition BackgroundPosition;
 		public UiBackgroundRepeat BackgroundRepeat;
+		public UiTransform Transform;
+		public UiBackgroundPosition TransformOrigin;
 
 		public StyleAccumulator(ComputedStyle inherited)
 		{
@@ -213,6 +224,8 @@ internal sealed class CssStyleSheet
 			BackgroundSize = UiBackgroundSize.Auto;
 			BackgroundPosition = UiBackgroundPosition.TopLeft;
 			BackgroundRepeat = UiBackgroundRepeat.Both;
+			Transform = UiTransform.None;
+			TransformOrigin = UiTransforms.CenterOrigin;
 		}
 
 		public void Apply(in Declaration declaration) => Apply(declaration.Name, declaration.Value);
@@ -371,6 +384,14 @@ internal sealed class CssStyleSheet
 				case "background-repeat":
 					UiBackgrounds.TryParseRepeat(value, out BackgroundRepeat);
 					break;
+
+				case "transform":
+					UiTransform.TryParse(value, out Transform);
+					break;
+
+				case "transform-origin":
+					UiBackgrounds.TryParsePosition(value, out TransformOrigin);
+					break;
 			}
 		}
 
@@ -426,7 +447,9 @@ internal sealed class CssStyleSheet
 			BackgroundImage = BackgroundImage,
 			BackgroundSize = BackgroundSize,
 			BackgroundPosition = BackgroundPosition,
-			BackgroundRepeat = BackgroundRepeat
+			BackgroundRepeat = BackgroundRepeat,
+			Transform = Transform,
+			TransformOrigin = TransformOrigin
 		};
 		}
 	}
@@ -686,6 +709,8 @@ internal sealed class CssStyleSheet
 			case "background-size": return UiBackgrounds.TryParseSize(value, out _);
 			case "background-position": return UiBackgrounds.TryParsePosition(value, out _);
 			case "background-repeat": return UiBackgrounds.TryParseRepeat(value, out _);
+			case "transform": return UiTransform.TryParse(value, out _);
+			case "transform-origin": return UiBackgrounds.TryParsePosition(value, out _);
 			case "color": case "background-color":
 				return ValidColor(value) || name == "color" && value == "inherit";
 			default: return false;

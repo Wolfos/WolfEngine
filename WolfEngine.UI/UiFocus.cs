@@ -556,14 +556,20 @@ internal sealed class UiFocusController(GameplayUiSurface surface)
 		surface.Dispatch(
 			node.Identity,
 			"onclick",
-			target => new MouseEventArgs
+			target =>
 			{
-				Type = "click",
-				Detail = 0,
-				ClientX = target.PaintLeft + target.Width * 0.5f,
-				ClientY = target.PaintTop + target.Height * 0.5f,
-				OffsetX = target.Width * 0.5f,
-				OffsetY = target.Height * 0.5f
+				var center = target.ToScreen(new Vector2(
+					target.PaintLeft + target.Width * 0.5f,
+					target.PaintTop + target.Height * 0.5f));
+				return new MouseEventArgs
+				{
+					Type = "click",
+					Detail = 0,
+					ClientX = center.X,
+					ClientY = center.Y,
+					OffsetX = target.Width * 0.5f,
+					OffsetY = target.Height * 0.5f
+				};
 			},
 			bubble: true);
 	}
@@ -704,7 +710,7 @@ internal sealed class UiFocusController(GameplayUiSurface surface)
 
 	private static Vector2 Center(UiNode node)
 	{
-		return new Vector2(node.PaintLeft + node.Width * 0.5f, node.PaintTop + node.Height * 0.5f);
+		return node.ToScreen(new Vector2(node.PaintLeft + node.Width * 0.5f, node.PaintTop + node.Height * 0.5f));
 	}
 
 	private static int? TabIndex(UiNode node)

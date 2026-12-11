@@ -179,6 +179,33 @@ element does not animate when it first appears, as in a browser: keep it rendere
 and toggle a class to fade it in or out. A transition only rebuilds geometry. An
 element at opacity 0 still takes the pointer unless it sets `pointer-events: none`.
 
+## Transforms
+
+`transform` moves, scales and turns an element and everything inside it after
+layout, so its siblings keep their places. Functions are `translate(x[, y])`,
+`translateX`, `translateY`, `scale(x[, y])`, `scaleX`, `scaleY` and `rotate(angle)`,
+applied right to left as in CSS. Translations take lengths or percentages of the
+element's own box, so this centres an element on a point regardless of its size:
+
+```css
+.prompt {
+    position: absolute;
+    left: 50%;
+    top: 58%;
+    transform: translate(-50%, -50%);
+}
+```
+
+Scales take numbers or percentages, and a negative scale mirrors. Angles take
+`deg`, `rad`, `grad` or `turn`. `transform-origin` takes the same keywords,
+percentages and lengths as `background-position` and defaults to the centre.
+
+Transforms nest. Drawing, clipping and hit testing follow them: a turned
+`overflow: hidden` element clips its children to its turned box, and pointer
+`offsetX`/`offsetY` are in the element's own untransformed space. A scale of 0
+hides the element and makes it unhittable. 3D functions, `skew`, `matrix` and
+transitions of `transform` are not supported.
+
 ## World-anchored elements
 
 Health bars and markers can follow world points without rendering Razor or running
@@ -264,7 +291,7 @@ intersect and restore correctly for siblings. Both screen and render-to-texture
 surfaces use the same physical-pixel scissors, including HiDPI scaling. Fully
 clipped quads are skipped, and adjacent geometry with identical clip/material
 state stays batched. See Scrolling and Masks and clipping below for scroll
-containers and rounded clips.
+containers and rounded clips, and Transforms for transformed clips.
 
 ## Images
 

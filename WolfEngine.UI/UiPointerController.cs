@@ -523,12 +523,15 @@ internal sealed class UiPointerController(GameplayUiSurface surface)
 			var stop = node.Attributes.TryGetValue("__internal_stopPropagation_" + name, out var value) && value is true;
 			if (node.Events.TryGetValue(name, out var handler))
 			{
+				var local = node.HasPaintTransform
+					? Vector2.Transform(_position, node.PaintTransformInverse)
+					: _position;
 				surface.DispatchMouse(handler, new MouseEventArgs
 				{
 					ClientX = _position.X,
 					ClientY = _position.Y,
-					OffsetX = _position.X - node.PaintLeft,
-					OffsetY = _position.Y - node.PaintTop,
+					OffsetX = local.X - node.PaintLeft,
+					OffsetY = local.Y - node.PaintTop,
 					Button = Math.Max(0, PointerInputQueue.Button(input.Binding)),
 					Buttons = input.Buttons,
 					Type = name[2..],
@@ -603,7 +606,8 @@ internal sealed class UiPointerController(GameplayUiSurface surface)
 
 	/// <summary>
 	/// Hit-tests in reverse paint order against drawn boxes: layout positions moved by scrolling and anchors, inside
-	/// every ancestor's clip, rounded clips included.
+	/// every ancestor's clip, rounded clips included. A transformed element is tested in its own space, by taking
+	/// <paramref name="position"/> through its inverse transform.
 	/// </summary>
 	internal static bool Hit(UiNode? node, Vector2 position, Vector4 clip, List<long> path)
 	{
@@ -626,12 +630,24 @@ internal sealed class UiPointerController(GameplayUiSurface surface)
 		var right = left + node.Width;
 		var bottom = top + node.Height;
 		var radius = UiFrameBuilder.ResolveRadius(node);
-		var inside = position.X >= left && position.Y >= top && position.X < right && position.Y < bottom &&
-			(radius <= 0 || UiClipping.InsideRoundedRect(position, new Vector2(left, top), new Vector2(right, bottom), radius));
+		var local = node.HasPaintTransform
+			? Vector2.Transform(position, node.PaintTransformInverse)
+			: position;
+		var inside = local.X >= left &&
+		             local.Y >= top &&
+		             local.X < right &&
+		             local.Y < bottom &&
+		             (radius <= 0 || UiClipping.InsideRoundedRect(local, new Vector2(left, top), new Vector2(right, bottom), radius));
 		var childClip = clip;
 		var childrenReachable = true;
 
-		if (node.Style.ClipOverflow)
+		if (node.Style.ClipOverflow &&
+		    node.HasPaintTransform)
+		{
+			// The clip rectangle is on screen and this box need not be, so only its own shape clips its children.
+			childrenReachable = inside;
+		}
+		else if (node.Style.ClipOverflow)
 		{
 			childClip = new Vector4(
 				Math.Max(clip.X, left),
