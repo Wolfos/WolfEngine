@@ -605,7 +605,7 @@ namespace WolfEngine.UnityExporter
 		/// Unity's physics layers: their names, and per layer the mask of layers it collides with, from the layer collision
 		/// matrix.
 		/// </summary>
-		private static void WritePhysicsLayers(ExportJsonWriter json)
+		internal static void WritePhysicsLayers(ExportJsonWriter json)
 		{
 			var names = new string[32];
 			var masks = new int[32];
