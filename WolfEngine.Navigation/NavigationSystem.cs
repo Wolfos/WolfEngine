@@ -116,7 +116,7 @@ public sealed class NavigationSystem : IUpdate, IWorldRemovedListener
 
 		foreach (var entity in _agentScratch)
 		{
-			PrepareAgent(world, runtime, crowd, entity);
+			PrepareAgent(world, runtime, crowd, entity, deltaTime);
 		}
 
 		crowd.Update(deltaTime);
@@ -150,7 +150,7 @@ public sealed class NavigationSystem : IUpdate, IWorldRemovedListener
 		}
 	}
 
-	private static void PrepareAgent(World world, NavMeshRuntime runtime, NavMeshCrowd crowd, Entity entity)
+	private static void PrepareAgent(World world, NavMeshRuntime runtime, NavMeshCrowd crowd, Entity entity, float deltaTime)
 	{
 		ref var agent = ref world.GetComponent<NavMeshAgent>(entity);
 		var position = GetPosition(world, entity);
@@ -186,6 +186,7 @@ public sealed class NavigationSystem : IUpdate, IWorldRemovedListener
 			state.LastParams = agent;
 		}
 
+		NavMeshCrowd.PaceLinkCrossing(state, agent.Speed, deltaTime);
 		var crowdAgent = state.Agent;
 		if (crowdAgent.state == DtCrowdAgentState.DT_CROWDAGENT_STATE_WALKING)
 		{

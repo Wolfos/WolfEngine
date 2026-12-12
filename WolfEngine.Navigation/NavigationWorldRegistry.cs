@@ -93,8 +93,6 @@ internal static class NavigationWorldRegistry
 				link.Area == NavMeshAreas.NotWalkable ? NavMeshAreas.Walkable : link.Area));
 		}
 
-		runtime.SetLinks(links);
-
 		var obstacles = new Dictionary<Entity, NavMeshObstaclePlacement>();
 		var thresholds = new Dictionary<Entity, float>();
 		entities.Clear();
@@ -115,9 +113,75 @@ internal static class NavigationWorldRegistry
 			thresholds.Add(entity, obstacle.MoveThreshold);
 		}
 
+		CloseBlockedLinks(links, obstacles, runtime.Settings.AgentHeight);
+		runtime.SetLinks(links);
 		runtime.SetObstacles(
 			obstacles,
 			(entity, previous, current) => HasMoved(previous, current, MathF.Max(0.001f, thresholds[entity])));
+	}
+
+	/// <summary>Removes the links an agent of <paramref name="agentHeight"/> can't cross for an obstacle in the way.</summary>
+	private static void CloseBlockedLinks(
+		Dictionary<Entity, NavMeshLinkPlacement> links,
+		Dictionary<Entity, NavMeshObstaclePlacement> obstacles,
+		float agentHeight)
+	{
+		if (obstacles.Count == 0) return;
+
+		foreach (var (entity, link) in links)
+		{
+			foreach (var obstacle in obstacles.Values)
+			{
+				if (IsInTheWay(obstacle, link, agentHeight))
+				{
+					links.Remove(entity);
+					break;
+				}
+			}
+		}
+	}
+
+	internal static bool IsInTheWay(in NavMeshObstaclePlacement obstacle, in NavMeshLinkPlacement link, float agentHeight)
+	{
+		var isCylinder = obstacle.Shape == NavMeshObstacleShape.Cylinder;
+		var halfHeight = isCylinder ? obstacle.Height * 0.5f : obstacle.HalfExtents.Y;
+		if (MathF.Max(link.Start.Y, link.End.Y) + agentHeight < obstacle.Center.Y - halfHeight ||
+		    MathF.Min(link.Start.Y, link.End.Y) > obstacle.Center.Y + halfHeight)
+		{
+			return false;
+		}
+
+		// Seen from above, with the obstacle at the origin and a box's axes along X and Y.
+		var start = link.Start - obstacle.Center;
+		var end = link.End - obstacle.Center;
+		var (sin, cos) = isCylinder ? (0.0f, 1.0f) : MathF.SinCos(obstacle.Yaw);
+		var from = new Vector2(start.X * cos - start.Z * sin, start.X * sin + start.Z * cos);
+		var along = new Vector2(end.X * cos - end.Z * sin, end.X * sin + end.Z * cos) - from;
+		if (isCylinder)
+		{
+			var nearest = along == Vector2.Zero ? 0.0f : Math.Clamp(-Vector2.Dot(from, along) / along.LengthSquared(), 0.0f, 1.0f);
+
+			return (from + along * nearest).Length() < obstacle.Radius;
+		}
+
+		var enter = 0.0f;
+		var exit = 1.0f;
+
+		return ClipToSlab(from.X, along.X, obstacle.HalfExtents.X, ref enter, ref exit) &&
+		       ClipToSlab(from.Y, along.Y, obstacle.HalfExtents.Z, ref enter, ref exit);
+	}
+
+	/// <summary>Narrows the part of a line that is within <paramref name="halfExtent"/> of the origin. Returns false when none is.</summary>
+	private static bool ClipToSlab(float from, float along, float halfExtent, ref float enter, ref float exit)
+	{
+		if (MathF.Abs(along) < 1e-6f) return MathF.Abs(from) <= halfExtent;
+
+		var first = (-halfExtent - from) / along;
+		var second = (halfExtent - from) / along;
+		enter = MathF.Max(enter, MathF.Min(first, second));
+		exit = MathF.Min(exit, MathF.Max(first, second));
+
+		return enter <= exit;
 	}
 
 	internal static NavMeshObstaclePlacement CreatePlacement(in NavMeshObstacle obstacle, Matrix4x4 matrix)

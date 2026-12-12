@@ -128,6 +128,9 @@ and cut again when it moves or turns past `MoveThreshold`.
 `Radius` of the navmesh. The end must lie in the start's tile or a neighbouring one, because Detour only joins links
 across adjacent tiles.
 
+A link is closed while an obstacle stands between its ends, so a link through a doorway needs no care of its own when
+the door has an obstacle. Agents cross a link at their `Speed` and wait on it while that is 0.
+
 ## Debug view
 
 The **Show navmesh** checkbox in the Navigation window draws these within the draw radius of the camera:

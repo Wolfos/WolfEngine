@@ -8,6 +8,7 @@ namespace WolfEngine.Navigation;
 /// ledge or a ladder; A* Pathfinding's <c>NodeLink2</c>. It starts at the entity and ends at <see cref="End"/>, or at
 /// <see cref="EndOffset"/> from the entity when <see cref="End"/> is not set. Both ends must be within
 /// <see cref="Radius"/> of the navmesh, and the end must lie in the start's navmesh tile or a neighbouring one.
+/// Agents cross it at their own speed, and can't while a <see cref="NavMeshObstacle"/> stands in the way.
 /// </summary>
 public struct NavMeshOffMeshLink : IEntityComponent
 {

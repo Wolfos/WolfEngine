@@ -175,6 +175,81 @@ public sealed class NavigationTests
 	}
 
 	[Test]
+	public void OffMeshLink_IsClosedWhileAnObstacleIsInItsWay()
+	{
+		CreateLinkedPlatforms();
+		var door = _world.CreateEntity("Door", Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.4f), Vector3.One);
+		var obstacle = NavMeshObstacle.CreateDefault();
+		obstacle.Center = new Vector3(0.0f, 1.0f, 0.0f);
+		obstacle.Size = new Vector3(0.2f, 2.0f, 1.5f);
+		_world.AddComponent(door, obstacle);
+		var path = new NavMeshPath();
+
+		Navigation.Synchronize(_world);
+		Navigation.FindPath(_world, new Vector3(-4.0f, 0.0f, 0.0f), new Vector3(4.0f, 0.0f, 0.0f), path);
+		Assert.That(path.Status, Is.EqualTo(NavMeshPathStatus.Partial));
+
+		_world.SetEnabled<NavMeshObstacle>(door, false);
+		Navigation.Synchronize(_world);
+		Navigation.FindPath(_world, new Vector3(-4.0f, 0.0f, 0.0f), new Vector3(4.0f, 0.0f, 0.0f), path);
+		Assert.That(path.Status, Is.EqualTo(NavMeshPathStatus.Complete));
+	}
+
+	[Test]
+	public void OffMeshLink_IsCrossedAtTheAgentsSpeedAndWaitsWhileThatIsZero()
+	{
+		CreateLinkedPlatforms();
+		var system = new NavigationSystem(null);
+		var npc = _world.CreateEntity("Npc", new Vector3(-4.0f, 0.0f, 0.0f), Quaternion.Identity, Vector3.One);
+		var settings = NavMeshAgent.CreateDefault();
+		settings.Speed = 2.0f;
+		_world.AddComponent(npc, settings);
+		_world.GetComponent<NavMeshAgent>(npc).SetDestination(new Vector3(4.0f, 0.0f, 0.0f));
+		for (var frame = 0; frame < 60 * 10 && _world.GetComponent<NavMeshAgent>(npc).IsOnOffMeshLink == false; frame++)
+		{
+			system.Update(FrameTime, _world);
+		}
+
+		Assert.That(_world.GetComponent<NavMeshAgent>(npc).IsOnOffMeshLink, Is.True);
+
+		var fastest = _world.GetComponent<NavMeshAgent>(npc).Velocity.Length();
+		_world.GetComponent<NavMeshAgent>(npc).Speed = 0.0f;
+		system.Update(FrameTime, _world);
+		var waiting = GetWorldPosition(_world, npc);
+		for (var frame = 0; frame < 60; frame++)
+		{
+			system.Update(FrameTime, _world);
+		}
+
+		Assert.That(Vector3.Distance(waiting, GetWorldPosition(_world, npc)), Is.LessThan(0.01f));
+
+		_world.GetComponent<NavMeshAgent>(npc).Speed = 2.0f;
+		for (var frame = 0; frame < 60 * 10 && _world.GetComponent<NavMeshAgent>(npc).Status != NavMeshAgentStatus.Arrived; frame++)
+		{
+			system.Update(FrameTime, _world);
+			if (_world.GetComponent<NavMeshAgent>(npc).IsOnOffMeshLink)
+			{
+				fastest = MathF.Max(fastest, _world.GetComponent<NavMeshAgent>(npc).Velocity.Length());
+			}
+		}
+
+		Assert.That(_world.GetComponent<NavMeshAgent>(npc).Status, Is.EqualTo(NavMeshAgentStatus.Arrived));
+		Assert.That(fastest, Is.EqualTo(2.0f).Within(0.1f));
+	}
+
+	/// <summary>Two platforms with a gap of 2 metres at X = 0, and a link across it.</summary>
+	private void CreateLinkedPlatforms()
+	{
+		CreateBox(_world, "West platform", new Vector3(-6.0f, -0.5f, 0.0f), new Vector3(5.0f, 0.5f, 5.0f));
+		CreateBox(_world, "East platform", new Vector3(6.0f, -0.5f, 0.0f), new Vector3(5.0f, 0.5f, 5.0f));
+		BakeInto(_world, _registry);
+		var entity = _world.CreateEntity("Link", new Vector3(-2.0f, 0.0f, 0.0f), Quaternion.Identity, Vector3.One);
+		var link = NavMeshOffMeshLink.CreateDefault();
+		link.EndOffset = new Vector3(4.0f, 0.0f, 0.0f);
+		_world.AddComponent(entity, link);
+	}
+
+	[Test]
 	public void Obstacle_CutsTheNavmeshUntilItIsRemoved()
 	{
 		CreateFloor(_world);
