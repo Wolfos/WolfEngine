@@ -544,8 +544,11 @@ public sealed class GameplayUiHost : IGameplayUiHost, IGameplayUiFrameProvider, 
 		return reader.ReadToEnd();
 	}
 
+	/// <summary>Closes every surface still open. Call it once the gameplay thread no longer updates the UI.</summary>
 	public void Dispose()
 	{
+		Dispatcher.TakeOver();
+
 		GameplayUiSurface[] surfaces;
 		lock (_sync) surfaces = _surfaces.ToArray();
 		for (var i = 0; i < surfaces.Length; i++) surfaces[i].Dispose();
