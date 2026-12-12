@@ -332,13 +332,26 @@ public sealed class TerrainFoliageData
 	/// <exception cref="KeyNotFoundException">No instance has this id.</exception>
 	public FoliageInstance GetInstance(FoliageInstanceId id)
 	{
-		if (GetCell(id.Cell) is not { } cell ||
-		    (uint)id.Index >= (uint)cell.InstanceCount)
+		if (TryGetInstance(id, out var instance) == false)
 		{
 			throw new KeyNotFoundException($"No placed foliage instance has id {id}.");
 		}
 
-		return cell.GetInstance(id.Index);
+		return instance;
+	}
+
+	public bool TryGetInstance(FoliageInstanceId id, out FoliageInstance instance)
+	{
+		if (GetCell(id.Cell) is not { } cell ||
+		    (uint)id.Index >= (uint)cell.InstanceCount)
+		{
+			instance = default;
+			return false;
+		}
+
+		instance = cell.GetInstance(id.Index);
+
+		return true;
 	}
 
 	/// <summary>

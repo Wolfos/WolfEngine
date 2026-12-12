@@ -19,7 +19,8 @@ public readonly record struct PropertyDrawerContext(
 	Entity? OwnerEntity = null,
 	MemberInfo? Member = null,
 	AssetLinkSelectionButton? AssetLinkSelectionButton = null,
-	bool IsMixedValue = false);
+	bool IsMixedValue = false,
+	bool IsReadOnly = false);
 
 public readonly record struct PropertyDrawerResult(bool Handled, bool Changed, object? Value);
 
@@ -46,6 +47,21 @@ public interface IPropertyDrawerRegistry
 
 public static class PropertyDrawerRegistryExtensions
 {
+	/// <summary>Draws an asset field that names its asset and can select it, but not change it.</summary>
+	public static void DrawReadOnlyAssetRef<T>(
+		this IPropertyDrawerRegistry registry,
+		string label,
+		AssetRef<T> value,
+		AssetLinkSelectionButton? selectionButton = null)
+	{
+		registry.Draw(new PropertyDrawerContext(
+			label,
+			typeof(AssetRef<T>),
+			value,
+			AssetLinkSelectionButton: selectionButton,
+			IsReadOnly: true));
+	}
+
 	/// <summary>Draws a hand-placed asset field with the same picker the generic inspectors use.</summary>
 	public static bool DrawAssetRef<T>(
 		this IPropertyDrawerRegistry registry,
@@ -261,6 +277,7 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 			currentId,
 			GetCandidates,
 			context.AssetLinkSelectionButton,
+			context.IsReadOnly,
 			out var nextId);
 
 		result = changed
@@ -294,7 +311,7 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 				: isCandidate(currentAsset)
 					? currentAsset.Name
 					: "Invalid";
-		if (DrawAssetPickerPopup(label, previewLabel, assetId, GetCandidates, selectionButton, out var chosenId) == false)
+		if (DrawAssetPickerPopup(label, previewLabel, assetId, GetCandidates, selectionButton, isReadOnly: false, out var chosenId) == false)
 		{
 			return false;
 		}
@@ -310,6 +327,7 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		Guid currentId,
 		Func<IReadOnlyList<AssetDatabaseEntry>> getCandidates,
 		AssetLinkSelectionButton? selectionButton,
+		bool isReadOnly,
 		out Guid chosenId)
 	{
 		var selectedId = currentId;
@@ -412,7 +430,8 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		},
 			selectionButton is { } button
 				? () => DrawAssetLinkSelectionButton(button, currentId)
-				: null);
+				: null,
+			isReadOnly: isReadOnly);
 
 		chosenId = selectedId;
 		return changed;

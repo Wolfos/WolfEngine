@@ -335,7 +335,19 @@ Foliage is edited in the terrain editor, which gets two new tabs.
 - **Undo:** a stroke records the cells it changed.
 - **Following the ground:** instances store an absolute height in the terrain's local space. When a sculpt stroke ends, the instances under it move up or down by as much as the surface under each of them moved, so a deliberately sunk rock stays sunk. Their rotation is not re-aligned. That edit is part of the sculpt's undo step. **Snap to terrain** in the Foliage tool puts every instance on the surface, for foliage placed before the terrain was shaped or after its heightmap was replaced some other way.
 
-Instances are not entities, so they do not appear in the hierarchy and cannot be selected one by one in the first version.
+#### Selecting one instance
+
+With the transform tools active, a click on a placed instance selects it. Instances are not entities and get no stand-in entity, so they do not appear in the hierarchy: the editor's selection is either entities or one foliage instance (`FoliageInstanceSelection`, held by `EditorGui`).
+
+- **Picking** tests the triangles of the type's most detailed meshes, on the CPU, for instances within their cull distance. The nearest of an instance, an entity and the ground wins.
+- **Gizmo:** move, rotate and scale work as they do for an entity, through `FoliageInstanceGizmoTarget`. An instance has one width for X and Z, so scaling either axis sets both. Moving one does not snap it to the ground.
+- **Components panel:** the transform in the terrain's local space is editable. The type, prefab, meshes and materials are shared by every instance of the type, so they are shown read-only, with a button that selects the asset.
+- **Undo:** a drag or a panel edit is one step (`FoliageInstanceEdit`). Each change is made to the cells as they were when the edit began, so a long drag does not pack the neighbours again and again. Moving into another cell or tile gives the instance a new id, and the selection follows it, also through undo and redo.
+- A brush stroke or sculpt that renumbers the instance keeps it selected. Erasing it clears the selection.
+- In play mode instances cannot be selected, because the play scene shares the terrain asset with the authoring scene.
+- **Not built:** deleting or duplicating the selected instance, and selecting several. Detail foliage is generated on the GPU and has no stored instance to select.
+
+An edit rebuilds the runtime data of the cells it changed and reuses the rest (`TerrainFoliageRuntime`).
 
 ### Detail foliage
 

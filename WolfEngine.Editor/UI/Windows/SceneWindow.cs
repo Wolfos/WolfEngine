@@ -236,6 +236,12 @@ public class SceneWindow: EditorWindow
 
         if (_sceneToolMode == SceneToolMode.Terrain)
         {
+            // The terrain tools work on the selected terrain, so picking a tree must not leave them without one.
+            if (EditorGui.TryGetSelectedFoliage(scene, out var foliageOnTerrain))
+            {
+                EditorGui.SelectEntity(foliageOnTerrain.Terrain, world, requestFocus: false);
+            }
+
             TerrainLayerSet? layerSet = null;
             if (EditorGui.HasSelectedEntity &&
                 world.IsAlive(EditorGui.SelectedEntity) &&
@@ -283,17 +289,28 @@ public class SceneWindow: EditorWindow
             {
                 case SceneToolMode.Transform:
                     _terrainToolController.ClearPreview();
-                    _transformGizmoController.DrawAndHandle(
-                        scene,
-                        world,
-                        EditorGui.SelectedEntities,
-                        _gizmoMode,
-                        _transformSpace,
-                        _pivotMode);
+                    if (EditorGui.TryGetSelectedFoliage(scene, out var selectedFoliage))
+                    {
+                        _transformGizmoController.DrawAndHandleFoliage(
+                            selectedFoliage,
+                            _gizmoMode,
+                            _transformSpace,
+                            _pivotMode);
+                    }
+                    else
+                    {
+                        _transformGizmoController.DrawAndHandle(
+                            scene,
+                            world,
+                            EditorGui.SelectedEntities,
+                            _gizmoMode,
+                            _transformSpace,
+                            _pivotMode);
+                    }
 
                     // After the gizmo, so a press it claimed for a drag does not also change the
                     // selection out from under that drag.
-                    _sceneSelectionController.Update(scene);
+                    _sceneSelectionController.Update(scene, canSelectFoliage: _playSession.State == EditorPlayState.Edit);
                     break;
                 case SceneToolMode.Terrain:
 					if (_terrainTool == TerrainTool.Foliage && _playSession.State != EditorPlayState.Edit)
@@ -311,6 +328,11 @@ public class SceneWindow: EditorWindow
                     break;
             }
         }
+
+        _selectionOutlineController.SyncFoliage(
+            ShouldDrawGizmos(_playSession.State) && EditorGui.TryGetSelectedFoliage(scene, out var outlinedFoliage)
+                ? outlinedFoliage
+                : null);
 
         ImGui.End();
     }

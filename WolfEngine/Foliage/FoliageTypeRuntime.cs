@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using WolfEngine.AssetPipeline;
 using WolfEngine.ECS;
 using WolfEngine.Mathematics;
 
@@ -8,12 +10,16 @@ namespace WolfEngine.Rendering;
 /// <param name="LocalTransform">The renderer's transform in the type's space: the prefab root at the origin.</param>
 /// <param name="FirstLevel">The first level of the type's group this renderer draws in.</param>
 /// <param name="LastLevel">The last level of the type's group this renderer draws in.</param>
+/// <param name="MeshAsset">The asset the mesh came from, for the editor to name.</param>
+/// <param name="MaterialAsset">The asset the material came from, for the editor to name.</param>
 internal readonly record struct FoliageRendererRuntime(
 	Mesh Mesh,
 	Material Material,
 	Matrix4x4 LocalTransform,
 	int FirstLevel,
-	int LastLevel);
+	int LastLevel,
+	AssetRef<Mesh> MeshAsset = default,
+	AssetRef<Material> MaterialAsset = default);
 
 /// <summary>
 /// A foliage type's prefab, flattened into what the cull and the ray-tracing scene draw: its renderers, and one level
@@ -38,9 +44,7 @@ internal sealed class FoliageTypeRuntime
 		Renderers = renderers;
 		ScreenSizes = screenSizes;
 		Bounds = bounds;
-		CullDistance = MathF.Max(0.0f, type.CullDistance);
-		ShadowDistance = Math.Clamp(type.ShadowDistance, 0.0f, CullDistance);
-		RayTracingDistance = Math.Clamp(type.RayTracingDistance, 0.0f, CullDistance);
+		(CullDistance, ShadowDistance, RayTracingDistance) = ResolveDistances(type);
 	}
 
 	public FoliageType Type { get; }
@@ -62,6 +66,11 @@ internal sealed class FoliageTypeRuntime
 	public float RayTracingDistance { get; }
 
 	public int LevelCount => ScreenSizes.Length + 1;
+
+	/// <summary>Whether this is still what flattening <see cref="Type"/> would give: its prefab and distances have not changed.</summary>
+	public bool IsCurrent =>
+		ReferenceEquals(Prefab, Type.Prefab.Asset) &&
+		(CullDistance, ShadowDistance, RayTracingDistance) == ResolveDistances(Type);
 
 	/// <summary>
 	/// Instantiates the type's prefab into a private world to read its renderers and group, the way placing it in a
@@ -115,7 +124,14 @@ internal sealed class FoliageTypeRuntime
 
 			renderGraph?.EnsureMaterialResources(renderer.Material);
 			var localTransform = entry.First.LocalToWorld;
-			renderers.Add(new FoliageRendererRuntime(renderer.Mesh, renderer.Material, localTransform, firstLevel, lastLevel));
+			renderers.Add(new FoliageRendererRuntime(
+				renderer.Mesh,
+				renderer.Material,
+				localTransform,
+				firstLevel,
+				lastLevel,
+				renderer.MeshAsset,
+				renderer.MaterialAsset));
 			meshBounds.Add(TransformSphere(renderer.Mesh.BoundingSphere, localTransform));
 		}
 
@@ -138,6 +154,16 @@ internal sealed class FoliageTypeRuntime
 		var meshScreenSizes = firstMesh.LodScreenSizes.Take(GpuDrawLod.MaxLevel).ToArray();
 
 		return new FoliageTypeRuntime(type, prefab, renderers.ToArray(), meshScreenSizes, Enclose(meshBounds));
+	}
+
+	private static (float Cull, float Shadow, float RayTracing) ResolveDistances(FoliageType type)
+	{
+		var cull = MathF.Max(0.0f, type.CullDistance);
+
+		return (
+			cull,
+			Math.Clamp(type.ShadowDistance, 0.0f, cull),
+			Math.Clamp(type.RayTracingDistance, 0.0f, cull));
 	}
 
 	internal static BoundingSphere TransformSphere(in BoundingSphere sphere, in Matrix4x4 transform)
@@ -174,5 +200,37 @@ internal sealed class FoliageTypeRuntime
 		}
 
 		return new BoundingSphere(center, radius);
+	}
+}
+
+/// <summary>
+/// Keeps one <see cref="FoliageTypeRuntime"/> per foliage type, so editing a terrain's foliage does not instantiate every
+/// type's prefab again. A type whose prefab or distances changed is flattened again. Main thread only.
+/// </summary>
+public sealed class FoliageTypeRuntimeCache
+{
+	private readonly ConditionalWeakTable<FoliageType, FoliageTypeRuntime> _runtimes = new();
+
+	/// <returns>Null when the type's prefab cannot be resolved or has no drawable renderer, which is tried again each time.</returns>
+	internal FoliageTypeRuntime? Resolve(FoliageType? type, RenderGraph? renderGraph)
+	{
+		if (type is null) return null;
+
+		if (_runtimes.TryGetValue(type, out var current) &&
+		    current.IsCurrent)
+		{
+			return current;
+		}
+
+		var runtime = FoliageTypeRuntime.TryCreate(type, renderGraph);
+		if (runtime is null)
+		{
+			_runtimes.Remove(type);
+			return null;
+		}
+
+		_runtimes.AddOrUpdate(type, runtime);
+
+		return runtime;
 	}
 }

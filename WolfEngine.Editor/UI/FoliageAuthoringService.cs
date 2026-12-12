@@ -21,6 +21,7 @@ public sealed class FoliageAuthoringService
 	internal const float SnapToleranceMeters = 0.01f;
 
 	private Stroke? _stroke;
+	private FoliageInstanceEdit? _instanceEdit;
 
 	public FoliageAuthoringService(
 		TerrainFoliageAssetService assets,
@@ -46,7 +47,7 @@ public sealed class FoliageAuthoringService
 		IReadOnlyList<FoliagePaletteEntry> palette,
 		int? seed = null)
 	{
-		EndStroke();
+		FinishOpenEdits();
 		settings.Validate();
 
 		if (TryGetEditableFoliage(scene, entity, out var target) == false)
@@ -277,7 +278,7 @@ public sealed class FoliageAuthoringService
 	/// <returns>How many instances moved.</returns>
 	internal int SnapToTerrain(EditorScene scene, Entity entity)
 	{
-		EndStroke();
+		FinishOpenEdits();
 
 		if (TryGetEditableFoliage(scene, entity, out var target) == false)
 		{
@@ -340,7 +341,7 @@ public sealed class FoliageAuthoringService
 	/// <returns>The foliage edit, or null when the tile has no foliage or the terrain cannot be edited.</returns>
 	public IEditorUndoRedoEntry? RemoveTileFoliage(Guid terrainAssetId, TerrainTileCoordinate tile)
 	{
-		EndStroke();
+		FinishOpenEdits();
 
 		if (_assets.CanEdit(terrainAssetId) == false ||
 		    AssetDatabase.GetInstance<TerrainAsset>(terrainAssetId) is not { } terrain ||
@@ -360,6 +361,54 @@ public sealed class FoliageAuthoringService
 		_assets.MarkDirty(terrainAssetId, edit.Tiles, header: false);
 
 		return edit;
+	}
+
+	/// <summary>Whether the selected instance's terrain asset is in a mount that can be written.</summary>
+	internal bool CanEdit(FoliageInstanceSelection selection) => _assets.CanEdit(selection.TerrainAssetId);
+
+	/// <summary>
+	/// Begins moving, turning or scaling one placed instance, committing any stroke or instance edit still open.
+	/// <paramref name="description"/> names the undo step.
+	/// </summary>
+	/// <returns>Null when the terrain cannot be edited or no longer has the instance.</returns>
+	internal FoliageInstanceEdit? BeginInstanceEdit(FoliageInstanceSelection selection, string description)
+	{
+		ArgumentNullException.ThrowIfNull(selection);
+
+		FinishOpenEdits();
+
+		if (TryGetEditableFoliage(selection.Scene, selection.Terrain, out var target) == false ||
+		    selection.TryRefresh(selection.Scene, out var current) == false)
+		{
+			return null;
+		}
+
+		_instanceEdit = new FoliageInstanceEdit(
+			description,
+			target.TerrainAssetId,
+			target.Terrain.Foliage,
+			target.Layout,
+			current.Id,
+			RecordInstanceEdit);
+
+		return _instanceEdit;
+	}
+
+	private void RecordInstanceEdit(FoliageInstanceEdit edit)
+	{
+		var cells = CreateEdit(edit.Description, edit.Foliage, edit.TerrainAssetId, edit.BeforeCells, null);
+		var entry = new FoliageInstanceEditUndoRedoEntry(cells, edit.TerrainAssetId, edit.StartId, edit.Id);
+		_history.BeginCapture(entry.Description);
+		_history.CommitCapture(entry);
+		_assets.MarkDirty(edit.TerrainAssetId, cells.Tiles, header: false);
+		_interactionState.MarkSceneDirty();
+	}
+
+	private void FinishOpenEdits()
+	{
+		EndStroke();
+		_instanceEdit?.Commit();
+		_instanceEdit = null;
 	}
 
 	/// <summary>

@@ -11,7 +11,7 @@ using WolfEngine.Rendering;
 namespace WolfEngine.Editor.Tests;
 
 [TestFixture]
-public sealed class FoliageAuthoringServiceTests
+public sealed partial class FoliageAuthoringServiceTests
 {
 	[Test]
 	public void Paint_ReachesTargetDensityInsideTheBrushOnTheTerrainSurface()
@@ -518,7 +518,8 @@ public sealed class FoliageAuthoringServiceTests
 			Assert.That(pipeline.TryGetPrimaryNodeIdForRelativeSourcePath(Project.ProjectRootPath!, "Assets/Terrain/Hills.terrain", out var terrainId), Is.True);
 			TerrainAssetId = terrainId;
 
-			TerrainEntity = Scene.World.CreateEntity("Terrain");
+			TerrainEntity = Scene.World.CreateEntity("Terrain", Matrix4x4.Identity);
+			new TransformSystem().PreRender(0.0f, Scene.World);
 			Scene.EntityIds.Add(TerrainEntity, Guid.NewGuid());
 			Scene.World.AddComponent(TerrainEntity, new TerrainComponent
 			{
@@ -624,6 +625,7 @@ public sealed class FoliageAuthoringServiceTests
 
 		public void Dispose()
 		{
+			EditorGui.ClearEntitySelection();
 			TerrainRuntimeRegistry.RemoveWorld(Scene.World);
 			Project.CloseProject();
 			AssetDatabase.ClearInstanceRegistry();

@@ -70,7 +70,7 @@ public static class SceneViewportPicker
 		return found;
 	}
 
-	private static bool TryIntersectMesh(
+	internal static bool TryIntersectMesh(
 		Mesh mesh,
 		in Matrix4x4 localToWorld,
 		in Ray ray,

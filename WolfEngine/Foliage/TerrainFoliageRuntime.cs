@@ -57,7 +57,14 @@ internal sealed class TerrainFoliageRuntime : IFoliageCullSource
 
 	/// <param name="cells">Every cell to draw, of every tile, in the terrain's local space.</param>
 	/// <param name="types">Indexed like the terrain's foliage types.</param>
-	public TerrainFoliageRuntime(IReadOnlyList<TerrainFoliageCell> cells, IReadOnlyList<FoliageTypeRuntime?> types)
+	/// <param name="previous">
+	/// The runtime this one replaces, if any. Cells are immutable, so one that both have is copied from it rather than
+	/// sorted and bounded again, as long as the types are the same too; moving one tree then costs one cell.
+	/// </param>
+	public TerrainFoliageRuntime(
+		IReadOnlyList<TerrainFoliageCell> cells,
+		IReadOnlyList<FoliageTypeRuntime?> types,
+		TerrainFoliageRuntime? previous = null)
 	{
 		ArgumentNullException.ThrowIfNull(cells);
 		ArgumentNullException.ThrowIfNull(types);
@@ -70,83 +77,42 @@ internal sealed class TerrainFoliageRuntime : IFoliageCullSource
 		foreach (var cell in SourceCells)
 		{
 			instanceCount += cell.InstanceCount;
-			chunkCount += (cell.InstanceCount + ChunkSize - 1) / ChunkSize;
+			chunkCount += GetChunkCount(cell);
 		}
 
 		PackedInstances = new uint[instanceCount * 4];
 		Chunks = new GpuFoliageChunk[chunkCount];
 		CellBounds = new Box3[SourceCells.Length];
 		CellInstanceStarts = new int[SourceCells.Length];
+		CellChunkStarts = new int[SourceCells.Length];
 		TypeInstanceCounts = new int[Types.Length];
 
+		var previousCells = previous is not null && HasSameTypes(previous.Types, Types)
+			? IndexCells(previous.SourceCells)
+			: null;
 		var instanceStart = 0;
-		var chunkIndex = 0;
+		var chunkStart = 0;
 		for (var cellIndex = 0; cellIndex < SourceCells.Length; cellIndex++)
 		{
 			var cell = SourceCells[cellIndex];
-			var packed = MemoryMarshal.Cast<byte, uint>(
-				cell.Instances.AsSpan(0, cell.InstanceCount * FoliageInstancePacking.SizeInBytes));
-			var order = CreateZOrder(packed, cell.InstanceCount);
-			for (var i = 0; i < order.Length; i++)
-			{
-				packed.Slice(order[i] * 4, 4).CopyTo(PackedInstances.AsSpan((instanceStart + i) * 4));
-			}
-
-			var cellCullMin = new Vector3(float.MaxValue);
-			var cellCullMax = new Vector3(float.MinValue);
-			for (var chunkStart = 0; chunkStart < order.Length; chunkStart += ChunkSize)
-			{
-				var chunkLength = Math.Min(ChunkSize, order.Length - chunkStart);
-				var cullMin = new Vector3(float.MaxValue);
-				var cullMax = new Vector3(float.MinValue);
-				var cullDistance = 0.0f;
-				var shadowDistance = 0.0f;
-				for (var i = chunkStart; i < chunkStart + chunkLength; i++)
-				{
-					var instance = cell.GetInstance(order[i]);
-					if ((uint)instance.TypeIndex >= (uint)Types.Length || Types[instance.TypeIndex] is not { } type)
-					{
-						continue;
-					}
-
-					TypeInstanceCounts[instance.TypeIndex]++;
-					var bounds = GetInstanceBounds(type, instance);
-					cullMin = Vector3.Min(cullMin, bounds.Center - new Vector3(bounds.Radius));
-					cullMax = Vector3.Max(cullMax, bounds.Center + new Vector3(bounds.Radius));
-					cullDistance = MathF.Max(cullDistance, type.CullDistance);
-					shadowDistance = MathF.Max(shadowDistance, type.ShadowDistance);
-				}
-
-				if (cullMin.X > cullMax.X)
-				{
-					cullMin = cell.BoundsMin;
-					cullMax = cell.BoundsMax;
-				}
-
-				Chunks[chunkIndex] = new GpuFoliageChunk(
-					new Vector4(cell.BoundsMin, 0.0f),
-					new Vector4(cell.BoundsMax, 0.0f),
-					new Vector4(cullMin, cullDistance),
-					new Vector4(cullMax, shadowDistance),
-					(uint)(instanceStart + chunkStart),
-					(uint)chunkLength);
-				chunkIndex++;
-				cellCullMin = Vector3.Min(cellCullMin, cullMin);
-				cellCullMax = Vector3.Max(cellCullMax, cullMax);
-			}
-
-			if (cellCullMin.X > cellCullMax.X)
-			{
-				cellCullMin = cell.BoundsMin;
-				cellCullMax = cell.BoundsMax;
-			}
-
-			CellBounds[cellIndex] = new Box3(cellCullMin, cellCullMax);
 			CellInstanceStarts[cellIndex] = instanceStart;
+			CellChunkStarts[cellIndex] = chunkStart;
+			if (previousCells is not null &&
+			    previousCells.TryGetValue(cell, out var previousIndex))
+			{
+				CopyCell(previous!, previousIndex, cellIndex);
+			}
+			else
+			{
+				BuildCell(cellIndex);
+			}
+
 			instanceStart += cell.InstanceCount;
+			chunkStart += GetChunkCount(cell);
 		}
 
 		InstanceCount = instanceCount;
+		CountTypeInstances();
 		for (var typeIndex = 0; typeIndex < Types.Length; typeIndex++)
 		{
 			if (Types[typeIndex] is not { } type)
@@ -156,6 +122,135 @@ internal sealed class TerrainFoliageRuntime : IFoliageCullSource
 
 			MaxRayTracingDistance = MathF.Max(MaxRayTracingDistance, type.RayTracingDistance);
 			RendererInstanceCount += TypeInstanceCounts[typeIndex] * type.Renderers.Count;
+		}
+	}
+
+	private static int GetChunkCount(TerrainFoliageCell cell) => (cell.InstanceCount + ChunkSize - 1) / ChunkSize;
+
+	private static bool HasSameTypes(FoliageTypeRuntime?[] left, FoliageTypeRuntime?[] right)
+	{
+		if (left.Length != right.Length) return false;
+
+		for (var i = 0; i < left.Length; i++)
+		{
+			if (ReferenceEquals(left[i], right[i]) == false) return false;
+		}
+
+		return true;
+	}
+
+	private static Dictionary<TerrainFoliageCell, int> IndexCells(TerrainFoliageCell[] cells)
+	{
+		var indices = new Dictionary<TerrainFoliageCell, int>(cells.Length, ReferenceEqualityComparer.Instance);
+		for (var i = 0; i < cells.Length; i++)
+		{
+			indices[cells[i]] = i;
+		}
+
+		return indices;
+	}
+
+	/// <summary>Sorts a cell's instances, splits them into chunks and bounds each chunk.</summary>
+	private void BuildCell(int cellIndex)
+	{
+		var cell = SourceCells[cellIndex];
+		var instanceStart = CellInstanceStarts[cellIndex];
+		var chunkIndex = CellChunkStarts[cellIndex];
+		var packed = MemoryMarshal.Cast<byte, uint>(
+			cell.Instances.AsSpan(0, cell.InstanceCount * FoliageInstancePacking.SizeInBytes));
+		var order = CreateZOrder(packed, cell.InstanceCount);
+		for (var i = 0; i < order.Length; i++)
+		{
+			packed.Slice(order[i] * 4, 4).CopyTo(PackedInstances.AsSpan((instanceStart + i) * 4));
+		}
+
+		var cellCullMin = new Vector3(float.MaxValue);
+		var cellCullMax = new Vector3(float.MinValue);
+		for (var chunkStart = 0; chunkStart < order.Length; chunkStart += ChunkSize)
+		{
+			var chunkLength = Math.Min(ChunkSize, order.Length - chunkStart);
+			var cullMin = new Vector3(float.MaxValue);
+			var cullMax = new Vector3(float.MinValue);
+			var cullDistance = 0.0f;
+			var shadowDistance = 0.0f;
+			for (var i = chunkStart; i < chunkStart + chunkLength; i++)
+			{
+				var instance = cell.GetInstance(order[i]);
+				if ((uint)instance.TypeIndex >= (uint)Types.Length || Types[instance.TypeIndex] is not { } type)
+				{
+					continue;
+				}
+
+				var bounds = GetInstanceBounds(type, instance);
+				cullMin = Vector3.Min(cullMin, bounds.Center - new Vector3(bounds.Radius));
+				cullMax = Vector3.Max(cullMax, bounds.Center + new Vector3(bounds.Radius));
+				cullDistance = MathF.Max(cullDistance, type.CullDistance);
+				shadowDistance = MathF.Max(shadowDistance, type.ShadowDistance);
+			}
+
+			if (cullMin.X > cullMax.X)
+			{
+				cullMin = cell.BoundsMin;
+				cullMax = cell.BoundsMax;
+			}
+
+			Chunks[chunkIndex] = new GpuFoliageChunk(
+				new Vector4(cell.BoundsMin, 0.0f),
+				new Vector4(cell.BoundsMax, 0.0f),
+				new Vector4(cullMin, cullDistance),
+				new Vector4(cullMax, shadowDistance),
+				(uint)(instanceStart + chunkStart),
+				(uint)chunkLength);
+			chunkIndex++;
+			cellCullMin = Vector3.Min(cellCullMin, cullMin);
+			cellCullMax = Vector3.Max(cellCullMax, cullMax);
+		}
+
+		if (cellCullMin.X > cellCullMax.X)
+		{
+			cellCullMin = cell.BoundsMin;
+			cellCullMax = cell.BoundsMax;
+		}
+
+		CellBounds[cellIndex] = new Box3(cellCullMin, cellCullMax);
+	}
+
+	/// <summary>Takes a cell's sorted instances, chunks and bounds from a runtime that has the same cell and types.</summary>
+	private void CopyCell(TerrainFoliageRuntime previous, int previousIndex, int cellIndex)
+	{
+		var cell = SourceCells[cellIndex];
+		var instanceStart = CellInstanceStarts[cellIndex];
+		var previousInstanceStart = previous.CellInstanceStarts[previousIndex];
+		previous.PackedInstances
+			.AsSpan(previousInstanceStart * 4, cell.InstanceCount * 4)
+			.CopyTo(PackedInstances.AsSpan(instanceStart * 4));
+
+		var chunkStart = CellChunkStarts[cellIndex];
+		var previousChunkStart = previous.CellChunkStarts[previousIndex];
+		for (var i = 0; i < GetChunkCount(cell); i++)
+		{
+			var chunk = previous.Chunks[previousChunkStart + i];
+			Chunks[chunkStart + i] = new GpuFoliageChunk(
+				chunk.QuantizationMin,
+				chunk.QuantizationMax,
+				chunk.CullMin,
+				chunk.CullMax,
+				(uint)(chunk.InstanceStart - previousInstanceStart + instanceStart),
+				chunk.InstanceCount);
+		}
+
+		CellBounds[cellIndex] = previous.CellBounds[previousIndex];
+	}
+
+	private void CountTypeInstances()
+	{
+		for (var i = 0; i < InstanceCount; i++)
+		{
+			var typeIndex = PackedInstances[(i * 4) + 3] & 0xFFFFu;
+			if (typeIndex < (uint)Types.Length && Types[typeIndex] is not null)
+			{
+				TypeInstanceCounts[typeIndex]++;
+			}
 		}
 	}
 
@@ -215,6 +310,9 @@ internal sealed class TerrainFoliageRuntime : IFoliageCullSource
 	/// </summary>
 	public int[] CellInstanceStarts { get; }
 
+	/// <summary>Per cell, the index of its first chunk in <see cref="Chunks"/>.</summary>
+	private int[] CellChunkStarts { get; }
+
 	public int InstanceCount { get; }
 
 	/// <summary>Per type, how many instances name it. Instances of an unresolved type are not counted.</summary>
@@ -268,6 +366,7 @@ internal readonly record struct Box3(Vector3 Min, Vector3 Max)
 internal sealed class FoliageRuntimeCache
 {
 	private readonly ConditionalWeakTable<TerrainAsset, Entry> _entries = new();
+	private readonly FoliageTypeRuntimeCache _types = new();
 
 	/// <returns>Null when the terrain has no placed foliage.</returns>
 	public TerrainFoliageRuntime? Resolve(TerrainAsset terrain, RenderGraph? renderGraph)
@@ -297,9 +396,7 @@ internal sealed class FoliageRuntimeCache
 		var types = new FoliageTypeRuntime?[foliage.Types.Count];
 		for (var i = 0; i < types.Length; i++)
 		{
-			types[i] = foliage.Types[i].Asset is { } type
-				? FoliageTypeRuntime.TryCreate(type, renderGraph)
-				: null;
+			types[i] = _types.Resolve(foliage.Types[i].Asset, renderGraph);
 		}
 
 		var cells = new List<TerrainFoliageCell>();
@@ -311,7 +408,7 @@ internal sealed class FoliageRuntimeCache
 			}
 		}
 
-		var runtime = new TerrainFoliageRuntime(cells, types);
+		var runtime = new TerrainFoliageRuntime(cells, types, entry?.Runtime);
 		_entries.AddOrUpdate(terrain, new Entry(runtime, signature));
 
 		return runtime;

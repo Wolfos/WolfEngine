@@ -552,6 +552,11 @@ public class RenderPipeline : IRenderPipeline
 							outline.Color,
 							outline.GetResolvedThicknessPixels());
 					}
+
+					foreach (var entry in world.View<WorldTransform, TerrainComponent, FoliageOutlineHighlight>())
+					{
+						GatherFoliageOutline(snapshot, entry.First.LocalToWorld, entry.Second, entry.Third);
+					}
 				}
 
 				using (FrameProfiler.Instance.Measure("Clean used dirties"))
@@ -948,6 +953,35 @@ public class RenderPipeline : IRenderPipeline
 			snapshot.AddDecal(
 				previewProjector,
 				terrain.AuthoringBrushPreviewLocalTransform * terrainTransform.LocalToWorld);
+		}
+	}
+
+	/// <summary>Outlines one placed foliage instance by its most detailed meshes, wherever it is drawn from.</summary>
+	private void GatherFoliageOutline(
+		RenderViewSnapshot snapshot,
+		in Matrix4x4 terrainLocalToWorld,
+		in TerrainComponent terrain,
+		in FoliageOutlineHighlight outline)
+	{
+		if (terrain.TerrainAsset.Asset is not { } terrainAsset ||
+		    terrainAsset.Foliage.TryGetInstance(outline.Instance, out var instance) == false ||
+		    _foliageRuntimeCache.Resolve(terrainAsset, _renderGraph) is not { } runtime ||
+		    (uint)instance.TypeIndex >= (uint)runtime.Types.Length ||
+		    runtime.Types[instance.TypeIndex] is not { } type)
+		{
+			return;
+		}
+
+		var instanceToWorld = TerrainFoliageRuntime.GetInstanceTransform(instance) * terrainLocalToWorld;
+		foreach (var renderer in type.Renderers)
+		{
+			if (renderer.FirstLevel > 0) continue;
+
+			snapshot.AddOutline(
+				renderer.Mesh,
+				renderer.LocalTransform * instanceToWorld,
+				outline.Color,
+				outline.ThicknessPixels);
 		}
 	}
 

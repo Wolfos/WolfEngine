@@ -9,24 +9,30 @@ namespace WolfEngine.Editor.UI;
 
 /// <summary>
 /// The scene view's transform gizmo: binds a <see cref="TransformGizmo"/> to the primary render
-/// view, the editor camera and the selected entities.
+/// view, the editor camera and the selected entities or foliage instance.
 /// </summary>
 public sealed class TransformGizmoController
 {
 	private readonly EditorViewportStateBus _viewportStateBus;
 	private readonly EditorCameraContext _cameraContext;
 	private readonly ISceneAuthoringService _sceneAuthoring;
+	private readonly FoliageAuthoringService _foliageAuthoring;
+	private readonly FoliageTypeRuntimeCache _foliageTypes;
 	private readonly TransformGizmo _gizmo = new();
 	private readonly SplinePointEditor _splinePoints = new();
 
 	public TransformGizmoController(
 		EditorViewportStateBus viewportStateBus,
 		EditorCameraContext cameraContext,
-		ISceneAuthoringService sceneAuthoring)
+		ISceneAuthoringService sceneAuthoring,
+		FoliageAuthoringService foliageAuthoring,
+		FoliageTypeRuntimeCache foliageTypes)
 	{
 		_viewportStateBus = viewportStateBus ?? throw new ArgumentNullException(nameof(viewportStateBus));
 		_cameraContext = cameraContext ?? throw new ArgumentNullException(nameof(cameraContext));
 		_sceneAuthoring = sceneAuthoring ?? throw new ArgumentNullException(nameof(sceneAuthoring));
+		_foliageAuthoring = foliageAuthoring ?? throw new ArgumentNullException(nameof(foliageAuthoring));
+		_foliageTypes = foliageTypes ?? throw new ArgumentNullException(nameof(foliageTypes));
 	}
 
 	public void DrawAndHandle(
@@ -37,12 +43,8 @@ public sealed class TransformGizmoController
 		TransformSpace space,
 		TransformPivotMode pivotMode)
 	{
-		var viewportState = _viewportStateBus.GetUiState(RenderViewId.Primary);
-		if (IsViewportValid(viewportState) == false ||
-		    selectedEntities.Count == 0 ||
-		    _cameraContext.TryGet(out var camera, out _) == false ||
-		    camera.ScreenResolution.X <= 0 ||
-		    camera.ScreenResolution.Y <= 0)
+		if (selectedEntities.Count == 0 ||
+		    TryGetViewport(out var viewportState) == false)
 		{
 			CancelAndPublish();
 			return;
@@ -88,6 +90,59 @@ public sealed class TransformGizmoController
 		_gizmo.Update(target, view, TransformGizmoPointer.FromImGui(viewportState), options);
 		_gizmo.Draw(ImGui.GetWindowDrawList());
 		_viewportStateBus.PublishGizmoDragging(_gizmo.IsDragging);
+	}
+
+	/// <summary>Moves, turns or scales the selected placed foliage instance, as <see cref="DrawAndHandle"/> does an entity.</summary>
+	public void DrawAndHandleFoliage(
+		FoliageInstanceSelection selection,
+		TransformGizmoMode mode,
+		TransformSpace space,
+		TransformPivotMode pivotMode)
+	{
+		ArgumentNullException.ThrowIfNull(selection);
+
+		_splinePoints.Reset();
+		if (TryGetViewport(out var viewportState) == false ||
+		    _foliageAuthoring.CanEdit(selection) == false)
+		{
+			CancelAndPublish();
+			return;
+		}
+
+		var target = new FoliageInstanceGizmoTarget(selection, _foliageAuthoring);
+		var view = new TransformGizmoView(
+			viewportState,
+			_viewportStateBus.GetRenderState(RenderViewId.Primary).ViewProjection);
+		var options = new TransformGizmoOptions(
+			mode,
+			space,
+			ResolveFoliagePivotWorld(selection, pivotMode),
+			pivotMode == TransformPivotMode.Center);
+
+		_gizmo.Update(target, view, TransformGizmoPointer.FromImGui(viewportState), options);
+		_gizmo.Draw(ImGui.GetWindowDrawList());
+		_viewportStateBus.PublishGizmoDragging(_gizmo.IsDragging);
+	}
+
+	private Vector3 ResolveFoliagePivotWorld(FoliageInstanceSelection selection, TransformPivotMode pivotMode)
+	{
+		var instance = selection.Instance;
+		var local = pivotMode == TransformPivotMode.Center &&
+		            _foliageTypes.Resolve(selection.Type.Asset, renderGraph: null) is { } type
+			? TerrainFoliageRuntime.GetInstanceBounds(type, instance).Center
+			: instance.Position;
+
+		return Vector3.Transform(local, selection.TerrainLocalToWorld);
+	}
+
+	private bool TryGetViewport(out SceneViewportUiState viewportState)
+	{
+		viewportState = _viewportStateBus.GetUiState(RenderViewId.Primary);
+
+		return IsViewportValid(viewportState) &&
+		       _cameraContext.TryGet(out var camera, out _) &&
+		       camera.ScreenResolution.X > 0 &&
+		       camera.ScreenResolution.Y > 0;
 	}
 
 	/// <summary>

@@ -159,6 +159,56 @@ public sealed class FoliageTests
 	}
 
 	[Test]
+	public void Runtime_BuiltFromAPreviousOneEqualsOneBuiltFromNothing()
+	{
+		var foliage = CreateFoliage(typeCount: 1);
+		var random = new Random(5);
+		var instances = new List<FoliageInstance>();
+		for (var i = 0; i < 600; i++)
+		{
+			instances.Add(Placed(random.NextSingle() * 250.0f, random.NextSingle() * 250.0f, typeIndex: 0));
+		}
+
+		foliage.SetInstances(instances);
+		var type = new FoliageTypeRuntime(
+			new FoliageType(),
+			prefab: null!,
+			renderers: [],
+			screenSizes: [],
+			bounds: new Mathematics.BoundingSphere(Vector3.UnitY, 2.0f));
+		var previous = new TerrainFoliageRuntime(foliage.Cells, [type]);
+
+		// The first cell loses instances, so every later one sits at another offset, and one cell goes away.
+		var cells = foliage.Cells.ToList();
+		var edited = Enumerable.Range(3, cells[0].InstanceCount - 3).Select(cells[0].GetInstance).ToArray();
+		cells[0] = TerrainFoliageCell.Create(cells[0].X, cells[0].Z, edited);
+		cells.RemoveAt(4);
+
+		var reused = new TerrainFoliageRuntime(cells, [type], previous);
+		var rebuilt = new TerrainFoliageRuntime(cells, [type]);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(reused.PackedInstances, Is.EqualTo(rebuilt.PackedInstances));
+			Assert.That(reused.Chunks, Is.EqualTo(rebuilt.Chunks));
+			Assert.That(reused.CellBounds, Is.EqualTo(rebuilt.CellBounds));
+			Assert.That(reused.CellInstanceStarts, Is.EqualTo(rebuilt.CellInstanceStarts));
+			Assert.That(reused.TypeInstanceCounts, Is.EqualTo(rebuilt.TypeInstanceCounts));
+		});
+
+		// With other types the previous bounds and distances no longer hold.
+		var wider = new FoliageTypeRuntime(
+			new FoliageType(),
+			prefab: null!,
+			renderers: [],
+			screenSizes: [],
+			bounds: new Mathematics.BoundingSphere(Vector3.UnitY, 9.0f));
+		Assert.That(
+			new TerrainFoliageRuntime(cells, [wider], previous).Chunks,
+			Is.EqualTo(new TerrainFoliageRuntime(cells, [wider]).Chunks));
+	}
+
+	[Test]
 	public void Runtime_SplitsCellsIntoChunks_AndKeepsEveryInstance()
 	{
 		var foliage = CreateFoliage(typeCount: 1);

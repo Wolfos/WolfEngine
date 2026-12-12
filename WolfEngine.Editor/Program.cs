@@ -174,6 +174,8 @@ public static class Program
 		services.AddSingleton<ITerrainAuthoringService, TerrainAuthoringService>();
 		services.AddSingleton<TerrainTileAuthoringService>();
 		services.AddSingleton<FoliageAuthoringService>();
+		services.AddSingleton<FoliageTypeRuntimeCache>();
+		services.AddSingleton<FoliageInstanceInspector>();
 		services.AddSingleton<TerrainTileToolController>();
 		services.AddSingleton<TerrainToolController>();
 		services.AddSingleton<BoxColliderGizmoDrawer>();

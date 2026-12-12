@@ -35,6 +35,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
     private readonly IEditorInteractionState _interactionState;
     private readonly ISceneAuthoringService _sceneAuthoring;
     private readonly IEditorAssetRefreshService _assetRefreshService;
+    private readonly FoliageInstanceInspector _foliageInspector;
     private readonly List<ProjectTypeDescriptor> _addableComponentTypes = new();
     private readonly List<Type> _existingComponentTypes = new();
     private readonly Dictionary<string, int> _componentNameCounts = new(StringComparer.Ordinal);
@@ -59,7 +60,8 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         RenderGraph renderGraph,
         IEditorInteractionState interactionState,
         ISceneAuthoringService sceneAuthoring,
-        IEditorAssetRefreshService assetRefreshService)
+        IEditorAssetRefreshService assetRefreshService,
+        FoliageInstanceInspector foliageInspector)
     {
         _icons = icons;
         _propertyDrawerRegistry = propertyDrawerRegistry;
@@ -70,6 +72,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         _interactionState = interactionState;
         _sceneAuthoring = sceneAuthoring ?? throw new ArgumentNullException(nameof(sceneAuthoring));
         _assetRefreshService = assetRefreshService ?? throw new ArgumentNullException(nameof(assetRefreshService));
+        _foliageInspector = foliageInspector ?? throw new ArgumentNullException(nameof(foliageInspector));
     }
 
     public override string Name => "Components";
@@ -136,6 +139,10 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
             ImGui.Separator();
             DrawAddComponentControls(scene, EditorGui.SelectedEntity);
         }
+        else if (EditorGui.TryGetSelectedFoliage(scene, out var selectedFoliage))
+        {
+            _foliageInspector.Draw(selectedFoliage);
+        }
         else
         {
             ImGui.TextUnformatted("No entity selected.");
@@ -151,6 +158,8 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         {
             CommitActiveEdit();
         }
+
+        _foliageInspector.CommitWhenIdle();
     }
 
 	public void DrawEntityControls(EditorScene scene, Entity entity)
