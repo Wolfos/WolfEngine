@@ -144,7 +144,12 @@ public struct Animator : IEntityComponent, IJsonOnDeserialized
 			Graph = graph;
 			ClipSet = clips;
 			Pose = GraphInstance.Output;
-			if (continues == false)
+			if (continues)
+			{
+				// The same pose in a new instance, whose sockets need it in model space before the next evaluation.
+				Pose.ComputeSkinningMatrices(skeleton, SkinningMatrices!);
+			}
+			else
 			{
 				SkinningMatrices = new Matrix4x4[skeleton.BoneCount];
 				PreviousSkinningMatrices = new Matrix4x4[skeleton.BoneCount];

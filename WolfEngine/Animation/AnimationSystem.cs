@@ -193,6 +193,42 @@ public sealed class AnimationSystem : IUpdate, IWorldRemovedListener
 	}
 
 	/// <summary>
+	/// Places one socket at its bone right away. Sockets otherwise follow when the animator is next evaluated, so one
+	/// gameplay adds after that would be at its parent for a frame, along with whatever it holds.
+	/// </summary>
+	/// <returns>False when the entity has no <see cref="ExposedBone"/>, or its animator can't play or lacks the bone.</returns>
+	public static bool PlaceSocket(World world, Entity socket)
+	{
+		ArgumentNullException.ThrowIfNull(world);
+
+		if (world.HasComponent<ExposedBone>(socket) == false)
+		{
+			return false;
+		}
+
+		ref var exposedBone = ref world.GetComponent<ExposedBone>(socket);
+		var animatorEntity = exposedBone.AnimatorEntity;
+		if (animatorEntity.IsValid == false || world.HasComponent<Animator>(animatorEntity) == false)
+		{
+			return false;
+		}
+
+		ref var animator = ref world.GetComponent<Animator>(animatorEntity);
+		if (animator.TryPrepare() == false)
+		{
+			return false;
+		}
+
+		if (animator.HasPreviousPose == false)
+		{
+			// Not evaluated yet, so the socket starts at the bind pose.
+			animator.Pose!.ComputeSkinningMatrices(animator.Skeleton!, animator.SkinningMatrices!);
+		}
+
+		return ApplyExposedBone(world, socket, ref exposedBone, in animator);
+	}
+
+	/// <summary>
 	/// Copies model-space bone transforms onto the entities that opted into being sockets.
 	/// </summary>
 	internal static void ApplyExposedBones(World world)
@@ -211,33 +247,41 @@ public sealed class AnimationSystem : IUpdate, IWorldRemovedListener
 			{
 				continue;
 			}
-			var skeleton = animator.Skeleton;
-			var pose = animator.Pose;
-			if (skeleton is null || pose is null)
-			{
-				continue;
-			}
 
-			if (exposedBone.BoneIndex < 0 || exposedBone.BoneIndex >= skeleton.BoneCount || skeleton.BoneNames[exposedBone.BoneIndex] != exposedBone.BoneName)
-			{
-				if (skeleton.TryGetBoneIndex(exposedBone.BoneName, out var resolved) == false)
-				{
-					continue;
-				}
-
-				exposedBone.BoneIndex = resolved;
-			}
-
-			var modelSpace = pose.GetModelSpaceMatrix(exposedBone.BoneIndex);
-			if (Matrix4x4.Decompose(modelSpace, out var scale, out var rotation, out var translation) == false)
-			{
-				continue;
-			}
-
-			// The socket is parented to the animator entity, so the bone's model-space transform is
-			// already the correct local transform relative to it.
-			world.SetLocalTransform(entry.Entity, translation, rotation, scale);
+			ApplyExposedBone(world, entry.Entity, ref exposedBone, in animator);
 		}
+	}
+
+	private static bool ApplyExposedBone(World world, Entity socket, ref ExposedBone exposedBone, in Animator animator)
+	{
+		var skeleton = animator.Skeleton;
+		var pose = animator.Pose;
+		if (skeleton is null || pose is null)
+		{
+			return false;
+		}
+
+		if (exposedBone.BoneIndex < 0 || exposedBone.BoneIndex >= skeleton.BoneCount || skeleton.BoneNames[exposedBone.BoneIndex] != exposedBone.BoneName)
+		{
+			if (skeleton.TryGetBoneIndex(exposedBone.BoneName, out var resolved) == false)
+			{
+				return false;
+			}
+
+			exposedBone.BoneIndex = resolved;
+		}
+
+		var modelSpace = pose.GetModelSpaceMatrix(exposedBone.BoneIndex);
+		if (Matrix4x4.Decompose(modelSpace, out var scale, out var rotation, out var translation) == false)
+		{
+			return false;
+		}
+
+		// The socket is parented to the animator entity, so the bone's model-space transform is
+		// already the correct local transform relative to it.
+		world.SetLocalTransform(socket, translation, rotation, scale);
+
+		return true;
 	}
 }
 

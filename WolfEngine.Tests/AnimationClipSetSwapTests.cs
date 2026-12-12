@@ -1,5 +1,6 @@
 using System.Numerics;
 using WolfEngine.Animation;
+using WolfEngine.ECS;
 
 namespace WolfEngine.Tests;
 
@@ -116,6 +117,29 @@ public sealed class AnimationClipSetSwapTests
 
 		Assert.That(second.ContinueFrom(first), Is.False);
 		Assert.That(second.Time, Is.Zero);
+	}
+
+	[Test]
+	public void SocketCanBePlacedBeforeTheAnimatorIsEvaluated()
+	{
+		var skeleton = new Skeleton(
+			"rig",
+			["root", "hand"],
+			[-1, 0],
+			[
+				new BoneTransform(Vector3.UnitY, Quaternion.Identity, Vector3.One),
+				new BoneTransform(Vector3.UnitX, Quaternion.Identity, Vector3.One)
+			],
+			[Matrix4x4.Identity, Matrix4x4.Identity]);
+		var world = new World(WorldTag.Game);
+		var character = world.CreateEntity("character", Matrix4x4.Identity);
+		world.AddComponent(character, new Animator { Skeleton = skeleton });
+		var socket = world.CreateEntity("socket", Matrix4x4.Identity);
+		world.SetParent(socket, character);
+		world.AddComponent(socket, new ExposedBone(character, "hand"));
+
+		Assert.That(AnimationSystem.PlaceSocket(world, socket), Is.True);
+		Assert.That(world.GetComponent<LocalTransform>(socket).LocalPosition, Is.EqualTo(new Vector3(1.0f, 1.0f, 0.0f)));
 	}
 
 	private static void StartAttack(AnimationGraphInstance instance)
