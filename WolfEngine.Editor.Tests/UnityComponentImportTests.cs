@@ -557,8 +557,12 @@ public sealed class UnityComponentImportTests
 		Assert.Multiple(() =>
 		{
 			Assert.That(world.GetComponent<BoxCollider>(hingeA).HalfExtents, Is.EqualTo(new Vector3(0.5f, 1.0f, 0.1f)));
-			Assert.That(world.GetComponent<CollisionFilter>(hingeA).Layer, Is.EqualTo(8u));
 			Assert.That(world.HasComponent<Rigidbody>(hingeA), Is.False);
+
+			// The instance only changes its GameObject's layer, which moves all of its colliders.
+			Assert.That(world.GetComponent<CollisionFilter>(hingeB).Layer, Is.EqualTo(8u));
+			Assert.That(world.GetComponent<CollisionFilter>(hingeA).Layer, Is.EqualTo(6u));
+			Assert.That(world.GetComponent<CollisionFilter>(trigger).Layer, Is.EqualTo(6u));
 			Assert.That(world.GetComponent<Rigidbody>(trigger).IsSensor, Is.True);
 			Assert.That(world.GetComponent<BoxCollider>(trigger).Center, Is.EqualTo(new Vector3(0.0f, 1.0f, 1.0f)));
 
@@ -1386,11 +1390,11 @@ public sealed class UnityComponentImportTests
 						},
 						{
 							"id": "s2", "prefabNode": 1, "parent": 0, "name": "Hinge", "active": true,
-							"position": [1, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "layer": 8,
+							"position": [1, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1], "layer": 6,
 							"components": [],
 							"colliders": [
-								{ "type": "Box", "enabled": true, "isTrigger": false, "center": [0, 1, 0], "layer": 8, "size": [1, 2, 0.2] },
-								{ "type": "Box", "enabled": true, "isTrigger": true, "center": [0, 1, 1], "layer": 8, "size": [2, 2, 2] }
+								{ "type": "Box", "enabled": true, "isTrigger": false, "center": [0, 1, 0], "layer": 6, "size": [1, 2, 0.2] },
+								{ "type": "Box", "enabled": true, "isTrigger": true, "center": [0, 1, 1], "layer": 6, "size": [2, 2, 2] }
 							],
 							"light": { "type": "Point", "enabled": true, "color": [1, 1, 1, 1], "intensity": 90, "intensityUnit": "Candela", "range": 12, "overridden": true }
 						}

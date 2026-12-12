@@ -126,6 +126,12 @@ internal sealed class UnityNodeEntityMap
 
 		return TryGetNode(reference.NodeId, out entity);
 	}
+
+	/// <summary>The entity holding the component in <paramref name="slot"/>: one of its own, or its node's <paramref name="nodeEntity"/>.</summary>
+	public Entity GetHolder(UnityComponentSlot slot, Entity nodeEntity)
+	{
+		return _components.GetValueOrDefault(slot, nodeEntity);
+	}
 }
 
 /// <summary>
@@ -215,6 +221,8 @@ internal sealed class UnityNodeComponentConversion(Func<UnityImportSession, stri
 			}
 		}
 
+		ApplyLayerOverrides(session, world, entity, node, prefabNode, map);
+
 		if (node.Light is { } light && (light.Overridden || light.Added))
 		{
 			AddLight(session, world, entity, node, light);
@@ -229,6 +237,51 @@ internal sealed class UnityNodeComponentConversion(Func<UnityImportSession, stri
 		{
 			session.Approximate($"components removed from a prefab instance are kept: {removed}");
 		}
+	}
+
+	/// <summary>
+	/// Moves an instance's colliders to its layer where that isn't its prefab's. The layer is the GameObject's, so Unity
+	/// doesn't count a collider as overridden when only the layer is.
+	/// </summary>
+	private static void ApplyLayerOverrides(
+		UnityImportSession session,
+		World world,
+		Entity entity,
+		UnityPrefabInstanceNodeExport node,
+		UnityPrefabNodeExport prefabNode,
+		UnityNodeEntityMap map)
+	{
+		var typeIndices = new Dictionary<string, int>(StringComparer.Ordinal);
+		for (var i = 0; i < node.Colliders.Count && i < prefabNode.Colliders.Count; i++)
+		{
+			var collider = node.Colliders[i];
+			var typeIndex = typeIndices.GetValueOrDefault(collider.Type);
+			typeIndices[collider.Type] = typeIndex + 1;
+			if (collider.Added || collider.Layer == prefabNode.Colliders[i].Layer)
+			{
+				continue;
+			}
+
+			var slot = new UnityComponentSlot(node.Id ?? string.Empty, ColliderTypeName(collider.Type), typeIndex);
+			var holder = map.GetHolder(slot, entity);
+			if (HasCollider(world, holder) == false)
+			{
+				continue;
+			}
+
+			// Layer 0 needs no filter of its own, but it has to replace the prefab's.
+			world.AddComponent(
+				holder,
+				UnityPhysicsConversion.DescribeFilter(collider.Layer, session.Export.Physics) ?? CollisionFilter.CreateDefault());
+		}
+	}
+
+	private static bool HasCollider(World world, Entity entity)
+	{
+		return world.HasComponent<BoxCollider>(entity) ||
+		       world.HasComponent<SphereCollider>(entity) ||
+		       world.HasComponent<CapsuleCollider>(entity) ||
+		       world.HasComponent<MeshCollider>(entity);
 	}
 
 	/// <summary>
