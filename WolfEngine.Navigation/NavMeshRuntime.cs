@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using DotRecast.Core.Numerics;
 using DotRecast.Detour;
@@ -17,15 +18,34 @@ internal readonly record struct NavMeshObstaclePlacement(NavMeshObstacleShape Sh
 /// One world's loaded navmesh: a DotRecast tile cache holding the baked layers, the Detour navmesh built from them, a
 /// query, and the crowd that moves agents. Tiles are rebuilt from their layers when obstacles or off-mesh links change.
 /// </summary>
+/// <remarks>
+/// A navmesh of up to <see cref="MaximumEagerLayers"/> layers is built whole when it loads. In a larger one, such as an
+/// open world's, a tile is built the first time something needs it: queries build the tiles they search at once
+/// (<see cref="EnsureTiles"/>), agents ask for theirs (<see cref="RequestTiles"/>) and get them within a budget per frame
+/// (<see cref="BuildRequestedTiles"/>).
+/// </remarks>
 internal sealed class NavMeshRuntime : IDtTileCacheMeshProcess
 {
 	internal const int MaximumPathPolygons = 4096;
 	internal const int MaximumCorners = 512;
 
+	/// <summary>The most layers a navmesh is built from at once when it loads.</summary>
+	internal const int MaximumEagerLayers = 1024;
+
+	/// <summary>How far around its ends a path may lead, in tiles, before it is looked for further afield.</summary>
+	internal const int PathMarginTiles = 2;
+
+	/// <summary>How far around its ends a path may lead at most, in tiles.</summary>
+	private const int FarPathMarginTiles = 8;
+
 	private readonly DtTileCache _tileCache;
 	private readonly Dictionary<Entity, NavMeshLinkPlacement> _links = new();
 	private readonly Dictionary<Entity, (long Reference, NavMeshObstaclePlacement Placement)> _obstacles = new();
 	private readonly HashSet<(int X, int Z)> _dirtyTiles = new();
+	private readonly HashSet<(int X, int Z)> _builtTiles = new();
+	private readonly HashSet<(int X, int Z)> _requestedTiles = new();
+	private readonly Queue<(int X, int Z)> _tileRequests = new();
+	private readonly bool _isBuiltWhole;
 	private readonly long[] _pathScratch = new long[MaximumPathPolygons];
 	private readonly DtStraightPath[] _cornerScratch = new DtStraightPath[MaximumCorners];
 
@@ -69,10 +89,11 @@ internal sealed class NavMeshRuntime : IDtTileCacheMeshProcess
 			DtTileCacheCompressorFactory.Shared.Create(0),
 			this);
 
+		_isBuiltWhole = data.Layers.Count <= MaximumEagerLayers;
 		foreach (var layer in data.Layers)
 		{
 			var reference = _tileCache.AddTile(layer.Data, 0);
-			if (reference != 0)
+			if (_isBuiltWhole && reference != 0)
 			{
 				_tileCache.BuildNavMeshTile(reference);
 			}
@@ -102,6 +123,60 @@ internal sealed class NavMeshRuntime : IDtTileCacheMeshProcess
 	public bool IsUpToDate { get; private set; } = true;
 
 	public float TileSizeMeters => Settings.TileSizeCells * Settings.CellSize;
+
+	/// <summary>Builds the tiles that touch a world-space box now, so a query can search them.</summary>
+	public void EnsureTiles(Vector3 min, Vector3 max)
+	{
+		if (_isBuiltWhole) return;
+
+		var (minX, minZ, maxX, maxZ) = GetTileRange(min, max);
+		for (var z = minZ; z <= maxZ; z++)
+		{
+			for (var x = minX; x <= maxX; x++)
+			{
+				BuildTile((x, z));
+			}
+		}
+	}
+
+	/// <summary>
+	/// Asks for the tiles that touch a world-space box. Returns whether they are all built; the others follow in
+	/// <see cref="BuildRequestedTiles"/>.
+	/// </summary>
+	public bool RequestTiles(Vector3 min, Vector3 max)
+	{
+		if (_isBuiltWhole) return true;
+
+		var areBuilt = true;
+		var (minX, minZ, maxX, maxZ) = GetTileRange(min, max);
+		for (var z = minZ; z <= maxZ; z++)
+		{
+			for (var x = minX; x <= maxX; x++)
+			{
+				if (_builtTiles.Contains((x, z))) continue;
+
+				areBuilt = false;
+				if (_requestedTiles.Add((x, z)))
+				{
+					_tileRequests.Enqueue((x, z));
+				}
+			}
+		}
+
+		return areBuilt;
+	}
+
+	/// <summary>Builds requested tiles in the order they were asked for, at least one, until <paramref name="budget"/> has passed.</summary>
+	public void BuildRequestedTiles(TimeSpan budget)
+	{
+		var start = Stopwatch.GetTimestamp();
+		while (_tileRequests.TryDequeue(out var tile))
+		{
+			_requestedTiles.Remove(tile);
+			BuildTile(tile);
+			if (Stopwatch.GetElapsedTime(start) >= budget) return;
+		}
+	}
 
 	public void SetAreaCosts(float[]? areaCosts)
 	{
@@ -151,11 +226,12 @@ internal sealed class NavMeshRuntime : IDtTileCacheMeshProcess
 			return;
 		}
 
-		foreach (var (x, z) in _dirtyTiles)
+		foreach (var tile in _dirtyTiles)
 		{
-			foreach (var reference in _tileCache.GetTilesAt(x, z))
+			// One that isn't built yet gets the links when it is.
+			if (_isBuiltWhole || _builtTiles.Remove(tile))
 			{
-				_tileCache.BuildNavMeshTile(reference);
+				BuildTile(tile);
 			}
 		}
 
@@ -223,6 +299,7 @@ internal sealed class NavMeshRuntime : IDtTileCacheMeshProcess
 	/// <summary>Finds the nearest navmesh point within <paramref name="halfExtents"/> of <paramref name="position"/>.</summary>
 	public bool TryFindNearest(Vector3 position, Vector3 halfExtents, out long polygon, out Vector3 point)
 	{
+		EnsureTiles(position - halfExtents, position + halfExtents);
 		var status = Query.FindNearestPoly(
 			NavMeshBuilder.ToRc(position),
 			NavMeshBuilder.ToRc(halfExtents),
@@ -236,7 +313,37 @@ internal sealed class NavMeshRuntime : IDtTileCacheMeshProcess
 	}
 
 	/// <summary>Finds a path and its corners, the funnel-smoothed straight path through the polygons.</summary>
+	/// <remarks>
+	/// Where tiles are built on demand, a path that needs to leave the box around its ends by more than
+	/// <see cref="FarPathMarginTiles"/> tiles isn't found.
+	/// </remarks>
 	public NavMeshPathStatus FindPath(Vector3 start, Vector3 end, Vector3 searchExtents, List<Vector3> corners)
+	{
+		EnsureTilesForPath(start, end, PathMarginTiles);
+		var status = FindPathInBuiltTiles(start, end, searchExtents, corners);
+		if (status != NavMeshPathStatus.Partial || _isBuiltWhole) return status;
+
+		// The way round may lead through tiles that aren't built yet.
+		EnsureTilesForPath(start, end, FarPathMarginTiles);
+
+		return FindPathInBuiltTiles(start, end, searchExtents, corners);
+	}
+
+	/// <summary>Asks for the tiles a path between two points may lead through. Returns whether they are all built.</summary>
+	public bool RequestTilesForPath(Vector3 start, Vector3 end)
+	{
+		var margin = new Vector3(PathMarginTiles * TileSizeMeters);
+
+		return RequestTiles(Vector3.Min(start, end) - margin, Vector3.Max(start, end) + margin);
+	}
+
+	private void EnsureTilesForPath(Vector3 start, Vector3 end, int marginTiles)
+	{
+		var margin = new Vector3(marginTiles * TileSizeMeters);
+		EnsureTiles(Vector3.Min(start, end) - margin, Vector3.Max(start, end) + margin);
+	}
+
+	private NavMeshPathStatus FindPathInBuiltTiles(Vector3 start, Vector3 end, Vector3 searchExtents, List<Vector3> corners)
 	{
 		corners.Clear();
 		if (TryFindNearest(start, searchExtents, out var startPolygon, out var startPoint) == false ||
@@ -300,6 +407,7 @@ internal sealed class NavMeshRuntime : IDtTileCacheMeshProcess
 			return true;
 		}
 
+		EnsureTiles(Vector3.Min(start, end), Vector3.Max(start, end));
 		var status = Query.Raycast(
 			startPolygon,
 			NavMeshBuilder.ToRc(startPoint),
@@ -393,6 +501,29 @@ internal sealed class NavMeshRuntime : IDtTileCacheMeshProcess
 		var z = (int)MathF.Floor((position.Z - Data.Origin.Z) / tileSize);
 
 		return (x, z);
+	}
+
+	private void BuildTile((int X, int Z) tile)
+	{
+		if (_isBuiltWhole == false && _builtTiles.Add(tile) == false) return;
+
+		foreach (var reference in _tileCache.GetTilesAt(tile.X, tile.Z))
+		{
+			_tileCache.BuildNavMeshTile(reference);
+		}
+	}
+
+	/// <summary>The tiles that touch a world-space box, within the navmesh.</summary>
+	private (int MinX, int MinZ, int MaxX, int MaxZ) GetTileRange(Vector3 min, Vector3 max)
+	{
+		var (minX, minZ) = GetTileCoordinate(min);
+		var (maxX, maxZ) = GetTileCoordinate(max);
+
+		return (
+			Math.Max(minX, 0),
+			Math.Max(minZ, 0),
+			Math.Min(maxX, Data.TileCountX - 1),
+			Math.Min(maxZ, Data.TileCountZ - 1));
 	}
 
 	private static DtQueryDefaultFilter CreateFilter(float[]? areaCosts)

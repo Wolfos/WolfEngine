@@ -20,7 +20,9 @@ namespace WolfEngine.Navigation;
 /// along the link directly and <see cref="NavMeshAgent.IsOnOffMeshLink"/> is set.
 /// </para>
 /// <para>
-/// Obstacle cuts rebuild at most <see cref="MaxTileRebuildsPerFrame"/> tiles a frame. Register the system after
+/// Obstacle cuts rebuild at most <see cref="MaxTileRebuildsPerFrame"/> tiles a frame. In a navmesh too large to build
+/// whole, the tiles around agents and along their way are built as they go, for about
+/// <see cref="TileBuildMilliseconds"/> a frame, and an agent's path is pending until they are. Register the system after
 /// <see cref="CharacterControllerSystem"/>; the editor and <c>RuntimeHost</c> do.
 /// </para>
 /// </remarks>
@@ -28,6 +30,9 @@ public sealed class NavigationSystem : IUpdate, IWorldRemovedListener
 {
 	/// <summary>The most navmesh tiles rebuilt for obstacle changes in one frame.</summary>
 	public const int MaxTileRebuildsPerFrame = 8;
+
+	/// <summary>The time spent a frame, in milliseconds, on building tiles agents need.</summary>
+	public const float TileBuildMilliseconds = 2.0f;
 
 	/// <summary>How far, in metres, an entity may stray from its crowd agent before the agent is placed again.</summary>
 	private const float ResyncDistance = 1.0f;
@@ -65,6 +70,7 @@ public sealed class NavigationSystem : IUpdate, IWorldRemovedListener
 
 			NavigationWorldRegistry.SynchronizeLinksAndObstacles(world, runtime);
 			runtime.Update(MaxTileRebuildsPerFrame);
+			runtime.BuildRequestedTiles(TimeSpan.FromMilliseconds(TileBuildMilliseconds));
 
 			deltaTime = float.IsFinite(deltaTime) && deltaTime > 0.0f ? MathF.Min(deltaTime, MaximumDeltaTime) : 1.0f / 60.0f;
 			UpdateAgents(world, runtime, deltaTime);
@@ -149,8 +155,19 @@ public sealed class NavigationSystem : IUpdate, IWorldRemovedListener
 		ref var agent = ref world.GetComponent<NavMeshAgent>(entity);
 		var position = GetPosition(world, entity);
 		var placementExtents = PlacementExtents(agent);
+
+		// The tiles next to its own, so it doesn't take the edge of what is built for a wall.
+		var surroundings = new Vector3(runtime.TileSizeMeters);
+		var areTilesBuilt = runtime.RequestTiles(position - surroundings, position + surroundings);
 		if (crowd.TryGet(entity, out var state) == false)
 		{
+			if (areTilesBuilt == false)
+			{
+				agent.Status = agent.HasDestination ? NavMeshAgentStatus.PathPending : NavMeshAgentStatus.Idle;
+				agent.Velocity = Vector3.Zero;
+				return;
+			}
+
 			if (runtime.TryFindNearest(position, placementExtents, out _, out var placed) == false ||
 			    crowd.Add(entity, placed, agent) is not { } added)
 			{
@@ -193,6 +210,17 @@ public sealed class NavigationSystem : IUpdate, IWorldRemovedListener
 
 		if (state.AppliedRequest == agent.RequestVersion)
 		{
+			return;
+		}
+
+		// It carries on as it was, such as towards where its target stood before, until the way there is built.
+		if (agent.HasDestination && runtime.RequestTilesForPath(position, agent.Destination) == false)
+		{
+			if (agent.Status != NavMeshAgentStatus.Moving)
+			{
+				agent.Status = NavMeshAgentStatus.PathPending;
+			}
+
 			return;
 		}
 

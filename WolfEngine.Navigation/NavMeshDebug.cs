@@ -48,6 +48,7 @@ public static class NavMeshDebug
 		var radiusSquared = radius * radius;
 		var lift = Vector3.UnitY * LiftMeters;
 		var navMesh = runtime.NavMesh;
+		runtime.EnsureTiles(center - new Vector3(radius), center + new Vector3(radius));
 		for (var tileIndex = 0; tileIndex < navMesh.GetMaxTiles() && lines.Count - start < maxLines; tileIndex++)
 		{
 			var tile = navMesh.GetTile(tileIndex);

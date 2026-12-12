@@ -78,7 +78,20 @@ four things:
 The queries in `Navigation` load the navmesh on first use, so they also work in the authoring scene and in tests.
 `Navigation.Synchronize` cuts pending obstacles at once.
 
-Loading builds every tile from its layers. That takes about 2 s for one 1 km terrain tile; see the open issues below.
+### Large navmeshes
+
+A navmesh of up to 1,024 layers, such as a dungeon's, is built whole when it loads. In a larger one, loading only
+registers the compressed layers, and a tile is built the first time something needs it:
+
+- **Queries** build the tiles they search at once. `FindPath` first builds the box around both ends plus 2 tiles, and
+  when that gives a partial path, plus 8 tiles. A way round that leads further out isn't found.
+- **Agents** ask for the tiles around them and on the way to their destination. `NavigationSystem` builds those for
+  about 2 ms a frame, and `Status` is `PathPending` until they are there.
+
+Built tiles stay until the navmesh unloads.
+
+For the NPC area of BCAB's overworld, 1.6 by 1.7 km with 17,608 layers, registering takes 20 ms and a tile about 2 ms
+to build in a Debug build on an M-series Mac. Baking it takes 9.5 s.
 
 ### Agents
 
@@ -143,9 +156,8 @@ Capture the debug view with `capture_editor_window` while Play mode is paused.
 
 ## Open issues
 
-- **Asset size and loading.** The navmesh is one data asset, base64 inside JSON: 8.7 MB for one 1 km terrain tile, so
-  BCAB's 27 tiles would be over 200 MB. Every tile is built at load. An open world needs the layers as a binary sidecar,
-  split per terrain tile, with tiles loaded around agents.
+- **Asset size.** The navmesh is one data asset, base64 inside JSON: 22 MB for the 1.6 by 1.7 km above. Keep large ones in
+  Git LFS. A binary sidecar would save a third of that and the 0.15 s it takes to parse.
 - **Terrain layer areas.** Area costs from terrain layers are not baked yet. Use `NavMeshArea` on colliders.
 - **One agent size.** Each surface bakes for one agent radius and height. Crowd agents with a larger radius than the bake
   can still clip corners.

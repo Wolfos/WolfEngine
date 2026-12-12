@@ -430,6 +430,77 @@ public sealed class NavigationTests
 	}
 
 	[Test]
+	public void LargeNavmesh_BuildsOnlyTheTilesAQueryNeeds()
+	{
+		BakeLargeFloor();
+
+		Assert.That(Navigation.GetState(_world).TileLayerCount, Is.GreaterThan(1024));
+		Assert.That(Navigation.GetState(_world).TileCount, Is.Zero);
+
+		Assert.That(Navigation.TryGetNearest(_world, new Vector3(50.0f, 0.5f, 50.0f), 1.0f, out _), Is.True);
+		Assert.That(Navigation.GetState(_world).TileCount, Is.InRange(1, 4));
+	}
+
+	[Test]
+	public void LargeNavmesh_PathGoesRoundAWallThroughTilesBuiltForIt()
+	{
+		// The way round leads further from the two ends than the tiles that are built at first.
+		CreateBox(_world, "Wall", new Vector3(0.0f, 1.0f, 0.0f), new Vector3(0.5f, 1.0f, 30.0f));
+		BakeLargeFloor();
+		var path = new NavMeshPath();
+
+		var status = Navigation.FindPath(_world, new Vector3(-4.0f, 0.0f, 0.0f), new Vector3(4.0f, 0.0f, 0.0f), path);
+
+		Assert.That(status, Is.EqualTo(NavMeshPathStatus.Complete));
+		Assert.That(path.Length, Is.GreaterThan(58.0f));
+		Assert.That(Navigation.GetState(_world).TileCount, Is.LessThan(Navigation.GetState(_world).TileLayerCount));
+	}
+
+	[Test]
+	public void LargeNavmesh_AgentWalksAcrossTilesBuiltOnItsWay()
+	{
+		BakeLargeFloor();
+		var system = new NavigationSystem(null);
+		var npc = _world.CreateEntity("Npc", new Vector3(-60.0f, 0.0f, 0.0f), Quaternion.Identity, Vector3.One);
+		_world.AddComponent(npc, NavMeshAgent.CreateDefault());
+		_world.GetComponent<NavMeshAgent>(npc).SetDestination(new Vector3(20.0f, 0.0f, 0.0f));
+
+		for (var frame = 0; frame < 60 * 40 && _world.GetComponent<NavMeshAgent>(npc).Status != NavMeshAgentStatus.Arrived; frame++)
+		{
+			system.Update(FrameTime, _world);
+		}
+
+		Assert.That(_world.GetComponent<NavMeshAgent>(npc).Status, Is.EqualTo(NavMeshAgentStatus.Arrived));
+		Assert.That(GetWorldPosition(_world, npc).X, Is.EqualTo(20.0f).Within(0.5f));
+	}
+
+	[Test]
+	public void LargeNavmesh_ObstacleCutsTilesBuiltAfterwards()
+	{
+		BakeLargeFloor();
+		var system = new NavigationSystem(null);
+		var crate = _world.CreateEntity("Crate", new Vector3(30.0f, 0.0f, 30.0f), Quaternion.Identity, Vector3.One);
+		var obstacle = NavMeshObstacle.CreateDefault();
+		obstacle.Center = new Vector3(0.0f, 1.0f, 0.0f);
+		obstacle.Size = new Vector3(4.0f, 2.0f, 4.0f);
+		_world.AddComponent(crate, obstacle);
+		system.Update(FrameTime, _world);
+
+		Navigation.TryGetNearest(_world, new Vector3(30.0f, 0.0f, 30.0f), 5.0f, out var hit);
+
+		Assert.That(hit.Distance, Is.GreaterThan(1.8f), "The crate's middle is off the navmesh.");
+	}
+
+	/// <summary>A floor of 200 by 200 metres in tiles of 4.8 metres, more than are built when a navmesh loads.</summary>
+	private void BakeLargeFloor()
+	{
+		CreateBox(_world, "Large floor", new Vector3(0.0f, -0.5f, 0.0f), new Vector3(100.0f, 0.5f, 100.0f));
+		var settings = NavMeshBuildSettings.CreateDefault();
+		settings.TileSizeCells = 16;
+		BakeInto(_world, _registry, settings);
+	}
+
+	[Test]
 	public void Agent_ReportsWhenTheWorldHasNoNavmesh()
 	{
 		CreateFloor(_world);
