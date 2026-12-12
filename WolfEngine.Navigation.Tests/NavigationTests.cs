@@ -322,6 +322,54 @@ public sealed class NavigationTests
 	}
 
 	[Test]
+	public void Agent_WithCharacterControllerStandsStillOnASlope()
+	{
+		var slope = CreateFloor(_world);
+		_world.SetWorldRotation(slope, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 8.0f * MathF.PI / 180.0f));
+		BakeInto(_world, _registry);
+		using var rigidbodies = new RigidbodySystem();
+		using var characters = new CharacterControllerSystem();
+		var system = new NavigationSystem(characters);
+		var npc = _world.CreateEntity("Npc", new Vector3(0.0f, 0.3f, 0.0f), Quaternion.Identity, Vector3.One);
+		_world.AddComponent(npc, CharacterController.CreateDefault());
+		_world.AddComponent(npc, NavMeshAgent.CreateDefault());
+
+		try
+		{
+			void Run(int frames)
+			{
+				for (var frame = 0; frame < frames; frame++)
+				{
+					rigidbodies.PhysicsUpdate(FrameTime, _world);
+					characters.PhysicsUpdate(FrameTime, _world);
+					system.Update(FrameTime, _world);
+				}
+			}
+
+			Run(60);
+			var landed = GetWorldPosition(_world, npc);
+			Run(60 * 10);
+			var later = GetWorldPosition(_world, npc);
+			var stoodOnGround = _world.GetComponent<CharacterController>(npc).IsGrounded;
+
+			_world.DestroyEntity(slope);
+			Run(30);
+			var fallen = GetWorldPosition(_world, npc);
+
+			Assert.Multiple(() =>
+			{
+				Assert.That(stoodOnGround, Is.True);
+				Assert.That(Vector3.Distance(landed, later), Is.LessThan(0.01f), "It didn't creep down the slope.");
+				Assert.That(fallen.Y, Is.LessThan(later.Y - 0.5f), "It falls once the ground is gone.");
+			});
+		}
+		finally
+		{
+			rigidbodies.OnWorldRemoved(_world);
+		}
+	}
+
+	[Test]
 	public void Agents_AvoidEachOtherHeadOn()
 	{
 		CreateFloor(_world);

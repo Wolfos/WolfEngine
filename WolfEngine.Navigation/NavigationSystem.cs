@@ -33,6 +33,10 @@ public sealed class NavigationSystem : IUpdate, IWorldRemovedListener
 	private const float ResyncDistance = 1.0f;
 
 	private const float Gravity = -9.81f;
+
+	/// <summary>The speed, in metres per second, below which a grounded agent stands still.</summary>
+	private const float StandingSpeed = 0.01f;
+
 	private const float MaximumDeltaTime = 0.1f;
 
 	private readonly CharacterControllerSystem? _characterControllers;
@@ -254,7 +258,19 @@ public sealed class NavigationSystem : IUpdate, IWorldRemovedListener
 			agent.FallSpeed = 0.0f;
 		}
 
-		agent.FallSpeed += Gravity * deltaTime;
+		// Pushed down while it stands, it would creep along the slightest slope. A move by nothing still finds out when the
+		// ground is gone.
+		var isStanding = controller.IsGrounded &&
+		                 horizontal.Length() < StandingSpeed * deltaTime;
+		if (isStanding)
+		{
+			horizontal = Vector3.Zero;
+		}
+		else
+		{
+			agent.FallSpeed += Gravity * deltaTime;
+		}
+
 		var motion = horizontal + Vector3.UnitY * (agent.FallSpeed * deltaTime);
 		_characterControllers!.Move(world, entity, motion, deltaTime);
 		if (world.GetComponent<CharacterController>(entity).IsGrounded)
