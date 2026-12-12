@@ -276,7 +276,7 @@ public sealed class NavigationSystem : IUpdate, IWorldRemovedListener
 		var moved = GetPosition(world, entity);
 		agent.Velocity = (moved - position) / deltaTime;
 		TurnTowards(world, entity, agent, agent.Velocity, deltaTime);
-		UpdateStatus(ref agent, state, crowd, moved);
+		UpdateStatus(ref agent, state, crowd, moved, runtime.Settings.AgentHeight);
 	}
 
 	private void MoveCharacter(World world, Entity entity, ref NavMeshAgent agent, Vector3 horizontal, float deltaTime)
@@ -308,7 +308,16 @@ public sealed class NavigationSystem : IUpdate, IWorldRemovedListener
 		}
 	}
 
-	private static void UpdateStatus(ref NavMeshAgent agent, NavMeshCrowd.AgentState state, NavMeshCrowd crowd, Vector3 position)
+	/// <param name="heightTolerance">
+	/// How far above or below its target, in metres, an agent has still arrived. The navmesh spans dips and bumps, so this
+	/// is the height the navmesh was built for and not the agent's own, which a small animal's is less than.
+	/// </param>
+	private static void UpdateStatus(
+		ref NavMeshAgent agent,
+		NavMeshCrowd.AgentState state,
+		NavMeshCrowd crowd,
+		Vector3 position,
+		float heightTolerance)
 	{
 		var crowdAgent = state.Agent;
 		if (agent.HasDestination == false)
@@ -325,7 +334,7 @@ public sealed class NavigationSystem : IUpdate, IWorldRemovedListener
 		var toTarget = state.Target - position;
 		var horizontalDistance = new Vector2(toTarget.X, toTarget.Z).Length();
 		agent.RemainingDistance = RemainingDistance(crowdAgent, position, state.Target);
-		if (horizontalDistance <= MathF.Max(agent.StoppingDistance, 0.01f) && MathF.Abs(toTarget.Y) < agent.Height)
+		if (horizontalDistance <= MathF.Max(agent.StoppingDistance, 0.01f) && MathF.Abs(toTarget.Y) < heightTolerance)
 		{
 			agent.HasDestination = false;
 			agent.Status = NavMeshAgentStatus.Arrived;

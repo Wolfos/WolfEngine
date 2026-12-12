@@ -445,6 +445,50 @@ public sealed class NavigationTests
 	}
 
 	[Test]
+	public void ShortAgent_ArrivesWhereTheNavmeshSpansADip()
+	{
+		const float steepness = 8.0f * MathF.PI / 180.0f;
+		foreach (var side in new[] { -1.0f, 1.0f })
+		{
+			var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, side * steepness);
+			var middle = Vector3.Transform(new Vector3(side * 8.0f, -0.5f, 0.0f), rotation);
+			var ramp = CreateBox(_world, "Ramp", middle, new Vector3(8.0f, 0.5f, 8.0f));
+			_world.SetWorldRotation(ramp, rotation);
+		}
+
+		BakeInto(_world, _registry);
+		using var rigidbodies = new RigidbodySystem();
+		using var characters = new CharacterControllerSystem();
+		var system = new NavigationSystem(characters);
+		var hare = _world.CreateEntity("Hare", new Vector3(0.0f, 0.3f, -4.0f), Quaternion.Identity, Vector3.One);
+		var agent = NavMeshAgent.CreateDefault();
+		agent.Height = 0.3f;
+		_world.AddComponent(hare, CharacterController.CreateDefault());
+		_world.AddComponent(hare, agent);
+		_world.GetComponent<NavMeshAgent>(hare).SetDestination(new Vector3(0.0f, 0.0f, 4.0f));
+
+		try
+		{
+			for (var frame = 0; frame < 60 * 10; frame++)
+			{
+				rigidbodies.PhysicsUpdate(FrameTime, _world);
+				characters.PhysicsUpdate(FrameTime, _world);
+				system.Update(FrameTime, _world);
+			}
+
+			var position = GetWorldPosition(_world, hare);
+			Navigation.TryGetNearest(_world, position, 2.0f, out var nearest);
+
+			Assert.That(nearest.Position.Y - position.Y, Is.GreaterThan(agent.Height), "The navmesh floats above the dip.");
+			Assert.That(_world.GetComponent<NavMeshAgent>(hare).Status, Is.EqualTo(NavMeshAgentStatus.Arrived));
+		}
+		finally
+		{
+			rigidbodies.OnWorldRemoved(_world);
+		}
+	}
+
+	[Test]
 	public void Agents_AvoidEachOtherHeadOn()
 	{
 		CreateFloor(_world);
