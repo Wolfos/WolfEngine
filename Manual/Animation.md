@@ -38,6 +38,8 @@ instance.SetBool(dead, isDead);
 
 A trigger parameter is a one-shot request: `SetTrigger` sets it, and it stays set until a state machine transition whose conditions test it fires, which clears it. `ResetTrigger` withdraws it. Only transition conditions can test triggers.
 
+Assigning another `ClipSetAsset` gives the character other clips for the same graph, such as those of the weapon it draws. It gets a new instance, which carries on where the last one was: parameters, states, transitions under way, and how far along each clip was. Resolve the handles again, since they belong to the instance's program. Assigning another graph or skeleton starts over.
+
 Use `AnimationActionHandles` and `SetAction` for externally timed actions. The input contains integer kind, variant and sequence ID plus normalized time. Increment the sequence for another occurrence of the same action. Animation follows gameplay's phase; presentation markers do not confer damage or projectile authority. Consume `Markers` after evaluation and before the next evaluation replaces the queue. Resolve a curve handle with `Program.GetCurve` and read it with `GetCurve` (see Gameplay curves and markers).
 
 Graph nodes include bind pose, clip, two-pose blend, integer/bool selection, synchronized 1D locomotion, state machine, weighted bone-mask blend, scalar-curve remap and output. State inputs are pose subgraphs; transitions use typed parameter comparisons and clip progress. Authored node speed multiplies clip-wrapper playback speed. Looping, start time and restart policy belong to clip nodes. Non-looping clips hold the final pose.

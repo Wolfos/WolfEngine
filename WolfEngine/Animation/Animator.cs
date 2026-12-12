@@ -132,15 +132,26 @@ public struct Animator : IEntityComponent, IJsonOnDeserialized
 		try
 		{
 			var program = AnimationGraphCompiler.GetOrCompile(graph, skeleton, clips, Resolve);
-			GraphInstance = program.CreateInstance();
+			var instance = program.CreateInstance();
+
+			// Other clips for the same graph, such as those of the weapon a character just drew, don't start it over.
+			var continues =
+				GraphInstance is not null &&
+				ReferenceEquals(Graph, graph) &&
+				instance.ContinueFrom(GraphInstance);
+			GraphInstance = instance;
 			Skeleton = skeleton;
 			Graph = graph;
 			ClipSet = clips;
 			Pose = GraphInstance.Output;
-			SkinningMatrices = new Matrix4x4[skeleton.BoneCount];
-			PreviousSkinningMatrices = new Matrix4x4[skeleton.BoneCount];
-			HasPreviousPose = false;
-			WasVisibilityCulled = false;
+			if (continues == false)
+			{
+				SkinningMatrices = new Matrix4x4[skeleton.BoneCount];
+				PreviousSkinningMatrices = new Matrix4x4[skeleton.BoneCount];
+				HasPreviousPose = false;
+				WasVisibilityCulled = false;
+			}
+
 			BindPosePrepared = false;
 			Bindings = null;
 			Diagnostic = null;

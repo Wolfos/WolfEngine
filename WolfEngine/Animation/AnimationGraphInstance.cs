@@ -315,6 +315,97 @@ public sealed class AnimationGraphInstance
 		}
 	}
 
+	/// <summary>
+	/// Takes over where <paramref name="other"/> is, when it plays the same graph on the same skeleton with other clips:
+	/// its parameters, the state of every state machine with any transition under way, and its clocks. A clip keeps how
+	/// far along it was rather than its time in seconds, since the clip that replaces it may be longer or shorter.
+	/// </summary>
+	/// <returns>False, leaving this instance as it was, when the two don't play the same graph on the same skeleton.</returns>
+	internal bool ContinueFrom(AnimationGraphInstance other)
+	{
+		ArgumentNullException.ThrowIfNull(other);
+
+		if (PlaysSameGraph(other._graph) == false)
+		{
+			return false;
+		}
+
+		Playing = other.Playing;
+		Speed = other.Speed;
+		Time = other.Time;
+		Evaluations = other.Evaluations;
+		_pendingDelta = other._pendingDelta;
+		_tick = other._tick;
+		other._parameters.CopyTo(_parameters, 0);
+		other._integers.CopyTo(_integers, 0);
+		other._visited.CopyTo(_visited, 0);
+		other._lastVisited.CopyTo(_lastVisited, 0);
+		other._sequences.CopyTo(_sequences, 0);
+		other._states.CopyTo(_states, 0);
+		other._started.CopyTo(_started, 0);
+		other._blendTimes.CopyTo(_blendTimes, 0);
+		other._transitionReasons.CopyTo(_transitionReasons, 0);
+
+		var values = new ValueMap(other._graph, _graph);
+		for (var i = 0; i < _times.Length; i++)
+		{
+			var scale = GetClipTimeScale(other._graph.Clips[i], _graph.Clips[i]);
+			_times[i] = other._times[i] * scale;
+			_previousTimes[i] = other._previousTimes[i] * scale;
+
+			// Only a state machine reads a pose of an earlier evaluation: the one a transition fades from.
+			if (_graph.Nodes[i].Kind == AnimationNodeKind.StateMachine)
+			{
+				values.Copy(other._poses[i], _poses[i]);
+				values.Copy(other._transitionPoses[i], _transitionPoses[i]);
+			}
+		}
+
+		values.Copy(other.Output, Output);
+
+		return true;
+	}
+
+	private bool PlaysSameGraph(CompiledAnimationGraph other)
+	{
+		if (ReferenceEquals(_graph.Skeleton, other.Skeleton) == false ||
+			ReferenceEquals(_graph.EvaluationSkeleton, other.EvaluationSkeleton) == false ||
+			_graph.Nodes.Length != other.Nodes.Length ||
+			_graph.ParameterDefinitions.Length != other.ParameterDefinitions.Length)
+		{
+			return false;
+		}
+
+		for (var i = 0; i < _graph.Nodes.Length; i++)
+		{
+			if (_graph.Nodes[i].Id != other.Nodes[i].Id)
+			{
+				return false;
+			}
+		}
+
+		for (var i = 0; i < _graph.ParameterDefinitions.Length; i++)
+		{
+			if (_graph.ParameterDefinitions[i].Name != other.ParameterDefinitions[i].Name ||
+				_graph.ParameterDefinitions[i].Type != other.ParameterDefinitions[i].Type)
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	private static float GetClipTimeScale(BoundAnimationClip? from, BoundAnimationClip? to)
+	{
+		if (from is null || to is null || from.Clip.Duration <= 0)
+		{
+			return 1;
+		}
+
+		return to.Clip.Duration / from.Clip.Duration;
+	}
+
 	public void AdvanceClock(float deltaTime)
 	{
 		if (float.IsFinite(deltaTime) == false || deltaTime < 0 || float.IsFinite(Speed) == false || Speed < 0)
@@ -1106,4 +1197,52 @@ public sealed class AnimationGraphInstance
 	}
 
 	private static bool Equal(in BoneTransform a, in BoneTransform b) => a.Position == b.Position && a.Rotation == b.Rotation && a.Scale == b.Scale;
+
+	/// <summary>
+	/// Copies poses between two programs of one graph. Which transforms, properties and curves a pose has depends on the
+	/// program's clips, so those are matched by what they are; one only the destination has keeps its value.
+	/// </summary>
+	private sealed class ValueMap
+	{
+		private readonly int[] _transforms;
+		private readonly int[] _values;
+
+		public ValueMap(CompiledAnimationGraph from, CompiledAnimationGraph to)
+		{
+			_transforms = to.TransformBindings
+				.Select(binding => Array.IndexOf(from.TransformBindings, binding))
+				.ToArray();
+
+			var properties = to.PropertyBindings
+				.Select(binding => Array.IndexOf(from.PropertyBindings, binding));
+			var curves = to.CurveNames
+				.Select(curve => from.CurveIndices.TryGetValue(curve, out var index)
+					? from.PropertyBindings.Length + index
+					: -1);
+			_values = properties
+				.Concat(curves)
+				.ToArray();
+		}
+
+		public void Copy(Pose from, Pose to)
+		{
+			from.Bones.CopyTo(to.Bones, 0);
+			for (var i = 0; i < Math.Min(_transforms.Length, to.Transforms.Length); i++)
+			{
+				if (_transforms[i] >= 0)
+				{
+					to.Transforms[i] = from.Transforms[_transforms[i]];
+				}
+			}
+
+			for (var i = 0; i < Math.Min(_values.Length, to.Values.Length); i++)
+			{
+				if (_values[i] >= 0)
+				{
+					to.Values[i] = from.Values[_values[i]];
+					to.ValueWeights[i] = from.ValueWeights[_values[i]];
+				}
+			}
+		}
+	}
 }
