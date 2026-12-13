@@ -86,11 +86,14 @@ float VolumeWeight(FogVolumeData volume, float3 worldPosition)
     return volume.parameters.y <= 1e-5f ? 1.0f : smoothstep(0.0f, volume.parameters.y, distanceInside);
 }
 
-float ShadowVisibility(float3 relativePosition, float viewDepth, float3 lightDirection)
+float ShadowVisibility(float3 relativePosition, float3 lightDirection)
 {
-    if (shadowTexelSizeEnabled.z < 0.5f || viewDepth > shadowMaxDistance) return 1.0f;
+    // Cascades cover a radius around the camera, so select them by distance, not view depth: off-axis
+    // froxels are farther than their depth and would project outside the cascade and read as unshadowed.
+    float receiverDistance = length(relativePosition);
+    if (shadowTexelSizeEnabled.z < 0.5f || receiverDistance > shadowMaxDistance) return 1.0f;
     // A medium sample has no surface: facing the light gives it no normal offset and a flat receiver plane.
-    return ComputeCascadedDirectionalShadow(relativePosition, lightDirection, lightDirection, viewDepth,
+    return ComputeCascadedDirectionalShadow(relativePosition, lightDirection, lightDirection, receiverDistance,
         shadowViewProjection0, shadowViewProjection1, shadowViewProjection2,
         shadowMapHandle0, shadowMapHandle1, shadowMapHandle2, shadowSamplerHandle,
         shadowSplitsBlend.xyz, shadowSplitsBlend.w, shadowTexelSizeEnabled.xy, shadowDepthBiases.xyz, 0.0f.xxx);
@@ -119,7 +122,7 @@ void VolumetricFogInjectCS(uint3 id : SV_DispatchThreadID)
     float phaseCosine = dot(normalize(relativePosition), lightDirection);
     float3 ambient = SampleEnvironment(irradianceHandle, linearSamplerHandle, float3(0.0f, 1.0f, 0.0f)) / PI;
     float3 sun = lightColorIntensity.rgb * lightColorIntensity.a * lightDirectionEnabled.w;
-    float visibility = ShadowVisibility(relativePosition, depth, lightDirection) *
+    float visibility = ShadowVisibility(relativePosition, lightDirection) *
         SampleCloudShadow(cloudComposite, linearSamplerHandle, relativePosition);
     float densityScale = lerp(1.0f, visibility, shadowDimming);
     float3 source = 0.0f.xxx;
