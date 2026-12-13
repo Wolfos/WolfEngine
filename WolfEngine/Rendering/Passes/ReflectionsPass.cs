@@ -19,6 +19,7 @@ public sealed class ReflectionsPass
 	private readonly ComputeKernel _rayTraced;
 	private readonly BindlessResourceRegistry _bindlessRegistry;
 	private DescriptorHandle _linearSampler = DescriptorHandle.Invalid;
+	private uint _frameIndex;
 	private readonly IRenderer _renderer;
 	private readonly GpuDrawResources _gpuDrawResources;
 	private readonly RayTracingScene _rayTracingScene;
@@ -64,6 +65,11 @@ public sealed class ReflectionsPass
 			.ReadTexture(resources.GBufferVelocity, ResourceState.ShaderResource)
 			.ReadTexture(resources.GBufferDepth, ResourceState.ShaderResource)
 			.WriteTexture(resources.ReflectionsTrace, ResourceState.UnorderedAccess);
+		if (resources.ReflectionsRayData.IsValid)
+		{
+			reflectionsBuilder.WriteTexture(resources.ReflectionsRayData, ResourceState.UnorderedAccess);
+		}
+
 		foreach (var colorPyramidLevel in resources.ColorPyramidLevels)
 		{
 			reflectionsBuilder.ReadTexture(colorPyramidLevel, ResourceState.ShaderResource);
@@ -120,6 +126,7 @@ public sealed class ReflectionsPass
 			isRayTraced ? _rayTracingScene.Resources : null,
 			transparentTargets: null);
 		Record(context, in config, context.SceneData);
+		_frameIndex++;
 	}
 
 	private void ExecuteTransparent(RenderGraphContext context)
@@ -194,6 +201,11 @@ public sealed class ReflectionsPass
 				: _bindlessRegistry.GetTextureHandle(emissiveFallback);
 		}
 
+		// Transparent surfaces keep mirror rays: their trace has no resolve behind it.
+		var stochasticSampling =
+			isRayTraced &&
+			transparentTargets is null &&
+			resources.ReflectionsRayData.IsValid;
 		var sceneDepth = _bindlessRegistry.RegisterDepthTexture(context.GetTexture(resources.GBufferDepth));
 		var outputTexture = context.GetTexture(transparentTargets?.Radiance ?? resources.ReflectionsTrace);
 		return new ReflectionsPassConfig
@@ -236,6 +248,11 @@ public sealed class ReflectionsPass
 			ScreenReuseFalloff = Math.Clamp(rayTraced.ScreenReuseFalloff, 0.0f, 1.0f),
 			ReprojectionStrength = Math.Clamp(settings.ReprojectionStrength, 0.0f, 1.0f),
 			Intensity = Math.Max(isRayTraced ? rayTraced.Intensity : screenSpace.Intensity, 0.0f),
+			StochasticSampling = stochasticSampling,
+			RayData = stochasticSampling
+				? _bindlessRegistry.RegisterRwTexture(context.GetTexture(resources.ReflectionsRayData))
+				: DescriptorHandle.Invalid,
+			FrameIndex = _frameIndex,
 			DdgiProbes = isRayTraced
 				? DdgiProbeSamplingBinding.Resolve(context, resources, _bindlessRegistry)
 				: DdgiProbeSamplingBinding.None,
@@ -279,6 +296,7 @@ public sealed class ReflectionsPass
 			bindlessWriter.SetUInt("brdfLutHandle", config.BrdfLut.Value);
 			bindlessWriter.SetUInt("errorTextureHandle", config.ErrorTexture.Value);
 			bindlessWriter.SetUInt("sceneDepthHandle", config.SceneDepth.Value);
+			bindlessWriter.SetUInt("rayDataHandle", config.RayData.Value);
 		}
 		bindlessWriter.SetUInt("outputHandle", config.Output.Value);
 		bindlessWriter.SetUInt("samplerHandle", config.LinearSampler.Value);
@@ -355,6 +373,8 @@ public sealed class ReflectionsPass
 			}
 			settingsWriter.SetUInt("directionalLightCount", (uint)directionalLightCount);
 			config.DdgiProbes.Write(settingsWriter, "ddgiProbes");
+			settingsWriter.SetUInt("stochasticSampling", config.StochasticSampling ? 1u : 0u);
+			settingsWriter.SetUInt("frameIndex", config.FrameIndex);
 		}
 
 		commandList.SetComputeConstants(settingsWriter.RegisterIndex, settingsWriter.AsBytes());

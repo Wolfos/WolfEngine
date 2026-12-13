@@ -208,6 +208,18 @@ public struct RayTracedReflectionSettings
 
 	public float MaxRayDistance { get; set; } = 100.0f;
 	public RayTracedReflectionResolution Resolution { get; set; } = RayTracedReflectionResolution.Full;
+
+	/// <summary>
+	/// How each pixel picks its reflection ray. See <see cref="RayTracedReflectionSampling"/>.
+	/// </summary>
+	public RayTracedReflectionSampling Sampling { get; set; } = RayTracedReflectionSampling.Mirror;
+
+	/// <summary>
+	/// Stochastic sampling only: denoise the resolved reflections by accumulating them over frames, reprojected along
+	/// the reflection, then filtering them spatially within each pixel's lobe footprint. Off shows the resolve alone,
+	/// for comparison.
+	/// </summary>
+	public bool Denoise { get; set; } = true;
 	public float Bias { get; set; } = 0.03f;
 	public float MaxRoughness { get; set; } = 0.8f;
 	public float ScreenReuseThickness { get; set; } = 0.2f;
@@ -234,6 +246,26 @@ public enum RayTracedReflectionResolution
 	Full = 0,
 	Half = 1,
 	Quarter = 2
+}
+
+/// <summary>
+/// How a ray traced reflection picks its ray direction.
+/// </summary>
+public enum RayTracedReflectionSampling
+{
+	/// <summary>
+	/// One ray in the mirror direction, with glossiness approximated by blurring the reflected image by the GGX
+	/// lobe's footprint. Deterministic and cheap; the default.
+	/// </summary>
+	Mirror = 0,
+
+	/// <summary>
+	/// One ray per pixel drawn from the GGX lobe, resolved by reusing neighbouring pixels' rays weighted by each
+	/// pixel's own BRDF. Gives correct glossy reflections, including streaks at grazing angles and contact
+	/// hardening, at the cost of more divergent rays and a resolve pass. Meant for GPUs with ray tracing headroom,
+	/// at Full or Half resolution: a Quarter trace leaves the resolve too few rays.
+	/// </summary>
+	Stochastic = 1
 }
 
 public struct ShadowMapConfig

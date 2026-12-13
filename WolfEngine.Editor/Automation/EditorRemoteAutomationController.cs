@@ -619,6 +619,73 @@ public sealed partial class EditorRemoteAutomationController
 			return $"Reflection mode: {parsedMode}. Changed in memory only.";
 		}, cancellationToken);
 
+	public Task<string> SetRayTracedReflectionsAsync(
+		string? sampling,
+		string? resolution,
+		float? maxRoughness,
+		bool? denoise,
+		CancellationToken cancellationToken) =>
+		Enqueue(() =>
+		{
+			var parsedSampling = default(RayTracedReflectionSampling);
+			if (sampling is not null &&
+			    Enum.TryParse(sampling, ignoreCase: true, out parsedSampling) == false)
+			{
+				throw new ArgumentException(
+					$"Unknown sampling '{sampling}'. Expected one of: {string.Join(", ", Enum.GetNames<RayTracedReflectionSampling>())}.",
+					nameof(sampling));
+			}
+
+			var parsedResolution = default(RayTracedReflectionResolution);
+			if (resolution is not null &&
+			    Enum.TryParse(resolution, ignoreCase: true, out parsedResolution) == false)
+			{
+				throw new ArgumentException(
+					$"Unknown resolution '{resolution}'. Expected one of: {string.Join(", ", Enum.GetNames<RayTracedReflectionResolution>())}.",
+					nameof(resolution));
+			}
+
+			var scene = _playSession.RuntimeScene ?? _sceneWorkspace.CurrentScene;
+			RenderConfig? config = null;
+			foreach (var entry in scene.World.View<WorldSettings>())
+			{
+				config = entry.First.RenderConfigAsset.Asset;
+			}
+
+			if (config is null)
+			{
+				throw new InvalidOperationException("The active scene has no resolved render config asset.");
+			}
+
+			var reflections = config.Reflections;
+			var rayTraced = reflections.RayTracedSettings;
+			if (sampling is not null)
+			{
+				rayTraced.Sampling = parsedSampling;
+			}
+
+			if (resolution is not null)
+			{
+				rayTraced.Resolution = parsedResolution;
+			}
+
+			if (maxRoughness is { } roughness)
+			{
+				rayTraced.MaxRoughness = roughness;
+			}
+
+			if (denoise is { } denoiseEnabled)
+			{
+				rayTraced.Denoise = denoiseEnabled;
+			}
+
+			reflections.RayTracedSettings = rayTraced;
+			config.Reflections = reflections;
+			return $"Ray traced reflections: {rayTraced.Sampling} sampling at {rayTraced.Resolution} resolution, " +
+			       $"max roughness {rayTraced.MaxRoughness}, denoise {rayTraced.Denoise}. " +
+			       "Changed in memory only.";
+		}, cancellationToken);
+
 	public Task<string> SetIndirectLightMinimumAsync(float minimum, CancellationToken cancellationToken) =>
 		Enqueue(() =>
 		{

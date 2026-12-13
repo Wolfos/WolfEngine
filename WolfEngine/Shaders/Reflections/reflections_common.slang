@@ -1,4 +1,5 @@
 import "../Common/common_bindless.slang";
+import "../Common/constants.slang";
 
 // Both reflection tracers write radiance plus a replacement weight into the reflection
 // buffer. Deferred lighting turns that radiance into specular light, so the tracers must
@@ -190,4 +191,114 @@ float3 SampleReflectionColorPyramid(
     }
 
     return max(sum / float(REFLECTION_LOBE_TAP_COUNT), 0.0f.xxx);
+}
+
+// Stochastic sampling of the GGX lobe. The trace draws one direction per pixel from the distribution of
+// visible normals; the resolve reweights neighbouring pixels' rays by its own BRDF over the density each
+// ray was drawn with. Both sides must agree on alpha, so both go through ReflectionGgxAlpha.
+
+/// GGX alpha for a G-buffer roughness. Floored so a mirror's density stays finite and its lobe still
+/// accepts its own ray; below this the reflection is indistinguishable from a perfect mirror.
+float ReflectionGgxAlpha(float roughness)
+{
+    float clampedRoughness = saturate(roughness);
+    return max(clampedRoughness * clampedRoughness, 0.0025f);
+}
+
+float ReflectionGgxDistribution(float nDotH, float alpha)
+{
+    float alpha2 = alpha * alpha;
+    float denominator = nDotH * nDotH * (alpha2 - 1.0f) + 1.0f;
+    return alpha2 / max(PI * denominator * denominator, 1e-12f);
+}
+
+/// Exact Smith masking for GGX.
+float ReflectionGgxSmithG1(float nDotX, float alpha)
+{
+    float alpha2 = alpha * alpha;
+    float nDotX2 = nDotX * nDotX;
+    return 2.0f * nDotX / max(nDotX + sqrt(alpha2 + (1.0f - alpha2) * nDotX2), 1e-7f);
+}
+
+/// Orthonormal tangent frame around a unit normal (Duff et al. 2017), with the normal as z.
+float3x3 ReflectionTangentFrame(float3 normal)
+{
+    float signZ = normal.z >= 0.0f ? 1.0f : -1.0f;
+    float a = -1.0f / (signZ + normal.z);
+    float b = normal.x * normal.y * a;
+    float3 tangent = float3(1.0f + signZ * normal.x * normal.x * a, signZ * b, -signZ * normal.x);
+    float3 bitangent = float3(b, signZ + normal.y * normal.y * a, -normal.y);
+    return float3x3(tangent, bitangent, normal);
+}
+
+/// A microfacet normal drawn from GGX's distribution of visible normals, in tangent space, by sampling
+/// a spherical cap (Dupuy and Benyoub 2023). Same distribution as Heitz 2018 with fewer operations.
+float3 SampleGgxVisibleNormal(float3 viewTangent, float alpha, float2 random)
+{
+    float3 viewStandard = normalize(float3(viewTangent.xy * alpha, viewTangent.z));
+    float phi = 2.0f * PI * random.x;
+    float z = (1.0f - random.y) * (1.0f + viewStandard.z) - viewStandard.z;
+    float sinTheta = sqrt(saturate(1.0f - z * z));
+    float3 cap = float3(sinTheta * cos(phi), sinTheta * sin(phi), z);
+    float3 normalStandard = cap + viewStandard;
+    return normalize(float3(normalStandard.xy * alpha, max(normalStandard.z, 0.0f)));
+}
+
+/// Density, over reflected directions, of a ray drawn by SampleGgxVisibleNormal and reflected about
+/// that normal: D * G1(V) / (4 N.V).
+float ReflectionGgxSamplePdf(float nDotV, float nDotH, float alpha)
+{
+    return ReflectionGgxDistribution(nDotH, alpha) * ReflectionGgxSmithG1(nDotV, alpha) / max(4.0f * nDotV, 1e-7f);
+}
+
+/// The GGX BRDF times N.L for direction L, without Fresnel: D * G1(V) * G1(L) / (4 N.V). Fresnel is
+/// left out because deferred lighting applies it through the split-sum lookup when it turns the
+/// resolved radiance into specular light.
+float ReflectionGgxLobe(float nDotV, float nDotL, float nDotH, float alpha)
+{
+    return ReflectionGgxDistribution(nDotH, alpha) *
+        ReflectionGgxSmithG1(nDotV, alpha) *
+        ReflectionGgxSmithG1(nDotL, alpha) /
+        max(4.0f * nDotV, 1e-7f);
+}
+
+float2 ReflectionOctEncode(float3 direction)
+{
+    direction /= abs(direction.x) + abs(direction.y) + abs(direction.z);
+    float2 encoded = direction.xy;
+    if (direction.z < 0.0f)
+    {
+        encoded = (1.0f - abs(direction.yx)) * select(direction.xy >= 0.0f, 1.0f.xx, -1.0f.xx);
+    }
+    return encoded;
+}
+
+float3 ReflectionOctDecode(float2 encoded)
+{
+    float3 direction = float3(encoded.x, encoded.y, 1.0f - abs(encoded.x) - abs(encoded.y));
+    float t = saturate(-direction.z);
+    direction.xy += select(direction.xy >= 0.0f, -t.xx, t.xx);
+    return normalize(direction);
+}
+
+uint ReflectionHash(uint value)
+{
+    value ^= value >> 16u;
+    value *= 0x7FEB352Du;
+    value ^= value >> 15u;
+    value *= 0x846CA68Bu;
+    value ^= value >> 16u;
+    return value;
+}
+
+/// One 2D sample per pixel per frame: each pixel walks the R2 low-discrepancy sequence from its own
+/// random offset, so successive frames cover the lobe evenly for temporal accumulation while
+/// neighbouring pixels stay decorrelated for the spatial resolve.
+float2 ReflectionSample(uint2 pixel, uint frame)
+{
+    uint seed = ReflectionHash(pixel.x * 1973u + ReflectionHash(pixel.y * 9277u + 0x5BD1E995u));
+    float2 offset = float2(
+        float(seed & 0xFFFFu) / 65536.0f,
+        float(ReflectionHash(seed) & 0xFFFFu) / 65536.0f);
+    return frac(offset + float(frame & 0xFFFFu) * float2(0.75487766625f, 0.56984029100f));
 }

@@ -616,6 +616,19 @@ public sealed partial class EditorProcessController : IAsyncDisposable
 	public Task<string> SetReflectionModeAsync(string mode, CancellationToken cancellationToken) =>
 		GetRunningEditor().SetReflectionModeAsync(mode, cancellationToken);
 
+	public Task<string> SetRayTracedReflectionsAsync(
+		string? sampling,
+		string? resolution,
+		float? maxRoughness,
+		bool? denoise,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().SetRayTracedReflectionsAsync(
+			sampling,
+			resolution,
+			maxRoughness,
+			denoise,
+			cancellationToken);
+
 	public Task<string> SetIndirectLightMinimumAsync(float minimum, CancellationToken cancellationToken) =>
 		GetRunningEditor().SetIndirectLightMinimumAsync(minimum, cancellationToken);
 

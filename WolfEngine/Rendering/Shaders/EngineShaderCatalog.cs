@@ -62,6 +62,9 @@ public static class EngineShaderPrograms
 	public static readonly ShaderProgramId ReflectionsScreenSpace = Id("reflections-ssr");
 	public static readonly ShaderProgramId ReflectionsRayTraced = Id("reflections-rt");
 	public static readonly ShaderProgramId ReflectionsUpsample = Id("reflections-upsample");
+	public static readonly ShaderProgramId ReflectionsResolve = Id("reflections-resolve");
+	public static readonly ShaderProgramId ReflectionsTemporal = Id("reflections-temporal");
+	public static readonly ShaderProgramId ReflectionsFilter = Id("reflections-filter");
 	public static readonly ShaderProgramId DdgiClassify = Id("ddgi-classify");
 	public static readonly ShaderProgramId DdgiTrace = Id("ddgi-trace");
 	public static readonly ShaderProgramId DdgiRelocate = Id("ddgi-relocate");
@@ -159,6 +162,9 @@ public sealed class EngineShaderCatalog
 			D(EngineShaderPrograms.ReflectionsScreenSpace, "Reflections/reflections_ssr.compute.slang"),
 			D(EngineShaderPrograms.ReflectionsRayTraced, "Reflections/reflections_rt.compute.slang"),
 			D(EngineShaderPrograms.ReflectionsUpsample, "Reflections/reflections_upsample.compute.slang"),
+			D(EngineShaderPrograms.ReflectionsResolve, "Reflections/reflections_resolve.compute.slang"),
+			D(EngineShaderPrograms.ReflectionsTemporal, "Reflections/reflections_temporal.compute.slang"),
+			D(EngineShaderPrograms.ReflectionsFilter, "Reflections/reflections_filter.compute.slang"),
 			D(EngineShaderPrograms.DdgiClassify, "Ddgi/ddgi_classify.compute.slang"),
 			D(EngineShaderPrograms.DdgiTrace, "Ddgi/ddgi_trace.compute.slang"),
 			D(EngineShaderPrograms.DdgiRelocate, "Ddgi/ddgi_relocate.compute.slang"),
@@ -437,6 +443,9 @@ public sealed class EngineShaderCatalog
 		if (id == EngineShaderPrograms.ReflectionsScreenSpace) return ["ReflectionsScreenSpaceCS"];
 		if (id == EngineShaderPrograms.ReflectionsRayTraced) return ["ReflectionsRayTracedCS"];
 		if (id == EngineShaderPrograms.ReflectionsUpsample) return ["ReflectionsUpsampleCS"];
+		if (id == EngineShaderPrograms.ReflectionsResolve) return ["ReflectionsResolveCS"];
+		if (id == EngineShaderPrograms.ReflectionsTemporal) return ["ReflectionsTemporalCS"];
+		if (id == EngineShaderPrograms.ReflectionsFilter) return ["ReflectionsFilterCS"];
 		if (id == EngineShaderPrograms.DdgiClassify) return ["DdgiProbeActivityClearCS", "DdgiProbeActivityScatterCS", "DdgiProbeClassifyCS"];
 		if (id == EngineShaderPrograms.DdgiTrace) return ["DdgiProbeTraceCS", "DdgiRelocationTraceCS"];
 		if (id == EngineShaderPrograms.DdgiRelocate) return ["DdgiRelocationSolveCS"];

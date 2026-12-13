@@ -132,7 +132,34 @@ public readonly struct RenderViewResources
 	public RenderGraphResourceHandle PreviousExposure { get; init; }
 	public bool ExposureHistoryValid { get; init; }
 	public RenderGraphResourceHandle ReflectionsTrace { get; init; }
+
+	/// <summary>
+	/// The ray behind each trace pixel when reflections sample the GGX lobe: octahedral direction, hit distance
+	/// (negative for a miss) and log2 of the sampling density, for the resolve to reweight. The density is stored as
+	/// a logarithm because a near-mirror lobe's runs far past half precision. Invalid in mirror sampling.
+	/// </summary>
+	public RenderGraphResourceHandle ReflectionsRayData { get; init; }
 	public RenderGraphResourceHandle ReflectionsRadiance { get; init; }
+
+	/// <summary>
+	/// With temporal accumulation: the resolve's full-resolution radiance, before accumulation writes
+	/// <see cref="ReflectionsRadiance"/>, with the lobe-weighted distance to what each pixel reflects in alpha
+	/// (negative where nothing resolved). Invalid otherwise, when the resolve writes the radiance directly.
+	/// </summary>
+	public RenderGraphResourceHandle ReflectionsResolved { get; init; }
+
+	/// <summary>
+	/// With denoising: accumulated radiance with its variance in alpha (negative where there is no reflection), which
+	/// the filter levels then ping-pong with <see cref="ReflectionsFilterScratch"/> until the last writes
+	/// <see cref="ReflectionsRadiance"/>. Invalid otherwise.
+	/// </summary>
+	public RenderGraphResourceHandle ReflectionsAccumulated { get; init; }
+	public RenderGraphResourceHandle ReflectionsFilterScratch { get; init; }
+
+	/// <summary>The reflection history slots, indexed by <see cref="ReflectionHistorySlot"/>; null without denoising.</summary>
+	public RenderGraphResourceHandle[]? ReflectionHistoryRead { get; init; }
+	public RenderGraphResourceHandle[]? ReflectionHistoryWrite { get; init; }
+	public bool ReflectionHistoryValid { get; init; }
 	public RenderGraphResourceHandle ResolvedSceneColor { get; init; }
 	/// <summary>
 	/// Mip chain of the resolved scene color, built at the end of the frame and read by the
@@ -215,6 +242,9 @@ internal sealed class RenderGraphFrameBuilder
 	private readonly CloudPass _cloudPass;
 	private readonly ReflectionsPass _reflectionsPass;
 	private readonly ReflectionsUpsamplePass _reflectionsUpsamplePass;
+	private readonly ReflectionsResolvePass _reflectionsResolvePass;
+	private readonly ReflectionsTemporalPass _reflectionsTemporalPass;
+	private readonly ReflectionsFilterPass _reflectionsFilterPass;
 	private readonly DdgiFinalGatherPass _ddgiFinalGatherPass;
 	private readonly DdgiFinalGatherSvgfPass _ddgiFinalGatherSvgfPass;
 	private readonly TemporalAntiAliasingPass _temporalAntiAliasingPass;
@@ -321,6 +351,9 @@ internal sealed class RenderGraphFrameBuilder
 		_cloudPass = passSet.CloudPass;
 		_reflectionsPass = passSet.ReflectionsPass;
 		_reflectionsUpsamplePass = passSet.ReflectionsUpsamplePass;
+		_reflectionsResolvePass = passSet.ReflectionsResolvePass;
+		_reflectionsTemporalPass = passSet.ReflectionsTemporalPass;
+		_reflectionsFilterPass = passSet.ReflectionsFilterPass;
 		_ddgiFinalGatherPass = passSet.DdgiFinalGatherPass;
 		_ddgiFinalGatherSvgfPass = passSet.DdgiFinalGatherSvgfPass;
 		_temporalAntiAliasingPass = passSet.TemporalAntiAliasingPass;
@@ -498,9 +531,20 @@ internal sealed class RenderGraphFrameBuilder
 		{
 			_view.ReleaseFinalGatherHistoryResources();
 		}
+		if (HasReflections(config) == false || UsesReflectionDenoising(config.Reflections) == false || sceneEnabled == false)
+		{
+			_view.ReleaseReflectionHistoryResources();
+		}
 		_view.PreviousTaaEnabled = taaEnabled;
 		var lightingHandle = default(RenderGraphResourceHandle);
 		var reflectionsTraceHandle = default(RenderGraphResourceHandle);
+		var reflectionsRayDataHandle = default(RenderGraphResourceHandle);
+		var reflectionsResolvedHandle = default(RenderGraphResourceHandle);
+		var reflectionsAccumulatedHandle = default(RenderGraphResourceHandle);
+		var reflectionsFilterScratchHandle = default(RenderGraphResourceHandle);
+		var reflectionHistoryReadHandles = default(RenderGraphResourceHandle[]);
+		var reflectionHistoryWriteHandles = default(RenderGraphResourceHandle[]);
+		var reflectionHistoryValid = false;
 		var reflectionsRadianceHandle = default(RenderGraphResourceHandle);
 		var colorPyramidLevelHandles = Array.Empty<RenderGraphResourceHandle>();
 		var colorPyramidHistoryValid = false;
@@ -715,9 +759,14 @@ internal sealed class RenderGraphFrameBuilder
 					TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
 					new ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f)));
 				var reflectionTraceSize = GetReflectionTraceSize(sceneFramebufferSize, config.Reflections);
+				var stochasticReflections = UsesStochasticReflections(config.Reflections);
+
+				// The stochastic resolve reads neighbouring trace pixels while writing radiance, so it needs its own
+				// trace target even at full resolution.
 				reflectionsTraceHandle =
 					reflectionTraceSize.X == sceneFramebufferSize.X &&
-					reflectionTraceSize.Y == sceneFramebufferSize.Y
+					reflectionTraceSize.Y == sceneFramebufferSize.Y &&
+					stochasticReflections == false
 						? reflectionsRadianceHandle
 						: _resources.CreateTransientTexture(new TextureDescriptor(
 							reflectionTraceSize.X,
@@ -725,6 +774,34 @@ internal sealed class RenderGraphFrameBuilder
 							TextureFormat.Rgba16Float,
 							TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
 							new ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f)));
+				if (stochasticReflections)
+				{
+					reflectionsRayDataHandle = _resources.CreateTransientTexture(new TextureDescriptor(
+						reflectionTraceSize.X,
+						reflectionTraceSize.Y,
+						TextureFormat.Rgba16Float,
+						TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
+						new ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f)));
+				}
+
+				if (UsesReflectionDenoising(config.Reflections))
+				{
+					reflectionsResolvedHandle = CreateReflectionDenoiseTexture(sceneFramebufferSize);
+					reflectionsAccumulatedHandle = CreateReflectionDenoiseTexture(sceneFramebufferSize);
+					reflectionsFilterScratchHandle = CreateReflectionDenoiseTexture(sceneFramebufferSize);
+					_view.ReflectionHistory.Ensure(_renderer.GetGfxDevice(), sceneFramebufferSize);
+					_view.ReflectionHistory.Import(_resources);
+					reflectionHistoryReadHandles = new RenderGraphResourceHandle[ReflectionHistorySlot.Count];
+					reflectionHistoryWriteHandles = new RenderGraphResourceHandle[ReflectionHistorySlot.Count];
+					for (var slot = 0; slot < ReflectionHistorySlot.Count; slot++)
+					{
+						reflectionHistoryReadHandles[slot] = _view.ReflectionHistory.Previous(slot);
+						reflectionHistoryWriteHandles[slot] = _view.ReflectionHistory.Current(slot);
+					}
+
+					reflectionHistoryValid = _view.ReflectionHistory.IsValid;
+				}
+
 				EnsureColorPyramidResources(_renderer.GetGfxDevice(), sceneFramebufferSize);
 				if (_view.ColorPyramidTextures.Length > 0)
 				{
@@ -1119,7 +1196,14 @@ internal sealed class RenderGraphFrameBuilder
 			PreviousExposure = previousExposureHandle,
 			ExposureHistoryValid = exposureHistoryValid,
 			ReflectionsTrace = reflectionsTraceHandle,
+			ReflectionsRayData = reflectionsRayDataHandle,
 			ReflectionsRadiance = reflectionsRadianceHandle,
+			ReflectionsResolved = reflectionsResolvedHandle,
+			ReflectionsAccumulated = reflectionsAccumulatedHandle,
+			ReflectionsFilterScratch = reflectionsFilterScratchHandle,
+			ReflectionHistoryRead = reflectionHistoryReadHandles,
+			ReflectionHistoryWrite = reflectionHistoryWriteHandles,
+			ReflectionHistoryValid = reflectionHistoryValid,
 			ResolvedSceneColor = resolvedSceneColorHandle,
 			ColorPyramidLevels = colorPyramidLevelHandles,
 			ColorPyramidHistoryValid = colorPyramidHistoryValid,
@@ -1536,7 +1620,16 @@ internal sealed class RenderGraphFrameBuilder
 
 			_reflectionsPass.AddNodes(graph, _view.FrameResources, _sharedResources);
 
-			if (_view.FrameResources.Config.Reflections.Mode == ReflectionMode.RayTraced &&
+			if (_view.FrameResources.ReflectionsRayData.IsValid)
+			{
+				_reflectionsResolvePass.AddNodes(graph, _view.FrameResources);
+				if (_view.FrameResources.ReflectionsResolved.IsValid)
+				{
+					_reflectionsTemporalPass.AddNodes(graph, _view.FrameResources);
+					_reflectionsFilterPass.AddNodes(graph, _view.FrameResources);
+				}
+			}
+			else if (_view.FrameResources.Config.Reflections.Mode == ReflectionMode.RayTraced &&
 			    _view.FrameResources.Config.Reflections.RayTracedSettings.Resolution !=
 			    RayTracedReflectionResolution.Full)
 			{
@@ -2746,6 +2839,27 @@ internal sealed class RenderGraphFrameBuilder
 		       (config.Reflections.Mode == ReflectionMode.RayTraced ||
 		        (config.Reflections.ScreenSpaceSettings.MaxSteps > 0 &&
 		         config.Reflections.ScreenSpaceSettings.MaxRayDistance > 0.0f));
+	}
+
+	private static bool UsesStochasticReflections(ReflectionConfig config)
+	{
+		return config.Mode == ReflectionMode.RayTraced &&
+		       config.RayTracedSettings.Sampling == RayTracedReflectionSampling.Stochastic;
+	}
+
+	private RenderGraphResourceHandle CreateReflectionDenoiseTexture(Int2 size)
+	{
+		return _resources.CreateTransientTexture(new TextureDescriptor(
+			size.X,
+			size.Y,
+			TextureFormat.Rgba16Float,
+			TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
+			new ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f)));
+	}
+
+	private static bool UsesReflectionDenoising(ReflectionConfig config)
+	{
+		return UsesStochasticReflections(config) && config.RayTracedSettings.Denoise;
 	}
 
 	private static Int2 GetReflectionTraceSize(Int2 fullSize, ReflectionConfig config)

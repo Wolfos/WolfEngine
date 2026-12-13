@@ -41,6 +41,18 @@ public readonly struct ReflectionsPassConfig
 	public required float ReprojectionStrength { get; init; }
 	public required float Intensity { get; init; }
 
+	/// <summary>
+	/// Draws each ray from the GGX lobe and records it in <see cref="RayData"/> for the resolve, instead of tracing
+	/// the mirror direction. Ray traced mode only.
+	/// </summary>
+	public required bool StochasticSampling { get; init; }
+
+	/// <summary>Where stochastic sampling records each trace pixel's ray; invalid otherwise.</summary>
+	public required DescriptorHandle RayData { get; init; }
+
+	/// <summary>Advances the per-pixel sample sequence so successive frames draw different rays.</summary>
+	public required uint FrameIndex { get; init; }
+
 	/// <summary>Lights ray traced hits inside the probe volume; <see cref="DdgiProbeSamplingBinding.None"/> otherwise.</summary>
 	public required DdgiProbeSamplingBinding DdgiProbes { get; init; }
 	public IGfxTopLevelAccelerationStructure? TopLevelAccelerationStructure { get; init; }

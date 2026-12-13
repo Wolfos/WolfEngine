@@ -778,6 +778,15 @@ public sealed partial class EditorAutomationTools
 		CancellationToken cancellationToken) =>
 		_controller.SetReflectionModeAsync(mode, cancellationToken);
 
+	[McpServerTool(Name = "set_ray_traced_reflections"), Description("Change the render config's ray traced reflection settings in memory, without saving the asset. Each argument is optional; omitted ones keep their value. Returns the resulting settings.")]
+	public Task<string> SetRayTracedReflections(
+		CancellationToken cancellationToken,
+		[Description("Optional: Mirror (one mirror ray, footprint blur) or Stochastic (rays drawn from the GGX lobe, then resolved).")] string? sampling = null,
+		[Description("Optional per-axis trace resolution: Full, Half or Quarter.")] string? resolution = null,
+		[Description("Optional roughness above which traced reflections fade out to the probe and sky fallback.")] float? maxRoughness = null,
+		[Description("Optional, stochastic sampling only: denoise (true) or show the resolve alone (false).")] bool? denoise = null) =>
+		_controller.SetRayTracedReflectionsAsync(sampling, resolution, maxRoughness, denoise, cancellationToken);
+
 	[McpServerTool(Name = "set_indirect_light_minimum"), Description("Set the render config's indirect light minimum in memory, without saving the asset: the uniform ambient radiance that diffuse and specular indirect lighting never fall below. Zero disables it. Works in authoring and Play mode.")]
 	public Task<string> SetIndirectLightMinimum(
 		[Description("Minimum indirect radiance; zero disables the floor.")] float minimum,

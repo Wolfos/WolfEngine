@@ -43,6 +43,9 @@ internal sealed class RenderGraphPassSet
 		CloudPass = new(renderer, shaderSource, bindlessResourceRegistry);
 		ReflectionsPass = new(shaderSource, bindlessResourceRegistry, renderer, gpuDrawResources, RayTracingScene);
 		ReflectionsUpsamplePass = new(shaderSource, bindlessResourceRegistry);
+		ReflectionsResolvePass = new(shaderSource, bindlessResourceRegistry);
+		ReflectionsTemporalPass = new(shaderSource, bindlessResourceRegistry);
+		ReflectionsFilterPass = new(shaderSource, bindlessResourceRegistry);
 		DdgiFinalGatherPass = new(
 			shaderSource,
 			bindlessResourceRegistry,
@@ -97,6 +100,9 @@ internal sealed class RenderGraphPassSet
 	public CloudPass CloudPass { get; }
 	public ReflectionsPass ReflectionsPass { get; }
 	public ReflectionsUpsamplePass ReflectionsUpsamplePass { get; }
+	public ReflectionsResolvePass ReflectionsResolvePass { get; }
+	public ReflectionsTemporalPass ReflectionsTemporalPass { get; }
+	public ReflectionsFilterPass ReflectionsFilterPass { get; }
 	public DdgiFinalGatherPass DdgiFinalGatherPass { get; }
 	public DdgiFinalGatherSvgfPass DdgiFinalGatherSvgfPass { get; }
 	public TemporalAntiAliasingPass TemporalAntiAliasingPass { get; }
