@@ -31,6 +31,9 @@ public class EditorCameraSystem: IUpdate
 	/// <summary>How long the speed boost key is held before the speed reaches <see cref="BoostMaxMultiplier"/>.</summary>
 	public const float BoostRampEndSeconds = 10.0f;
 
+	/// <summary>How far the camera can look up or down, in radians: just short of straight up or down.</summary>
+	public const float MaxPitch = 1.55f;
+
 	private readonly IInputSystem _inputSystem;
 	private readonly EditorViewportStateBus _viewportStateBus;
 	private readonly object _inputSync = new();
@@ -168,10 +171,10 @@ public class EditorCameraSystem: IUpdate
 			{
 				mover.Yaw += _frameLookDelta.X * mover.LookSensitivity;
 				mover.Pitch += _frameLookDelta.Y * mover.LookSensitivity;
-				mover.Pitch = Math.Clamp(mover.Pitch, -1.55f, 1.55f);
+				mover.Pitch = Math.Clamp(mover.Pitch, -MaxPitch, MaxPitch);
 			}
 
-			var rotation = Quaternion.CreateFromYawPitchRoll(mover.Yaw, mover.Pitch, 0.0f);
+			var rotation = GetRotation(mover.Yaw, mover.Pitch);
 			world.SetLocalRotation(entry.Entity, rotation);
 
 			var forward = Vector3.Transform(Vector3.UnitZ, rotation);
@@ -273,15 +276,37 @@ public class EditorCameraSystem: IUpdate
 			return;
 		}
 
-		var forward = Vector3.Transform(Vector3.UnitZ, localTransform.LocalRotation);
-		if (forward != Vector3.Zero)
+		if (TryGetYawPitch(localTransform.LocalRotation, out var yaw, out var pitch))
 		{
-			forward = Vector3.Normalize(forward);
-			mover.Yaw = MathF.Atan2(forward.X, forward.Z);
-			mover.Pitch = -MathF.Asin(Math.Clamp(forward.Y, -1.0f, 1.0f));
+			mover.Yaw = yaw;
+			mover.Pitch = pitch;
 		}
 
 		mover.Initialized = true;
+	}
+
+	/// <summary>The yaw and pitch, in radians, that point the camera the way <paramref name="rotation"/> does.</summary>
+	public static bool TryGetYawPitch(Quaternion rotation, out float yaw, out float pitch)
+	{
+		var forward = Vector3.Transform(Vector3.UnitZ, rotation);
+		if (forward == Vector3.Zero ||
+		    float.IsFinite(forward.LengthSquared()) == false)
+		{
+			yaw = 0.0f;
+			pitch = 0.0f;
+			return false;
+		}
+
+		forward = Vector3.Normalize(forward);
+		yaw = MathF.Atan2(forward.X, forward.Z);
+		pitch = -MathF.Asin(Math.Clamp(forward.Y, -1.0f, 1.0f));
+		return true;
+	}
+
+	/// <summary>The camera rotation for a yaw and pitch, in radians, as the camera controls build it.</summary>
+	public static Quaternion GetRotation(float yaw, float pitch)
+	{
+		return Quaternion.CreateFromYawPitchRoll(yaw, pitch, 0.0f);
 	}
 }
 

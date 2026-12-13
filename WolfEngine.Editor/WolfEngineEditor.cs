@@ -84,6 +84,7 @@ public class WolfEngineEditor
 	private EditorAutomationController? _automationController;
 	private EditorRemoteAutomationController? _remoteAutomationController;
 	private EditorCameraSystem _editorCameraSystem = null!;
+	private EditorCameraPoseMemory _editorCameraPoseMemory = null!;
 
 	public WolfEngineEditor(
 		IWorldManager worldManager,
@@ -167,6 +168,7 @@ public class WolfEngineEditor
 		_automationController?.Initialize();
 		_remoteAutomationController?.Initialize();
 		EditorLoop();
+		PersistEditorCameraPose();
 		ReleaseGameplayServices();
 	}
 
@@ -240,6 +242,10 @@ public class WolfEngineEditor
 		authoringScene.EntityIcons.Add(sun, "light");
 
 		_editorCamera = CreateEditorCamera(_editorWorld);
+		_editorCameraPoseMemory = new EditorCameraPoseMemory(
+			_serviceProvider.GetRequiredService<IEditorProjectService>(),
+			_editorWorld,
+			_editorCamera);
 		_currentScene = _playSession.ActiveScene;
 		BindSceneView();
 	}
@@ -292,6 +298,7 @@ public class WolfEngineEditor
 				ProcessQuitRequest();
 				ProcessSceneLoadRequest();
 				SyncCurrentScene();
+				SyncEditorCameraPose();
 				ValidateSelection();
 				EnsureGameplayModuleBound();
 
@@ -452,6 +459,31 @@ public class WolfEngineEditor
 		_currentScene = nextScene;
 		BindSceneView();
 		RestoreSelectedEntities(_currentScene, selectedEntityIds);
+	}
+
+	/// <summary>Moves the editor camera to where it was left when the authoring scene becomes another scene.</summary>
+	private void SyncEditorCameraPose()
+	{
+		try
+		{
+			_editorCameraPoseMemory.Update(_playSession.AuthoringScene);
+		}
+		catch (Exception exception)
+		{
+			_notificationService.ReportError($"Failed to save the editor camera position preference: {exception.Message}");
+		}
+	}
+
+	private void PersistEditorCameraPose()
+	{
+		try
+		{
+			_editorCameraPoseMemory.Persist();
+		}
+		catch (Exception exception)
+		{
+			_notificationService.ReportError($"Failed to save the editor camera position preference: {exception.Message}");
+		}
 	}
 
 	private void UpdateGameplay(float deltaTime)
