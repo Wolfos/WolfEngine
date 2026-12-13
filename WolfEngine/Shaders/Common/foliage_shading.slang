@@ -86,6 +86,23 @@ float3 ApplyFoliageNormalMode(GpuMaterialData material, float3 normal, float3 of
     return bentLengthSquared > 1e-8f ? bent * rsqrt(bentLengthSquared) : target;
 }
 
+/// Turns a foliage shading normal that faces away from the viewer until it faces them by a little. Normal modes
+/// point leaves' normals up or out whichever way the camera looks at them, so grass above eye level is seen from
+/// behind its normal; there the specular terms, which clamp the angle to the viewer at zero, would switch off, and the
+/// grass would shade differently either side of the horizon. Normals that already face the viewer are unchanged.
+float3 FaceFoliageNormalToViewer(float3 normal, float3 viewDir)
+{
+    const float minimumFacing = 0.05f;
+
+    float facing = dot(normal, viewDir);
+    if (facing >= minimumFacing)
+    {
+        return normal;
+    }
+
+    return normalize(normal + viewDir * (minimumFacing - facing));
+}
+
 /// The normal target's alpha for a material: 1 for a standard surface, base plus translucency for foliage.
 float EncodeGBufferShadingModel(GpuMaterialData material)
 {

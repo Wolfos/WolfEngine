@@ -239,6 +239,11 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     float3 viewPos = ReconstructViewPosition(dispatchThreadId.xy, uint2(width, height), depth, camera.invProjection);
     float3 viewDir = normalize(-cameraRelativeWorldPos);
 
+    if (isFoliage)
+    {
+        normal = FaceFoliageNormalToViewer(normal, viewDir);
+    }
+
     SurfaceLightingInput surface;
     surface.worldPos = cameraRelativeWorldPos;
     surface.normal = normal;
