@@ -71,7 +71,7 @@ public sealed class EditorPlaySession : IEditorPlaySession
 			return false;
 		}
 
-		var snapshot = _sceneReloadService.Capture(AuthoringScene);
+		var snapshot = _sceneReloadService.CaptureForPlay(AuthoringScene);
 		_runtimeScene = _sceneReloadService.Restore(snapshot, WorldTag.Game);
 		_worldManager.RegisterWorld(_runtimeScene.World);
 		State = EditorPlayState.Playing;
@@ -104,7 +104,7 @@ public sealed class EditorPlaySession : IEditorPlaySession
 	{
 		if (!IsActive) throw new InvalidOperationException("Scene loads require Play mode.");
 		var source = _sceneWorkspace.LoadSceneAsset(sceneId);
-		return _sceneReloadService.Restore(_sceneReloadService.Capture(source), WorldTag.Game);
+		return _sceneReloadService.Restore(_sceneReloadService.CaptureForPlay(source), WorldTag.Game);
 	}
 
 	public void ReplaceRuntimeScene(EditorScene scene)
