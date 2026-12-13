@@ -30,13 +30,14 @@ A ripple simulation and boat exclusion masks are not built yet; see the end.
 ## The water map
 
 `WaterMap` stores 64 m tiles of 0.5 m texels. Each texel holds height, flow X and Z, foam and look; a height of −1e30 means no water.
-- **Rivers** fill texels within their width of each segment, nearest segment first.
+- **Rivers** fill the quads their mesh is built from: between consecutive samples, out to half the width along each sample's across direction, plus half a texel. Each quad is filled by scanline, so a texel is visited about once however wide the river is. Ends are square, like the mesh. Where a tight bend folds quads over each other, a texel takes the segment it is relatively nearest to.
 - **Lakes** fill the texels inside their outline.
 - **Overlaps:** where bodies overlap, the higher surface wins.
 - **Steep stretches:** river stretches steeper than 45° are left out. A waterfall's face is nothing to be under, and leaving it out keeps the pool below from reading as submerged.
 
-`WaterRuntimeCache` keeps each body's meshes and each world's map:
-- **Rebuilds:** it rebuilds a body's meshes when its spline changes, and the world's map when any body changes or moves.
+`WaterRuntimeCache` keeps each body's meshes and draws each world's map:
+- **Rebuilds:** it rebuilds a body's meshes when its spline changes.
+- **One map per world:** the map is the one `WaterQuery` builds for gameplay, so the rivers and lakes are rasterised once for both. That map stores each body's slot as its texels' look; the renderer turns slots into its looks with `WaterMap.WithLooks`, which shares the tiles. A body without a Water material reads as the first look.
 - **Every frame:** it touches each chunk's draw and hands the frame a `WaterFrame` with the maps and the **looks**.
 - **Looks:** a look is each Water material's absorption and colour. Under-water fog uses the look of the water the camera is in.
 
@@ -89,7 +90,7 @@ Where there is no water at all, it returns false. An overload takes a time on th
 
 **What it reads.**
 - Queries read every enabled, valid body, whether or not it has a Water material to draw with, so gameplay does not depend on what is loaded for rendering.
-- They keep their own water map, built only once something asks, apart from the renderer's.
+- The renderer draws from the same map, so it is built once per world. Gameplay reads it with every look as 0.
 - Like the map, they leave out river stretches steeper than 45°, so a waterfall's face is not water to swim in.
 
 **Threads.** `WaterQuery` is for the game thread. `WaterQuery.GetSurface(world)` returns an immutable `WaterSurface` that any thread can sample.

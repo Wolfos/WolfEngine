@@ -66,6 +66,21 @@ public static class WaterQuery
 		state.ClockHeld = hold;
 	}
 
+	/// <summary>
+	/// The world's rivers and lakes rasterised, checked against its water bodies now, for the renderer to draw from the
+	/// same map gameplay reads rather than build its own. Each texel's look is its body's index in
+	/// <paramref name="bodies"/>; translate them with <see cref="WaterMap.WithLooks"/>. An index whose body is gone holds
+	/// a default entity.
+	/// </summary>
+	internal static WaterMap GetBodyMap(World world, out IReadOnlyList<Entity> bodies)
+	{
+		var state = GetState(world);
+		state.RefreshNow(world);
+		bodies = state.MapBodies;
+
+		return state.BodyMap;
+	}
+
 	/// <summary>Advances the world's water clock by a frame, and has the next query look for changed water bodies.</summary>
 	internal static void Advance(World world, float deltaTime)
 	{
@@ -91,28 +106,48 @@ public static class WaterQuery
 	/// once per <see cref="WaterSystem"/> frame, or on every query in a world no system advances, and rebuilt only when
 	/// a body was added, removed, changed or moved.
 	/// </summary>
+	/// <remarks>
+	/// The map is built once, with each body's index as its texels' look, so the renderer can share it and give each
+	/// body its material's look; gameplay reads it with every look as 0.
+	/// </remarks>
 	private sealed class WaterWorldState
 	{
+		private static readonly int[] NoLooks = [];
+
 		private readonly Dictionary<Entity, BodyRecord> _bodies = new();
 		private readonly List<Entity> _removalScratch = [];
+		private readonly Stack<int> _freeIndices = new();
 		private List<WaterMapShape> _mapShapes = [];
+		private Entity[] _mapBodies = [];
+		private WaterMap _bodyMap = WaterMap.Empty;
 		private WaterSurface _surface = WaterSurface.Empty;
 		private long _checkedFrame = -1;
 		private int _stamp;
+		private int _nextIndex;
 
 		public double TimeSeconds;
 		public bool ClockHeld;
 		public long Frame;
 
+		public WaterMap BodyMap => _bodyMap;
+
+		public IReadOnlyList<Entity> MapBodies => _mapBodies;
+
 		public WaterSurface GetSurface(World world)
 		{
 			if (Frame == 0 || _checkedFrame != Frame)
 			{
-				Refresh(world);
-				_checkedFrame = Frame;
+				RefreshNow(world);
 			}
 
 			return _surface;
+		}
+
+		/// <summary>Checks the surface against the bodies now, whether or not this frame already did.</summary>
+		public void RefreshNow(World world)
+		{
+			Refresh(world);
+			_checkedFrame = Frame;
 		}
 
 		private void Refresh(World world)
@@ -146,7 +181,10 @@ public static class WaterQuery
 				var localToWorld = entry.First.LocalToWorld;
 				if (_bodies.TryGetValue(entry.Entity, out var record) == false)
 				{
-					record = new BodyRecord();
+					record = new BodyRecord
+					{
+						Index = _freeIndices.Count > 0 ? _freeIndices.Pop() : _nextIndex++
+					};
 					_bodies.Add(entry.Entity, record);
 				}
 
@@ -161,7 +199,9 @@ public static class WaterQuery
 				record.Signature = signature;
 				record.LocalToWorld = localToWorld;
 				record.HasShape = true;
-				record.Shape = body.Kind == WaterBodyKind.Ocean ? null : WaterRuntimeCache.BuildShape(body, spline, localToWorld, 0);
+				record.Shape = body.Kind == WaterBodyKind.Ocean
+					? null
+					: WaterRuntimeCache.BuildShape(body, spline, localToWorld, record.Index);
 				record.Ocean = body.Kind == WaterBodyKind.Ocean
 					? new WaterOcean(localToWorld.Translation.Y, WaterOceanWaves.Build(body.Ocean))
 					: null;
@@ -179,6 +219,7 @@ public static class WaterQuery
 
 			for (var i = 0; i < _removalScratch.Count; i++)
 			{
+				_freeIndices.Push(_bodies[_removalScratch[i]].Index);
 				_bodies.Remove(_removalScratch[i]);
 				changed = true;
 			}
@@ -201,8 +242,14 @@ public static class WaterQuery
 			var map = _surface.Map;
 			if (MapChanged(shapes))
 			{
-				map = WaterMap.Build(shapes);
+				_bodyMap = WaterMap.Build(shapes);
+				map = _bodyMap.WithLooks(NoLooks);
 				_mapShapes = shapes;
+				_mapBodies = new Entity[_nextIndex];
+				foreach (var (entity, record) in _bodies)
+				{
+					_mapBodies[record.Index] = entity;
+				}
 			}
 
 			_surface = new WaterSurface(map, GetOcean(oceanEntity, hasOcean));
@@ -239,6 +286,8 @@ public static class WaterQuery
 
 	private sealed class BodyRecord
 	{
+		/// <summary>The look this body's texels are built with in the shared map: its slot, reused once it is gone.</summary>
+		public int Index;
 		public int Signature;
 		public Matrix4x4 LocalToWorld;
 		public bool HasShape;

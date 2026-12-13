@@ -249,6 +249,36 @@ public sealed class WaterQueryTests
 	}
 
 	[Test]
+	public void BodyMap_IndexesTexelsByBodyAndGameplayReadsLookZero()
+	{
+		var world = new World(WorldTag.Game);
+		var first = world.CreateEntity("First", Matrix4x4.CreateTranslation(0.0f, 5.0f, 0.0f));
+		AddBody(world, first, Lake(Square(0.0f, 0.0f, 10.0f)));
+		var second = world.CreateEntity("Second", Matrix4x4.CreateTranslation(0.0f, 8.0f, 0.0f));
+		AddBody(world, second, Lake(Square(50.0f, 0.0f, 10.0f)));
+		new TransformSystem().PreRender(0.0f, world);
+
+		var bodyMap = WaterQuery.GetBodyMap(world, out var bodies);
+		Assert.That(bodyMap.TryGetTexel(10, 10, out var inFirst), Is.True);
+		Assert.That(bodyMap.TryGetTexel(110, 10, out var inSecond), Is.True);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(bodies[inFirst.Look], Is.EqualTo(first));
+			Assert.That(bodies[inSecond.Look], Is.EqualTo(second));
+
+			// Gameplay's surface is built from the same tiles, without the renderer's slots.
+			var surface = WaterQuery.GetSurface(world);
+			Assert.That(surface.Map.TryGetTexel(110, 10, out var gameplay), Is.True);
+			Assert.That(gameplay.Look, Is.EqualTo(0));
+			Assert.That(gameplay.Height, Is.EqualTo(8.0f).Within(1e-4f));
+
+			// Asked again with nothing changed, it is the same map, not a rebuilt one.
+			Assert.That(WaterQuery.GetBodyMap(world, out _), Is.SameAs(bodyMap));
+		});
+	}
+
+	[Test]
 	public void Query_WavesMoveWithTheWorldsWaterClock()
 	{
 		var world = new World(WorldTag.Game);

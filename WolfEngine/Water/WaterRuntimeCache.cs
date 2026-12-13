@@ -6,10 +6,11 @@ namespace WolfEngine;
 
 /// <summary>
 /// Turns the scene's <see cref="WaterBody"/> components into what the renderer draws and reads: each body's chunk meshes,
-/// built when its <see cref="Spline"/> changes, and one <see cref="WaterMap"/> per world, built when any of that world's bodies change
-/// or move. An ocean is drawn with the <see cref="WaterOceanGrid"/> around each view's camera, and its waves are
-/// handed to the frame at the world's water clock. Nothing is rebuilt on a frame where nothing changed. Game thread
-/// only. See docs/water.md.
+/// built when its <see cref="Spline"/> changes, and one <see cref="WaterMap"/> per world. The map is the one
+/// <see cref="WaterQuery"/> builds for gameplay, with each body's texels given its material's look, so a world's
+/// rivers and lakes are rasterised once for both. An ocean is drawn with the <see cref="WaterOceanGrid"/> around each
+/// view's camera, and its waves are handed to the frame at the world's water clock. Nothing is rebuilt on a frame where
+/// nothing changed. Game thread only. See docs/water.md.
 /// </summary>
 internal sealed class WaterRuntimeCache
 {
@@ -91,13 +92,6 @@ internal sealed class WaterRuntimeCache
 
 			if (body.Kind == WaterBodyKind.Ocean)
 			{
-				// A body that was a river or lake leaves the map.
-				if (runtime.Shape is not null)
-				{
-					runtime.Shape = null;
-					worldWater.Dirty = true;
-				}
-
 				GatherOcean(
 					renderGraph,
 					database,
@@ -116,14 +110,6 @@ internal sealed class WaterRuntimeCache
 			{
 				runtime.Meshes = BuildMeshes(body, spline);
 				runtime.Signature = signature;
-				runtime.Shape = null;
-			}
-
-			if (runtime.Shape is null || runtime.LocalToWorld != localToWorld || ReferenceEquals(runtime.Material, material) == false)
-			{
-				runtime.LocalToWorld = localToWorld;
-				runtime.Shape = BuildShape(body, spline, localToWorld, GetLook(material));
-				worldWater.Dirty = true;
 			}
 
 			if (ReferenceEquals(runtime.Material, material) == false)
@@ -144,8 +130,8 @@ internal sealed class WaterRuntimeCache
 	}
 
 	/// <summary>
-	/// Forgets the bodies of this sync's worlds that it did not gather, rebuilds the water map of every world whose water
-	/// changed, and returns the frame's water, or null when none of <paramref name="worlds"/> has any.
+	/// Forgets the bodies of this sync's worlds that it did not gather, takes each world's water map from
+	/// <see cref="WaterQuery"/>, and returns the frame's water, or null when none of <paramref name="worlds"/> has any.
 	/// </summary>
 	public WaterFrame? EndSync(IReadOnlyList<World>? worlds)
 	{
@@ -166,10 +152,6 @@ internal sealed class WaterRuntimeCache
 		for (var i = 0; i < _removalScratch.Count; i++)
 		{
 			_bodies.Remove(_removalScratch[i]);
-			if (_worlds.TryGetValue(_removalScratch[i].World, out var removedFrom))
-			{
-				removedFrom.Dirty = true;
-			}
 		}
 
 		var forgottenWorlds = _worlds
@@ -198,12 +180,7 @@ internal sealed class WaterRuntimeCache
 				ocean = new WaterFrameOcean(worldWater.Ocean.SeaLevel, worldWater.Ocean.Waves, worldWater.Ocean.Look, phases);
 			}
 
-			if (worldWater.Dirty)
-			{
-				worldWater.Map = WaterMap.Build(CollectShapes(world.Id));
-				worldWater.Dirty = false;
-			}
-
+			UpdateMap(world, worldWater);
 			if (worldWater.Map.IsEmpty == false)
 			{
 				maps.Add(worldWater.Map);
@@ -276,15 +253,32 @@ internal sealed class WaterRuntimeCache
 		ChunkCount += runtime.OceanPieces.Count;
 	}
 
-	private IEnumerable<WaterMapShape> CollectShapes(int worldId)
+	/// <summary>
+	/// Points the world at <see cref="WaterQuery"/>'s map, with each body's texels showing its material's look. A body
+	/// this cache doesn't draw, such as one without a water material, reads as the first look. Only the small table of
+	/// looks is made again when the map or a material changes; the tiles are shared.
+	/// </summary>
+	private void UpdateMap(World world, WorldWater worldWater)
 	{
-		foreach (var (key, runtime) in _bodies)
+		var bodyMap = WaterQuery.GetBodyMap(world, out var bodies);
+		var looks = worldWater.LooksScratch;
+		looks.Clear();
+		for (var i = 0; i < bodies.Count; i++)
 		{
-			if (key.World == worldId && runtime.Shape is not null)
-			{
-				yield return runtime.Shape;
-			}
+			var drawn = _bodies.TryGetValue((world.Id, bodies[i]), out var runtime) &&
+			            runtime.Material is not null;
+			looks.Add(drawn ? GetLook(runtime!.Material!) : 0);
 		}
+
+		if (ReferenceEquals(bodyMap, worldWater.BodyMap) &&
+		    looks.SequenceEqual(worldWater.Looks))
+		{
+			return;
+		}
+
+		worldWater.BodyMap = bodyMap;
+		worldWater.Looks = looks.ToArray();
+		worldWater.Map = bodyMap.WithLooks(worldWater.Looks);
 	}
 
 	/// <summary>The look index of a material, kept for as long as the cache lives so maps already built stay valid.</summary>
@@ -381,8 +375,6 @@ internal sealed class WaterRuntimeCache
 	{
 		public int Signature;
 		public IReadOnlyList<Mesh>? Meshes;
-		public WaterMapShape? Shape;
-		public Matrix4x4 LocalToWorld;
 		public Material? Material;
 		public int LastSeen;
 		public IReadOnlyList<WaterOceanGridPiece>? OceanPieces;
@@ -391,8 +383,16 @@ internal sealed class WaterRuntimeCache
 
 	private sealed class WorldWater
 	{
+		/// <summary>The map drawn: <see cref="BodyMap"/> with <see cref="Looks"/>.</summary>
 		public WaterMap Map = WaterMap.Empty;
-		public bool Dirty = true;
+
+		/// <summary>The map <see cref="WaterQuery"/> built, whose looks are body indices.</summary>
+		public WaterMap? BodyMap;
+
+		/// <summary>The look of each body index in <see cref="BodyMap"/>.</summary>
+		public int[] Looks = [];
+
+		public readonly List<int> LooksScratch = [];
 		public int LastSeen;
 
 		/// <summary>The ocean gathered in this sync, if the world has one.</summary>

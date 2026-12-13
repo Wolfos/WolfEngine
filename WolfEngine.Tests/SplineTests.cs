@@ -192,7 +192,8 @@ public sealed class SplineTests
 	/// <summary>
 	/// The meshes and water map a river and a lake built from their spline, against what the same points built before
 	/// water bodies moved onto splines. The reference values were taken from the previous implementation, where the
-	/// points lived on the water body itself.
+	/// points lived on the water body itself. The water map's river values were taken again when rivers came to be
+	/// rasterised as their mesh's quads, which dropped the round caps at their ends.
 	/// </summary>
 	[Test]
 	public void WaterBody_OnASpline_BuildsTheSameMeshesAndWaterMapAsBefore()
@@ -246,11 +247,11 @@ public sealed class SplineTests
 			Assert.That(lakeMeshes.Positions, Is.EqualTo(1269.0).Within(1e-9));
 			Assert.That(lakeMeshes.Uvs, Is.EqualTo(912.0).Within(1e-9));
 
-			Assert.That(texels, Is.EqualTo(8833));
+			Assert.That(texels, Is.EqualTo(8691));
 			Assert.That(looks, Is.EqualTo(4746));
-			Assert.That(heights, Is.EqualTo(111718.8000524044).Within(1e-6).Percent);
-			Assert.That(flows, Is.EqualTo(4901.49195821234).Within(1e-5).Percent);
-			Assert.That(foams, Is.EqualTo(1195.3052583461395).Within(1e-5).Percent);
+			Assert.That(heights, Is.EqualTo(109980.24518918991).Within(1e-6).Percent);
+			Assert.That(flows, Is.EqualTo(4777.2056601217482).Within(1e-5).Percent);
+			Assert.That(foams, Is.EqualTo(1153.0777164030587).Within(1e-5).Percent);
 		});
 	}
 
