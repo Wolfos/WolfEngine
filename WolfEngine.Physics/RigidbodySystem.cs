@@ -589,7 +589,18 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		var worldScale = Vector3.One;
 		world.TryGetWorldPoseAndSignedScale(entity, out worldPosition, out worldRotation, out worldScale);
 
-		if (TryCreateShapeDefinition(world, entity, colliderKind, worldScale, collisionFilter, out var shapeDefinition) == false)
+		// Moving or turning a body leaves its shape as it was. Keeping it matters most for a terrain, whose shape is
+		// built from every height sample, and whose world transform settles on the frame after it is created.
+		PhysicsShapeDefinition shapeDefinition;
+		if (previousDefinition is { } previous &&
+		    previous.Shape.Kind == colliderKind &&
+		    previous.WorldScale == worldScale &&
+		    shapeChanged == false &&
+		    collisionFilterChanged == false)
+		{
+			shapeDefinition = previous.Shape;
+		}
+		else if (TryCreateShapeDefinition(world, entity, colliderKind, worldScale, collisionFilter, out shapeDefinition) == false)
 		{
 			return null;
 		}
@@ -610,7 +621,8 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 			rigidbody.IsSensor,
 			ClampLayer(collisionFilter.Layer),
 			collisionFilter.CollidesWith,
-			GetMotionType(hasRigidbody, rigidbody));
+			GetMotionType(hasRigidbody, rigidbody),
+			worldScale);
 	}
 
 	private static bool TryCreateShapeDefinition(
@@ -1140,9 +1152,10 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 
 	private static PhysicsShapeHandle CreateShape(PhysicsShapeDefinition definition)
 	{
+		IReadOnlyList<Shape>? children = null;
 		Shape baseShape = definition.Kind switch
 		{
-			PhysicsColliderKind.Terrain => CreateTerrainShape(definition.TerrainTiles!),
+			PhysicsColliderKind.Terrain => CreateTerrainShape(definition.TerrainTiles!, out children),
 			PhysicsColliderKind.Box => new BoxShape(definition.BoxHalfExtents),
 			PhysicsColliderKind.Sphere => new SphereShape(definition.SphereRadius),
 			PhysicsColliderKind.Capsule => new CapsuleShape(definition.CapsuleHalfHeight, definition.CapsuleRadius),
@@ -1154,11 +1167,11 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 
 		if (definition.Center == Vector3.Zero)
 		{
-			return new PhysicsShapeHandle(baseShape, null, baseShape);
+			return new PhysicsShapeHandle(baseShape, null, baseShape, children);
 		}
 
 		var translatedShape = new RotatedTranslatedShape(definition.Center, Quaternion.Identity, baseShape);
-		return new PhysicsShapeHandle(baseShape, translatedShape, translatedShape);
+		return new PhysicsShapeHandle(baseShape, translatedShape, translatedShape, children);
 	}
 
 	private static Vector3 Multiply(Vector3 left, Vector3 right)
@@ -1309,46 +1322,55 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 	/// more tiles are combined into a static compound, so the terrain stays one body however many tiles it has.
 	/// </summary>
 	/// <remarks>
+	/// <para>
 	/// A tile with holes has its hole cells' samples marked as no collision, and the solid triangles that marking took
 	/// with it come back as a small mesh beside the heightfield; see <see cref="HeightfieldHoles"/>.
+	/// </para>
+	/// <para>
+	/// The tiles' shapes are built in parallel, since building a heightfield is most of a terrain's cost and the tiles
+	/// do not depend on each other; they are returned in <paramref name="children"/> to be released with the compound.
+	/// </para>
 	/// </remarks>
-	private static Shape CreateTerrainShape(PhysicsHeightfieldTile[] tiles)
+	private static Shape CreateTerrainShape(PhysicsHeightfieldTile[] tiles, out IReadOnlyList<Shape>? children)
 	{
 		if (tiles.Length == 1 &&
 		    tiles[0].HolePatchTriangles.Length == 0)
 		{
+			children = null;
 			return CreateHeightfieldShape(tiles[0]);
 		}
 
+		var heightfields = new Shape[tiles.Length];
+		var patches = new Shape?[tiles.Length];
+		Parallel.For(0, tiles.Length, i =>
+		{
+			heightfields[i] = CreateHeightfieldShape(tiles[i]);
+			if (tiles[i].HolePatchTriangles.Length == 0)
+			{
+				return;
+			}
+
+			using var patchSettings = CreateHolePatchSettings(tiles[i]);
+			patches[i] = new MeshShape(patchSettings);
+		});
+
+		var built = new List<Shape>(tiles.Length * 2);
 		using var compoundSettings = new StaticCompoundShapeSettings();
-		var childSettings = new List<ShapeSettings>(tiles.Length);
-		try
+		for (var i = 0; i < tiles.Length; i++)
 		{
-			for (var i = 0; i < tiles.Length; i++)
+			compoundSettings.AddShape(Vector3.Zero, Quaternion.Identity, heightfields[i]);
+			built.Add(heightfields[i]);
+			if (patches[i] is not { } patch)
 			{
-				var tile = tiles[i];
-				var heightfield = new HeightFieldShapeSettings(tile.HeightSamples.AsSpan(), tile.Offset, tile.Scale, tile.SampleCount);
-				childSettings.Add(heightfield);
-				compoundSettings.AddShape(Vector3.Zero, Quaternion.Identity, heightfield);
-				if (tile.HolePatchTriangles.Length == 0)
-				{
-					continue;
-				}
-
-				var patch = CreateHolePatchSettings(tile);
-				childSettings.Add(patch);
-				compoundSettings.AddShape(Vector3.Zero, Quaternion.Identity, patch);
+				continue;
 			}
 
-			return new StaticCompoundShape(compoundSettings);
+			compoundSettings.AddShape(Vector3.Zero, Quaternion.Identity, patch);
+			built.Add(patch);
 		}
-		finally
-		{
-			for (var i = 0; i < childSettings.Count; i++)
-			{
-				childSettings[i].Dispose();
-			}
-		}
+
+		children = built;
+		return new StaticCompoundShape(compoundSettings);
 	}
 
 	/// <summary>The solid triangles beside a tile's holes, placed as the tile's heightfield places its samples.</summary>

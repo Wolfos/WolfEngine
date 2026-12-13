@@ -422,6 +422,71 @@ public sealed class RigidbodySystemTests
 	}
 
 	[Test]
+	[Explicit("Exercises native Jolt terrain heightfield integration.")]
+	public void PhysicsUpdate_MovedTerrainKeepsItsBodyAndHeightfield()
+	{
+		using var registry = new TestAssetRegistry();
+		var terrainId = Guid.NewGuid();
+		var terrainAsset = new TerrainAsset("tiles", 5, 5, 4, 4);
+		terrainAsset.TileSizeMeters = new Vector2(4.0f, 4.0f);
+		terrainAsset.HeightScaleMeters = 4.0f;
+		terrainAsset.AddTile(TerrainTileCoordinate.Origin);
+		var raised = terrainAsset.AddTile(new TerrainTileCoordinate(2, -1));
+		raised.WriteHeights(0, 0, 5, 5, Enumerable.Repeat((ushort)32768, 25).ToArray());
+		registry.Register(terrainId, terrainAsset);
+
+		var world = new World(WorldTag.Game);
+		var entity = world.CreateEntity("Terrain", Matrix4x4.Identity);
+		world.AddComponent(entity, CreateTerrainComponent(terrainId));
+		var transforms = new TransformSystem();
+		using var system = new RigidbodySystem();
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+		Assert.That(system.TryGetTrackedBodyId(world, entity, out var bodyIdBefore), Is.True);
+
+		world.SetLocalPosition(entity, new Vector3(100.0f, 0.0f, 0.0f));
+		transforms.PreRender(1.0f / 60.0f, world);
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+
+		Assert.That(system.TryGetTrackedBodyId(world, entity, out var bodyIdAfter), Is.True);
+		Assert.That(bodyIdAfter, Is.EqualTo(bodyIdBefore), "Moving the terrain rebuilt its heightfield.");
+		Assert.That(system.TryRaycast(world, new Vector3(108.0f, 3.0f, -4.0f), new Vector3(0.0f, -6.0f, 0.0f), out var raisedHit), Is.True);
+		Assert.That(raisedHit.Point.Y, Is.EqualTo(2.0f).Within(0.05f));
+		Assert.That(system.TryRaycast(world, new Vector3(8.0f, 3.0f, -4.0f), new Vector3(0.0f, -6.0f, 0.0f), out _), Is.False);
+	}
+
+	[Test]
+	public void PhysicsUpdate_ScalingABoxRebuildsItsShapeButMovingDoesNot()
+	{
+		var world = new World(WorldTag.Game);
+		var entity = world.CreateEntity("Box", Matrix4x4.Identity);
+		world.AddComponent(entity, BoxCollider.CreateDefault());
+		var transforms = new TransformSystem();
+		using var system = new RigidbodySystem();
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+		Assert.That(system.TryGetTrackedBodyId(world, entity, out var original), Is.True);
+
+		world.SetLocalPosition(entity, new Vector3(10.0f, 0.0f, 0.0f));
+		transforms.PreRender(1.0f / 60.0f, world);
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+		Assert.That(system.TryGetTrackedBodyId(world, entity, out var moved), Is.True);
+
+		world.SetLocalScale(entity, new Vector3(4.0f, 1.0f, 1.0f));
+		transforms.PreRender(1.0f / 60.0f, world);
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+		Assert.That(system.TryGetTrackedBodyId(world, entity, out var scaled), Is.True);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(moved, Is.EqualTo(original));
+			Assert.That(scaled, Is.Not.EqualTo(moved));
+
+			// Four times as wide, the box now reaches x = 12.
+			Assert.That(system.TryRaycast(world, new Vector3(11.5f, 5.0f, 0.0f), new Vector3(0.0f, -10.0f, 0.0f), out var hit), Is.True);
+			Assert.That(hit.Entity, Is.EqualTo(entity));
+		});
+	}
+
+	[Test]
 	public void TryRaycast_HitsMeshCollider()
 	{
 		var world = new World(WorldTag.Game);

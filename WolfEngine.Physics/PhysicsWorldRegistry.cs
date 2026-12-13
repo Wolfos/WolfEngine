@@ -595,21 +595,34 @@ internal struct PhysicsBodyInterpolationState
 
 internal sealed class PhysicsShapeHandle : IDisposable
 {
-	public PhysicsShapeHandle(Shape baseShape, RotatedTranslatedShape? translatedShape, Shape shape)
+	/// <param name="children">
+	/// Shapes <paramref name="baseShape"/> was built from, such as a terrain's tile heightfields, released after it.
+	/// </param>
+	public PhysicsShapeHandle(
+		Shape baseShape,
+		RotatedTranslatedShape? translatedShape,
+		Shape shape,
+		IReadOnlyList<Shape>? children = null)
 	{
 		BaseShape = baseShape;
 		TranslatedShape = translatedShape;
 		Shape = shape;
+		Children = children ?? [];
 	}
 
 	public Shape BaseShape { get; }
 	public RotatedTranslatedShape? TranslatedShape { get; }
 	public Shape Shape { get; }
+	public IReadOnlyList<Shape> Children { get; }
 
 	public void Dispose()
 	{
 		TranslatedShape?.Dispose();
 		BaseShape.Dispose();
+		for (var i = 0; i < Children.Count; i++)
+		{
+			Children[i].Dispose();
+		}
 	}
 }
 
@@ -687,7 +700,8 @@ internal readonly record struct PhysicsBodyDefinition(
 	bool IsSensor,
 	uint Layer,
 	uint CollidesWith,
-	MotionType MotionType);
+	MotionType MotionType,
+	Vector3 WorldScale = default);
 
 internal enum PhysicsColliderKind
 {
