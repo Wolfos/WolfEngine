@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -200,18 +201,41 @@ public static class TerrainAssetSerializer
 		terrain.Foliage.LoadHeader(
 			header.FoliageCellSizeMeters,
 			header.FoliageTypeIds.Select(id => new AssetRef<FoliageType> { NodeId = id }).ToArray());
+		var tilePaths = new string[header.Tiles.Count];
 		for (var i = 0; i < header.Tiles.Count; i++)
 		{
 			var coordinate = header.Tiles[i];
-			var tilePath = GetTilePath(path, coordinate);
-			if (File.Exists(tilePath) == false)
+			tilePaths[i] = GetTilePath(path, coordinate);
+			if (File.Exists(tilePaths[i]) == false)
 			{
-				throw new FileNotFoundException($"Terrain '{name}' lists tile {coordinate}, but its file is missing.", tilePath);
+				throw new FileNotFoundException($"Terrain '{name}' lists tile {coordinate}, but its file is missing.", tilePaths[i]);
 			}
+		}
 
-			using var tileStream = File.OpenRead(tilePath);
-			var maps = ReadTile(tileStream, coordinate, tilePath);
-			terrain.AddLoadedTile(TerrainTile.Create(name, coordinate, maps.Heights, maps.LayerIndices, maps.LayerWeights, maps.Holes));
+		// Tiles are read and their layer mips generated in parallel, since that is most of a large terrain's load and
+		// tiles do not depend on each other. They are added in the file's order, and the first tile in that order to
+		// fail reports its own exception, as a sequential read would.
+		var tiles = new TerrainTile?[header.Tiles.Count];
+		var failures = new ExceptionDispatchInfo?[header.Tiles.Count];
+		Parallel.For(0, header.Tiles.Count, i =>
+		{
+			try
+			{
+				var coordinate = header.Tiles[i];
+				using var tileStream = File.OpenRead(tilePaths[i]);
+				var maps = ReadTile(tileStream, coordinate, tilePaths[i]);
+				tiles[i] = TerrainTile.Create(name, coordinate, maps.Heights, maps.LayerIndices, maps.LayerWeights, maps.Holes);
+			}
+			catch (Exception exception)
+			{
+				failures[i] = ExceptionDispatchInfo.Capture(exception);
+			}
+		});
+
+		for (var i = 0; i < tiles.Length; i++)
+		{
+			failures[i]?.Throw();
+			terrain.AddLoadedTile(tiles[i]!);
 		}
 
 		TerrainFoliageSerializer.ReadAll(path, terrain);
