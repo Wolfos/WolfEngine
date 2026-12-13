@@ -156,6 +156,20 @@ over the border box and does not change layout.
 The shorthand accepts `<source> <slice> [fill] [/ <width>] [<repeat>]`. An outset
 other than 0 and `space` are not supported.
 
+## Image tint
+
+`-wolf-image-tint: <color>` multiplies the element's `background-image`, `border-image`
+and `<img>` by a colour, so one white texture can be drawn in several colours, as a
+Unity UI image's colour does. It is not inherited and does not affect text or the
+background colour. White, the default, leaves images as they are.
+
+```css
+.health-fill {
+    border-image: url("/Assets/UI/BarInWhite.png") 0 13 fill / 0 6.5px;
+    -wolf-image-tint: #e03f34;
+}
+```
+
 ## Masks and clipping
 
 `overflow: hidden` with `border-radius` clips children to the rounded box, and a
@@ -254,6 +268,16 @@ projection: position its markers by bearing in Razor, or anchor them with
 .centered { width: 200px; margin: 0 auto; }
 .fill { position: absolute; inset: 10px 20px; }
 ```
+
+## Reference resolution
+
+A screen surface normally lays out in the window's logical pixels. Set
+`UiSurfaceOptions.ReferenceHeight` to author it at a fixed height instead: CSS
+pixels scale so that the viewport is always that many pixels tall, and the width
+follows its aspect ratio. A menu designed at 1920×1080 with `ReferenceHeight = 1080`
+lays out at exactly those pixel values on a 16:9 screen of any size, like Unity's
+canvas scaler set to scale with screen size and match height. Pointer coordinates
+are in the same CSS pixels.
 
 ## Spacing and units
 

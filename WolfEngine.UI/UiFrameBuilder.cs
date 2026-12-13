@@ -106,7 +106,7 @@ internal sealed class UiFrameBuilder
 				max * scale,
 				Vector2.Zero,
 				Vector2.One,
-				Pack(WithOpacity(new ColorRGBA(1, 1, 1, 1), opacity)),
+				Pack(WithOpacity(node.Style.ImageTint, opacity)),
 				image);
 		}
 
@@ -338,7 +338,7 @@ internal sealed class UiFrameBuilder
 			node.Style.RootFontSize,
 			_backgroundTiles);
 
-		var color = Pack(WithOpacity(new ColorRGBA(1, 1, 1, 1), opacity));
+		var color = Pack(WithOpacity(node.Style.ImageTint, opacity));
 		foreach (var tile in _backgroundTiles)
 		{
 			geometry.AddImage(tile.Min * scale, tile.Max * scale, tile.UvMin, tile.UvMax, color, texture);
@@ -384,7 +384,7 @@ internal sealed class UiFrameBuilder
 			return;
 		}
 
-		var color = Pack(WithOpacity(new ColorRGBA(1, 1, 1, 1), opacity));
+		var color = Pack(WithOpacity(node.Style.ImageTint, opacity));
 		foreach (var tile in _backgroundTiles)
 		{
 			geometry.AddImage(tile.Min * scale, tile.Max * scale, tile.UvMin, tile.UvMax, color, texture);

@@ -162,6 +162,71 @@ public sealed class ImageTests
 	}
 
 	[Test]
+	public void ImageTintMultipliesTheImageButNotItsSiblings()
+	{
+		var texture = CreateTexture(64, 32, isSrgb: true);
+		var icon = Register(texture);
+		using var services = new ServiceCollection().BuildServiceProvider();
+		using var host = new GameplayUiHost(services);
+		using var surface = host.Create<ImageHud>(
+			new UiSurfaceOptions(),
+			initialParameters: new Dictionary<string, object?>
+			{
+				[nameof(ImageHud.Icon)] = icon,
+				[nameof(ImageHud.IconStyle)] = "width: 32px; -wolf-image-tint: #ff800080;"
+			});
+
+		Assert.That(host.TryConsumeLatest(out var frame), Is.True);
+
+		try
+		{
+			var images = ImageCommands(frame.Screen);
+			var color = frame.Screen.Vertices[frame.Screen.Indices[images[0].IdxOffset]].Color;
+
+			Assert.That(color, Is.EqualTo(0xffu | (0x80u << 8) | (0x00u << 16) | (0x80u << 24)));
+		}
+		finally
+		{
+			frame.Release();
+		}
+	}
+
+	[Test]
+	public void AReferenceHeightScalesCssPixelsToTheViewportHeight()
+	{
+		var texture = CreateTexture(64, 32, isSrgb: true);
+		var icon = Register(texture);
+		using var services = new ServiceCollection().BuildServiceProvider();
+		using var host = new GameplayUiHost(services);
+		host.SetViewportSize(new global::WolfEngine.Mathematics.Int2(1280, 720), 2.0f);
+		using var surface = (GameplayUiSurface)host.Create<ImageHud>(
+			new UiSurfaceOptions { ReferenceHeight = 1080 },
+			initialParameters: new Dictionary<string, object?>
+			{
+				[nameof(ImageHud.Icon)] = icon,
+				[nameof(ImageHud.IconStyle)] = "width: 270px;"
+			});
+
+		Assert.That(host.TryConsumeLatest(out var frame), Is.True);
+
+		try
+		{
+			var images = ImageCommands(frame.Screen);
+
+			Assert.Multiple(() =>
+			{
+				Assert.That(surface.LogicalHeight, Is.EqualTo(1080));
+				Assert.That(surface.LogicalWidth, Is.EqualTo(1920));
+				Assert.That(ImageQuadSize(frame.Screen, images[0]), Is.EqualTo(new Vector2(180, 90)));
+			});
+		}
+		finally
+		{
+			frame.Release();
+		}
+	}
+
+	[Test]
 	public void SwappingToAnImageOfTheSameSizeRepaintsWithoutLayout()
 	{
 		var first = Register(CreateTexture(64, 32));

@@ -17,6 +17,15 @@ public sealed record UiSurfaceOptions
 	public int Width { get; init; } = 512;
 	public int Height { get; init; } = 512;
 	public int Layer { get; init; }
+
+	/// <summary>
+	/// For a screen surface, the height in CSS pixels that the viewport is laid out at, whatever its real size: CSS pixels
+	/// scale so that the viewport is always this tall, and its width follows the viewport's aspect ratio. This is Unity's
+	/// canvas scaler set to scale with screen size and match height, so a screen authored at 1920×1080 keeps its
+	/// proportions at any resolution. Zero, the default, lays out in the window's logical pixels. Texture surfaces ignore
+	/// it.
+	/// </summary>
+	public float ReferenceHeight { get; init; }
 	public string? Name { get; init; }
 	public ColorRGBA ClearColor { get; init; } = new(0, 0, 0, 0);
 }

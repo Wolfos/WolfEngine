@@ -53,6 +53,13 @@ internal sealed record ComputedStyle
 	public string JustifyContent { get; init; } = "flex-start";
 	public string AlignItems { get; init; } = "stretch";
 	public ColorRGBA Background { get; init; } = new(0, 0, 0, 0);
+
+	/// <summary>
+	/// <c>-wolf-image-tint</c>: multiplies the element's background image, border image and <c>&lt;img&gt;</c>, so one
+	/// white texture can be drawn in any colour, as a Unity UI image's colour does. Not inherited; white leaves images as
+	/// they are.
+	/// </summary>
+	public ColorRGBA ImageTint { get; init; } = ColorRGBA.White;
 	public ColorRGBA Color { get; init; } = ColorRGBA.White;
 	public float Opacity { get; init; } = 1;
 	public float FontSize { get; init; } = 16;
@@ -151,6 +158,7 @@ internal sealed class CssStyleSheet
 		public string JustifyContent;
 		public string AlignItems;
 		public ColorRGBA Background;
+		public ColorRGBA ImageTint;
 		public ColorRGBA Color;
 		public float Opacity;
 		public float FontSize;
@@ -204,6 +212,7 @@ internal sealed class CssStyleSheet
 			JustifyContent = "flex-start";
 			AlignItems = "stretch";
 			Background = new ColorRGBA(0, 0, 0, 0);
+			ImageTint = ColorRGBA.White;
 			Color = inherited.Color;
 			// Opacity is not inherited. The frame builder multiplies each element's opacity into its subtree, which is
 			// what makes it a group alpha; inheriting it as well would apply a parent's opacity twice.
@@ -346,6 +355,7 @@ internal sealed class CssStyleSheet
 				case "justify-content": JustifyContent = value; break;
 				case "align-items": AlignItems = value; break;
 				case "background-color": Background = ParseColor(value, Background); break;
+				case "-wolf-image-tint": ImageTint = ParseColor(value, ImageTint); break;
 				case "color": Color = value.Equals("inherit", StringComparison.OrdinalIgnoreCase)
 					? Color
 					: ParseColor(value, Color); break;
@@ -431,6 +441,7 @@ internal sealed class CssStyleSheet
 			JustifyContent = JustifyContent,
 			AlignItems = AlignItems,
 			Background = Background,
+			ImageTint = ImageTint,
 			Color = Color,
 			Opacity = Opacity,
 			FontSize = FontSize,
@@ -711,7 +722,7 @@ internal sealed class CssStyleSheet
 			case "background-repeat": return UiBackgrounds.TryParseRepeat(value, out _);
 			case "transform": return UiTransform.TryParse(value, out _);
 			case "transform-origin": return UiBackgrounds.TryParsePosition(value, out _);
-			case "color": case "background-color":
+			case "color": case "background-color": case "-wolf-image-tint":
 				return ValidColor(value) || name == "color" && value == "inherit";
 			default: return false;
 		}
