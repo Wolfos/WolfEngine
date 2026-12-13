@@ -116,9 +116,11 @@ public sealed partial class EditorRemoteAutomationController
 		Projects.IDataAssetCreator dataAssetCreator,
 		CursorLockState cursorLock,
 		CellStreamingService cellStreaming,
-		EditorConsole console)
+		EditorConsole console,
+		IEnumerable<Logging.ILogSink> logSinks)
 	{
 		_console = console ?? throw new ArgumentNullException(nameof(console));
+		_logStore = logSinks?.OfType<UI.IEditorLogStore>().FirstOrDefault();
 		_cellStreaming = cellStreaming ?? throw new ArgumentNullException(nameof(cellStreaming));
 		_cursorLock = cursorLock ?? throw new ArgumentNullException(nameof(cursorLock));
 		_dataAssetCreator = dataAssetCreator ?? throw new ArgumentNullException(nameof(dataAssetCreator));
