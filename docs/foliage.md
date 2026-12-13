@@ -301,7 +301,7 @@ Leaves and grass use a Foliage material type rather than a shading-model switch 
 A foliage material has:
 
 - **Translucency** (0 to 1): how much of the sunlight reaching the back of a leaf comes through it, tinted by albedo.
-- **Normal mode**: Mesh (as authored), Spherical (bent away from the instance's bounds centre so a crown shades as one volume), or Up (world up, for grass). **Normal blend** sets how far the normal moves from the mesh normal toward the mode's.
+- **Normal mode**: Mesh (as authored), Spherical (bent away from the instance's bounds centre so a crown shades as one volume), or Up (the instance's up axis, for grass: the terrain's up where the foliage is aligned to the ground, world up where it stands upright). **Normal blend** sets how far the normal moves from the mesh normal toward the mode's.
 - **Tint variation** with a **healthy** and a **dry** tint: each instance multiplies its albedo by a colour between the two, picked by a hash of its world position.
 
 The G-buffer has no spare channel for a shading model or a translucency value except one: the normal target is `Rgba16Float` and its alpha was always written as 1 and never read. Foliage writes 2 plus its translucency there; the lighting pass reads alpha of 1.5 or more as foliage. Decals already keep the stored alpha, so they leave it intact. No target was added or widened.
@@ -317,7 +317,7 @@ Ray-traced hits apply the same normal mode and tint through `foliage_shading.sla
 - `GpuMaterialData` and `GpuDrawMaterialUpdateData` grew by 16 bytes: the two tints as RGBA8 in the former padding, and a `float4` of translucency, normal blend and tint variation. `GpuMaterialFlags.Foliage` and two normal-mode bits sit in the material flags.
 - `Shaders/Common/foliage_shading.slang`: tint hash, normal modes, and the normal-alpha encoding. Spherical uses a new interpolant, the world position relative to the instance's bounds centre.
 - `EvaluateDirectionalLightsWithTransmission` in `common_lighting.slang`, called from `deferred_lighting.compute.slang` in place of `EvaluateDirectionalLights` for foliage pixels only.
-- Up mode uses world up, not the terrain normal: the G-buffer pass has no terrain binding, and placed foliage stores no ground normal.
+- Up mode uses the instance's up axis, not the terrain normal: the G-buffer pass has no terrain binding, and placed foliage stores no ground normal. Foliage that should shade like a slope has to be aligned to it, with a biome entry's **Align to normal**.
 - The tint hash uses the instance's translation quantised to 25 cm, so it reads the same in rasterisation and ray tracing.
 
 ### Quality settings

@@ -285,7 +285,11 @@ PSOutput EvaluateFragment(VSOutput input, bool isFrontFace)
     float3 B = normalize(cross(N, T) * input.tangent.w);
     float3x3 TBN = float3x3(T, B, N);
     normal = normalize(mul(tangentNormal, TBN));
-    normal = ApplyFoliageNormalMode(materialData, normal, input.offsetFromBoundsCentre);
+    normal = ApplyFoliageNormalMode(
+        materialData,
+        normal,
+        input.offsetFromBoundsCentre,
+        GetFoliageInstanceUp(instanceData.world));
    
     float occlusion = saturate(ormSample.r);
     float roughness = saturate(ormSample.g * materialData.metallicRoughness.y);

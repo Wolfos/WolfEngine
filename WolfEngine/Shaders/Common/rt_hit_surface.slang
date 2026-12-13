@@ -581,7 +581,8 @@ bool RtTryResolveHitSurface(
     surface.worldNormal = ApplyFoliageNormalMode(
         material,
         surface.worldNormal,
-        surface.worldPosition - instanceData.boundsCenterRadius.xyz);
+        surface.worldPosition - instanceData.boundsCenterRadius.xyz,
+        GetFoliageInstanceUp(instanceData.world));
 
     SamplerState materialSampler = GetSampler(material.samplerHandle);
     float2 materialUv = surface.uv * material.uvOffsetScale.zw + material.uvOffsetScale.xy;

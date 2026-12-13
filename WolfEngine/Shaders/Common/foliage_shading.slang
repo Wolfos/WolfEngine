@@ -55,10 +55,19 @@ float3 EvaluateFoliageTint(GpuMaterialData material, float3 instanceWorldPositio
     return lerp(float3(1.0f, 1.0f, 1.0f), tint, variation);
 }
 
+/// The up axis of an instance in world space: its model's +Y. Foliage aligned to the ground is tilted with it, so this
+/// is the up of the terrain under it; upright foliage gets world up.
+float3 GetFoliageInstanceUp(float4x4 world)
+{
+    float3 up = world[1].xyz;
+    float lengthSquared = dot(up, up);
+    return lengthSquared > 1e-12f ? up * rsqrt(lengthSquared) : float3(0.0f, 1.0f, 0.0f);
+}
+
 /// Bends a foliage shading normal toward the material's normal mode. offsetFromBoundsCentre is the surface point
-/// relative to the instance's bounds centre, for Spherical. Returns the normal unchanged for Mesh and for other
-/// materials.
-float3 ApplyFoliageNormalMode(GpuMaterialData material, float3 normal, float3 offsetFromBoundsCentre)
+/// relative to the instance's bounds centre, for Spherical, and instanceUp the instance's up axis, for Up. Returns
+/// the normal unchanged for Mesh and for other materials.
+float3 ApplyFoliageNormalMode(GpuMaterialData material, float3 normal, float3 offsetFromBoundsCentre, float3 instanceUp)
 {
     if (IsMaterialFoliage(material) == false)
     {
@@ -78,7 +87,7 @@ float3 ApplyFoliageNormalMode(GpuMaterialData material, float3 normal, float3 of
     }
     else if (mode == GPU_MATERIAL_FOLIAGE_NORMAL_UP)
     {
-        target = float3(0.0f, 1.0f, 0.0f);
+        target = instanceUp;
     }
 
     float3 bent = lerp(normal, target, blend);

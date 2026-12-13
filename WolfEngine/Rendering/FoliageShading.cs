@@ -16,7 +16,10 @@ public enum FoliageNormalMode
 	/// </summary>
 	Spherical = 1,
 
-	/// <summary>World up, for grass, so blades shade like the ground they grow from.</summary>
+	/// <summary>
+	/// The instance's up axis, for grass, so blades shade like the ground they grow from: the terrain's up where the
+	/// foliage is aligned to it, and world up where it stands upright.
+	/// </summary>
 	Up = 2
 }
 
