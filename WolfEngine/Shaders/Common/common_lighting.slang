@@ -513,6 +513,119 @@ float EvaluateDirectionalShadow(
     return lerp(1.0f, pcf, saturate(shadowStrength));
 }
 
+/// Shadow-map samples taken along each view ray by ComputeViewRaySunVisibility.
+static const uint VIEW_RAY_SUN_VISIBILITY_SAMPLE_COUNT = 8u;
+
+/// One unfiltered shadow test of a point in the medium. The four texels of a gather are averaged,
+/// which is enough for a value that is itself averaged along a ray, at a fraction of the cost of
+/// the surface filter. A point outside the cascade is lit.
+float SampleMediumShadow(
+    float3 position,
+    float4x4 shadowViewProjection,
+    uint shadowMapHandle,
+    uint shadowSamplerHandle,
+    float depthBias)
+{
+    float4 shadowPosH = mul(float4(position, 1.0f), shadowViewProjection);
+    if (shadowPosH.w <= 0.0f)
+    {
+        return 1.0f;
+    }
+
+    float3 shadowPos = shadowPosH.xyz / shadowPosH.w;
+    float2 uv = float2(shadowPos.x * 0.5f + 0.5f, 1.0f - (shadowPos.y * 0.5f + 0.5f));
+    if (uv.x <= 0.0f || uv.x >= 1.0f || uv.y <= 0.0f || uv.y >= 1.0f)
+    {
+        return 1.0f;
+    }
+
+    if (shadowPos.z <= 0.0f || shadowPos.z >= 1.0f)
+    {
+        return 1.0f;
+    }
+
+    Texture2D<float4> shadowMap = GetTexture(shadowMapHandle);
+    float4 casterDepths = shadowMap.GatherRed(GetSampler(shadowSamplerHandle), uv);
+    float receiverDepth = shadowPos.z - depthBias;
+    float4 lit = step(receiverDepth.xxxx, casterDepths);
+
+    return dot(lit, 0.25f.xxxx);
+}
+
+/// The fraction of the path from the camera to cameraRelativeEnd that the sun reaches, for
+/// scaling light the atmosphere scatters toward the camera along that path. The aerial
+/// perspective volume is integrated without the shadow map, so without this a ray that ends on
+/// an interior wall still collects the full sunlit in-scatter, and the sun's forward-scattering
+/// glow shows through roofs and walls.
+///
+/// The path is marched up to the shadow distance and the rest counts as lit. In-scatter is
+/// weighted evenly along the path, which holds while the path is short next to the atmosphere's
+/// scale height, the range where the shadow map exists at all. Only the first directional light
+/// is the atmosphere's sun, so another shadow-casting light leaves the path lit.
+float ComputeViewRaySunVisibility(
+    float3 cameraRelativeEnd,
+    uint2 pixel,
+    float4x4 shadowViewProjection0,
+    float4x4 shadowViewProjection1,
+    float4x4 shadowViewProjection2,
+    uint shadowMapHandle0,
+    uint shadowMapHandle1,
+    uint shadowMapHandle2,
+    uint shadowSamplerHandle,
+    float3 shadowSplits,
+    float3 shadowDepthBiases,
+    float shadowStrength,
+    uint shadowLightIndex,
+    uint shadowsEnabled,
+    float shadowMaxDistance)
+{
+    if (shadowsEnabled == 0u || shadowLightIndex != 0u)
+    {
+        return 1.0f;
+    }
+
+    float pathLength = length(cameraRelativeEnd);
+    if (pathLength <= 1e-4f)
+    {
+        return 1.0f;
+    }
+
+    float marchLength = shadowMaxDistance > 0.0f
+        ? min(pathLength, shadowMaxDistance)
+        : pathLength;
+    float3 direction = cameraRelativeEnd / pathLength;
+
+    // Interleaved gradient noise staggers the samples between neighbouring pixels, which turns
+    // the banding of a short march into fine noise.
+    float jitter = frac(52.9829189f * frac(dot(float2(pixel) + 0.5f, float2(0.06711056f, 0.00583715f))));
+    float stepLength = marchLength / float(VIEW_RAY_SUN_VISIBILITY_SAMPLE_COUNT);
+    float visibilitySum = 0.0f;
+
+    for (uint i = 0u; i < VIEW_RAY_SUN_VISIBILITY_SAMPLE_COUNT; ++i)
+    {
+        float distance = (float(i) + jitter) * stepLength;
+        float3 position = direction * distance;
+
+        if (distance <= shadowSplits.x)
+        {
+            visibilitySum += SampleMediumShadow(position, shadowViewProjection0, shadowMapHandle0, shadowSamplerHandle, shadowDepthBiases.x);
+        }
+        else if (distance <= shadowSplits.y)
+        {
+            visibilitySum += SampleMediumShadow(position, shadowViewProjection1, shadowMapHandle1, shadowSamplerHandle, shadowDepthBiases.y);
+        }
+        else
+        {
+            visibilitySum += SampleMediumShadow(position, shadowViewProjection2, shadowMapHandle2, shadowSamplerHandle, shadowDepthBiases.z);
+        }
+    }
+
+    float marchedVisibility = visibilitySum / float(VIEW_RAY_SUN_VISIBILITY_SAMPLE_COUNT);
+    marchedVisibility = lerp(1.0f, marchedVisibility, saturate(shadowStrength));
+
+    return (marchedVisibility * marchLength + (pathLength - marchLength)) / pathLength;
+}
+
 float3 EvaluateDirectionalLights(
     SurfaceLightingInput surface,
     float3 viewDir,

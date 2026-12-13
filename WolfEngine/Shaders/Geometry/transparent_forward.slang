@@ -291,6 +291,28 @@ float4 LoadTracedReflection(float4 position, uint instanceId, GpuMaterialData ma
     return GetTexture(reflectionRadianceHandle).SampleLevel(GetSampler(samplerHandle), uv, 0.0f);
 }
 
+// The share of the aerial perspective's in-scatter the sun puts on the path to this fragment; see
+// ComputeViewRaySunVisibility.
+float ComputeTransparentSunVisibility(float3 cameraRelativeWorldPos, float2 fragmentPosition)
+{
+    return ComputeViewRaySunVisibility(
+        cameraRelativeWorldPos,
+        uint2(fragmentPosition),
+        shadowViewProjection0,
+        shadowViewProjection1,
+        shadowViewProjection2,
+        shadowMapHandle0,
+        shadowMapHandle1,
+        shadowMapHandle2,
+        shadowSamplerHandle,
+        shadowSplitsBlend.xyz,
+        shadowDepthBiases.xyz,
+        shadowTexelSizeBiasStrength.w,
+        shadowLightIndex,
+        shadowsEnabled,
+        shadowMaxDistance);
+}
+
 // The sky's specular reflection, or where a reflection was traced for this fragment, the traced one in its place by its
 // weight, as deferred lighting does for opaque surfaces.
 float3 EvaluateTransparentSpecular(SurfaceLightingInput surface, float3 viewDir, float4 traced)
@@ -564,7 +586,7 @@ TransparentOutput ShadeWater(VSOutput input, bool isFrontFace, GpuMaterialData m
     if (isFrontFace && aerialPerspectiveEnabled != 0u)
     {
         float4 aerialPerspective = SampleAerialPerspective(aerialPerspectiveHandle, samplerHandle, screenUv, surfaceDistance);
-        color = ApplyAerialPerspective(color, aerialPerspective);
+        color = ApplyAerialPerspective(color, aerialPerspective, ComputeTransparentSunVisibility(input.worldPos, input.position.xy));
     }
 
     if (isFrontFace && fogEnabled != 0u)
@@ -722,7 +744,7 @@ TransparentOutput fragmentShader(VSOutput input, bool isFrontFace : SV_IsFrontFa
     {
         float2 screenUv = input.position.xy / float2(frameSizeX, frameSizeY);
         float4 aerialPerspective = SampleAerialPerspective(aerialPerspectiveHandle, samplerHandle, screenUv, length(input.worldPos));
-        color = ApplyAerialPerspective(color, aerialPerspective);
+        color = ApplyAerialPerspective(color, aerialPerspective, ComputeTransparentSunVisibility(input.worldPos, input.position.xy));
     }
 
     if (fogEnabled != 0u)

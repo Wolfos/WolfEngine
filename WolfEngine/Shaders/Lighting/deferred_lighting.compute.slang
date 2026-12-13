@@ -435,7 +435,23 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     if (atmosphereEnabled != 0u)
     {
         float4 aerialPerspective = SampleAerialPerspective(aerialPerspectiveHandle, samplerHandle, uv, length(cameraRelativeWorldPos));
-        color = ApplyAerialPerspective(color, aerialPerspective);
+        float sunVisibility = ComputeViewRaySunVisibility(
+            cameraRelativeWorldPos,
+            dispatchThreadId.xy,
+            shadowViewProjection0,
+            shadowViewProjection1,
+            shadowViewProjection2,
+            shadowMapHandle0,
+            shadowMapHandle1,
+            shadowMapHandle2,
+            shadowSamplerHandle,
+            shadowSplitsBlend.xyz,
+            shadowDepthBiases.xyz,
+            shadowTexelSizeBiasStrength.w,
+            shadowLightIndex,
+            shadowsEnabled,
+            shadowMaxDistance);
+        color = ApplyAerialPerspective(color, aerialPerspective, sunVisibility);
     }
 
     // Clouds in front of the surface, already carrying the atmosphere between them and the camera.
