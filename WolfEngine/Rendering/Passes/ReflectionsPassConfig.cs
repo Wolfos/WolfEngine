@@ -40,6 +40,9 @@ public readonly struct ReflectionsPassConfig
 	public required float ScreenReuseFalloff { get; init; }
 	public required float ReprojectionStrength { get; init; }
 	public required float Intensity { get; init; }
+
+	/// <summary>Lights ray traced hits inside the probe volume; <see cref="DdgiProbeSamplingBinding.None"/> otherwise.</summary>
+	public required DdgiProbeSamplingBinding DdgiProbes { get; init; }
 	public IGfxTopLevelAccelerationStructure? TopLevelAccelerationStructure { get; init; }
 	public IGfxBuffer? InstanceBuffer { get; init; }
 	public IGfxBuffer? MaterialBuffer { get; init; }

@@ -358,9 +358,18 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         ddgiSpecularRadiance,
         brdfLutHandle,
         samplerHandle);
-    float ddgiSpecularBlend = ddgiSample.valid != 0u
-        ? ddgiGridInfluence * smoothstep(0.25f, 0.6f, roughness)
-        : 0.0f;
+    float ddgiSpecularBlend = 0.0f;
+    if (ddgiSample.valid != 0u)
+    {
+        float3 skyIrradianceInReflection = GetTexture(irradianceHandle)
+            .SampleLevel(linearSampler, DirToEnvUV(reflectionDirection), 0.0f).rgb * IBL_EXPOSURE / PI;
+        float3 skySpecularOcclusion = DdgiSkySpecularOcclusion(ddgiSpecularRadiance, skyIrradianceInReflection);
+        skySpecularContribution *= lerp(1.0f.xxx, skySpecularOcclusion, ddgiGridInfluence);
+
+        // Probe radiance is too low frequency to stand in for a glossy reflection, so below this roughness the
+        // occluded sky keeps its detail and the probes only shade it.
+        ddgiSpecularBlend = ddgiGridInfluence * smoothstep(0.25f, 0.6f, roughness);
+    }
     float3 specularContribution = lerp(
         skySpecularContribution,
         ddgiSpecularContribution,

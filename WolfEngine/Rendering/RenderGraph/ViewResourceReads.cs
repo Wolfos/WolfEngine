@@ -1,4 +1,5 @@
 using WolfEngine.Rendering.Abstraction;
+using WolfEngine.Rendering.Passes;
 
 namespace WolfEngine.Rendering;
 
@@ -43,6 +44,23 @@ internal static class ViewResourceReads
 		if (sharedResources.SkyboxBrdfLut.IsValid)
 		{
 			builder.ReadTexture(sharedResources.SkyboxBrdfLut, ResourceState.ShaderResource);
+		}
+
+		return builder;
+	}
+
+	/// <summary>
+	/// What sampling this frame's DDGI probes at arbitrary positions binds: the packed probe samples, their visibility
+	/// and relocation decisions. Declared only when <see cref="DdgiProbeSamplingBinding.IsAvailable"/>.
+	/// </summary>
+	public static RenderGraphBuilder ReadDdgiProbes(this RenderGraphBuilder builder, in RenderViewResources resources)
+	{
+		if (DdgiProbeSamplingBinding.IsAvailable(resources))
+		{
+			builder
+				.ReadTexture(resources.DdgiProbeSample, ResourceState.ShaderResource)
+				.ReadTexture(resources.DdgiVisibilityHistoryWrite, ResourceState.ShaderResource)
+				.ReadTexture(resources.DdgiProbeRelocationDecision, ResourceState.ShaderResource);
 		}
 
 		return builder;

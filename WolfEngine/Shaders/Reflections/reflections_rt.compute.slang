@@ -8,6 +8,7 @@ import "../Common/packed_vertex.slang";
 import "../Common/raytracing_common.slang";
 import "../Common/rt_alpha_test.slang";
 import "../Common/rt_hit_surface.slang";
+import "../Ddgi/ddgi_sample.slang";
 import "reflections_common.slang";
 
 #define WOLF_MAX_INSTANCE_COUNT 1048576
@@ -55,6 +56,8 @@ cbuffer ReflectionSettings : register(b2)
     uint outputSizeX;
     uint outputSizeY;
     float2 reflectionSettingsPadding;
+    // Lights reflected hits inside the probe volume; see EvaluateHitIndirectLighting.
+    DdgiProbeSampling ddgiProbes;
     uint colorPyramidHandles[REFLECTION_MAX_COLOR_PYRAMID_LEVELS];
     DirectionalLightData directionalLights[MAX_DIRECTIONAL_LIGHTS];
 };
@@ -256,7 +259,64 @@ float TraceDirectionalVisibility(float3 worldPosition, float3 worldNormal, float
     return WolfTraceAnyAlphaTested(sceneTlas, shadowRay, 0xFF, ReflectionAlphaTest()).hit ? 0.0f : 1.0f;
 }
 
-/// Lights a reflected hit: image-based lighting plus each directional light with a traced shadow, plus emission.
+/// Indirect light arriving at a reflected hit. Inside the DDGI volume the probes light it, the same way deferred
+/// lighting lights the visible surface; the sky's image-based lighting alone would light a hit under an overhang as
+/// if it stood in the open, which made reflections of shaded surfaces far brighter than the surfaces themselves.
+/// Outside the volume, or where its probes are not usable, the sky lights it, cross-faded over the volume's border.
+float3 EvaluateHitIndirectLighting(SurfaceLightingInput surface, float3 hitViewDirection)
+{
+    float gridInfluence = 0.0f;
+    DdgiShSample probeSample = (DdgiShSample)0;
+    DdgiSampleParams probeParams = DdgiMakeSampleParams(ddgiProbes, samplerHandle);
+    if (ddgiProbes.enabled != 0u)
+    {
+        gridInfluence = DdgiGridInfluence(probeParams, surface.worldPos);
+        if (gridInfluence > 0.0f)
+        {
+            DdgiProbeDebug probeDebug;
+            probeSample = SampleDdgiSh(probeParams, surface.worldPos, surface.normal, gridInfluence, 0u, probeDebug);
+            if (probeSample.valid == 0u)
+            {
+                gridInfluence = 0.0f;
+            }
+        }
+    }
+
+    float3 skyLighting = 0.0f.xxx;
+    if (gridInfluence < 1.0f)
+    {
+        skyLighting = EvaluateImageBasedLighting(
+            surface,
+            hitViewDirection,
+            irradianceHandle,
+            prefilteredHandle,
+            brdfLutHandle,
+            samplerHandle,
+            IBL_EXPOSURE);
+    }
+
+    if (gridInfluence <= 0.0f)
+    {
+        return skyLighting;
+    }
+
+    float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), surface.albedo, surface.metallic);
+    float3 diffuseEnergy = (1.0f - surface.metallic) * (1.0f - F0);
+    float3 probeDiffuse =
+        EvaluateDdgiDiffuse(probeSample, surface.normal) * diffuseEnergy * surface.albedo * surface.occlusion;
+    float3 hitReflectionDirection = reflect(-hitViewDirection, surface.normal);
+    float3 probeSpecular = EvaluateSpecularImageBasedLightingFromRadiance(
+        surface,
+        hitViewDirection,
+        EvaluateDdgiRadiance(probeSample, hitReflectionDirection),
+        brdfLutHandle,
+        samplerHandle);
+
+    return lerp(skyLighting, probeDiffuse + probeSpecular, gridInfluence);
+}
+
+/// Lights a reflected hit: indirect light from the probes or the sky, plus each directional light with a traced
+/// shadow, plus emission.
 float3 ShadeHitSurface(
     SurfaceLightingInput surface,
     float3 hitPosition,
@@ -265,14 +325,7 @@ float3 ShadeHitSurface(
 {
     float3 worldNormal = surface.normal;
     float3 hitViewDirection = normalize(-incomingRayDirection);
-    float3 radiance = EvaluateImageBasedLighting(
-        surface,
-        hitViewDirection,
-        irradianceHandle,
-        prefilteredHandle,
-        brdfLutHandle,
-        samplerHandle,
-        IBL_EXPOSURE);
+    float3 radiance = EvaluateHitIndirectLighting(surface, hitViewDirection);
 
     [unroll]
     for (uint lightIndex = 0u;

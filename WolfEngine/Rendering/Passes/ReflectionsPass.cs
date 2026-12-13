@@ -69,6 +69,11 @@ public sealed class ReflectionsPass
 			reflectionsBuilder.ReadTexture(colorPyramidLevel, ResourceState.ShaderResource);
 		}
 		reflectionsBuilder.ReadSkyLighting(resources, sharedResources);
+		if (resources.Config.Reflections.Mode == ReflectionMode.RayTraced)
+		{
+			reflectionsBuilder.ReadDdgiProbes(resources);
+		}
+
 		reflectionsBuilder.SetExecute(_execute);
 	}
 
@@ -97,6 +102,7 @@ public sealed class ReflectionsPass
 		}
 
 		builder.ReadSkyLighting(resources, sharedResources);
+		builder.ReadDdgiProbes(resources);
 		builder.SetExecute(_executeTransparent);
 	}
 
@@ -230,6 +236,9 @@ public sealed class ReflectionsPass
 			ScreenReuseFalloff = Math.Clamp(rayTraced.ScreenReuseFalloff, 0.0f, 1.0f),
 			ReprojectionStrength = Math.Clamp(settings.ReprojectionStrength, 0.0f, 1.0f),
 			Intensity = Math.Max(isRayTraced ? rayTraced.Intensity : screenSpace.Intensity, 0.0f),
+			DdgiProbes = isRayTraced
+				? DdgiProbeSamplingBinding.Resolve(context, resources, _bindlessRegistry)
+				: DdgiProbeSamplingBinding.None,
 			TopLevelAccelerationStructure = isRayTraced ? rayTracingSceneResources?.TopLevelAccelerationStructure : null,
 			InstanceBuffer = isRayTraced ? gpuDrawResources.InstanceBuffer : null,
 			MaterialBuffer = isRayTraced ? gpuDrawResources.MaterialBuffer : null,
@@ -345,6 +354,7 @@ public sealed class ReflectionsPass
 				directionalLightCount++;
 			}
 			settingsWriter.SetUInt("directionalLightCount", (uint)directionalLightCount);
+			config.DdgiProbes.Write(settingsWriter, "ddgiProbes");
 		}
 
 		commandList.SetComputeConstants(settingsWriter.RegisterIndex, settingsWriter.AsBytes());

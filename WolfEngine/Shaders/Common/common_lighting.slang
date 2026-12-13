@@ -851,7 +851,7 @@ float3 EvaluateSpecularImageBasedLightingFromRadiance(
     // Applying FresnelSchlick(NdotV, F0) here again exaggerates grazing reflections,
     // including on fully rough dielectrics.
     float3 specular = environmentRadiance * (F0 * brdf.x + brdf.y);
-    return specular * 0.5f * occlusion;
+    return specular * occlusion;
 }
 
 float3 EvaluateSpecularImageBasedLighting(

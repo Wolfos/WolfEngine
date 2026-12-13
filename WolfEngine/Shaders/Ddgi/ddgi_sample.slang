@@ -40,6 +40,60 @@ struct DdgiSampleParams
     uint samplerHandle;
 };
 
+/// DdgiSampleParams as a pass binds it inside one of its own cbuffers, written by
+/// DdgiProbeSamplingBinding on the CPU. Scalars only: Metal pads a float3 member to 16 bytes, so the
+/// origin is spelled out per axis to keep the layout identical on every backend.
+struct DdgiProbeSampling
+{
+    /// 0 when the view has no ray traced DDGI this frame; every other field is then meaningless.
+    uint enabled;
+    float originX;
+    float originY;
+    float originZ;
+    float probeSpacing;
+    int storageOffsetX;
+    int storageOffsetY;
+    int storageOffsetZ;
+    uint probeCountX;
+    uint probeCountY;
+    uint probeCountZ;
+    uint totalProbeCount;
+    uint atlasColumns;
+    uint atlasRows;
+    uint visibilityTileInteriorSize;
+    float maxRayDistance;
+    float viewBias;
+    float horizontalBlendDistance;
+    float verticalBlendDistance;
+    uint probeSampleHandle;
+    uint visibilityHandle;
+    uint relocationDecisionHandle;
+};
+
+DdgiSampleParams DdgiMakeSampleParams(DdgiProbeSampling probes, uint samplerHandle)
+{
+    DdgiSampleParams params;
+    params.origin = float3(probes.originX, probes.originY, probes.originZ);
+    params.probeSpacing = probes.probeSpacing;
+    params.probeCount = uint3(probes.probeCountX, probes.probeCountY, probes.probeCountZ);
+    params.totalProbeCount = probes.totalProbeCount;
+    params.storageOffset = int3(probes.storageOffsetX, probes.storageOffsetY, probes.storageOffsetZ);
+    params.atlasColumns = probes.atlasColumns;
+    params.atlasRows = probes.atlasRows;
+    params.tileBorderSize = DDGI_TILE_BORDER_SIZE;
+    params.visibilityTileInteriorSize = probes.visibilityTileInteriorSize;
+    params.maxRayDistance = probes.maxRayDistance;
+    params.viewBias = probes.viewBias;
+    params.horizontalBlendDistance = probes.horizontalBlendDistance;
+    params.verticalBlendDistance = probes.verticalBlendDistance;
+    params.enabled = probes.enabled;
+    params.probeSampleHandle = probes.probeSampleHandle;
+    params.visibilityHandle = probes.visibilityHandle;
+    params.relocationDecisionHandle = probes.relocationDecisionHandle;
+    params.samplerHandle = samplerHandle;
+    return params;
+}
+
 struct DdgiShSample
 {
     float3 coefficientL0;
@@ -455,6 +509,21 @@ float3 EvaluateDdgiDiffuse(DdgiShSample sample, float3 normal)
         directionalX * normal.x);
     float3 irradiance = dc + signedDirectional;
     return max(irradiance, 0.0f.xxx);
+}
+
+/// How much of the sky's specular reflection a point inside the probe volume receives, per channel.
+///
+/// The prefiltered sky assumes nothing stands between a surface and the sky, so a glossy floor under an overhang
+/// reflects open blue sky where it should reflect the ceiling. The probes know what is there, but only at low
+/// frequency: their radiance in the reflection direction (EvaluateDdgiRadiance) is cosine-filtered irradiance / PI,
+/// the same quantity as the sky's irradiance map read in that direction. Their ratio scales the sharp sky reflection
+/// down and tints it toward what the probes see, and leaves open sky, where the two agree, untouched.
+///
+/// Clamped to 1, so it only takes light away. Light the probes see beyond the sky's, such as a sunlit floor, is left
+/// to the roughness blend toward probe specular.
+float3 DdgiSkySpecularOcclusion(float3 probeRadiance, float3 skyIrradianceOverPi)
+{
+    return saturate(probeRadiance / max(skyIrradianceOverPi, 1e-4f.xxx));
 }
 
 float3 EvaluateDdgiRadiance(DdgiShSample sample, float3 direction)
