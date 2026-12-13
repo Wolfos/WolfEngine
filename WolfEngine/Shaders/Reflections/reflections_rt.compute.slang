@@ -175,6 +175,9 @@ float2 NeighbourReflectionHitUv(uint2 pixel, uint2 size, float rayLength, float2
 /// return zero outright.
 float ComputeScreenReuseWeight(
     float3 hitPosition,
+    float3 normal,
+    float3 viewDirection,
+    float3 reflectionDirection,
     float roughness,
     float rayLength,
     uint2 pixel,
@@ -230,6 +233,17 @@ float ComputeScreenReuseWeight(
         NeighbourReflectionHitUv(uint2(pixel.x, min(pixel.y + 1u, size.y - 1u)), size, rayLength, uv),
         size);
 
+    ReflectionLobeFootprint lobe = ComputeReflectionLobeFootprint(
+        hitPosition - camera.cameraOrigin,
+        uv,
+        normal,
+        viewDirection,
+        reflectionDirection,
+        roughness,
+        rayLength,
+        viewProjection,
+        size);
+
     // Reflections run ahead of deferred lighting, so the only shaded color available for a
     // visible hit is the previous frame's pyramid.
     float historyConfidence;
@@ -240,7 +254,7 @@ float ComputeScreenReuseWeight(
         velocityHandle,
         size,
         uv,
-        roughness,
+        lobe,
         edgeFade,
         footprintLevel,
         reprojectionStrength,
@@ -580,6 +594,9 @@ void ReflectionsRayTracedCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     float3 screenRadiance;
     float screenReuseWeight = ComputeScreenReuseWeight(
         hitPosition,
+        normal,
+        viewDirection,
+        reflectionDirection,
         roughness,
         hitDistance,
         pixel,

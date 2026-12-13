@@ -613,6 +613,9 @@ public sealed partial class EditorProcessController : IAsyncDisposable
 	public Task<string> SetDdgiFinalGatherAsync(bool enabled, string resolution, CancellationToken cancellationToken) =>
 		GetRunningEditor().SetDdgiFinalGatherAsync(enabled, resolution, cancellationToken);
 
+	public Task<string> SetReflectionModeAsync(string mode, CancellationToken cancellationToken) =>
+		GetRunningEditor().SetReflectionModeAsync(mode, cancellationToken);
+
 	public Task<string> SetIndirectLightMinimumAsync(float minimum, CancellationToken cancellationToken) =>
 		GetRunningEditor().SetIndirectLightMinimumAsync(minimum, cancellationToken);
 

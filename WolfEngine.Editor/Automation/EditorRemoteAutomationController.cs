@@ -591,6 +591,34 @@ public sealed partial class EditorRemoteAutomationController
 			return $"DDGI final gather: {enabled} at {parsedResolution} resolution. Changed in memory only.";
 		}, cancellationToken);
 
+	public Task<string> SetReflectionModeAsync(string mode, CancellationToken cancellationToken) =>
+		Enqueue(() =>
+		{
+			if (Enum.TryParse<ReflectionMode>(mode, ignoreCase: true, out var parsedMode) == false)
+			{
+				throw new ArgumentException(
+					$"Unknown reflection mode '{mode}'. Expected one of: {string.Join(", ", Enum.GetNames<ReflectionMode>())}.",
+					nameof(mode));
+			}
+
+			var scene = _playSession.RuntimeScene ?? _sceneWorkspace.CurrentScene;
+			RenderConfig? config = null;
+			foreach (var entry in scene.World.View<WorldSettings>())
+			{
+				config = entry.First.RenderConfigAsset.Asset;
+			}
+
+			if (config is null)
+			{
+				throw new InvalidOperationException("The active scene has no resolved render config asset.");
+			}
+
+			var reflections = config.Reflections;
+			reflections.Mode = parsedMode;
+			config.Reflections = reflections;
+			return $"Reflection mode: {parsedMode}. Changed in memory only.";
+		}, cancellationToken);
+
 	public Task<string> SetIndirectLightMinimumAsync(float minimum, CancellationToken cancellationToken) =>
 		Enqueue(() =>
 		{

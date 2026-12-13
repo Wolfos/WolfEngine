@@ -772,6 +772,12 @@ public sealed partial class EditorAutomationTools
 		CancellationToken cancellationToken) =>
 		_controller.SetDdgiFinalGatherAsync(enabled, resolution, cancellationToken);
 
+	[McpServerTool(Name = "set_reflection_mode"), Description("Set the render config's reflection mode in memory, without saving the asset: ScreenSpace or RayTraced. Use for A/B captures of the two tracers. Works in authoring and Play mode.")]
+	public Task<string> SetReflectionMode(
+		[Description("ScreenSpace or RayTraced.")] string mode,
+		CancellationToken cancellationToken) =>
+		_controller.SetReflectionModeAsync(mode, cancellationToken);
+
 	[McpServerTool(Name = "set_indirect_light_minimum"), Description("Set the render config's indirect light minimum in memory, without saving the asset: the uniform ambient radiance that diffuse and specular indirect lighting never fall below. Zero disables it. Works in authoring and Play mode.")]
 	public Task<string> SetIndirectLightMinimum(
 		[Description("Minimum indirect radiance; zero disables the floor.")] float minimum,
