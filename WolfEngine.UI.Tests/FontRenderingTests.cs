@@ -240,6 +240,101 @@ public sealed class FontRenderingTests
 	}
 
 	[Test]
+	public void ExtraCharactersAreBakedBesidesBasicLatin()
+	{
+		var directory = Path.Combine(Path.GetTempPath(), "WolfUiFonts-" + Guid.NewGuid().ToString("N"));
+		try
+		{
+			var source = Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures/Inter.ttf");
+			var plain = new FontCompiler().Compile(source, Path.Combine(directory, "plain"), new FontImportSettings());
+			var extra = new FontCompiler().Compile(source, Path.Combine(directory, "extra"), new FontImportSettings { ExtraCharacters = "é→" });
+			using var plainStream = File.OpenRead(plain.ArtifactPath);
+			using var extraStream = File.OpenRead(extra.ArtifactPath);
+			var plainMap = FontArtifactSerializer.Read(plainStream).CharacterMap;
+			var extraMap = FontArtifactSerializer.Read(extraStream).CharacterMap;
+
+			Assert.Multiple(() =>
+			{
+				Assert.That(plainMap.ContainsKey('é'), Is.False);
+				Assert.That(extraMap.ContainsKey('é'), Is.True);
+				Assert.That(extraMap.ContainsKey('→'), Is.True);
+				Assert.That(extraMap.ContainsKey('A'), Is.True);
+			});
+		}
+		finally
+		{
+			Directory.Delete(directory, recursive: true);
+		}
+	}
+
+	[Test]
+	public void FontWeightStyleAndLetterSpacingInheritFromCss()
+	{
+		var sheet = CssStyleSheet.Parse("""
+			.label { font-family: "Inter"; font-size: 20px; font-weight: bold; font-style: oblique 45deg; letter-spacing: 0.1em; }
+			""");
+		var root = new UiNode { Name = "div" };
+		root.Attributes["class"] = "label";
+		var text = new UiNode { Name = "#text", Text = "Hello" };
+		root.Children.Add(text);
+		sheet.Apply(root, 200, 100);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(text.Style.FontWeight, Is.EqualTo(700));
+			Assert.That(text.Style.FontSlant, Is.EqualTo(1.0f).Within(0.0001f));
+			Assert.That(text.Style.LetterSpacing, Is.EqualTo(2.0f).Within(0.0001f));
+		});
+	}
+
+	[Test]
+	public void LetterSpacingWidensTextByOneSpacingPerCharacter()
+	{
+		var plain = _text.Layout("Weight", Style);
+		var spaced = _text.Layout("Weight", Style with { LetterSpacing = 3 });
+
+		Assert.That(spaced.Width - plain.Width, Is.EqualTo(18).Within(0.01f));
+	}
+
+	[Test]
+	public void SynthesizedBoldDilatesGlyphsAndObliqueShearsThem()
+	{
+		ColorRGBA white = new(1, 1, 1, 1);
+		UiFrameData Build(ComputedStyle style)
+		{
+			var root = new UiNode { Name = "root", Width = 200, Height = 100 };
+			root.Children.Add(new UiNode { Name = "#text", Text = "I", Width = 200, Height = 100, Style = style with { Color = white } });
+
+			return new UiFrameBuilder(_text).Build(root, 200, 100);
+		}
+
+		var upright = Build(Style);
+		var bold = Build(Style with { FontWeight = 700 });
+		var oblique = Build(Style with { FontSlant = 0.5f });
+		try
+		{
+			// The first vertex of a glyph is its top left, the fourth its bottom left.
+			var uprightLean = upright.Vertices[0].Position.X - upright.Vertices[3].Position.X;
+			var obliqueLean = oblique.Vertices[0].Position.X - oblique.Vertices[3].Position.X;
+			var height = oblique.Vertices[3].Position.Y - oblique.Vertices[0].Position.Y;
+
+			Assert.Multiple(() =>
+			{
+				Assert.That(upright.Commands[0].TextDilation, Is.Zero);
+				Assert.That(bold.Commands[0].TextDilation, Is.GreaterThan(0));
+				Assert.That(uprightLean, Is.Zero);
+				Assert.That(obliqueLean, Is.EqualTo(height * 0.5f).Within(0.01f));
+			});
+		}
+		finally
+		{
+			upright.Release();
+			bold.Release();
+			oblique.Release();
+		}
+	}
+
+	[Test]
 	public void SameLengthChangeRemeasuresYogaAndOnlyInvalidatesText()
 	{
 		var root = new UiNode { Name = "root" };

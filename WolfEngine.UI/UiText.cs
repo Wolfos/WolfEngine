@@ -114,7 +114,7 @@ internal sealed class UiFontCatalog(IFontContentProvider? provider) : IDisposabl
 internal sealed class UiTextService(UiFontCatalog? catalog = null)
 {
 	public int Revision { get; private set; }
-	private readonly record struct Key(UiFont? Font, string Text, float Size, float LineHeight, float Width, bool NoWrap);
+	private readonly record struct Key(UiFont? Font, string Text, float Size, float LineHeight, float Width, bool NoWrap, float LetterSpacing);
 	private readonly Dictionary<string, UiFont?> _families = new(StringComparer.OrdinalIgnoreCase);
 	private readonly Dictionary<string, UiFont?> _resolvedFamilies = new(StringComparer.Ordinal);
 	private readonly Dictionary<Key, UiTextLayout> _layouts = [];
@@ -146,7 +146,7 @@ internal sealed class UiTextService(UiFontCatalog? catalog = null)
 		}
 		width = style.NoWrap || !float.IsFinite(width) ? float.PositiveInfinity : Math.Max(0, MathF.Round(width * 64) / 64);
 		var resolvedLineHeight = style.LineHeightPixels ? style.LineHeight / style.FontSize : style.LineHeight;
-		var key = new Key(font, text, style.FontSize, resolvedLineHeight, width, style.NoWrap);
+		var key = new Key(font, text, style.FontSize, resolvedLineHeight, width, style.NoWrap, style.LetterSpacing);
 		if (_layouts.TryGetValue(key, out var cached)) return cached;
 		using var measure = FrameProfiler.Instance.Measure("Gameplay UI.Text Measure");
 		var result = BuildLayout(font, text, style, width, resolvedLineHeight);
@@ -187,7 +187,7 @@ internal sealed class UiTextService(UiFontCatalog? catalog = null)
 				for (var i = 0; i < token.Length; i++)
 				{
 					stops[start + i] = pen;
-					pen += size * 0.6f;
+					pen += size * 0.6f + style.LetterSpacing;
 				}
 
 				continue;
@@ -202,7 +202,7 @@ internal sealed class UiTextService(UiFontCatalog? catalog = null)
 					stops[index] = pen;
 				}
 
-				pen += glyph.Advance * size;
+				pen += glyph.Advance * size + style.LetterSpacing;
 			}
 
 			if (float.IsNaN(stops[start]))
@@ -265,13 +265,14 @@ internal sealed class UiTextService(UiFontCatalog? catalog = null)
 			var token = part.Value;
 			if (token == "\n") { NewLine(); continue; }
 			var shaped = font?.Shape(token);
-			var tokenWidth = shaped?.Sum(g => g.Advance * size) ?? token.Length * size * 0.6f;
+			var spacing = style.LetterSpacing;
+			var tokenWidth = shaped?.Sum(g => g.Advance * size + spacing) ?? token.Length * (size * 0.6f + spacing);
 			var space = char.IsWhiteSpace(token[0]);
 			if (!style.NoWrap && pen > 0 && pen + tokenWidth > width) { NewLine(); if (space) continue; }
 			if (shaped is null) { pen += tokenWidth; if (!space) contentEnd = pen; continue; }
 			foreach (var glyph in shaped)
 			{
-				var advance = glyph.Advance * size;
+				var advance = glyph.Advance * size + spacing;
 				if (!style.NoWrap && pen > 0 && pen + advance > width && !space) NewLine();
 				if (glyph.Glyph.AtlasWidth > 0) glyphs.Add(new TextGlyph(glyph.Glyph,
 					new Vector2(pen, baseline + line * lineHeight) + glyph.Offset * size, line));

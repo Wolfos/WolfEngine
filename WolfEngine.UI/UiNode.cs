@@ -190,6 +190,7 @@ internal static class UiTreeReconciler
 		left.Margin == right.Margin && left.JustifyContent == right.JustifyContent &&
 		left.AlignItems == right.AlignItems && left.FontSize == right.FontSize && left.RootFontSize == right.RootFontSize && left.FontFamily == right.FontFamily &&
 		left.LineHeight == right.LineHeight && left.LineHeightPixels == right.LineHeightPixels && left.NoWrap == right.NoWrap &&
+		left.LetterSpacing == right.LetterSpacing &&
 		left.ScrollX == right.ScrollX &&
 		left.ScrollY == right.ScrollY;
 }

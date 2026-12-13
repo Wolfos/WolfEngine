@@ -2269,7 +2269,8 @@ internal sealed class RenderGraphFrameBuilder
 				command.Atlas,
 				command.DistanceRange,
 				command.Solid,
-				opaqueByViewIndex[view.Index]);
+				opaqueByViewIndex[view.Index],
+				textDilation: command.TextDilation);
 		}
 	}
 

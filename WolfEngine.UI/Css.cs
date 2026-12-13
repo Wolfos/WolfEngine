@@ -69,6 +69,21 @@ internal sealed record ComputedStyle
 	public bool LineHeightPixels { get; init; }
 	public bool NoWrap { get; init; }
 	public UiTextAlign TextAlign { get; init; }
+
+	/// <summary>
+	/// <c>font-weight</c>, from 1 to 1000; <c>normal</c> is 400 and <c>bold</c> 700. Inherited. Fonts have one face, so
+	/// 600 and above is synthesized by thickening the glyphs, as browsers do for a family without a bold face.
+	/// </summary>
+	public int FontWeight { get; init; } = 400;
+
+	/// <summary>
+	/// The horizontal shear of synthesized italic or oblique text, as the tangent of its angle, from <c>font-style</c>.
+	/// Zero is upright. Inherited.
+	/// </summary>
+	public float FontSlant { get; init; }
+
+	/// <summary><c>letter-spacing</c> in pixels, added after every character. Inherited as a computed length.</summary>
+	public float LetterSpacing { get; init; }
 	public float BorderRadius { get; init; }
 
 	/// <summary><see cref="BorderRadius"/> is a percentage of the box's smaller side, so 50% makes a circle.</summary>
@@ -107,7 +122,7 @@ internal sealed class CssStyleSheet
 	// default boxed ValueType hash in the per-node, per-frame cache lookup.
 	private readonly record struct InheritedStyleKey(float FontSize, float RootFontSize, string FontFamily,
 		float LineHeight, bool LineHeightPixels, bool NoWrap, UiTextAlign TextAlign, bool PointerEvents, float Opacity, Vector4 Color,
-		Vector4 CaretColor);
+		Vector4 CaretColor, int FontWeight, float FontSlant, float LetterSpacing);
 	private readonly record struct StyleCacheKey(
 		string Name,
 		string? Id,
@@ -170,6 +185,10 @@ internal sealed class CssStyleSheet
 		public bool NoWrap;
 		public UiTextAlign TextAlign;
 		private readonly UiTextAlign _inheritedTextAlign;
+		public int FontWeight;
+		public float FontSlant;
+		public float LetterSpacing;
+		public UiLength? LetterSpacingValue;
 		public float BorderRadius;
 		public bool BorderRadiusPercent;
 		public UiBorderImage BorderImage;
@@ -225,6 +244,10 @@ internal sealed class CssStyleSheet
 			LineHeightPixels = inherited.LineHeightPixels;
 			NoWrap = inherited.NoWrap;
 			TextAlign = _inheritedTextAlign = inherited.TextAlign;
+			FontWeight = inherited.FontWeight;
+			FontSlant = inherited.FontSlant;
+			LetterSpacing = inherited.LetterSpacing;
+			LetterSpacingValue = null;
 			BorderRadius = 0;
 			BorderRadiusPercent = false;
 			BorderImage = UiBorderImage.None;
@@ -355,12 +378,32 @@ internal sealed class CssStyleSheet
 				case "justify-content": JustifyContent = value; break;
 				case "align-items": AlignItems = value; break;
 				case "background-color": Background = ParseColor(value, Background); break;
-				case "-wolf-image-tint": ImageTint = ParseColor(value, ImageTint); break;
+				case "-wolf-image-tint":
+					ImageTint = ParseColor(value, ImageTint);
+					break;
+
 				case "color": Color = value.Equals("inherit", StringComparison.OrdinalIgnoreCase)
 					? Color
 					: ParseColor(value, Color); break;
 				case "opacity": Opacity = Math.Clamp(Number(value, Opacity), 0, 1); break;
 				case "font-size": FontSizeValue = value == "inherit" ? null : Length(value); break;
+				case "font-weight":
+					FontWeight = ParseFontWeight(value, FontWeight);
+					break;
+
+				case "font-style":
+					FontSlant = ParseFontSlant(value, FontSlant);
+					break;
+
+				case "letter-spacing":
+					LetterSpacingValue = value switch
+					{
+						"inherit" => null,
+						"normal" => UiLength.Pixels(0),
+						_ => Length(value)
+					};
+					break;
+
 				case "font-family": if (!value.Equals("inherit", StringComparison.OrdinalIgnoreCase)) FontFamily = value; break;
 				case "line-height":
 					LineHeight = value == "normal" ? 0 : Math.Max(0, Number(value, LineHeight));
@@ -409,6 +452,11 @@ internal sealed class CssStyleSheet
 		{
 			if (FontSizeValue is { } length) FontSize = UiCssValues.Resolve(length, vw, vh, FontSize, isRoot ? 16 : RootFontSize, FontSize);
 			if (isRoot) RootFontSize = FontSize;
+			if (LetterSpacingValue is { } spacing)
+			{
+				LetterSpacing = UiCssValues.Resolve(spacing, vw, vh, FontSize, RootFontSize, FontSize);
+			}
+
 			return new()
 		{
 			Display = Display,
@@ -451,6 +499,9 @@ internal sealed class CssStyleSheet
 			LineHeightPixels = LineHeightPixels,
 			NoWrap = NoWrap,
 			TextAlign = TextAlign,
+			FontWeight = FontWeight,
+			FontSlant = FontSlant,
+			LetterSpacing = LetterSpacing,
 			BorderRadius = BorderRadius,
 			BorderRadiusPercent = BorderRadiusPercent,
 			BorderImage = BorderImage,
@@ -577,7 +628,10 @@ internal sealed class CssStyleSheet
 				new Vector4(inherited.Color.R, inherited.Color.G, inherited.Color.B, inherited.Color.A),
 				inherited.CaretColor is { } caret
 					? new Vector4(caret.R, caret.G, caret.B, caret.A)
-					: new Vector4(-1)));
+					: new Vector4(-1),
+				inherited.FontWeight,
+				inherited.FontSlant,
+				inherited.LetterSpacing));
 		var cacheable = inlineStyle is null;
 		if (!cacheable || !_styleCache.TryGetValue(cacheKey, out var style))
 		{
@@ -710,6 +764,17 @@ internal sealed class CssStyleSheet
 			case "margin-top": case "margin-right": case "margin-bottom": case "margin-left": return LengthValue(true, true);
 			case "font-size": return value == "inherit" || LengthValue(false, false);
 			case "font-family": return value.Length > 0;
+			case "font-weight":
+				return value is "normal" or "bold" or "inherit" ||
+				       int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var weight) &&
+				       weight is >= 1 and <= 1000;
+
+			case "font-style":
+				return TryParseFontSlant(value, out _);
+
+			case "letter-spacing":
+				return value is "normal" or "inherit" || LengthValue(false, true);
+
 			case "flex-grow": case "flex-shrink": case "opacity": return Scalar();
 			case "gap": return LengthValue(false, false) && Length(value).Unit == UiLengthUnit.Pixels;
 			case "line-height": return value == "normal" || Scalar() || value.EndsWith("px", StringComparison.Ordinal) && LengthValue(false, false);
@@ -754,6 +819,61 @@ internal sealed class CssStyleSheet
 			: fallback;
 
 	private static UiLength Length(string value) => UiCssValues.Length(value);
+
+	/// <summary>The slant browsers give synthesized italic: an oblique of 14 degrees.</summary>
+	private static readonly float SynthesizedItalicSlant = MathF.Tan(14.0f * MathF.PI / 180.0f);
+
+	private static int ParseFontWeight(string value, int inherited)
+	{
+		return value switch
+		{
+			"normal" => 400,
+			"bold" => 700,
+			"inherit" => inherited,
+			_ => int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var weight)
+				? Math.Clamp(weight, 1, 1000)
+				: inherited
+		};
+	}
+
+	private static float ParseFontSlant(string value, float inherited)
+	{
+		if (value == "inherit") return inherited;
+
+		return TryParseFontSlant(value, out var slant)
+			? slant
+			: inherited;
+	}
+
+	/// <summary>
+	/// <c>normal</c>, <c>italic</c>, or <c>oblique</c> with an optional angle between -90 and 90 degrees, as the
+	/// tangent of the angle.
+	/// </summary>
+	private static bool TryParseFontSlant(string value, out float slant)
+	{
+		slant = 0;
+		var parts = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+		if (parts.Length == 1 && parts[0] is "normal" or "inherit") return true;
+
+		if (parts.Length == 1 && parts[0] is "italic" or "oblique")
+		{
+			slant = SynthesizedItalicSlant;
+
+			return true;
+		}
+
+		if (parts.Length != 2 || parts[0] != "oblique" || parts[1].EndsWith("deg", StringComparison.Ordinal) == false) return false;
+
+		if (float.TryParse(parts[1][..^3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var degrees) == false ||
+		    degrees is < -90 or > 90)
+		{
+			return false;
+		}
+
+		slant = MathF.Tan(degrees * MathF.PI / 180.0f);
+
+		return true;
+	}
 
 	private static ReadOnlySpan<char> TrimUnit(ReadOnlySpan<char> value)
 	{

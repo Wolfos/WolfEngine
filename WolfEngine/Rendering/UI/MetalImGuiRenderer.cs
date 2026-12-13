@@ -133,6 +133,7 @@ internal sealed unsafe class MetalUiRenderer : IImGuiRenderer
 		uint activeSamplerHandle = 0;
 		uint activeMode = uint.MaxValue;
 		float activeRange = -1;
+		float activeDilation = 0;
 
 		var scaleX = 1.0f;
 		var scaleY = 1.0f;
@@ -164,19 +165,22 @@ internal sealed unsafe class MetalUiRenderer : IImGuiRenderer
 			    textureHandle != activeTextureHandle ||
 			    samplerHandle != activeSamplerHandle ||
 			    mode != activeMode ||
-			    cmd.DistanceRange != activeRange)
+			    cmd.DistanceRange != activeRange ||
+			    cmd.TextDilation != activeDilation)
 			{
 				bindlessWriter.Clear();
 				bindlessWriter.SetUInt("textureHandle", textureHandle);
 				bindlessWriter.SetUInt("samplerHandle", samplerHandle);
 				bindlessWriter.SetUInt("sampleTexture", mode);
 				bindlessWriter.SetFloat("distanceRange", cmd.DistanceRange);
+				bindlessWriter.SetFloat("textDilation", cmd.TextDilation);
 				commandList.SetGraphicsConstants(bindlessWriter.RegisterIndex, bindlessWriter.AsBytes());
 				activeTextureHandle = textureHandle;
 				hasActiveTextureHandle = true;
 				activeSamplerHandle = samplerHandle;
 				activeMode = mode;
 				activeRange = cmd.DistanceRange;
+				activeDilation = cmd.TextDilation;
 			}
 
 			var clip = cmd.ClipRect;

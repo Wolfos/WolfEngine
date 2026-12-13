@@ -268,6 +268,7 @@ internal unsafe sealed class D3D12UiRenderer : IImGuiRenderer
 			draw.Clear();
 			draw.SetUInt("sampleTexture", cmd.ResolveSampleMode(_sampleTexture));
 			draw.SetFloat("distanceRange", cmd.DistanceRange);
+			draw.SetFloat("textDilation", cmd.TextDilation);
 			fixed (byte* constants = draw.AsBytes()) native->SetGraphicsRoot32BitConstants(2, (uint)draw.AsBytes().Length / 4, constants, 0);
 
 			var clip = cmd.ClipRect;

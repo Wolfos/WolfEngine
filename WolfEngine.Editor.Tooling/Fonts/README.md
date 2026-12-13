@@ -22,11 +22,11 @@ artifact contains metrics, original glyph IDs, codepoint mapping, atlas pixels,
 and the original font blob for later runtime shaping. Diagnostic atlas PNGs are
 opaque RGB (not the runtime alpha channel); preview filenames are content-addressed.
 
-This milestone covers Basic Latin, `.notdef`, proof-text glyphs and the GSUB
-substitution closure reachable from that coverage (including contextual variants
-and ligatures). It is not a complete international-font bake.
-Variable-font axis selection, additional faces, per-glyph fallback, configurable
-coverage and atlas paging remain separate work.
+This milestone covers Basic Latin, `.notdef`, proof-text glyphs, the characters in the
+`ExtraCharacters` setting (such as `"ƒ▲é"`) and the GSUB substitution closure reachable
+from that coverage (including contextual variants and ligatures). It is not a complete
+international-font bake. Variable-font axis selection, additional faces, per-glyph
+fallback and atlas paging remain separate work.
 
 ## Gameplay CSS
 

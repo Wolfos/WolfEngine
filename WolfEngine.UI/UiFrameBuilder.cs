@@ -226,6 +226,10 @@ internal sealed class UiFrameBuilder
 		var color = Pack(WithOpacity(node.Style.Color, textOpacity));
 		var left = node.PaintLeft;
 		var top = node.PaintTop;
+		var slant = node.Style.FontSlant;
+		var dilation = node.Style.FontWeight >= SynthesizedBoldWeight
+			? SynthesizedBoldDilation * font.Data.Metrics.PixelsPerEm / font.Data.Metrics.DistanceRange
+			: 0.0f;
 
 		foreach (var placement in text.Glyphs)
 		{
@@ -244,9 +248,21 @@ internal sealed class UiFrameBuilder
 					(glyph.AtlasY + glyph.AtlasHeight) / (float)font.Atlas.Height),
 				color,
 				font.Atlas,
-				font.Data.Metrics.DistanceRange);
+				font.Data.Metrics.DistanceRange,
+				slant,
+				origin.Y * scale,
+				dilation);
 		}
 	}
+
+	/// <summary>The weight from which a font's single face is drawn bolder, as browsers synthesize bold.</summary>
+	private const int SynthesizedBoldWeight = 600;
+
+	/// <summary>
+	/// How far synthesized bold moves each glyph edge outward, in ems. It matches TextMesh Pro's default bold, which
+	/// roughly doubles the stems of a book weight at UI sizes.
+	/// </summary>
+	private const float SynthesizedBoldDilation = 0.022f;
 
 	private static void AppendSelection(UiGeometryBuilder geometry, UiNode input, UiTextEditState field, float opacity, float scale)
 	{
@@ -416,7 +432,7 @@ internal sealed class UiGeometryBuilder : IDisposable
 	private int _vertexCount;
 	private int _indexCount;
 	private bool _transferred;
-	private readonly List<(Texture? Atlas, Texture? Image, float Range, Vector4? Clip, int Start)> _batches = [];
+	private readonly List<(Texture? Atlas, Texture? Image, float Range, float Dilation, Vector4? Clip, int Start)> _batches = [];
 	private Vector4? _clip;
 	private readonly List<Vector2> _roundClipPoints = [];
 	private readonly List<int> _roundClipStarts = [];
@@ -608,18 +624,19 @@ internal sealed class UiGeometryBuilder : IDisposable
 		_indices[_indexCount++] = first + 3;
 	}
 
-	private void BeginBatch(Texture? atlas, Texture? image, float range)
+	private void BeginBatch(Texture? atlas, Texture? image, float range, float dilation = 0.0f)
 	{
 		if (_batches.Count > 0 &&
 		    ReferenceEquals(_batches[^1].Atlas, atlas) &&
 		    ReferenceEquals(_batches[^1].Image, image) &&
 		    _batches[^1].Range == range &&
+		    _batches[^1].Dilation == dilation &&
 		    _batches[^1].Clip == _clip)
 		{
 			return;
 		}
 
-		_batches.Add((atlas, image, range, _clip, _indexCount));
+		_batches.Add((atlas, image, range, dilation, _clip, _indexCount));
 	}
 
 	/// <summary>
@@ -635,7 +652,7 @@ internal sealed class UiGeometryBuilder : IDisposable
 			return;
 		}
 
-		BeginBatch(_batches[^1].Atlas, null, _batches[^1].Range);
+		BeginBatch(_batches[^1].Atlas, null, _batches[^1].Range, _batches[^1].Dilation);
 	}
 
 	/// <summary>Adds a quad that samples <paramref name="image"/> from <paramref name="uvMin"/> to <paramref name="uvMax"/>.</summary>
@@ -671,10 +688,34 @@ internal sealed class UiGeometryBuilder : IDisposable
 		_indices[_indexCount++] = first + 3;
 	}
 
-	public void AddGlyph(Vector2 min, Vector2 max, Vector2 uvMin, Vector2 uvMax, uint color, Texture atlas, float range)
+	/// <param name="slant">
+	/// Shears the glyph for synthesized italic: each point moves right by this times its height above
+	/// <paramref name="baseline"/>.
+	/// </param>
+	/// <param name="dilation">How far, in distance-field units, the glyph's edge moves outward, for synthesized bold.</param>
+	public void AddGlyph(Vector2 min, Vector2 max, Vector2 uvMin, Vector2 uvMax, uint color, Texture atlas, float range,
+		float slant = 0.0f, float baseline = 0.0f, float dilation = 0.0f)
 	{
-		if (OutsideClip(min, max)) return;
-		BeginBatch(atlas, null, range);
+		var shearTop = slant * (baseline - min.Y);
+		var shearBottom = slant * (baseline - max.Y);
+		if (OutsideClip(
+			    new Vector2(min.X + MathF.Min(shearTop, shearBottom), min.Y),
+			    new Vector2(max.X + MathF.Max(shearTop, shearBottom), max.Y)))
+		{
+			return;
+		}
+
+		BeginBatch(atlas, null, range, dilation);
+		if (slant != 0.0f)
+		{
+			_polygon[0] = new UiClipVertex(new Vector2(min.X + shearTop, min.Y), uvMin);
+			_polygon[1] = new UiClipVertex(new Vector2(max.X + shearTop, min.Y), new Vector2(uvMax.X, uvMin.Y));
+			_polygon[2] = new UiClipVertex(new Vector2(max.X + shearBottom, max.Y), uvMax);
+			_polygon[3] = new UiClipVertex(new Vector2(min.X + shearBottom, max.Y), new Vector2(uvMin.X, uvMax.Y));
+			EmitClippedPolygon(4, color);
+			return;
+		}
+
 		if (RoundClipped || _transformed)
 		{
 			EmitClippedQuad(min, max, uvMin, uvMax, color);
@@ -741,7 +782,8 @@ internal sealed class UiGeometryBuilder : IDisposable
 				batch.Atlas,
 				batch.Range,
 				solid: batch.Atlas is null && batch.Image is null,
-				image: batch.Image);
+				image: batch.Image,
+				textDilation: batch.Dilation);
 		}
 
 		_transferred = true;

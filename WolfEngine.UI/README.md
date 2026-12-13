@@ -156,6 +156,26 @@ over the border box and does not change layout.
 The shorthand accepts `<source> <slice> [fill] [/ <width>] [<repeat>]`. An outset
 other than 0 and `space` are not supported.
 
+## Weight, slant and letter spacing
+
+A font has one face, so `font-weight` and `font-style` are synthesized from it, as
+browsers do for a family without bold or italic faces. All three properties inherit.
+
+- `font-weight: normal | bold | <1–1000>`: 600 and above thickens every glyph's
+  outline by 0.022 em, which roughly doubles the stems of a book weight at UI sizes,
+  like TextMesh Pro's bold. It does not change the advance; add `letter-spacing` for
+  that.
+- `font-style: normal | italic | oblique [<angle>]`: shears glyphs around the
+  baseline. `italic` and `oblique` lean 14°, and an angle between -90deg and 90deg
+  sets its own. Shearing does not change layout.
+- `letter-spacing: normal | <length>`: added after every character, and measured by
+  layout. `em` is the element's font size; the computed length inherits.
+
+```css
+.column-header { font-weight: bold; letter-spacing: 0.07em; }
+.flavour-text { font-style: oblique 19.3deg; }
+```
+
 ## Image tint
 
 `-wolf-image-tint: <color>` multiplies the element's `background-image`, `border-image`
