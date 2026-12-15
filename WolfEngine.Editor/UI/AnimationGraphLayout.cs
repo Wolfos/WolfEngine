@@ -239,6 +239,7 @@ internal static class AnimationGraphLayout
 		{
 			AnimationNodeKind.BindPose => "Bind pose",
 			AnimationNodeKind.Locomotion1D => "Locomotion blend",
+			AnimationNodeKind.Blend2D => "2D blend",
 			AnimationNodeKind.StateMachine => "State machine",
 			AnimationNodeKind.MaskedBlend => "Masked blend",
 			AnimationNodeKind.CurveRemap => "Curve remap",

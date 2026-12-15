@@ -530,6 +530,113 @@ public sealed class AnimationGraphTests
 		Assert.Throws<InvalidOperationException>(() => Program(Blend(AnimationSyncRate.MatchSpeed), clips));
 	}
 
+	/// <summary>Unity's strafe layout: idle at the centre, forward, back, left and right around it.</summary>
+	private static (AnimationGraph Graph, AnimationNode[] Clips) Strafe()
+	{
+		var clips = new[] { Clip("Idle"), Clip("Forward"), Clip("Left"), Clip("Right"), Clip("Back") };
+		var blend = new AnimationNode
+		{
+			Kind = AnimationNodeKind.Blend2D,
+			Inputs = clips.Select(clip => clip.Id).ToList(),
+			Parameter = "SidewaysSpeed",
+			ParameterY = "Speed",
+			Positions =
+			[
+				new() { X = 0, Y = 0 },
+				new() { X = 0, Y = 1 },
+				new() { X = -2, Y = 0 },
+				new() { X = 2, Y = 0 },
+				new() { X = 0, Y = -1 }
+			]
+		};
+		var graph = Graph(blend, clips);
+		graph.Parameters =
+		[
+			new() { Name = "SidewaysSpeed", Type = AnimationParameterType.Float },
+			new() { Name = "Speed", Type = AnimationParameterType.Float }
+		];
+
+		return (graph, clips);
+	}
+
+	private static Dictionary<string, AnimationClip> StrafeMotions() => new()
+	{
+		["Idle"] = Motion("root", 0),
+		["Forward"] = Motion("root", 1),
+		["Left"] = Motion("root", 2),
+		["Right"] = Motion("root", 3),
+		["Back"] = Motion("root", 4, 2)
+	};
+
+	[TestCase(0, 0, "Idle")]
+	[TestCase(0, 1, "Forward")]
+	[TestCase(-2, 0, "Left")]
+	[TestCase(2, 0, "Right")]
+	[TestCase(0, -1, "Back")]
+	public void Blend2D_PlaysTheClipAtThePointAlone(float sideways, float forward, string expected)
+	{
+		var (graph, _) = Strafe();
+		var instance = Program(graph, StrafeMotions()).CreateInstance();
+		instance.SetFloat(instance.Program.GetParameter("SidewaysSpeed", AnimationParameterType.Float), sideways);
+		instance.SetFloat(instance.Program.GetParameter("Speed", AnimationParameterType.Float), forward);
+
+		instance.Evaluate(.1f);
+
+		Assert.That(instance.Contributions.Select(contribution => contribution.ClipSlot), Is.EqualTo(new[] { expected }));
+		Assert.That(instance.Contributions.Single().Weight, Is.EqualTo(1).Within(1e-5));
+	}
+
+	[Test]
+	public void Blend2D_BlendsByGradientBands_AndSharesOnePhaseOverTheWeightedLength()
+	{
+		var (graph, _) = Strafe();
+		var instance = Program(graph, StrafeMotions()).CreateInstance();
+		instance.SetFloat(instance.Program.GetParameter("Speed", AnimationParameterType.Float), -0.5f);
+
+		instance.Evaluate(.3f);
+		var weights = instance.Contributions.ToDictionary(contribution => contribution.ClipSlot, contribution => contribution.Weight);
+
+		Assert.Multiple(() =>
+		{
+			// Halfway back from idle: half of each, nothing of the clips to the sides, as Unity's freeform cartesian tree has it.
+			Assert.That(weights.Keys, Is.EquivalentTo(new[] { "Idle", "Back" }));
+			Assert.That(weights["Idle"], Is.EqualTo(.5f).Within(1e-5));
+			Assert.That(weights["Back"], Is.EqualTo(.5f).Within(1e-5));
+			Assert.That(instance.Output.Bones[0].Position.X, Is.EqualTo(.5f * (0.3f / 1.5f) * 4).Within(1e-4));
+
+			// A cycle takes (1 + 2) / 2 = 1.5 seconds, and both clips are at the same phase of it.
+			Assert.That(instance.Contributions[0].NormalizedTime, Is.EqualTo(.2f).Within(1e-5));
+			Assert.That(instance.Contributions[1].NormalizedTime, Is.EqualTo(.2f).Within(1e-5));
+		});
+
+		instance.SetFloat(instance.Program.GetParameter("SidewaysSpeed", AnimationParameterType.Float), 1);
+		instance.SetFloat(instance.Program.GetParameter("Speed", AnimationParameterType.Float), 0.5f);
+		instance.Evaluate(.1f);
+		Assert.That(instance.Contributions.Select(contribution => contribution.ClipSlot), Is.EquivalentTo(new[] { "Idle", "Forward", "Right" }));
+		Assert.That(instance.Contributions.Sum(contribution => contribution.Weight), Is.EqualTo(1).Within(1e-5));
+	}
+
+	[Test]
+	public void Blend2D_RejectsSharedPositionsAndNonFloatParameters_AndRoundTrips()
+	{
+		var (shared, _) = Strafe();
+		shared.Nodes.Single(node => node.Kind == AnimationNodeKind.Blend2D).Positions[4] = new() { X = 0, Y = 1 };
+		var (wrongType, _) = Strafe();
+		wrongType.Parameters[1].Type = AnimationParameterType.Integer;
+		var (graph, _) = Strafe();
+
+		var runtime = JsonSerializer.Deserialize(JsonSerializer.Serialize(graph, EngineJsonContext.Default.AnimationGraph), EngineJsonContext.Default.AnimationGraph)!;
+		var blend = runtime.Nodes.Single(node => node.Kind == AnimationNodeKind.Blend2D);
+
+		Assert.Multiple(() =>
+		{
+			Assert.Throws<InvalidOperationException>(() => Program(shared, StrafeMotions()));
+			Assert.Throws<InvalidOperationException>(() => Program(wrongType, StrafeMotions()));
+			Assert.That(blend.ParameterY, Is.EqualTo("Speed"));
+			Assert.That(blend.Positions.Select(position => (position.X, position.Y)), Is.EqualTo(new[] { (0.0f, 0.0f), (0.0f, 1.0f), (-2.0f, 0.0f), (2.0f, 0.0f), (0.0f, -1.0f) }));
+		});
+	}
+
 	[Test]
 	public void SyncRate_RoundTrips_AndGraphsWrittenWithoutItKeepSpeedMatchedLocomotion()
 	{

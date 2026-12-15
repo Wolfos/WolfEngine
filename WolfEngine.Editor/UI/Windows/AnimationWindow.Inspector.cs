@@ -1,3 +1,4 @@
+using System.Numerics;
 using ImGuiNET;
 using WolfEngine.Animation;
 using WolfEngine.Rendering.UI;
@@ -31,6 +32,16 @@ public sealed partial class AnimationWindow
 			if (node.Kind == AnimationNodeKind.Locomotion1D)
 			{
 				DrawSyncRate(node);
+			}
+
+			if (node.Kind == AnimationNodeKind.Blend2D)
+			{
+				var parameterX = node.Parameter;
+				ParameterChoice(graph, "X parameter", ref parameterX);
+				node.Parameter = parameterX;
+				var parameterY = node.ParameterY;
+				ParameterChoice(graph, "Y parameter", ref parameterY);
+				node.ParameterY = parameterY;
 			}
 
 			if (node.Kind is AnimationNodeKind.Blend or AnimationNodeKind.MaskedBlend or AnimationNodeKind.Select or AnimationNodeKind.Locomotion1D)
@@ -80,7 +91,7 @@ public sealed partial class AnimationWindow
 				DrawPoseInputs(graph, node);
 			}
 
-			if (node.Kind is AnimationNodeKind.Select or AnimationNodeKind.StateMachine or AnimationNodeKind.Locomotion1D)
+			if (node.Kind is AnimationNodeKind.Select or AnimationNodeKind.StateMachine or AnimationNodeKind.Locomotion1D or AnimationNodeKind.Blend2D)
 			{
 				if (ImGui.Button("+ Add input"))
 				{
@@ -92,10 +103,18 @@ public sealed partial class AnimationWindow
 							node.Thresholds.Add(node.Thresholds.Count == 0 ? 0.0f : node.Thresholds[^1] + 1.0f);
 						}
 					}
+
+					if (node.Kind == AnimationNodeKind.Blend2D)
+					{
+						while (node.Positions.Count < node.Inputs.Count)
+						{
+							node.Positions.Add(new AnimationBlendPosition { X = node.Positions.Count });
+						}
+					}
 				}
 
 				ImGui.SameLine();
-				var minimum = node.Kind == AnimationNodeKind.Locomotion1D ? 2 : 1;
+				var minimum = node.Kind is AnimationNodeKind.Locomotion1D or AnimationNodeKind.Blend2D ? 2 : 1;
 				ImGui.BeginDisabled(node.Inputs.Count <= minimum);
 				if (ImGui.Button("Remove last"))
 				{
@@ -104,6 +123,11 @@ public sealed partial class AnimationWindow
 					if (node.Thresholds.Count > removed)
 					{
 						node.Thresholds.RemoveRange(removed, node.Thresholds.Count - removed);
+					}
+
+					if (node.Positions.Count > removed)
+					{
+						node.Positions.RemoveRange(removed, node.Positions.Count - removed);
 					}
 
 					node.Transitions.RemoveAll(transition => transition.From == removed || transition.To == removed);
@@ -208,7 +232,7 @@ public sealed partial class AnimationWindow
 				var label = node.Kind switch
 				{
 					AnimationNodeKind.StateMachine => $"State {index}",
-					AnimationNodeKind.Locomotion1D => $"Sample {index}",
+					AnimationNodeKind.Locomotion1D or AnimationNodeKind.Blend2D => $"Sample {index}",
 					AnimationNodeKind.Output => "Final pose",
 					_ => $"Input {index}"};
 				var next = input;
@@ -237,6 +261,20 @@ public sealed partial class AnimationWindow
 				if (node.Kind == AnimationNodeKind.StateMachine && source is not null && ImGui.SmallButton("Focus connected node"))
 				{
 					SelectNode(source.Id, focus: true);
+				}
+
+				if (node.Kind == AnimationNodeKind.Blend2D)
+				{
+					while (node.Positions.Count <= index)
+					{
+						node.Positions.Add(new AnimationBlendPosition { X = node.Positions.Count });
+					}
+
+					var position = new Vector2(node.Positions[index].X, node.Positions[index].Y);
+					if (ImGui.InputFloat2("Position", ref position))
+					{
+						node.Positions[index] = new AnimationBlendPosition { X = position.X, Y = position.Y };
+					}
 				}
 
 				if (node.Kind == AnimationNodeKind.Locomotion1D)

@@ -29,7 +29,21 @@ public enum AnimationNodeKind
 	StateMachine,
 	MaskedBlend,
 	CurveRemap,
-	Output
+	Output,
+
+	/// <summary>
+	/// Blends clips placed at points of a plane spanned by two float parameters, such as sideways and forward speed, with
+	/// Unity's freeform cartesian 2D blend tree weights. The clips share one normalized phase, whose cycle takes the
+	/// blend-weighted average of their lengths, as in <see cref="AnimationSyncRate.BlendedLength"/>.
+	/// </summary>
+	Blend2D
+}
+
+/// <summary>Where an input of a <see cref="AnimationNodeKind.Blend2D"/> node sits: X on its parameter, Y on its second.</summary>
+public sealed class AnimationBlendPosition
+{
+	public float X { get; set; }
+	public float Y { get; set; }
 }
 
 /// <summary>How a <see cref="AnimationNodeKind.Locomotion1D"/> node advances the normalized phase its clips share.</summary>
@@ -134,6 +148,12 @@ public sealed class AnimationNode
 	public string SequenceParameter { get; set; } = "";
 	public AssetRef<BoneMask> Mask { get; set; }
 	public List<float> Thresholds { get; set; } = [];
+
+	/// <summary>The parameter a <see cref="AnimationNodeKind.Blend2D"/> node reads for Y; <see cref="Parameter"/> is X.</summary>
+	public string ParameterY { get; set; } = "";
+
+	/// <summary>Where each input of a <see cref="AnimationNodeKind.Blend2D"/> node sits, in input order.</summary>
+	public List<AnimationBlendPosition> Positions { get; set; } = [];
 
 	/// <summary>How a <see cref="AnimationNodeKind.Locomotion1D"/> node advances its clips' shared phase.</summary>
 	public AnimationSyncRate SyncRate { get; set; }

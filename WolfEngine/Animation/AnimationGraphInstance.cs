@@ -34,6 +34,9 @@ public sealed class AnimationGraphInstance
 	/// <summary>How far a synchronized clip's time advanced in this evaluation, for a clip that just became active.</summary>
 	private readonly float[] _syncAdvances;
 	private readonly float[] _syncTimes;
+
+	/// <summary>Each <see cref="AnimationNodeKind.Blend2D"/> node's input weights as of its last evaluation; null for other nodes.</summary>
+	private readonly float[]?[] _blendWeights;
 	private readonly float[] _blendTimes;
 	private readonly float[] _sampledTimes;
 	private readonly int[] _sampledDefaults;
@@ -115,6 +118,15 @@ public sealed class AnimationGraphInstance
 		_rootMotionTo = new float[count];
 		_syncAdvances = new float[count];
 		_syncTimes = new float[count];
+		_blendWeights = new float[]?[count];
+		for (var i = 0; i < count; i++)
+		{
+			if (graph.Nodes[i].Kind == AnimationNodeKind.Blend2D)
+			{
+				_blendWeights[i] = new float[graph.Inputs[i].Length];
+			}
+		}
+
 		_blendTimes = new float[count];
 		_visited = new int[count];
 		_lastVisited = new int[count];
@@ -577,6 +589,10 @@ public sealed class AnimationGraphInstance
 				Locomotion(index, wasActive);
 				break;
 
+			case AnimationNodeKind.Blend2D:
+				Blend2D(index, wasActive);
+				break;
+
 			case AnimationNodeKind.StateMachine:
 				StateMachine(index, wasActive);
 				break;
@@ -737,6 +753,120 @@ public sealed class AnimationGraphInstance
 		}
 	}
 
+	private void Blend2D(int index, bool wasActive)
+	{
+		var node = _graph.Nodes[index];
+		var inputs = _graph.Inputs[index];
+		var weights = _blendWeights[index]!;
+		var point = new Vector2(Value(index), _parameters[_graph.ParametersY[index]]);
+		ComputeBlend2DWeights(node.Positions, point, weights);
+
+		// Unity's blend tree timing: one cycle takes the blend-weighted average of the clips' lengths.
+		var length = 0.0f;
+		for (var i = 0; i < inputs.Length; i++)
+		{
+			if (weights[i] > 0)
+			{
+				var bound = _graph.Clips[inputs[i]]!;
+				var rate = _graph.Nodes[inputs[i]].Speed * bound.PlaybackSpeed;
+				length += weights[i] * (rate > 0 ? bound.Clip.Duration / rate : float.PositiveInfinity);
+			}
+		}
+
+		var frequency = length > 0 && float.IsFinite(length) ? 1 / length : 0;
+		if (wasActive == false && node.RestartOnActivation && _seeking == false)
+		{
+			_times[index] = node.StartTime;
+		}
+
+		_times[index] += _delta * frequency;
+		for (var i = 0; i < inputs.Length; i++)
+		{
+			var duration = _graph.Clips[inputs[i]]!.Clip.Duration;
+			_syncTimes[inputs[i]] = _times[index] * duration;
+			_syncAdvances[inputs[i]] = _delta * frequency * duration;
+		}
+
+		// Blending each pose into the running result by its share of the weight so far gives every input its own weight.
+		var total = 0.0f;
+		for (var i = 0; i < inputs.Length; i++)
+		{
+			if (weights[i] <= 0)
+			{
+				continue;
+			}
+
+			EvaluateNode(inputs[i]);
+			total += weights[i];
+			if (total == weights[i])
+			{
+				CopyPose(_poses[inputs[i]], _poses[index]);
+			}
+			else
+			{
+				BlendPoses(_poses[index], _poses[inputs[i]], weights[i] / total, _poses[index]);
+			}
+		}
+	}
+
+	/// <summary>
+	/// Unity's freeform cartesian 2D blend weights, by gradient band interpolation: each input's weight is the least, over
+	/// every other input, of how far <paramref name="point"/> still is from the band between the two, normalized to sum
+	/// to 1. An input sitting at the point takes all of it.
+	/// </summary>
+	internal static void ComputeBlend2DWeights(IReadOnlyList<AnimationBlendPosition> positions, Vector2 point, Span<float> weights)
+	{
+		var sum = 0.0f;
+		for (var i = 0; i < positions.Count; i++)
+		{
+			var from = new Vector2(positions[i].X, positions[i].Y);
+			var weight = 1.0f;
+			for (var j = 0; j < positions.Count && weight > 0; j++)
+			{
+				if (j == i)
+				{
+					continue;
+				}
+
+				var band = new Vector2(positions[j].X, positions[j].Y) - from;
+				var lengthSquared = band.LengthSquared();
+				if (lengthSquared <= 0)
+				{
+					continue;
+				}
+
+				weight = Math.Min(weight, Math.Max(0, 1 - Vector2.Dot(point - from, band) / lengthSquared));
+			}
+
+			weights[i] = weight;
+			sum += weight;
+		}
+
+		if (sum > 0)
+		{
+			for (var i = 0; i < positions.Count; i++)
+			{
+				weights[i] /= sum;
+			}
+
+			return;
+		}
+
+		// Unreachable for distinct positions, but a degenerate layout still plays its nearest input.
+		var nearest = 0;
+		for (var i = 1; i < positions.Count; i++)
+		{
+			if (Vector2.DistanceSquared(point, new Vector2(positions[i].X, positions[i].Y)) <
+				Vector2.DistanceSquared(point, new Vector2(positions[nearest].X, positions[nearest].Y)))
+			{
+				nearest = i;
+			}
+		}
+
+		weights.Clear();
+		weights[nearest] = 1;
+	}
+
 	private void Bracket(int index, float value, out int a, out int b, out float weight)
 	{
 		var thresholds = _graph.Nodes[index].Thresholds;
@@ -863,8 +993,8 @@ public sealed class AnimationGraphInstance
 			AnimationNodeKind.Select => Progress(inputs[Math.Clamp((int)Value(index), 0, inputs.Length - 1)]),
 			AnimationNodeKind.Blend or AnimationNodeKind.MaskedBlend => Value(index) >= 1 ? Progress(inputs[1]) : Progress(inputs[0]),
 
-			// A locomotion node's clock is the normalized phase its clips share.
-			AnimationNodeKind.Locomotion1D => _times[index],
+			// A locomotion or 2D blend node's clock is the normalized phase its clips share.
+			AnimationNodeKind.Locomotion1D or AnimationNodeKind.Blend2D => _times[index],
 			_ => Progress(inputs[0])
 		};
 	}
@@ -1067,6 +1197,18 @@ public sealed class AnimationGraphInstance
 				Bracket(index, Value(index), out var a, out var b, out var blend);
 				AccumulateWeights(inputs[a], weight * (1 - blend), weights, kind);
 				AccumulateWeights(inputs[b], weight * blend, weights, kind);
+				break;
+
+			case AnimationNodeKind.Blend2D:
+				var shares = _blendWeights[index]!;
+				for (var i = 0; i < inputs.Length; i++)
+				{
+					if (shares[i] > 0)
+					{
+						AccumulateWeights(inputs[i], weight * shares[i], weights, kind);
+					}
+				}
+
 				break;
 
 			default:

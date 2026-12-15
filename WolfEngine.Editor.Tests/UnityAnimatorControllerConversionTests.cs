@@ -350,7 +350,7 @@ public sealed class UnityAnimatorControllerConversionTests
 					"Base Layer.Talking.Talk3"
 				}));
 			Assert.That(states.Select(state => state.Pose), Is.EqualTo(machine.Inputs));
-			Assert.That(states[0].ClipKeys, Is.EqualTo(new[] { "idle", "walk", "run" }));
+			Assert.That(states[0].ClipKeys, Is.EqualTo(new[] { "idle", "walk", "run", "turnLeft", "turnRight" }));
 			Assert.That(states[1].ClipKeys, Is.EqualTo(new[] { "hitLeft", "hitFront", "hitRight" }));
 		});
 	}
@@ -436,7 +436,7 @@ public sealed class UnityAnimatorControllerConversionTests
 	public void BlendTrees_BecomeSynchronisedBlendsWithUnityTiming_OrBilinearBlends()
 	{
 		var plan = Plan();
-		var locomotion = Node(plan, "Locomotion", AnimationNodeKind.Locomotion1D);
+		var locomotion = Node(plan, "Locomotion", AnimationNodeKind.Blend2D);
 		var walk = plan.Graph.Nodes.Single(node => node.Id == locomotion.Inputs[1]);
 		var hitBlend = Node(plan, "Hit", AnimationNodeKind.Locomotion1D);
 		var hit = Node(plan, "Hit / HitFront", AnimationNodeKind.Clip);
@@ -444,9 +444,10 @@ public sealed class UnityAnimatorControllerConversionTests
 
 		Assert.Multiple(() =>
 		{
-			Assert.That(locomotion.Parameter, Is.EqualTo("Speed"));
-			Assert.That(locomotion.Thresholds, Is.EqualTo(new[] { 0, 1.5f, 4 }));
-			Assert.That(locomotion.SyncRate, Is.EqualTo(AnimationSyncRate.BlendedLength));
+			// A cartesian tree with clips off its main axis keeps them all, where Unity placed them.
+			Assert.That(locomotion.Parameter, Is.EqualTo("SidewaysSpeed"));
+			Assert.That(locomotion.ParameterY, Is.EqualTo("Speed"));
+			Assert.That(locomotion.Positions.Select(position => (position.X, position.Y)), Is.EqualTo(new[] { (0.0f, 0.0f), (0.0f, 1.5f), (-0.02f, 4.0f), (-1.0f, 0.0f), (1.0f, 0.0f) }));
 			Assert.That(walk.ClipSlot, Is.EqualTo("Walk"));
 			Assert.That(walk.Speed, Is.EqualTo(1.3f).Within(1e-5f));
 			Assert.That(petting.Parameter, Is.EqualTo("Height"));
@@ -460,7 +461,7 @@ public sealed class UnityAnimatorControllerConversionTests
 			Assert.That(hit.Loop, Is.False);
 			Assert.That(hit.Speed, Is.EqualTo(0.8f).Within(1e-5f));
 
-			Assert.That(plan.Unsupported, Has.Some.StartsWith("2D blend trees became a synchronised 1D blend along one axis"));
+			Assert.That(plan.Unsupported, Has.None.StartsWith("2D blend trees became a synchronised 1D blend along one axis"));
 			Assert.That(plan.Unsupported, Has.Some.StartsWith("2D blend trees became a bilinear blend"));
 			Assert.That(plan.Unsupported, Has.None.Contains("parameter / threshold"));
 			Assert.That(plan.Unsupported, Has.None.StartsWith("Clips authored without looping"));
@@ -502,7 +503,7 @@ public sealed class UnityAnimatorControllerConversionTests
 			Assert.That(plan.ClipSlots["Walk"], Is.EqualTo("walk"));
 			Assert.That(plan.ClipSlots["Pet"], Is.EqualTo("pet00"));
 			Assert.That(plan.ClipSlots["Pet 2"], Is.EqualTo("pet10"));
-			Assert.That(plan.ClipSlots.Values, Does.Not.Contain("turnLeft"));
+			Assert.That(plan.ClipSlots["TurnLeft"], Is.EqualTo("turnLeft"));
 			Assert.That(plan.ClipSlots.Values, Does.Not.Contain("petMiddle"));
 		});
 	}

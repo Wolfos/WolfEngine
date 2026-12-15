@@ -49,6 +49,9 @@ public sealed class CompiledAnimationGraph
 	internal readonly int[] TimeParameters;
 	internal readonly int[] SequenceParameters;
 
+	/// <summary>The Y parameter of each <see cref="AnimationNodeKind.Blend2D"/> node; -1 for other nodes.</summary>
+	internal readonly int[] ParametersY;
+
 	/// <summary>The transitions of each state machine node, bucketed by the state they leave; null for other nodes.</summary>
 	internal readonly CompiledStateMachine?[] StateMachines;
 
@@ -199,6 +202,7 @@ public sealed class CompiledAnimationGraph
 		Parameters = new int[Nodes.Length];
 		TimeParameters = new int[Nodes.Length];
 		SequenceParameters = new int[Nodes.Length];
+		ParametersY = new int[Nodes.Length];
 		StateMachines = new CompiledStateMachine?[Nodes.Length];
 		Clips = new BoundAnimationClip?[Nodes.Length];
 		Masks = new float[]?[Nodes.Length];
@@ -222,6 +226,7 @@ public sealed class CompiledAnimationGraph
 			Parameters[i] = FindParameter(node.Parameter);
 			TimeParameters[i] = FindParameter(node.TimeParameter);
 			SequenceParameters[i] = FindParameter(node.SequenceParameter);
+			ParametersY[i] = node.Kind == AnimationNodeKind.Blend2D ? FindParameter(node.ParameterY, true) : -1;
 			if (node.Transitions.Any(t => t is null || t.Conditions is null || t.Conditions.Any(c => c is null || Enum.IsDefined(c.Comparison) == false)))
 			{
 				throw new InvalidOperationException($"Malformed transition in '{node.Name}'.");
@@ -320,17 +325,18 @@ public sealed class CompiledAnimationGraph
 		var syncOwners = new Dictionary<int, int>();
 		for (var i = 0; i < Nodes.Length; i++)
 		{
-			if (Nodes[i].Kind != AnimationNodeKind.Locomotion1D)
+			if (Nodes[i].Kind is not (AnimationNodeKind.Locomotion1D or AnimationNodeKind.Blend2D))
 			{
 				continue;
 			}
 
-			var matchSpeed = Nodes[i].SyncRate == AnimationSyncRate.MatchSpeed;
+			// A 2D blend's phase is always a blended length, which lets a clip that doesn't loop hold its last pose.
+			var matchSpeed = Nodes[i].Kind == AnimationNodeKind.Locomotion1D && Nodes[i].SyncRate == AnimationSyncRate.MatchSpeed;
 			foreach (var input in Inputs[i])
 			{
 				if (Nodes[input].Kind != AnimationNodeKind.Clip || TimeParameters[input] >= 0)
 				{
-					throw new InvalidOperationException("Locomotion inputs must be internally timed clip players.");
+					throw new InvalidOperationException("Locomotion and 2D blend inputs must be internally timed clip players.");
 				}
 
 				// Only a speed-matched phase needs looping clips; a blended-length phase lets one hold its last pose.
@@ -467,6 +473,34 @@ public sealed class CompiledAnimationGraph
 			reason);
 	}
 
+	private void ValidateBlend2D(int index)
+	{
+		var node = Nodes[index];
+		if (Parameters[index] < 0 ||
+			ParameterDefinitions[Parameters[index]].Type != AnimationParameterType.Float ||
+			ParameterDefinitions[ParametersY[index]].Type != AnimationParameterType.Float)
+		{
+			throw new InvalidOperationException($"2D blend '{node.Name}' requires two float parameters.");
+		}
+
+		for (var i = 0; i < node.Positions.Count; i++)
+		{
+			var position = node.Positions[i];
+			if (position is null || float.IsFinite(position.X) == false || float.IsFinite(position.Y) == false)
+			{
+				throw new InvalidOperationException($"2D blend '{node.Name}' has an invalid position.");
+			}
+
+			for (var j = 0; j < i; j++)
+			{
+				if (node.Positions[j].X == position.X && node.Positions[j].Y == position.Y)
+				{
+					throw new InvalidOperationException($"2D blend '{node.Name}' places two inputs at the same position.");
+				}
+			}
+		}
+	}
+
 	private int FindParameter(string name, bool required = false)
 	{
 		if (string.IsNullOrEmpty(name) && required == false)
@@ -490,6 +524,7 @@ public sealed class CompiledAnimationGraph
 			AnimationNodeKind.Output or AnimationNodeKind.CurveRemap => count == 1,
 			AnimationNodeKind.Select or AnimationNodeKind.StateMachine => count > 0,
 			AnimationNodeKind.Locomotion1D => count > 1 && node.Thresholds.Count == count,
+			AnimationNodeKind.Blend2D => count > 1 && node.Positions.Count == count,
 			_ => false
 		};
 
@@ -538,6 +573,11 @@ public sealed class CompiledAnimationGraph
 					throw new InvalidOperationException("Speed-matched locomotion thresholds must be nonnegative.");
 				}
 			}
+		}
+
+		if (node.Kind == AnimationNodeKind.Blend2D)
+		{
+			ValidateBlend2D(index);
 		}
 
 		foreach (var transition in node.Transitions)

@@ -1327,6 +1327,16 @@ public sealed class UnityAnimatorControllerConversion
 			var useY = alongY.Count >= alongX.Count;
 			var axis = useY ? alongY : alongX;
 			var axisParameter = useY ? tree.ParameterY : tree.Parameter;
+
+			// A tree whose clips all lie on one axis keeps the 1D blend; one with clips off it needs the plane.
+			if (tree.Type == "FreeformCartesian2D" &&
+				axis.Count < children.Count &&
+				AreImportedClips(children) &&
+				ParameterType(tree.Parameter) == AnimationParameterType.Float &&
+				ParameterType(tree.ParameterY) == AnimationParameterType.Float)
+			{
+				return AddBlend2D(state, tree, children, idPath, speed, name, depth);
+			}
 			var distinct = axis.Select(entry => entry.Value).Distinct().Count();
 			if (distinct >= 2 &&
 				CanBeLocomotion(axis.Select(entry => entry.Child).ToArray()) &&
@@ -1389,6 +1399,51 @@ public sealed class UnityAnimatorControllerConversion
 				name,
 				depth,
 				"2D blend trees with no locomotion axis and no unit-square corners play their child nearest the parameters' defaults");
+		}
+
+		private AnimationNode AddBlend2D(
+			StatePlan state,
+			UnityBlendTreeExport tree,
+			List<UnityBlendTreeChildExport> children,
+			string idPath,
+			float speed,
+			string name,
+			int depth)
+		{
+			var inputs = new List<AnimationNode>();
+			var positions = new List<AnimationBlendPosition>();
+			for (var i = 0; i < children.Count; i++)
+			{
+				var (x, y) = Position(children[i]);
+				if (positions.Any(position => Math.Abs(position.X - x) < Epsilon && Math.Abs(position.Y - y) < Epsilon))
+				{
+					Note("2D blend tree children sharing a position were dropped after the first", state.State.Path);
+					continue;
+				}
+
+				var clip = AddChild(state, children[i], idPath, i, speed, name, depth);
+				clip.Parameter = string.Empty;
+				inputs.Add(clip);
+				positions.Add(new AnimationBlendPosition { X = x, Y = y });
+			}
+
+			if (inputs.Count == 1)
+			{
+				return inputs[0];
+			}
+
+			if (state.SpeedParameter is not null)
+			{
+				Note("Speed parameters do not reach 2D blends; their clips play at the state's fixed speed", state.State.Path);
+			}
+
+			var blend = AddNode(AnimationNodeKind.Blend2D, name, idPath, inputs.ToArray());
+			blend.Parameter = tree.Parameter;
+			blend.ParameterY = tree.ParameterY;
+			blend.Positions = positions;
+			state.SyncedBlends.Add(blend);
+
+			return blend;
 		}
 
 		private AnimationNode AddNearestChild(
@@ -1563,7 +1618,7 @@ public sealed class UnityAnimatorControllerConversion
 
 			public List<(AnimationNode Node, float Length, float CycleOffset)> Clips { get; } = [];
 
-			/// <summary>The state's synchronised 1D blends, whose start phase is normalized.</summary>
+			/// <summary>The state's synchronised 1D and 2D blends, whose start phase is normalized.</summary>
 			public List<AnimationNode> SyncedBlends { get; } = [];
 
 			/// <summary>Whether the state plays a looping clip, alone or in a blend.</summary>
