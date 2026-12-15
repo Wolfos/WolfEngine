@@ -1,4 +1,3 @@
-using System.Numerics;
 using WolfEngine.Rendering.Abstraction;
 using WolfEngine.Rendering.Shaders;
 
@@ -245,21 +244,7 @@ public sealed class DdgiFinalGatherPass
 		settingsWriter.SetFloat("ddgiHorizontalBlendDistance", config.DdgiHorizontalBlendDistance);
 		settingsWriter.SetFloat("ddgiVerticalBlendDistance", config.DdgiVerticalBlendDistance);
 
-		// Shadow casters are culled against the unjittered frustum, so the coverage test uses it too.
-		var shadow = config.ShadowData;
-		settingsWriter.SetMatrix4x4("cameraViewProjection", sceneData.UnjitteredViewProjection);
-		settingsWriter.SetMatrix4x4("shadowViewProjection0", shadow.CascadeViewProjection0);
-		settingsWriter.SetMatrix4x4("shadowViewProjection1", shadow.CascadeViewProjection1);
-		settingsWriter.SetMatrix4x4("shadowViewProjection2", shadow.CascadeViewProjection2);
-		settingsWriter.SetVector4(
-			"shadowSplitsEnabled",
-			new Vector4(
-				shadow.CascadeSplit0,
-				shadow.CascadeSplit1,
-				shadow.CascadeSplit2,
-				shadow.Enabled ? 1.0f : 0.0f));
-		settingsWriter.SetVector4("shadowDepthBiases", new Vector4(shadow.DepthBiases, 0.0f));
-		settingsWriter.SetVector4("shadowNormalOffsets", new Vector4(shadow.NormalOffsets, 0.0f));
+		config.ShadowData.WriteRayHitCascadeSettings(settingsWriter, sceneData.UnjitteredViewProjection);
 		commandList.SetComputeConstants(settingsWriter.RegisterIndex, settingsWriter.AsBytes());
 
 		commandList.SynchronizeAccelerationStructureBuildForComputeRead(config.TopLevelAccelerationStructure);

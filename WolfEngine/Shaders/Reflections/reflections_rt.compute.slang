@@ -9,6 +9,7 @@ import "../Common/raytracing_common.slang";
 import "../Common/rt_alpha_test.slang";
 import "../Common/rt_hit_surface.slang";
 import "../Ddgi/ddgi_sample.slang";
+import "../Common/rt_shadow_cascades.slang";
 import "reflections_common.slang";
 
 #define WOLF_MAX_INSTANCE_COUNT 1048576
@@ -30,6 +31,9 @@ cbuffer BindlessHandles : register(b0)
     uint sceneDepthHandle;
     // Where stochastic sampling records each trace pixel's ray; unused in mirror sampling.
     uint rayDataHandle;
+    uint shadowMapHandle0;
+    uint shadowMapHandle1;
+    uint shadowMapHandle2;
 };
 
 cbuffer CameraParams : register(b1)
@@ -60,10 +64,12 @@ cbuffer ReflectionSettings : register(b2)
     // 1 when rays are drawn from the GGX lobe for the resolve, 0 for one mirror ray per pixel.
     uint stochasticSampling;
     uint frameIndex;
+    uint shadowedDirectionalLightIndex;
     // Lights reflected hits inside the probe volume; see EvaluateHitIndirectLighting.
     DdgiProbeSampling ddgiProbes;
     uint colorPyramidHandles[REFLECTION_MAX_COLOR_PYRAMID_LEVELS];
     DirectionalLightData directionalLights[MAX_DIRECTIONAL_LIGHTS];
+    RayHitShadowCascades sunShadowCascades;
 };
 
 RaytracingAccelerationStructure sceneTlas : register(t3);
@@ -333,8 +339,8 @@ float3 EvaluateHitIndirectLighting(SurfaceLightingInput surface, float3 hitViewD
     return lerp(skyLighting, probeDiffuse + probeSpecular, gridInfluence);
 }
 
-/// Lights a reflected hit: indirect light from the probes or the sky, plus each directional light with a traced
-/// shadow, plus emission.
+/// Lights a reflected hit: indirect light from the probes or the sky, plus each directional light shadowed by the sun's
+/// shadow cascades where they cover the hit and by a traced shadow ray elsewhere, plus emission.
 float3 ShadeHitSurface(
     SurfaceLightingInput surface,
     float3 hitPosition,
@@ -357,8 +363,21 @@ float3 ShadeHitSurface(
         {
             continue;
         }
-        float visibility =
-            TraceDirectionalVisibility(hitPosition, worldGeometricNormal, lightDirection);
+        float visibility = SHADOW_MAP_NOT_COVERED;
+        if (lightIndex == shadowedDirectionalLightIndex)
+        {
+            visibility = ShadowMapSunVisibility(
+                sunShadowCascades,
+                uint3(shadowMapHandle0, shadowMapHandle1, shadowMapHandle2),
+                GetSampler(samplerHandle),
+                hitPosition - camera.cameraOrigin,
+                worldGeometricNormal,
+                lightDirection);
+        }
+        if (visibility == SHADOW_MAP_NOT_COVERED)
+        {
+            visibility = TraceDirectionalVisibility(hitPosition, worldGeometricNormal, lightDirection);
+        }
         float3 lightColor = light.colorIntensity.rgb * light.colorIntensity.a;
         radiance += AccumulateLight(
             surface,

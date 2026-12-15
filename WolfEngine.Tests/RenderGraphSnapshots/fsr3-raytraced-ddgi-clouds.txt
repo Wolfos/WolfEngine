@@ -293,6 +293,12 @@ Reflections (Ray Traced) [Compute] view=0
   read  R9 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R11 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R0 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R56 (transient texture 24x6 Rgba16Float) ShaderResource
+  read  R50 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R52 (transient texture 6x6 Rgba16Float) ShaderResource
+  read  R12 (transient texture 2048x2048 D32Float) ShaderResource
+  read  R13 (transient texture 2048x2048 D32Float) ShaderResource
+  read  R14 (transient texture 2048x2048 D32Float) ShaderResource
 Deferred Lighting [Compute] view=0
   read  R15 (transient texture 64x32 Bgra8Unorm) ShaderResource
   read  R16 (transient texture 64x32 Rgba16Float) ShaderResource

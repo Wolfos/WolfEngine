@@ -89,6 +89,19 @@ public readonly struct ShadowFrameData
 	public float Strength { get; }
 	public int MapResolution { get; }
 
+	internal void WriteRayHitCascadeSettings(ShaderPropertyWriter writer, in Matrix4x4 cameraViewProjection)
+	{
+		// Caster culling uses the unjittered frustum.
+		writer.SetMatrix4x4("sunShadowCascades.cameraViewProjection", cameraViewProjection);
+		writer.SetMatrix4x4("sunShadowCascades.viewProjection0", CascadeViewProjection0);
+		writer.SetMatrix4x4("sunShadowCascades.viewProjection1", CascadeViewProjection1);
+		writer.SetMatrix4x4("sunShadowCascades.viewProjection2", CascadeViewProjection2);
+		writer.SetVector4("sunShadowCascades.splitsEnabled",
+			new Vector4(CascadeSplit0, CascadeSplit1, CascadeSplit2, Enabled ? 1.0f : 0.0f));
+		writer.SetVector4("sunShadowCascades.depthBiases", new Vector4(DepthBiases, 0.0f));
+		writer.SetVector4("sunShadowCascades.normalOffsets", new Vector4(NormalOffsets, 0.0f));
+	}
+
 	public Matrix4x4 GetCascadeViewProjection(int cascadeIndex) => cascadeIndex switch
 	{
 		0 => CascadeViewProjection0,
