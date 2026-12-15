@@ -10,6 +10,12 @@ public readonly record struct AnimationActionHandles(AnimationParameterHandle Ki
 public sealed record AnimationParameterInfo(string Name, AnimationParameterType Type, float Default);
 public readonly record struct AnimationParameterHandle(int Index, AnimationParameterType Type, Guid GraphId);
 public readonly record struct AnimationCurveHandle(int Index, Guid GraphId);
+
+/// <summary>
+/// A state of one of a program's state machines, resolved once with <see cref="CompiledAnimationGraph.TryGetState"/> and
+/// tested every frame with <see cref="AnimationGraphInstance.IsInState"/>.
+/// </summary>
+public readonly record struct AnimationStateHandle(int Machine, int State, Guid GraphId);
 /// <summary>A clip marker that playback crossed in the last evaluation.</summary>
 /// <param name="Name">The marker's name.</param>
 /// <param name="NodeId">The clip node that played it.</param>
@@ -589,6 +595,38 @@ public sealed class CompiledAnimationGraph
 
 		handle = new(index, Id);
 		return true;
+	}
+
+	/// <summary>
+	/// Resolves the state named <paramref name="state"/> of the state machine named <paramref name="stateMachine"/>, such
+	/// as a Unity layer's "Base Layer" and its "Jump". When names repeat, the first machine and the first state with the
+	/// name win. False when the program has no such state.
+	/// </summary>
+	public bool TryGetState(string stateMachine, string state, out AnimationStateHandle handle)
+	{
+		ArgumentNullException.ThrowIfNull(stateMachine);
+		ArgumentNullException.ThrowIfNull(state);
+
+		for (var machine = 0; machine < Nodes.Length; machine++)
+		{
+			if (Nodes[machine].Kind != AnimationNodeKind.StateMachine || Nodes[machine].Name != stateMachine)
+			{
+				continue;
+			}
+
+			var inputs = Inputs[machine];
+			for (var i = 0; i < inputs.Length; i++)
+			{
+				if (Nodes[inputs[i]].Name == state)
+				{
+					handle = new(machine, i, Id);
+					return true;
+				}
+			}
+		}
+
+		handle = default;
+		return false;
 	}
 
 	/// <summary>The mask's weight on the bone root motion belongs to: a humanoid's hips, or else the skeleton's first bone.</summary>

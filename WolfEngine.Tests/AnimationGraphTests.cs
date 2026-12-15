@@ -335,6 +335,40 @@ public sealed class AnimationGraphTests
 	}
 
 	[Test]
+	public void IsInState_FollowsTheStateMachineByName_FromTheStartOfATransition()
+	{
+		var idle = new AnimationNode { Kind = AnimationNodeKind.BindPose, Name = "Idle" };
+		var jump = new AnimationNode { Kind = AnimationNodeKind.BindPose, Name = "Jump" };
+		var machine = new AnimationNode
+		{
+			Kind = AnimationNodeKind.StateMachine,
+			Name = "Base Layer",
+			Inputs = [idle.Id, jump.Id],
+			Transitions = [new() { From = 0, To = 1, Duration = 0.5f, Conditions = [new() { Parameter = "Jumping", Value = 1 }] }]
+		};
+		var graph = Graph(machine, idle, jump);
+		graph.Parameters = [new() { Name = "Jumping", Type = AnimationParameterType.Bool }];
+		var instance = Program(graph).CreateInstance();
+
+		Assert.That(instance.Program.TryGetState("Base Layer", "Jump", out var jumpState), Is.True);
+		Assert.That(instance.Program.TryGetState("Base Layer", "Idle", out var idleState), Is.True);
+		Assert.That(instance.Program.TryGetState("Base Layer", "Swim", out _), Is.False);
+		Assert.That(instance.Program.TryGetState("Upper Body", "Jump", out _), Is.False);
+
+		instance.Evaluate(.1f);
+		Assert.That(instance.IsInState(idleState), Is.True);
+		Assert.That(instance.IsInState(jumpState), Is.False);
+
+		instance.SetBool(instance.Program.GetParameter("Jumping", AnimationParameterType.Bool), true);
+		instance.Evaluate(.1f);
+		Assert.That(instance.IsInState(jumpState), Is.True, "A transition that is still blending counts as being in its state.");
+		Assert.That(instance.IsInState(idleState), Is.False);
+
+		var other = Program(graph).CreateInstance();
+		Assert.Throws<InvalidOperationException>(() => other.IsInState(jumpState));
+	}
+
+	[Test]
 	public void Trigger_IsConsumedOnlyByATransitionThatTestsIt_ExactlyOnce()
 	{
 		var states = Enumerable.Range(0, 3).Select(_ => new AnimationNode { Kind = AnimationNodeKind.BindPose }).ToArray();

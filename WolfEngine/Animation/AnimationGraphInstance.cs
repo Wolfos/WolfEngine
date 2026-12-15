@@ -228,6 +228,20 @@ public sealed class AnimationGraphInstance
 		_parameters[handle.Index] = 0;
 	}
 
+	/// <summary>
+	/// Whether the state machine of <paramref name="handle"/> is in its state, counting a transition into it that is still
+	/// blending as being there. A machine that isn't evaluated now answers for the state it was last in.
+	/// </summary>
+	public bool IsInState(AnimationStateHandle handle)
+	{
+		if (handle.GraphId != _graph.Id)
+		{
+			throw new InvalidOperationException("The state belongs to another animation graph program.");
+		}
+
+		return _states[handle.Machine] == handle.State;
+	}
+
 	public int GetInteger(AnimationParameterHandle handle)
 	{
 		Validate(handle, AnimationParameterType.Integer);
