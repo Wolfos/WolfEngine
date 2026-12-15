@@ -14,12 +14,26 @@ public sealed class Skeleton
 {
 	private readonly Dictionary<string, int> _boneIndicesByName;
 
+	/// <param name="humanoidBoneIndices">
+	/// The bone playing each <see cref="HumanoidBone"/> role, -1 where unmapped, as <see cref="HumanoidRig.Build"/>
+	/// produces it; null or empty for a skeleton that is not a humanoid.
+	/// </param>
+	/// <param name="humanoidReferencePose">
+	/// The humanoid rig's reference pose (<see cref="HumanoidRig.ReferencePoseLocal"/>), a local transform per bone;
+	/// null or empty when the bind pose is the reference pose. Ignored for a skeleton that is not a humanoid.
+	/// </param>
+	/// <exception cref="ArgumentException">
+	/// The arrays disagree, or the humanoid mapping is not a valid humanoid rig, or its reference pose is not one transform
+	/// per bone.
+	/// </exception>
 	public Skeleton(
 		string name,
 		string[] boneNames,
 		int[] parentIndices,
 		BoneTransform[] bindPoseLocal,
-		Matrix4x4[] inverseBindMatrices)
+		Matrix4x4[] inverseBindMatrices,
+		int[]? humanoidBoneIndices = null,
+		BoneTransform[]? humanoidReferencePose = null)
 	{
 		Name = name ?? string.Empty;
 		BoneNames = boneNames ?? throw new ArgumentNullException(nameof(boneNames));
@@ -57,9 +71,20 @@ public sealed class Skeleton
 			// clip binding deterministic.
 			_boneIndicesByName.TryAdd(BoneNames[i], i);
 		}
+
+		if (humanoidBoneIndices is { Length: > 0 })
+		{
+			Humanoid = HumanoidRig.Create(humanoidBoneIndices, BoneNames, ParentIndices, humanoidReferencePose);
+		}
 	}
 
 	public string Name { get; }
+
+	/// <summary>
+	/// Which bone plays each humanoid role, or null when the skeleton is not described as a humanoid. Clips, clip sets
+	/// and bone masks of one humanoid skeleton play on another through <see cref="HumanoidRetarget"/>.
+	/// </summary>
+	public HumanoidRig? Humanoid { get; }
 	public string[] BoneNames { get; }
 
 	/// <summary>Parent bone index per bone, or -1 for a root. Always less than the bone's own index.</summary>

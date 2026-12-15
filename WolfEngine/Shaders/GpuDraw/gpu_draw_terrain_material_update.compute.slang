@@ -42,9 +42,9 @@ void CSUpdateTerrainMaterial(uint3 dispatchThreadId : SV_DispatchThreadID)
     }
 
     GpuTerrainMaterialData terrainData = (GpuTerrainMaterialData)0;
-    terrainData.heightmapHandle = update.heightmapHandle;
-    terrainData.layerIndexMapHandle = update.layerIndexMapHandle;
-    terrainData.layerWeightMapHandle = update.layerWeightMapHandle;
+    terrainData.tileTableStart = update.tileTableStart;
+    terrainData.tileGridWidth = update.tileGridWidth;
+    terrainData.tileGridHeight = update.tileGridHeight;
     terrainData.hasLayerMaps = update.hasLayerMaps;
     terrainData.heightmapSamplerHandle = update.heightmapSamplerHandle;
     terrainData.layerSamplerHandle = update.layerSamplerHandle;
@@ -54,6 +54,14 @@ void CSUpdateTerrainMaterial(uint3 dispatchThreadId : SV_DispatchThreadID)
     terrainData.heightBlendSharpness = update.heightBlendSharpness;
     terrainData.heightScale = update.heightScale;
     terrainData.autoMaterialBlendDegrees = update.autoMaterialBlendDegrees;
+    terrainData.tileGridMinX = update.tileGridMinX;
+    terrainData.tileGridMinY = update.tileGridMinY;
+    terrainData.tileSizeX = update.tileSizeX;
+    terrainData.tileSizeZ = update.tileSizeZ;
+    terrainData.heightmapWidth = update.heightmapWidth;
+    terrainData.heightmapHeight = update.heightmapHeight;
+    terrainData.layerMapWidth = update.layerMapWidth;
+    terrainData.layerMapHeight = update.layerMapHeight;
     g_TerrainMaterialTable[materialIndex] = terrainData;
     g_MaterialGenerations[materialIndex] = materialGeneration;
 }

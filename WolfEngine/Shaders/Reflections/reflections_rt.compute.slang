@@ -8,6 +8,7 @@ import "../Common/packed_vertex.slang";
 import "../Common/raytracing_common.slang";
 import "../Common/rt_alpha_test.slang";
 import "../Common/rt_hit_surface.slang";
+import "../Ddgi/ddgi_sample.slang";
 import "../Common/rt_shadow_cascades.slang";
 import "reflections_common.slang";
 
@@ -28,6 +29,8 @@ cbuffer BindlessHandles : register(b0)
     // The opaque scene's depth, which screen reuse checks a hit against. The same as depthHandle when tracing from
     // the G-buffer; the G-buffer's when tracing from transparent surfaces, whose own depth holds only them.
     uint sceneDepthHandle;
+    // Where stochastic sampling records each trace pixel's ray; unused in mirror sampling.
+    uint rayDataHandle;
     uint shadowMapHandle0;
     uint shadowMapHandle1;
     uint shadowMapHandle2;
@@ -58,8 +61,12 @@ cbuffer ReflectionSettings : register(b2)
     float reprojectionStrength;
     uint outputSizeX;
     uint outputSizeY;
+    // 1 when rays are drawn from the GGX lobe for the resolve, 0 for one mirror ray per pixel.
+    uint stochasticSampling;
+    uint frameIndex;
     uint shadowedDirectionalLightIndex;
-    float reflectionSettingsPadding;
+    // Lights reflected hits inside the probe volume; see EvaluateHitIndirectLighting.
+    DdgiProbeSampling ddgiProbes;
     uint colorPyramidHandles[REFLECTION_MAX_COLOR_PYRAMID_LEVELS];
     DirectionalLightData directionalLights[MAX_DIRECTIONAL_LIGHTS];
     RayHitShadowCascades sunShadowCascades;
@@ -178,6 +185,9 @@ float2 NeighbourReflectionHitUv(uint2 pixel, uint2 size, float rayLength, float2
 /// return zero outright.
 float ComputeScreenReuseWeight(
     float3 hitPosition,
+    float3 normal,
+    float3 viewDirection,
+    float3 reflectionDirection,
     float roughness,
     float rayLength,
     uint2 pixel,
@@ -233,6 +243,17 @@ float ComputeScreenReuseWeight(
         NeighbourReflectionHitUv(uint2(pixel.x, min(pixel.y + 1u, size.y - 1u)), size, rayLength, uv),
         size);
 
+    ReflectionLobeFootprint lobe = ComputeReflectionLobeFootprint(
+        hitPosition - camera.cameraOrigin,
+        uv,
+        normal,
+        viewDirection,
+        reflectionDirection,
+        roughness,
+        rayLength,
+        viewProjection,
+        size);
+
     // Reflections run ahead of deferred lighting, so the only shaded color available for a
     // visible hit is the previous frame's pyramid.
     float historyConfidence;
@@ -243,7 +264,7 @@ float ComputeScreenReuseWeight(
         velocityHandle,
         size,
         uv,
-        roughness,
+        lobe,
         edgeFade,
         footprintLevel,
         reprojectionStrength,
@@ -262,7 +283,64 @@ float TraceDirectionalVisibility(float3 worldPosition, float3 worldNormal, float
     return WolfTraceAnyAlphaTested(sceneTlas, shadowRay, 0xFF, ReflectionAlphaTest()).hit ? 0.0f : 1.0f;
 }
 
-/// Lights a reflected hit with the environment, shadowed directional lights, and emission.
+/// Indirect light arriving at a reflected hit. Inside the DDGI volume the probes light it, the same way deferred
+/// lighting lights the visible surface; the sky's image-based lighting alone would light a hit under an overhang as
+/// if it stood in the open, which made reflections of shaded surfaces far brighter than the surfaces themselves.
+/// Outside the volume, or where its probes are not usable, the sky lights it, cross-faded over the volume's border.
+float3 EvaluateHitIndirectLighting(SurfaceLightingInput surface, float3 hitViewDirection)
+{
+    float gridInfluence = 0.0f;
+    DdgiShSample probeSample = (DdgiShSample)0;
+    DdgiSampleParams probeParams = DdgiMakeSampleParams(ddgiProbes, samplerHandle);
+    if (ddgiProbes.enabled != 0u)
+    {
+        gridInfluence = DdgiGridInfluence(probeParams, surface.worldPos);
+        if (gridInfluence > 0.0f)
+        {
+            DdgiProbeDebug probeDebug;
+            probeSample = SampleDdgiSh(probeParams, surface.worldPos, surface.normal, gridInfluence, 0u, probeDebug);
+            if (probeSample.valid == 0u)
+            {
+                gridInfluence = 0.0f;
+            }
+        }
+    }
+
+    float3 skyLighting = 0.0f.xxx;
+    if (gridInfluence < 1.0f)
+    {
+        skyLighting = EvaluateImageBasedLighting(
+            surface,
+            hitViewDirection,
+            irradianceHandle,
+            prefilteredHandle,
+            brdfLutHandle,
+            samplerHandle,
+            IBL_EXPOSURE);
+    }
+
+    if (gridInfluence <= 0.0f)
+    {
+        return skyLighting;
+    }
+
+    float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), surface.albedo, surface.metallic);
+    float3 diffuseEnergy = (1.0f - surface.metallic) * (1.0f - F0);
+    float3 probeDiffuse =
+        EvaluateDdgiDiffuse(probeSample, surface.normal) * diffuseEnergy * surface.albedo * surface.occlusion;
+    float3 hitReflectionDirection = reflect(-hitViewDirection, surface.normal);
+    float3 probeSpecular = EvaluateSpecularImageBasedLightingFromRadiance(
+        surface,
+        hitViewDirection,
+        EvaluateDdgiRadiance(probeSample, hitReflectionDirection),
+        brdfLutHandle,
+        samplerHandle);
+
+    return lerp(skyLighting, probeDiffuse + probeSpecular, gridInfluence);
+}
+
+/// Lights a reflected hit: indirect light from the probes or the sky, plus each directional light shadowed by the sun's
+/// shadow cascades where they cover the hit and by a traced shadow ray elsewhere, plus emission.
 float3 ShadeHitSurface(
     SurfaceLightingInput surface,
     float3 hitPosition,
@@ -271,14 +349,7 @@ float3 ShadeHitSurface(
 {
     float3 worldNormal = surface.normal;
     float3 hitViewDirection = normalize(-incomingRayDirection);
-    float3 radiance = EvaluateImageBasedLighting(
-        surface,
-        hitViewDirection,
-        irradianceHandle,
-        prefilteredHandle,
-        brdfLutHandle,
-        samplerHandle,
-        IBL_EXPOSURE);
+    float3 radiance = EvaluateHitIndirectLighting(surface, hitViewDirection);
 
     [unroll]
     for (uint lightIndex = 0u;
@@ -298,6 +369,7 @@ float3 ShadeHitSurface(
             visibility = ShadowMapSunVisibility(
                 sunShadowCascades,
                 uint3(shadowMapHandle0, shadowMapHandle1, shadowMapHandle2),
+                GetSampler(samplerHandle),
                 hitPosition - camera.cameraOrigin,
                 worldGeometricNormal,
                 lightDirection);
@@ -485,6 +557,43 @@ bool TryShadeHitMaterial(
     return true;
 }
 
+/// The direction this pixel traces: the mirror direction, or in stochastic sampling one drawn from the
+/// GGX lobe's visible normals. Returns false when the drawn direction leaves below the surface, which
+/// the visible-normal distribution allows at grazing angles; the resolve then has no ray here.
+bool ChooseReflectionDirection(
+    uint2 outputPixel,
+    float3 normal,
+    float3 viewDirection,
+    float roughness,
+    out float3 direction,
+    out float logPdf)
+{
+    logPdf = 0.0f;
+    if (stochasticSampling == 0u)
+    {
+        direction = normalize(reflect(-viewDirection, normal));
+        return true;
+    }
+
+    float alpha = ReflectionGgxAlpha(roughness);
+    float3x3 tangentFrame = ReflectionTangentFrame(normal);
+    float3 viewTangent = mul(tangentFrame, viewDirection);
+    viewTangent.z = max(viewTangent.z, 1e-4f);
+    viewTangent = normalize(viewTangent);
+    float3 microNormalTangent = SampleGgxVisibleNormal(viewTangent, alpha, ReflectionSample(outputPixel, frameIndex));
+    float3 microNormal = normalize(mul(microNormalTangent, tangentFrame));
+    direction = normalize(reflect(-viewDirection, microNormal));
+    float nDotL = dot(normal, direction);
+    if (nDotL <= 1e-4f)
+    {
+        return false;
+    }
+
+    float pdf = ReflectionGgxSamplePdf(viewTangent.z, saturate(microNormalTangent.z), alpha);
+    logPdf = log2(max(pdf, 1e-12f));
+    return true;
+}
+
 [numthreads(8, 8, 1)]
 void ReflectionsRayTracedCS(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
@@ -502,6 +611,12 @@ void ReflectionsRayTracedCS(uint3 dispatchThreadId : SV_DispatchThreadID)
 
     RWTexture2D<float4> outputTexture = GetRWTexture(outputHandle);
     outputTexture[outputPixel] = 0.0f.xxxx;
+    if (stochasticSampling != 0u)
+    {
+        RWTexture2D<float4> rayDataTexture = GetRWTexture(rayDataHandle);
+        rayDataTexture[outputPixel] = 0.0f.xxxx;
+    }
+
     float depth = GetTexture(depthHandle).Load(int3(pixel, 0)).r;
     if (IsBackgroundDepth(depth))
     {
@@ -521,7 +636,16 @@ void ReflectionsRayTracedCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     float3 worldPosition = cameraRelativePosition + camera.cameraOrigin;
     float3 normal = DecodeNormal(GetTexture(normalHandle).Load(int3(pixel, 0)).xyz);
     float3 viewDirection = normalize(-cameraRelativePosition);
-    float3 reflectionDirection = normalize(reflect(-viewDirection, normal));
+    float3 reflectionDirection;
+    float logPdf;
+    if (ChooseReflectionDirection(outputPixel, normal, viewDirection, roughness, reflectionDirection, logPdf) == false)
+    {
+        return;
+    }
+
+    // In stochastic sampling the ray itself carries the lobe, so the reflected image is read sharp and
+    // the resolve does the blurring; mirror sampling blurs by the lobe's footprint instead.
+    float footprintRoughness = stochasticSampling != 0u ? 0.0f : roughness;
 
     RayDesc ray;
     float launchBias = max(bias, 0.001f);
@@ -533,19 +657,34 @@ void ReflectionsRayTracedCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     ray.TMin = launchBias;
     ray.TMax = maxRayDistance;
     WolfRayHit hit = WolfTraceClosestAlphaTested(sceneTlas, ray, 0xFF, ReflectionAlphaTest());
-    if (!hit.hit)
+    if (hit.hit == false)
     {
+        if (stochasticSampling == 0u)
+        {
+            // A mirror ray that reaches the sky adds nothing over the environment specular that
+            // deferred lighting already applies, so leave the weight at zero.
+            return;
+        }
+
+        // A drawn ray is one sample of the lobe whichever way it goes, and the resolve averages
+        // samples, so a miss has to contribute the sky it sees or the average leans towards hits.
+        float3 skyRadiance =
+            SamplePrefiltered(prefilteredHandle, samplerHandle, reflectionDirection, 0.0f) * IBL_EXPOSURE;
+        outputTexture[outputPixel] = float4(skyRadiance * intensity, 1.0f);
+        RWTexture2D<float4> missRayData = GetRWTexture(rayDataHandle);
+        missRayData[outputPixel] = float4(ReflectionOctEncode(reflectionDirection), -1.0f, logPdf);
         return;
     }
     float hitDistance = hit.distance;
 
-    // A ray that reaches the sky adds nothing over the environment specular that deferred
-    // lighting already applies, so leave the weight at zero.
     float3 hitPosition = ray.Origin + reflectionDirection * hitDistance;
     float3 screenRadiance;
     float screenReuseWeight = ComputeScreenReuseWeight(
         hitPosition,
-        roughness,
+        normal,
+        viewDirection,
+        reflectionDirection,
+        footprintRoughness,
         hitDistance,
         pixel,
         screenRadiance);
@@ -566,11 +705,20 @@ void ReflectionsRayTracedCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         {
             // Geometry without a resolvable material still occludes the sky.
             materialRadiance =
-                SamplePrefiltered(prefilteredHandle, samplerHandle, reflectionDirection, roughness) *
+                SamplePrefiltered(prefilteredHandle, samplerHandle, reflectionDirection, footprintRoughness) *
                 IBL_EXPOSURE * 0.25f;
         }
         reflectedRadiance = lerp(materialRadiance, screenRadiance, screenReuseWeight);
     }
 
-    outputTexture[outputPixel] = float4(reflectedRadiance * intensity, saturate(roughnessFade));
+    if (stochasticSampling == 0u)
+    {
+        outputTexture[outputPixel] = float4(reflectedRadiance * intensity, saturate(roughnessFade));
+        return;
+    }
+
+    // The resolve applies the roughness fade at full resolution; here alpha only marks a valid ray.
+    outputTexture[outputPixel] = float4(reflectedRadiance * intensity, 1.0f);
+    RWTexture2D<float4> hitRayData = GetRWTexture(rayDataHandle);
+    hitRayData[outputPixel] = float4(ReflectionOctEncode(reflectionDirection), hitDistance, logPdf);
 }

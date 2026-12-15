@@ -21,13 +21,8 @@ public struct DeferredLightingPassConfig
 	public required DescriptorHandle AmbientOcclusion { get; init; }
 	public required DescriptorHandle Reflections { get; init; }
 	public required DescriptorHandle DdgiFinalGather { get; init; }
-	public required DescriptorHandle DdgiIrradianceL0 { get; init; }
-	public required DescriptorHandle DdgiIrradianceLy { get; init; }
-	public required DescriptorHandle DdgiIrradianceLz { get; init; }
-	public required DescriptorHandle DdgiIrradianceLx { get; init; }
+	public required DescriptorHandle DdgiProbeSample { get; init; }
 	public required DescriptorHandle DdgiVisibility { get; init; }
-	public required DescriptorHandle DdgiProbeState { get; init; }
-	public required DescriptorHandle DdgiProbeActivity { get; init; }
 	public required DescriptorHandle DdgiProbeRelocationDecision { get; init; }
 	public required DescriptorHandle DdgiFinalContribution { get; init; }
 	public required DescriptorHandle DdgiProbeBaseWeightDebug { get; init; }
@@ -98,7 +93,6 @@ public struct DeferredLightingPassConfig
 	public required float DdgiViewBias { get; init; }
 	public required float DdgiHorizontalBlendDistance { get; init; }
 	public required float DdgiVerticalBlendDistance { get; init; }
-	public required bool DdgiProbeRelocationEnabled { get; init; }
 	public required int ClusterCountX { get; init; }
 	public required int ClusterCountY { get; init; }
 	public required int ClusterCountZ { get; init; }

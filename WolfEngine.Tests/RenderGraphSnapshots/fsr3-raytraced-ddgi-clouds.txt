@@ -161,6 +161,7 @@ DDGI Probe Classify [Compute] view=0
   write R53 (buffer 0 bytes) UnorderedAccess
   write R54 (transient texture 6x6 R32Uint) UnorderedAccess
   write R55 (imported texture 1x1 Rgba16Float) UnorderedAccess
+  write R56 (transient texture 24x6 Rgba16Float) UnorderedAccess
   read  R8 (imported texture 1x1 Rgba16Float) ShaderResource
 DDGI Relocation Trace [Compute] view=0
   read  R55 (imported texture 1x1 Rgba16Float) ShaderResource
@@ -205,22 +206,25 @@ DDGI Visibility Integrate [Compute] view=0
   read  R45 (transient texture 108x108 Rgba16Float) ShaderResource
   read  R42 (imported texture 1x1 Rgba16Float) ShaderResource
   write R50 (imported texture 1x1 Rgba16Float) UnorderedAccess
-DDGI Final Gather [Compute] view=0
-  read  R20 (transient texture 64x32 D32Float) ShaderResource
-  read  R16 (transient texture 64x32 Rgba16Float) ShaderResource
-  read  R18 (transient texture 64x32 Rgba16Float) ShaderResource
+DDGI Probe Sample Pack [Compute] view=0
+  read  R55 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R51 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R46 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R47 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R48 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R49 (imported texture 1x1 Rgba16Float) ShaderResource
+  write R56 (transient texture 24x6 Rgba16Float) UnorderedAccess
+DDGI Final Gather [Compute] view=0
+  read  R20 (transient texture 64x32 D32Float) ShaderResource
+  read  R16 (transient texture 64x32 Rgba16Float) ShaderResource
+  read  R18 (transient texture 64x32 Rgba16Float) ShaderResource
+  read  R56 (transient texture 24x6 Rgba16Float) ShaderResource
   read  R50 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R51 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R55 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R52 (transient texture 6x6 Rgba16Float) ShaderResource
   read  R12 (transient texture 2048x2048 D32Float) ShaderResource
   read  R13 (transient texture 2048x2048 D32Float) ShaderResource
   read  R14 (transient texture 2048x2048 D32Float) ShaderResource
-  write R56 (transient texture 32x16 Rgba16Float) UnorderedAccess
+  write R57 (transient texture 32x16 Rgba16Float) UnorderedAccess
   read  R8 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R1 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R3 (imported texture 1x1 Rgba16Float) ShaderResource
@@ -232,44 +236,44 @@ DDGI Final Gather SVGF Temporal [Compute] view=0
   read  R20 (transient texture 64x32 D32Float) ShaderResource
   read  R16 (transient texture 64x32 Rgba16Float) ShaderResource
   read  R19 (transient texture 64x32 Rgba16Float) ShaderResource
-  read  R56 (transient texture 32x16 Rgba16Float) ShaderResource
-  read  R57 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R57 (transient texture 32x16 Rgba16Float) ShaderResource
   read  R58 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R59 (imported texture 1x1 Rgba16Float) ShaderResource
-  write R60 (transient texture 32x16 Rgba16Float) UnorderedAccess
-  write R61 (imported texture 1x1 Rgba16Float) UnorderedAccess
+  read  R60 (imported texture 1x1 Rgba16Float) ShaderResource
+  write R61 (transient texture 32x16 Rgba16Float) UnorderedAccess
   write R62 (imported texture 1x1 Rgba16Float) UnorderedAccess
+  write R63 (imported texture 1x1 Rgba16Float) UnorderedAccess
 DDGI Final Gather SVGF Variance [Compute] view=0
-  read  R56 (transient texture 32x16 Rgba16Float) ShaderResource
-  read  R60 (transient texture 32x16 Rgba16Float) ShaderResource
-  read  R61 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R57 (transient texture 32x16 Rgba16Float) ShaderResource
+  read  R61 (transient texture 32x16 Rgba16Float) ShaderResource
   read  R62 (imported texture 1x1 Rgba16Float) ShaderResource
-  write R63 (transient texture 32x16 Rgba16Float) UnorderedAccess
+  read  R63 (imported texture 1x1 Rgba16Float) ShaderResource
+  write R64 (transient texture 32x16 Rgba16Float) UnorderedAccess
 DDGI Final Gather SVGF Filter 0 [Compute] view=0
-  read  R56 (transient texture 32x16 Rgba16Float) ShaderResource
-  read  R62 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R63 (transient texture 32x16 Rgba16Float) ShaderResource
-  write R64 (imported texture 1x1 Rgba16Float) UnorderedAccess
+  read  R57 (transient texture 32x16 Rgba16Float) ShaderResource
+  read  R63 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R64 (transient texture 32x16 Rgba16Float) ShaderResource
+  write R65 (imported texture 1x1 Rgba16Float) UnorderedAccess
 DDGI Final Gather SVGF Filter 1 [Compute] view=0
-  read  R56 (transient texture 32x16 Rgba16Float) ShaderResource
-  read  R62 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R64 (imported texture 1x1 Rgba16Float) ShaderResource
-  write R65 (transient texture 32x16 Rgba16Float) UnorderedAccess
-DDGI Final Gather SVGF Filter 2 [Compute] view=0
-  read  R56 (transient texture 32x16 Rgba16Float) ShaderResource
-  read  R62 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R65 (transient texture 32x16 Rgba16Float) ShaderResource
+  read  R57 (transient texture 32x16 Rgba16Float) ShaderResource
+  read  R63 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R65 (imported texture 1x1 Rgba16Float) ShaderResource
   write R66 (transient texture 32x16 Rgba16Float) UnorderedAccess
-DDGI Final Gather SVGF Filter 3 [Compute] view=0
-  read  R56 (transient texture 32x16 Rgba16Float) ShaderResource
-  read  R62 (imported texture 1x1 Rgba16Float) ShaderResource
+DDGI Final Gather SVGF Filter 2 [Compute] view=0
+  read  R57 (transient texture 32x16 Rgba16Float) ShaderResource
+  read  R63 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R66 (transient texture 32x16 Rgba16Float) ShaderResource
   write R67 (transient texture 32x16 Rgba16Float) UnorderedAccess
+DDGI Final Gather SVGF Filter 3 [Compute] view=0
+  read  R57 (transient texture 32x16 Rgba16Float) ShaderResource
+  read  R63 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R67 (transient texture 32x16 Rgba16Float) ShaderResource
+  write R68 (transient texture 32x16 Rgba16Float) UnorderedAccess
 DDGI Final Gather Upsample [Compute] view=0
   read  R20 (transient texture 64x32 D32Float) ShaderResource
   read  R16 (transient texture 64x32 Rgba16Float) ShaderResource
-  read  R67 (transient texture 32x16 Rgba16Float) ShaderResource
-  write R68 (transient texture 64x32 Rgba16Float) UnorderedAccess
+  read  R68 (transient texture 32x16 Rgba16Float) ShaderResource
+  write R69 (transient texture 64x32 Rgba16Float) UnorderedAccess
 Clustered Lighting Build [Compute] view=0
 Clustered Lighting Write [Compute] view=0
 Reflections (Ray Traced) [Compute] view=0
@@ -278,10 +282,10 @@ Reflections (Ray Traced) [Compute] view=0
   read  R18 (transient texture 64x32 Rgba16Float) ShaderResource
   read  R19 (transient texture 64x32 Rgba16Float) ShaderResource
   read  R20 (transient texture 64x32 D32Float) ShaderResource
-  write R69 (transient texture 64x32 Rgba16Float) UnorderedAccess
-  read  R70 (imported texture 1x1 Rgba16Float) ShaderResource
+  write R70 (transient texture 64x32 Rgba16Float) UnorderedAccess
   read  R71 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R72 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R73 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R8 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R1 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R3 (imported texture 1x1 Rgba16Float) ShaderResource
@@ -289,6 +293,12 @@ Reflections (Ray Traced) [Compute] view=0
   read  R9 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R11 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R0 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R56 (transient texture 24x6 Rgba16Float) ShaderResource
+  read  R50 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R52 (transient texture 6x6 Rgba16Float) ShaderResource
+  read  R12 (transient texture 2048x2048 D32Float) ShaderResource
+  read  R13 (transient texture 2048x2048 D32Float) ShaderResource
+  read  R14 (transient texture 2048x2048 D32Float) ShaderResource
 Deferred Lighting [Compute] view=0
   read  R15 (transient texture 64x32 Bgra8Unorm) ShaderResource
   read  R16 (transient texture 64x32 Rgba16Float) ShaderResource
@@ -299,16 +309,11 @@ Deferred Lighting [Compute] view=0
   read  R13 (transient texture 2048x2048 D32Float) ShaderResource
   read  R14 (transient texture 2048x2048 D32Float) ShaderResource
   read  R26 (transient texture 64x32 Rgba16Float) ShaderResource
+  read  R70 (transient texture 64x32 Rgba16Float) ShaderResource
   read  R69 (transient texture 64x32 Rgba16Float) ShaderResource
-  read  R68 (transient texture 64x32 Rgba16Float) ShaderResource
   read  R37 (transient texture 4x2 Rgba16Float) ShaderResource
-  read  R46 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R47 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R48 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R49 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R56 (transient texture 24x6 Rgba16Float) ShaderResource
   read  R50 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R51 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R55 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R52 (transient texture 6x6 Rgba16Float) ShaderResource
   read  R8 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R1 (imported texture 1x1 Rgba16Float) ShaderResource
@@ -320,14 +325,14 @@ Deferred Lighting [Compute] view=0
   read  R27 (transient texture 512x512 Rgba16Float) ShaderResource
   read  R32 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R33 (imported texture 1x1 Rgba16Float) ShaderResource
-  write R73 (transient texture 64x32 Rgba16Float) UnorderedAccess
+  write R74 (transient texture 64x32 Rgba16Float) UnorderedAccess
 Transparent Forward [Graphics] view=0
   read  R20 (transient texture 64x32 D32Float) DepthWrite
   read  R12 (transient texture 2048x2048 D32Float) ShaderResource
   read  R13 (transient texture 2048x2048 D32Float) ShaderResource
   read  R14 (transient texture 2048x2048 D32Float) ShaderResource
-  write R73 (transient texture 64x32 Rgba16Float) RenderTarget
-  write R74 (transient texture 64x32 Rgba8Unorm) RenderTarget
+  write R74 (transient texture 64x32 Rgba16Float) RenderTarget
+  write R75 (transient texture 64x32 Rgba8Unorm) RenderTarget
   read  R51 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R37 (transient texture 4x2 Rgba16Float) ShaderResource
   read  R8 (imported texture 1x1 Rgba16Float) ShaderResource
@@ -338,187 +343,191 @@ Transparent Forward [Graphics] view=0
   read  R11 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R0 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R27 (transient texture 512x512 Rgba16Float) ShaderResource
+Auto Exposure [Compute] view=0
+  write R76 (imported texture 1x1 Rgba16Float) UnorderedAccess
 FSR3 Clear Reconstructed Depth [Compute] view=0
-  write R75 (transient texture 64x32 R32Uint) UnorderedAccess
+  write R77 (transient texture 64x32 R32Uint) UnorderedAccess
 FSR3 Clear Luma SPD Counter [Compute] view=0
-  write R76 (transient texture 1x1 R32Uint) UnorderedAccess
+  write R78 (transient texture 1x1 R32Uint) UnorderedAccess
 FSR3 Clear Shading SPD Counter [Compute] view=0
-  write R77 (transient texture 1x1 R32Uint) UnorderedAccess
+  write R79 (transient texture 1x1 R32Uint) UnorderedAccess
 FSR3 Clear Luma Mip 0 [Compute] view=0
-  write R78 (transient texture 32x16 Rgba16Float) UnorderedAccess
+  write R80 (transient texture 32x16 Rgba16Float) UnorderedAccess
 FSR3 Clear Luma Mip 1 [Compute] view=0
-  write R79 (transient texture 16x8 Rgba16Float) UnorderedAccess
+  write R81 (transient texture 16x8 Rgba16Float) UnorderedAccess
 FSR3 Clear Luma Mip 2 [Compute] view=0
-  write R80 (transient texture 8x4 Rgba16Float) UnorderedAccess
+  write R82 (transient texture 8x4 Rgba16Float) UnorderedAccess
 FSR3 Clear Luma Mip 3 [Compute] view=0
-  write R81 (transient texture 4x2 Rgba16Float) UnorderedAccess
+  write R83 (transient texture 4x2 Rgba16Float) UnorderedAccess
 FSR3 Clear Luma Mip 4 [Compute] view=0
-  write R82 (transient texture 2x1 Rgba16Float) UnorderedAccess
+  write R84 (transient texture 2x1 Rgba16Float) UnorderedAccess
 FSR3 Clear Luma Mip 5 [Compute] view=0
-  write R83 (transient texture 1x1 Rgba16Float) UnorderedAccess
+  write R85 (transient texture 1x1 Rgba16Float) UnorderedAccess
 FSR3 Clear Shading Mip 0 [Compute] view=0
-  write R84 (transient texture 16x8 Rgba16Float) UnorderedAccess
+  write R86 (transient texture 16x8 Rgba16Float) UnorderedAccess
 FSR3 Clear Shading Mip 1 [Compute] view=0
-  write R85 (transient texture 8x4 Rgba16Float) UnorderedAccess
+  write R87 (transient texture 8x4 Rgba16Float) UnorderedAccess
 FSR3 Clear Shading Mip 2 [Compute] view=0
-  write R86 (transient texture 4x2 Rgba16Float) UnorderedAccess
+  write R88 (transient texture 4x2 Rgba16Float) UnorderedAccess
 FSR3 Clear Shading Mip 3 [Compute] view=0
-  write R87 (transient texture 2x1 Rgba16Float) UnorderedAccess
+  write R89 (transient texture 2x1 Rgba16Float) UnorderedAccess
 FSR3 Clear Shading Mip 4 [Compute] view=0
-  write R88 (transient texture 1x1 Rgba16Float) UnorderedAccess
+  write R90 (transient texture 1x1 Rgba16Float) UnorderedAccess
 FSR3 Clear Shading Mip 5 [Compute] view=0
-  write R89 (transient texture 1x1 Rgba16Float) UnorderedAccess
+  write R91 (transient texture 1x1 Rgba16Float) UnorderedAccess
 FSR3 Clear Frame Info [Compute] view=0
-  write R90 (imported texture 1x1 Rgba16Float) UnorderedAccess
-FSR3 Clear Internal History [Compute] view=0
-  write R91 (imported texture 1x1 Rgba16Float) UnorderedAccess
-FSR3 Clear Luma History [Compute] view=0
   write R92 (imported texture 1x1 Rgba16Float) UnorderedAccess
-FSR3 Clear Previous Luma [Compute] view=0
+FSR3 Clear Internal History [Compute] view=0
   write R93 (imported texture 1x1 Rgba16Float) UnorderedAccess
-FSR3 Clear Accumulation [Compute] view=0
+FSR3 Clear Luma History [Compute] view=0
   write R94 (imported texture 1x1 Rgba16Float) UnorderedAccess
+FSR3 Clear Previous Luma [Compute] view=0
+  write R95 (imported texture 1x1 Rgba16Float) UnorderedAccess
+FSR3 Clear Accumulation [Compute] view=0
+  write R96 (imported texture 1x1 Rgba16Float) UnorderedAccess
 FSR3 Prepare Inputs [Compute] view=0
-  read  R73 (transient texture 64x32 Rgba16Float) ShaderResource
+  read  R74 (transient texture 64x32 Rgba16Float) ShaderResource
   read  R20 (transient texture 64x32 D32Float) ShaderResource
   read  R19 (transient texture 64x32 Rgba16Float) ShaderResource
-  write R95 (transient texture 64x32 Rgba16Float) UnorderedAccess
-  write R96 (transient texture 64x32 Rgba16Float) UnorderedAccess
   write R97 (transient texture 64x32 Rgba16Float) UnorderedAccess
-  write R98 (imported texture 1x1 Rgba16Float) UnorderedAccess
-  write R75 (transient texture 64x32 R32Uint) UnorderedAccess
+  write R98 (transient texture 64x32 Rgba16Float) UnorderedAccess
+  write R99 (transient texture 64x32 Rgba16Float) UnorderedAccess
+  write R100 (imported texture 1x1 Rgba16Float) UnorderedAccess
+  write R77 (transient texture 64x32 R32Uint) UnorderedAccess
 FSR3 Luma Pyramid [Compute] view=0
-  read  R98 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R97 (transient texture 64x32 Rgba16Float) ShaderResource
-  write R99 (transient texture 32x16 Rgba16Float) UnorderedAccess
-  write R90 (imported texture 1x1 Rgba16Float) UnorderedAccess
-  write R76 (transient texture 1x1 R32Uint) UnorderedAccess
-  write R78 (transient texture 32x16 Rgba16Float) UnorderedAccess
-  write R79 (transient texture 16x8 Rgba16Float) UnorderedAccess
-  write R80 (transient texture 8x4 Rgba16Float) UnorderedAccess
-  write R81 (transient texture 4x2 Rgba16Float) UnorderedAccess
-  write R82 (transient texture 2x1 Rgba16Float) UnorderedAccess
-  write R83 (transient texture 1x1 Rgba16Float) UnorderedAccess
+  read  R100 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R99 (transient texture 64x32 Rgba16Float) ShaderResource
+  write R101 (transient texture 32x16 Rgba16Float) UnorderedAccess
+  write R92 (imported texture 1x1 Rgba16Float) UnorderedAccess
+  write R78 (transient texture 1x1 R32Uint) UnorderedAccess
+  write R80 (transient texture 32x16 Rgba16Float) UnorderedAccess
+  write R81 (transient texture 16x8 Rgba16Float) UnorderedAccess
+  write R82 (transient texture 8x4 Rgba16Float) UnorderedAccess
+  write R83 (transient texture 4x2 Rgba16Float) UnorderedAccess
+  write R84 (transient texture 2x1 Rgba16Float) UnorderedAccess
+  write R85 (transient texture 1x1 Rgba16Float) UnorderedAccess
 FSR3 Shading Change Pyramid [Compute] view=0
-  read  R98 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R93 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R95 (transient texture 64x32 Rgba16Float) ShaderResource
-  read  R90 (imported texture 1x1 Rgba16Float) ShaderResource
-  write R77 (transient texture 1x1 R32Uint) UnorderedAccess
-  write R84 (transient texture 16x8 Rgba16Float) UnorderedAccess
-  write R85 (transient texture 8x4 Rgba16Float) UnorderedAccess
-  write R86 (transient texture 4x2 Rgba16Float) UnorderedAccess
-  write R87 (transient texture 2x1 Rgba16Float) UnorderedAccess
-  write R88 (transient texture 1x1 Rgba16Float) UnorderedAccess
-  write R89 (transient texture 1x1 Rgba16Float) UnorderedAccess
+  read  R100 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R95 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R97 (transient texture 64x32 Rgba16Float) ShaderResource
+  read  R76 (imported texture 1x1 Rgba16Float) ShaderResource
+  write R79 (transient texture 1x1 R32Uint) UnorderedAccess
+  write R86 (transient texture 16x8 Rgba16Float) UnorderedAccess
+  write R87 (transient texture 8x4 Rgba16Float) UnorderedAccess
+  write R88 (transient texture 4x2 Rgba16Float) UnorderedAccess
+  write R89 (transient texture 2x1 Rgba16Float) UnorderedAccess
+  write R90 (transient texture 1x1 Rgba16Float) UnorderedAccess
+  write R91 (transient texture 1x1 Rgba16Float) UnorderedAccess
 FSR3 Shading Change [Compute] view=0
-  write R100 (transient texture 32x16 Rgba16Float) UnorderedAccess
-  read  R84 (transient texture 16x8 Rgba16Float) ShaderResource
-  read  R85 (transient texture 8x4 Rgba16Float) ShaderResource
-  read  R86 (transient texture 4x2 Rgba16Float) ShaderResource
-  read  R87 (transient texture 2x1 Rgba16Float) ShaderResource
-  read  R88 (transient texture 1x1 Rgba16Float) ShaderResource
-  read  R89 (transient texture 1x1 Rgba16Float) ShaderResource
+  write R102 (transient texture 32x16 Rgba16Float) UnorderedAccess
+  read  R86 (transient texture 16x8 Rgba16Float) ShaderResource
+  read  R87 (transient texture 8x4 Rgba16Float) ShaderResource
+  read  R88 (transient texture 4x2 Rgba16Float) ShaderResource
+  read  R89 (transient texture 2x1 Rgba16Float) ShaderResource
+  read  R90 (transient texture 1x1 Rgba16Float) ShaderResource
+  read  R91 (transient texture 1x1 Rgba16Float) ShaderResource
 FSR3 Clear New Locks [Compute] view=0
-  write R101 (transient texture 64x32 Rgba16Float) UnorderedAccess
+  write R103 (transient texture 64x32 Rgba16Float) UnorderedAccess
 FSR3 Prepare Reactivity [Compute] view=0
-  read  R75 (transient texture 64x32 R32Uint) UnorderedAccess
-  read  R95 (transient texture 64x32 Rgba16Float) ShaderResource
-  read  R96 (transient texture 64x32 Rgba16Float) ShaderResource
+  read  R77 (transient texture 64x32 R32Uint) UnorderedAccess
+  read  R97 (transient texture 64x32 Rgba16Float) ShaderResource
+  read  R98 (transient texture 64x32 Rgba16Float) ShaderResource
   read  R20 (transient texture 64x32 D32Float) ShaderResource
   read  R19 (transient texture 64x32 Rgba16Float) ShaderResource
   read  R17 (transient texture 64x32 Rgba8Unorm) ShaderResource
-  read  R74 (transient texture 64x32 Rgba8Unorm) ShaderResource
-  read  R94 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R100 (transient texture 32x16 Rgba16Float) ShaderResource
-  read  R98 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R90 (imported texture 1x1 Rgba16Float) ShaderResource
-  write R102 (imported texture 1x1 Rgba16Float) UnorderedAccess
-  write R103 (transient texture 64x32 Rgba16Float) UnorderedAccess
-  write R101 (transient texture 64x32 Rgba16Float) UnorderedAccess
-FSR3 Luma Instability [Compute] view=0
-  read  R90 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R103 (transient texture 64x32 Rgba16Float) ShaderResource
-  read  R95 (transient texture 64x32 Rgba16Float) ShaderResource
-  read  R92 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R99 (transient texture 32x16 Rgba16Float) ShaderResource
-  read  R98 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R75 (transient texture 64x32 Rgba8Unorm) ShaderResource
+  read  R96 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R102 (transient texture 32x16 Rgba16Float) ShaderResource
+  read  R100 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R76 (imported texture 1x1 Rgba16Float) ShaderResource
   write R104 (imported texture 1x1 Rgba16Float) UnorderedAccess
   write R105 (transient texture 64x32 Rgba16Float) UnorderedAccess
-FSR3 Accumulate [Compute] view=0
-  read  R90 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R73 (transient texture 64x32 Rgba16Float) ShaderResource
-  read  R95 (transient texture 64x32 Rgba16Float) ShaderResource
-  read  R103 (transient texture 64x32 Rgba16Float) ShaderResource
-  read  R99 (transient texture 32x16 Rgba16Float) ShaderResource
+  write R103 (transient texture 64x32 Rgba16Float) UnorderedAccess
+FSR3 Luma Instability [Compute] view=0
+  read  R76 (imported texture 1x1 Rgba16Float) ShaderResource
   read  R105 (transient texture 64x32 Rgba16Float) ShaderResource
-  read  R101 (transient texture 64x32 Rgba16Float) UnorderedAccess
-  read  R91 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R97 (transient texture 64x32 Rgba16Float) ShaderResource
+  read  R94 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R101 (transient texture 32x16 Rgba16Float) ShaderResource
+  read  R100 (imported texture 1x1 Rgba16Float) ShaderResource
   write R106 (imported texture 1x1 Rgba16Float) UnorderedAccess
-FSR3 RCAS [Compute] view=0
-  read  R106 (imported texture 1x1 Rgba16Float) ShaderResource
-  read  R90 (imported texture 1x1 Rgba16Float) ShaderResource
   write R107 (transient texture 64x32 Rgba16Float) UnorderedAccess
+FSR3 Accumulate [Compute] view=0
+  read  R76 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R74 (transient texture 64x32 Rgba16Float) ShaderResource
+  read  R97 (transient texture 64x32 Rgba16Float) ShaderResource
+  read  R105 (transient texture 64x32 Rgba16Float) ShaderResource
+  read  R101 (transient texture 32x16 Rgba16Float) ShaderResource
+  read  R107 (transient texture 64x32 Rgba16Float) ShaderResource
+  read  R103 (transient texture 64x32 Rgba16Float) UnorderedAccess
+  read  R93 (imported texture 1x1 Rgba16Float) ShaderResource
+  write R108 (imported texture 1x1 Rgba16Float) UnorderedAccess
+FSR3 RCAS [Compute] view=0
+  read  R108 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R76 (imported texture 1x1 Rgba16Float) ShaderResource
+  write R109 (transient texture 64x32 Rgba16Float) UnorderedAccess
 Color Pyramid 0 [Compute] view=0
-  read  R73 (transient texture 64x32 Rgba16Float) ShaderResource
-  write R70 (imported texture 1x1 Rgba16Float) UnorderedAccess
-Color Pyramid 1 [Compute] view=0
-  read  R70 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R74 (transient texture 64x32 Rgba16Float) ShaderResource
   write R71 (imported texture 1x1 Rgba16Float) UnorderedAccess
-Color Pyramid 2 [Compute] view=0
+Color Pyramid 1 [Compute] view=0
   read  R71 (imported texture 1x1 Rgba16Float) ShaderResource
   write R72 (imported texture 1x1 Rgba16Float) UnorderedAccess
+Color Pyramid 2 [Compute] view=0
+  read  R72 (imported texture 1x1 Rgba16Float) ShaderResource
+  write R73 (imported texture 1x1 Rgba16Float) UnorderedAccess
 Bloom Prefilter [Compute] view=0
-  read  R107 (transient texture 64x32 Rgba16Float) ShaderResource
-  write R108 (transient texture 32x16 Rgba16Float) UnorderedAccess
+  read  R109 (transient texture 64x32 Rgba16Float) ShaderResource
+  read  R76 (imported texture 1x1 Rgba16Float) ShaderResource
+  write R110 (transient texture 32x16 Rgba16Float) UnorderedAccess
 Bloom Downsample 1 [Compute] view=0
-  read  R108 (transient texture 32x16 Rgba16Float) ShaderResource
-  write R109 (transient texture 16x8 Rgba16Float) UnorderedAccess
+  read  R110 (transient texture 32x16 Rgba16Float) ShaderResource
+  write R111 (transient texture 16x8 Rgba16Float) UnorderedAccess
 Bloom Downsample 2 [Compute] view=0
-  read  R109 (transient texture 16x8 Rgba16Float) ShaderResource
-  write R110 (transient texture 8x4 Rgba16Float) UnorderedAccess
+  read  R111 (transient texture 16x8 Rgba16Float) ShaderResource
+  write R112 (transient texture 8x4 Rgba16Float) UnorderedAccess
 Bloom Downsample 3 [Compute] view=0
-  read  R110 (transient texture 8x4 Rgba16Float) ShaderResource
-  write R111 (transient texture 4x2 Rgba16Float) UnorderedAccess
+  read  R112 (transient texture 8x4 Rgba16Float) ShaderResource
+  write R113 (transient texture 4x2 Rgba16Float) UnorderedAccess
 Bloom Downsample 4 [Compute] view=0
-  read  R111 (transient texture 4x2 Rgba16Float) ShaderResource
-  write R112 (transient texture 2x1 Rgba16Float) UnorderedAccess
-Bloom Downsample 5 [Compute] view=0
-  read  R112 (transient texture 2x1 Rgba16Float) ShaderResource
-  write R113 (transient texture 1x1 Rgba16Float) UnorderedAccess
-Bloom Upsample 4 [Compute] view=0
-  read  R113 (transient texture 1x1 Rgba16Float) ShaderResource
-  read  R112 (transient texture 2x1 Rgba16Float) ShaderResource
+  read  R113 (transient texture 4x2 Rgba16Float) ShaderResource
   write R114 (transient texture 2x1 Rgba16Float) UnorderedAccess
-Bloom Upsample 3 [Compute] view=0
+Bloom Downsample 5 [Compute] view=0
   read  R114 (transient texture 2x1 Rgba16Float) ShaderResource
-  read  R111 (transient texture 4x2 Rgba16Float) ShaderResource
-  write R115 (transient texture 4x2 Rgba16Float) UnorderedAccess
+  write R115 (transient texture 1x1 Rgba16Float) UnorderedAccess
+Bloom Upsample 4 [Compute] view=0
+  read  R115 (transient texture 1x1 Rgba16Float) ShaderResource
+  read  R114 (transient texture 2x1 Rgba16Float) ShaderResource
+  write R116 (transient texture 2x1 Rgba16Float) UnorderedAccess
+Bloom Upsample 3 [Compute] view=0
+  read  R116 (transient texture 2x1 Rgba16Float) ShaderResource
+  read  R113 (transient texture 4x2 Rgba16Float) ShaderResource
+  write R117 (transient texture 4x2 Rgba16Float) UnorderedAccess
 Bloom Upsample 2 [Compute] view=0
-  read  R115 (transient texture 4x2 Rgba16Float) ShaderResource
-  read  R110 (transient texture 8x4 Rgba16Float) ShaderResource
-  write R116 (transient texture 8x4 Rgba16Float) UnorderedAccess
+  read  R117 (transient texture 4x2 Rgba16Float) ShaderResource
+  read  R112 (transient texture 8x4 Rgba16Float) ShaderResource
+  write R118 (transient texture 8x4 Rgba16Float) UnorderedAccess
 Bloom Upsample 1 [Compute] view=0
-  read  R116 (transient texture 8x4 Rgba16Float) ShaderResource
-  read  R109 (transient texture 16x8 Rgba16Float) ShaderResource
-  write R117 (transient texture 16x8 Rgba16Float) UnorderedAccess
+  read  R118 (transient texture 8x4 Rgba16Float) ShaderResource
+  read  R111 (transient texture 16x8 Rgba16Float) ShaderResource
+  write R119 (transient texture 16x8 Rgba16Float) UnorderedAccess
 Bloom Upsample 0 [Compute] view=0
-  read  R117 (transient texture 16x8 Rgba16Float) ShaderResource
-  read  R108 (transient texture 32x16 Rgba16Float) ShaderResource
-  write R118 (transient texture 32x16 Rgba16Float) UnorderedAccess
+  read  R119 (transient texture 16x8 Rgba16Float) ShaderResource
+  read  R110 (transient texture 32x16 Rgba16Float) ShaderResource
+  write R120 (transient texture 32x16 Rgba16Float) UnorderedAccess
 Bloom Composite [Compute] view=0
-  read  R107 (transient texture 64x32 Rgba16Float) ShaderResource
-  read  R118 (transient texture 32x16 Rgba16Float) ShaderResource
-  write R119 (transient texture 64x32 Rgba16Float) UnorderedAccess
+  read  R109 (transient texture 64x32 Rgba16Float) ShaderResource
+  read  R120 (transient texture 32x16 Rgba16Float) ShaderResource
+  write R121 (transient texture 64x32 Rgba16Float) UnorderedAccess
 Tonemapping [Compute] view=0
-  read  R119 (transient texture 64x32 Rgba16Float) ShaderResource
-  write R120 (transient texture 64x32 Rgba16Float) UnorderedAccess
+  read  R121 (transient texture 64x32 Rgba16Float) ShaderResource
+  read  R76 (imported texture 1x1 Rgba16Float) ShaderResource
+  write R122 (transient texture 64x32 Rgba16Float) UnorderedAccess
 Copy To Final [Compute] view=0
-  read  R120 (transient texture 64x32 Rgba16Float) ShaderResource
-  write R121 (imported texture 1x1 Rgba16Float) UnorderedAccess
+  read  R122 (transient texture 64x32 Rgba16Float) ShaderResource
+  write R123 (imported texture 1x1 Rgba16Float) UnorderedAccess
 Selection Outline [Graphics] view=0
   read  R20 (transient texture 64x32 D32Float) ShaderResource
-  write R121 (imported texture 1x1 Rgba16Float) RenderTarget
+  write R123 (imported texture 1x1 Rgba16Float) RenderTarget
 UI Handoff [Graphics] view=shared
-  write R122 (imported texture 1x1 Rgba16Float) RenderTarget
-  read  R121 (imported texture 1x1 Rgba16Float) ShaderResource
+  write R124 (imported texture 1x1 Rgba16Float) RenderTarget
+  read  R123 (imported texture 1x1 Rgba16Float) ShaderResource

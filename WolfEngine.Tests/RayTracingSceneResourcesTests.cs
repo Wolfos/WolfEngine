@@ -2157,7 +2157,7 @@ public sealed class RayTracingSceneResourcesTests
 			TextureFormat.Rgba8Unorm,
 			[new TextureMipData(2, 2, new byte[16])]);
 		heightmap.MarkGpuResourcesCreated(new TestTextureResources());
-		return new TerrainDrawSurface(
+		return TerrainDrawSurface.ForSingleTile(
 			heightmap,
 			layerIndexMap: null,
 			layerWeightMap: null,

@@ -20,6 +20,13 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 	private readonly MTLCommandBuffer _commandBuffer;
 	private MTLRenderCommandEncoder _renderEncoder;
 	private MTLComputeCommandEncoder _computeEncoder;
+	// The TLAS whose structures _computeEncoder has been told it uses.
+	private MetalTopLevelAccelerationStructure? _computeEncoderTopLevel;
+	private readonly List<MTLFence> _fencesToWaitFor = new();
+	// Counts TLAS builds of every command list, so structures can tell the builds apart.
+	private static ulong _topLevelBuildCount;
+	private static readonly Selector InitWithObjectsSelector = new("initWithObjects:count:");
+	private static readonly Selector UseResourcesSelector = new("useResources:count:usage:");
 	private MTLDispatchType _computeEncoderDispatchType;
 	private CAMetalDrawable _presentDrawable;
 	private PassTargets _currentTargets;
@@ -870,6 +877,7 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 			blas.ScratchBuffer,
 			0);
 		encoder.UpdateFence(blas.BuildFence);
+		blas.PendingFenceWaits = GpuDrawResources.MaxFramesInFlight;
 		encoder.EndEncoding();
 		encoder.Dispose();
 	}
@@ -884,45 +892,81 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 			throw new InvalidOperationException("Top-level acceleration structure was not created by the Metal backend.");
 		}
 
-		var instanceCount = Math.Min((uint)instances.Length, tlas.Descriptor.MaxInstanceCount);
+		var instanceCount = (int)Math.Min((uint)instances.Length, tlas.Descriptor.MaxInstanceCount);
+		var instanceDescriptorBuffer = tlas.NextInstanceDescriptorBuffer();
 		var descriptorSpan = new Span<MetalAccelerationStructureInstanceDescriptorData>(
-			tlas.InstanceDescriptorBuffer.Contents.ToPointer(),
-			(int)tlas.Descriptor.MaxInstanceCount);
-		descriptorSpan.Clear();
+			instanceDescriptorBuffer.Contents.ToPointer(),
+			instanceCount);
 
-		var nativeAccelerationStructures = new IntPtr[instanceCount];
-		tlas.ReferencedBottomLevelAccelerationStructures.Clear();
+		// Large scenes have far more instances than meshes, so each bottom-level structure is listed once. The list rarely
+		// changes between builds; the native array is only made again when it does.
+		var build = ++_topLevelBuildCount;
+		var referenced = tlas.ReferencedAccelerationStructures;
+		var referencedCount = 0;
+		var referencedChanged = false;
+		_fencesToWaitFor.Clear();
 		for (var i = 0; i < instanceCount; i++)
 		{
-			var instance = instances[i];
+			ref readonly var instance = ref instances[i];
 			if (instance.AccelerationStructure is not MetalBottomLevelAccelerationStructure blas)
 			{
 				throw new InvalidOperationException("TLAS instance references a BLAS not created by the Metal backend.");
 			}
 
-			nativeAccelerationStructures[i] = (IntPtr)blas.AccelerationStructure;
-			tlas.ReferencedBottomLevelAccelerationStructures.Add(blas.AccelerationStructure);
-			descriptorSpan[i] = CreateInstanceDescriptor(instance, (uint)i);
+			if (blas.LastTopLevelBuild != build)
+			{
+				blas.LastTopLevelBuild = build;
+				blas.TopLevelIndex = (uint)referencedCount;
+				if (referencedCount == referenced.Length)
+				{
+					Array.Resize(ref referenced, Math.Max(256, referenced.Length * 2));
+				}
+
+				var native = (IntPtr)blas.AccelerationStructure;
+				if (referenced[referencedCount] != native)
+				{
+					referenced[referencedCount] = native;
+					referencedChanged = true;
+				}
+
+				referencedCount++;
+				if (blas.PendingFenceWaits > 0)
+				{
+					blas.PendingFenceWaits--;
+					_fencesToWaitFor.Add(blas.BuildFence);
+				}
+			}
+
+			descriptorSpan[i] = CreateInstanceDescriptor(instance, blas.TopLevelIndex);
 		}
 
-		tlas.MetalDescriptor.InstanceCount = instanceCount;
-		if (tlas.InstancedAccelerationStructures.NativePtr != IntPtr.Zero)
+		if (referencedChanged ||
+		    referencedCount != tlas.ReferencedAccelerationStructureCount ||
+		    tlas.InstancedAccelerationStructures.NativePtr == IntPtr.Zero)
 		{
-			tlas.InstancedAccelerationStructures.Dispose();
+			Array.Clear(referenced, referencedCount, referenced.Length - referencedCount);
+			tlas.ReferencedAccelerationStructures = referenced;
+			tlas.ReferencedAccelerationStructureCount = referencedCount;
+			if (tlas.InstancedAccelerationStructures.NativePtr != IntPtr.Zero)
+			{
+				tlas.InstancedAccelerationStructures.Dispose();
+			}
+
+			tlas.InstancedAccelerationStructures = CreateNativeArray(referenced.AsSpan(0, referencedCount));
+			tlas.MetalDescriptor.InstancedAccelerationStructures = tlas.InstancedAccelerationStructures;
 		}
-		tlas.InstancedAccelerationStructures = CreateNativeArray(nativeAccelerationStructures);
-		tlas.MetalDescriptor.InstancedAccelerationStructures = tlas.InstancedAccelerationStructures;
+
+		tlas.MetalDescriptor.InstanceDescriptorBuffer = instanceDescriptorBuffer;
+		tlas.MetalDescriptor.InstanceCount = (ulong)instanceCount;
 
 		EndActiveEncoders();
 		var encoder = _commandBuffer.AccelerationStructureCommandEncoder();
 		TakeOwnership(encoder.NativePtr);
-		for (var i = 0; i < instances.Length; i++)
+		foreach (var fence in _fencesToWaitFor)
 		{
-			if (instances[i].AccelerationStructure is MetalBottomLevelAccelerationStructure blas)
-			{
-				encoder.WaitForFence(blas.BuildFence);
-			}
+			encoder.WaitForFence(fence);
 		}
+
 		encoder.BuildAccelerationStructure(
 			tlas.AccelerationStructure,
 			tlas.MetalDescriptor,
@@ -946,7 +990,7 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 		_computeEncoder.MemoryBarrier(MTLBarrierScope.Buffers);
 	}
 
-	public void SetComputeAccelerationStructure(uint slot, IGfxTopLevelAccelerationStructure accelerationStructure)
+	public unsafe void SetComputeAccelerationStructure(uint slot, IGfxTopLevelAccelerationStructure accelerationStructure)
 	{
 		ThrowIfDisposed();
 		if (accelerationStructure is not MetalTopLevelAccelerationStructure tlas)
@@ -956,10 +1000,22 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 
 		EnsureComputeEncoder();
 		_computeEncoder.SetAccelerationStructure(tlas.AccelerationStructure, slot);
+
+		// Holds until the encoder ends, and there can be thousands of structures. A TLAS build ends the encoder.
+		if (ReferenceEquals(_computeEncoderTopLevel, tlas)) return;
+
+		_computeEncoderTopLevel = tlas;
 		_computeEncoder.UseResource(tlas.AccelerationStructure, MTLResourceUsage.Read);
-		for (var i = 0; i < tlas.ReferencedBottomLevelAccelerationStructures.Count; i++)
+		if (tlas.ReferencedAccelerationStructureCount == 0) return;
+
+		fixed (IntPtr* resources = tlas.ReferencedAccelerationStructures)
 		{
-			_computeEncoder.UseResource(tlas.ReferencedBottomLevelAccelerationStructures[i], MTLResourceUsage.Read);
+			ObjCNative.ObjcMsgSendUseResources(
+				_computeEncoder.NativePtr,
+				UseResourcesSelector.SelPtr,
+				resources,
+				(nuint)tlas.ReferencedAccelerationStructureCount,
+				(nuint)MTLResourceUsage.Read);
 		}
 	}
 
@@ -1012,19 +1068,19 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 		};
 	}
 
-	private static NSArray CreateNativeArray(params IntPtr[] objects)
+	private static unsafe NSArray CreateNativeArray(ReadOnlySpan<IntPtr> objects)
 	{
-		var arrayClass = new ObjectiveCClass("NSMutableArray");
-		var array = ObjectiveC.IntPtr_objc_msgSend(arrayClass.Alloc(), new Selector("init"));
-		for (var i = 0; i < objects.Length; i++)
+		var arrayClass = new ObjectiveCClass("NSArray");
+		fixed (IntPtr* pointer = objects)
 		{
-			if (objects[i] != IntPtr.Zero)
-			{
-				ObjectiveC.objc_msgSend(array, new Selector("addObject:"), objects[i]);
-			}
-		}
+			var array = ObjCNative.ObjcMsgSendObjects(
+				arrayClass.Alloc(),
+				InitWithObjectsSelector.SelPtr,
+				pointer,
+				(nuint)objects.Length);
 
-		return new NSArray(array);
+			return new NSArray(array);
+		}
 	}
 
 	public void CopyBuffer(IGfxBuffer source, ulong sourceOffset, IGfxBuffer destination, ulong destinationOffset, ulong sizeInBytes)
@@ -1250,6 +1306,7 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 			_computeEncoder.EndEncoding();
 			_computeEncoder.Dispose();
 			_computeEncoder = default;
+			_computeEncoderTopLevel = null;
 		}
 
 		_presentDrawable = default;
@@ -1554,6 +1611,7 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 			_computeEncoder.EndEncoding();
 			_computeEncoder.Dispose();
 			_computeEncoder = default;
+			_computeEncoderTopLevel = null;
 			_currentComputePipeline = null;
 			_bindlessBuffersSetCompute = false;
 			_lastBindlessVersionCompute = uint.MaxValue;

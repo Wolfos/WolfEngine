@@ -55,16 +55,22 @@ public static class EngineShaderPrograms
 	public static readonly ShaderProgramId TransparentForward = Id("transparent-forward");
 	public static readonly ShaderProgramId WaterScreen = Id("water-screen");
 	public static readonly ShaderProgramId ShadowMap = Id("shadow-map");
+	public static readonly ShaderProgramId ImpostorGBuffer = Id("impostor-gbuffer");
+	public static readonly ShaderProgramId ImpostorShadow = Id("impostor-shadow");
 	public static readonly ShaderProgramId AmbientOcclusionVbao = Id("ao-vbao");
 	public static readonly ShaderProgramId AmbientOcclusionRayTraced = Id("ao-rtao");
 	public static readonly ShaderProgramId ReflectionsScreenSpace = Id("reflections-ssr");
 	public static readonly ShaderProgramId ReflectionsRayTraced = Id("reflections-rt");
 	public static readonly ShaderProgramId ReflectionsUpsample = Id("reflections-upsample");
+	public static readonly ShaderProgramId ReflectionsResolve = Id("reflections-resolve");
+	public static readonly ShaderProgramId ReflectionsTemporal = Id("reflections-temporal");
+	public static readonly ShaderProgramId ReflectionsFilter = Id("reflections-filter");
 	public static readonly ShaderProgramId DdgiClassify = Id("ddgi-classify");
 	public static readonly ShaderProgramId DdgiTrace = Id("ddgi-trace");
 	public static readonly ShaderProgramId DdgiRelocate = Id("ddgi-relocate");
 	public static readonly ShaderProgramId DdgiIrradianceIntegrate = Id("ddgi-irradiance-integrate");
 	public static readonly ShaderProgramId DdgiIntegrate = Id("ddgi-integrate");
+	public static readonly ShaderProgramId DdgiProbePack = Id("ddgi-probe-pack");
 	public static readonly ShaderProgramId DdgiFinalGather = Id("ddgi-final-gather");
 	public static readonly ShaderProgramId DdgiFinalGatherSvgf = Id("ddgi-final-gather-svgf");
 	public static readonly ShaderProgramId AmbientOcclusionBlur = Id("ao-blur");
@@ -82,6 +88,7 @@ public static class EngineShaderPrograms
 	public static readonly ShaderProgramId Fsr3Accumulate = Id("fsr3-accumulate");
 	public static readonly ShaderProgramId Fsr3Clear = Id("fsr3-clear");
 	public static readonly ShaderProgramId Tonemapping = Id("tonemapping");
+	public static readonly ShaderProgramId AutoExposure = Id("auto-exposure");
 	public static readonly ShaderProgramId Bloom = Id("bloom");
 	public static readonly ShaderProgramId ColorPyramid = Id("color-pyramid");
 	public static readonly ShaderProgramId CasSharpen = Id("cas-sharpen");
@@ -103,7 +110,6 @@ public static class EngineShaderPrograms
 	public static readonly ShaderProgramId GpuDrawTerrainMaterialUpdate = Id("gpu-draw-terrain-material-update");
 	public static readonly ShaderProgramId TerrainRayTracingVertexUpdate = Id("terrain-rt-vertex-update");
 	public static readonly ShaderProgramId Skinning = Id("skinning");
-	public static readonly ShaderProgramId TerrainAuthoringBrushes = Id("terrain-authoring-brushes");
 	public static readonly ShaderProgramId ScreenSpaceDecal = Id("screen-space-decal");
 	public static readonly ShaderProgramId SelectionOutline = Id("selection-outline");
 	public static readonly ShaderProgramId GBufferDecalSeed = Id("gbuffer-decal-seed");
@@ -149,16 +155,22 @@ public sealed class EngineShaderCatalog
 			D(EngineShaderPrograms.TransparentForward, "Geometry/transparent_forward.slang"),
 			D(EngineShaderPrograms.WaterScreen, "Water/water_screen.compute.slang"),
 			D(EngineShaderPrograms.ShadowMap, "Geometry/shadow_map.slang"),
+			D(EngineShaderPrograms.ImpostorGBuffer, "Geometry/impostor_gbuffer.slang"),
+			D(EngineShaderPrograms.ImpostorShadow, "Geometry/impostor_shadow.slang"),
 			D(EngineShaderPrograms.AmbientOcclusionVbao, "AmbientOcclusion/ao_vbao.compute.slang"),
 			D(EngineShaderPrograms.AmbientOcclusionRayTraced, "AmbientOcclusion/ao_rtao.compute.slang"),
 			D(EngineShaderPrograms.ReflectionsScreenSpace, "Reflections/reflections_ssr.compute.slang"),
 			D(EngineShaderPrograms.ReflectionsRayTraced, "Reflections/reflections_rt.compute.slang"),
 			D(EngineShaderPrograms.ReflectionsUpsample, "Reflections/reflections_upsample.compute.slang"),
+			D(EngineShaderPrograms.ReflectionsResolve, "Reflections/reflections_resolve.compute.slang"),
+			D(EngineShaderPrograms.ReflectionsTemporal, "Reflections/reflections_temporal.compute.slang"),
+			D(EngineShaderPrograms.ReflectionsFilter, "Reflections/reflections_filter.compute.slang"),
 			D(EngineShaderPrograms.DdgiClassify, "Ddgi/ddgi_classify.compute.slang"),
 			D(EngineShaderPrograms.DdgiTrace, "Ddgi/ddgi_trace.compute.slang"),
 			D(EngineShaderPrograms.DdgiRelocate, "Ddgi/ddgi_relocate.compute.slang"),
 			D(EngineShaderPrograms.DdgiIrradianceIntegrate, "Ddgi/ddgi_irradiance_integrate.compute.slang"),
 			D(EngineShaderPrograms.DdgiIntegrate, "Ddgi/ddgi_integrate.compute.slang"),
+			D(EngineShaderPrograms.DdgiProbePack, "Ddgi/ddgi_probe_pack.compute.slang"),
 			D(EngineShaderPrograms.DdgiFinalGather, "Ddgi/ddgi_final_gather.compute.slang"),
 			D(EngineShaderPrograms.DdgiFinalGatherSvgf, "Ddgi/ddgi_final_gather_svgf.compute.slang"),
 			D(EngineShaderPrograms.AmbientOcclusionBlur, "AmbientOcclusion/ao_blur.compute.slang"),
@@ -176,6 +188,7 @@ public sealed class EngineShaderCatalog
 			D(EngineShaderPrograms.Fsr3Accumulate, "ThirdParty/Fsr3/fsr3_accumulate.compute.slang"),
 			D(EngineShaderPrograms.Fsr3Clear, "ThirdParty/Fsr3/fsr3_clear.compute.slang"),
 			D(EngineShaderPrograms.Tonemapping, "PostProcess/tonemapping.compute.slang"),
+			D(EngineShaderPrograms.AutoExposure, "PostProcess/auto_exposure.compute.slang"),
 			D(EngineShaderPrograms.Bloom, "PostProcess/bloom.compute.slang"),
 			D(EngineShaderPrograms.ColorPyramid, "PostProcess/color_pyramid.compute.slang"),
 			D(EngineShaderPrograms.CasSharpen, "ThirdParty/FfxCas/cas_sharpen.compute.slang"),
@@ -197,7 +210,6 @@ public sealed class EngineShaderCatalog
 			D(EngineShaderPrograms.GpuDrawTerrainMaterialUpdate, "GpuDraw/gpu_draw_terrain_material_update.compute.slang"),
 			D(EngineShaderPrograms.TerrainRayTracingVertexUpdate, "Terrain/terrain_rt_vertex_update.compute.slang"),
 			D(EngineShaderPrograms.Skinning, "Animation/skinning.compute.slang"),
-			D(EngineShaderPrograms.TerrainAuthoringBrushes, "Terrain/Tools/terrain_authoring_brushes.compute.slang"),
 			D(EngineShaderPrograms.ScreenSpaceDecal, "Geometry/screen_space_decal.slang"),
 			D(EngineShaderPrograms.SelectionOutline, "Geometry/selection_outline.slang"),
 			D(EngineShaderPrograms.GBufferDecalSeed, "Geometry/gbuffer_decal_seed.compute.slang"),
@@ -251,7 +263,11 @@ public sealed class EngineShaderCatalog
 			            request.ProgramId == EngineShaderPrograms.DdgiIntegrate ||
 			            request.ProgramId == EngineShaderPrograms.ShadowMap &&
 			            (define == "WOLF_SHADOW_TERRAIN" || define == "WOLF_SHADOW_CASCADE_INDEX=0" ||
-			             define == "WOLF_SHADOW_CASCADE_INDEX=1" || define == "WOLF_SHADOW_CASCADE_INDEX=2");
+			             define == "WOLF_SHADOW_CASCADE_INDEX=1" || define == "WOLF_SHADOW_CASCADE_INDEX=2") ||
+			            request.ProgramId == EngineShaderPrograms.ImpostorShadow &&
+			            (define == "WOLF_SHADOW_CASCADE_INDEX=0" ||
+			             define == "WOLF_SHADOW_CASCADE_INDEX=1" ||
+			             define == "WOLF_SHADOW_CASCADE_INDEX=2");
 			if (legal == false)
 				throw new InvalidOperationException($"Define variant '{define}' is not declared for '{request.ProgramId}'.");
 		}
@@ -281,8 +297,7 @@ public sealed class EngineShaderCatalog
 			if (descriptor.Id == EngineShaderPrograms.Bc1Compress ||
 			    descriptor.Id == EngineShaderPrograms.Bc4Compress || descriptor.Id == EngineShaderPrograms.Bc3Stitch ||
 			    descriptor.Id == EngineShaderPrograms.Bc5Stitch || descriptor.Id == EngineShaderPrograms.Bc6hCompress ||
-			    descriptor.Id == EngineShaderPrograms.TextureSampleProbe ||
-			    descriptor.Id == EngineShaderPrograms.TerrainAuthoringBrushes)
+			    descriptor.Id == EngineShaderPrograms.TextureSampleProbe)
 				continue;
 			if (IsGraphicsProgram(descriptor.Id))
 			{
@@ -314,6 +329,19 @@ public sealed class EngineShaderCatalog
                     requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_GBUFFER_SKINNED"));
                     requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_GBUFFER_SKINNED", "WOLF_ALPHA_CLIP"));
                 }
+				if (descriptor.Id == EngineShaderPrograms.ImpostorShadow)
+				{
+					for (var cascade = 0; cascade < 3; cascade++)
+					{
+						requests.Add(ShaderRequest.Graphics(
+							descriptor.Id,
+							"vertexShader",
+							"fragmentShader",
+							backendKind,
+							$"WOLF_SHADOW_CASCADE_INDEX={cascade}"));
+					}
+				}
+
 				if (descriptor.Id == EngineShaderPrograms.ShadowMap)
 					for (var cascade = 0; cascade < 3; cascade++)
 					{
@@ -323,6 +351,8 @@ public sealed class EngineShaderCatalog
 							"WOLF_ALPHA_CLIP", $"WOLF_SHADOW_CASCADE_INDEX={cascade}"));
 						requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind,
 							"WOLF_SHADOW_TERRAIN", $"WOLF_SHADOW_CASCADE_INDEX={cascade}"));
+						requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind,
+							"WOLF_ALPHA_CLIP", "WOLF_SHADOW_TERRAIN", $"WOLF_SHADOW_CASCADE_INDEX={cascade}"));
 					}
 			}
 			else
@@ -362,7 +392,8 @@ public sealed class EngineShaderCatalog
 		id == EngineShaderPrograms.TerrainSharedGBuffer || id == EngineShaderPrograms.DebugPrimitiveForward ||
 		id == EngineShaderPrograms.DebugPrimitiveGBuffer || id == EngineShaderPrograms.ScreenSpaceDecal ||
 		id == EngineShaderPrograms.SelectionOutline || id == EngineShaderPrograms.VfxSprite ||
-		id == EngineShaderPrograms.VfxRibbon || id == EngineShaderPrograms.SplashScreen;
+		id == EngineShaderPrograms.VfxRibbon || id == EngineShaderPrograms.SplashScreen ||
+		id == EngineShaderPrograms.ImpostorGBuffer || id == EngineShaderPrograms.ImpostorShadow;
 
 	private static bool IsDeclaredGraphicsEntryPointCombination(ShaderRequest request) =>
 		request.VertexEntryPoint == "vertexShader" &&
@@ -371,8 +402,11 @@ public sealed class EngineShaderCatalog
 		 request.BackendKind == GraphicsBackendKind.D3D12 &&
 		 request.PixelEntryPoint == "solidFragmentShader");
 
+	// The terrain g-buffer's alpha clip cuts holes; see docs/terrain.md.
 	private static bool SupportsAlphaClip(ShaderProgramId id) =>
-		id == EngineShaderPrograms.GBuffer || id == EngineShaderPrograms.ShadowMap;
+		id == EngineShaderPrograms.GBuffer ||
+		id == EngineShaderPrograms.ShadowMap ||
+		id == EngineShaderPrograms.TerrainSharedGBuffer;
 
 	private static string[] GetComputeEntryPoints(ShaderProgramId id)
 	{
@@ -409,11 +443,15 @@ public sealed class EngineShaderCatalog
 		if (id == EngineShaderPrograms.ReflectionsScreenSpace) return ["ReflectionsScreenSpaceCS"];
 		if (id == EngineShaderPrograms.ReflectionsRayTraced) return ["ReflectionsRayTracedCS"];
 		if (id == EngineShaderPrograms.ReflectionsUpsample) return ["ReflectionsUpsampleCS"];
+		if (id == EngineShaderPrograms.ReflectionsResolve) return ["ReflectionsResolveCS"];
+		if (id == EngineShaderPrograms.ReflectionsTemporal) return ["ReflectionsTemporalCS"];
+		if (id == EngineShaderPrograms.ReflectionsFilter) return ["ReflectionsFilterCS"];
 		if (id == EngineShaderPrograms.DdgiClassify) return ["DdgiProbeActivityClearCS", "DdgiProbeActivityScatterCS", "DdgiProbeClassifyCS"];
 		if (id == EngineShaderPrograms.DdgiTrace) return ["DdgiProbeTraceCS", "DdgiRelocationTraceCS"];
 		if (id == EngineShaderPrograms.DdgiRelocate) return ["DdgiRelocationSolveCS"];
 		if (id == EngineShaderPrograms.DdgiIrradianceIntegrate) return ["DdgiIrradianceIntegrateCS"];
 		if (id == EngineShaderPrograms.DdgiIntegrate) return ["DdgiVisibilityIntegrateCS"];
+		if (id == EngineShaderPrograms.DdgiProbePack) return ["DdgiProbeSamplePackCS"];
 		if (id == EngineShaderPrograms.DdgiFinalGather) return ["DdgiFinalGatherCS"];
 		if (id == EngineShaderPrograms.DdgiFinalGatherSvgf) return ["DdgiSvgfTemporalCS", "DdgiSvgfVarianceCS", "DdgiSvgfFilterCS"];
 		if (id == EngineShaderPrograms.AmbientOcclusionBlur) return ["AmbientOcclusionBlurCS"];
@@ -431,6 +469,7 @@ public sealed class EngineShaderCatalog
 		if (id == EngineShaderPrograms.Fsr3Accumulate) return ["Fsr3AccumulateCS"];
 		if (id == EngineShaderPrograms.Fsr3Clear) return ["Fsr3ClearFloatCS", "Fsr3ClearUintCS"];
 		if (id == EngineShaderPrograms.Tonemapping) return ["TonemappingAces", "TonemappingAgX", "TonemappingPbrNeutral"];
+		if (id == EngineShaderPrograms.AutoExposure) return ["AutoExposureClearCS", "AutoExposureHistogramCS", "AutoExposureAdaptCS"];
 		if (id == EngineShaderPrograms.Bloom) return ["BloomPrefilterCS", "BloomDownsampleCS", "BloomUpsampleCS", "BloomCompositeCS"];
 		if (id == EngineShaderPrograms.ColorPyramid) return ["ColorPyramidCopyCS", "ColorPyramidDownsampleCS"];
 		if (id == EngineShaderPrograms.CasSharpen) return ["CasSharpenCS"];
@@ -449,7 +488,6 @@ public sealed class EngineShaderCatalog
 		if (id == EngineShaderPrograms.GpuDrawTerrainMaterialUpdate) return ["CSUpdateTerrainMaterial"];
 		if (id == EngineShaderPrograms.TerrainRayTracingVertexUpdate) return ["TerrainRayTracingVertexUpdateCS"];
 		if (id == EngineShaderPrograms.Skinning) return ["SkinningCS"];
-		if (id == EngineShaderPrograms.TerrainAuthoringBrushes) return ["ApplyHeightmapRaiseLowerBrush", "ApplyHeightmapFlattenBrush", "ApplyHeightmapSmoothBrush", "ApplyLayerMapLayerBrush"];
 		if (id == EngineShaderPrograms.GBufferDecalSeed) return ["GBufferDecalSeedCS"];
 		if (id == EngineShaderPrograms.VolumetricFog) return ["VolumetricFogInjectCS", "VolumetricFogTemporalCS", "VolumetricFogIntegrateCS"];
 		if (id == EngineShaderPrograms.VfxSimulate) return ["VfxSimulateCS", "VfxEmitCS"];

@@ -60,20 +60,37 @@ public sealed class RgbaImage
 		}
 	}
 
-	/// <summary>Decodes any format stb_image reads (png, jpg, bmp, tga, psd, gif, hdr, pic, pnm), expanded to RGBA.</summary>
+	/// <summary>
+	/// Decodes any format stb_image reads (png, jpg, bmp, tga, psd, gif, hdr, pic, pnm), or TIFF through
+	/// <see cref="TiffDecoder"/>, expanded to RGBA.
+	/// </summary>
 	public static RgbaImage Load(string path)
 	{
-		var image = ImageResult.FromMemory(File.ReadAllBytes(path), ReadComponents.RedGreenBlueAlpha);
+		var bytes = File.ReadAllBytes(path);
+		if (TiffDecoder.IsTiff(bytes)) return TiffDecoder.Decode(bytes);
+
+		var image = ImageResult.FromMemory(bytes, ReadComponents.RedGreenBlueAlpha);
 		return new RgbaImage(image.Width, image.Height, image.Data);
 	}
 
 	/// <summary>Reads only the header.</summary>
 	public static (int Width, int Height) Identify(string path)
 	{
+		if (IsTiffFile(path)) return TiffDecoder.Identify(File.ReadAllBytes(path));
+
 		using var stream = File.OpenRead(path);
 		var info = ImageInfo.FromStream(stream)
 			?? throw new InvalidDataException($"'{path}' is not an image format stb_image can read.");
 		return (info.Width, info.Height);
+	}
+
+	private static bool IsTiffFile(string path)
+	{
+		using var stream = File.OpenRead(path);
+		Span<byte> header = stackalloc byte[4];
+		var read = stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
+
+		return TiffDecoder.IsTiff(header[..read]);
 	}
 
 	public void SavePng(string path)

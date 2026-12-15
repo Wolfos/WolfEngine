@@ -458,37 +458,37 @@ public sealed class GpuDrawResources : IDisposable
 				device,
 				ActiveView.Camera[i],
 				_cameraBufferSizeInBytes,
-				$"CameraBuffer[{i}]");
+				CachedNames.Indexed("CameraBuffer", i));
 
 			ActiveView.ShadowCamera[i] = EnsureConstantBufferCapacity(
 				device,
 				ActiveView.ShadowCamera[i],
 				_shadowCameraBufferSizeInBytes,
-				$"ShadowCameraBuffer[{i}]");
+				CachedNames.Indexed("ShadowCameraBuffer", i));
 
 			ActiveView.TransparentEnvironment[i] = EnsureConstantBufferCapacity(
 				device,
 				ActiveView.TransparentEnvironment[i],
 				_transparentEnvironmentBufferSizeInBytes,
-				$"TransparentEnvironmentBuffer[{i}]");
+				CachedNames.Indexed("TransparentEnvironmentBuffer", i));
 
 			ActiveView.ReflectionPrepassEnvironment[i] = EnsureConstantBufferCapacity(
 				device,
 				ActiveView.ReflectionPrepassEnvironment[i],
 				_transparentEnvironmentBufferSizeInBytes,
-				$"ReflectionPrepassEnvironmentBuffer[{i}]");
+				CachedNames.Indexed("ReflectionPrepassEnvironmentBuffer", i));
 
 			ActiveView.TransparentLighting[i] = EnsureConstantBufferCapacity(
 				device,
 				ActiveView.TransparentLighting[i],
 				_transparentLightingBufferSizeInBytes,
-				$"TransparentLightingBuffer[{i}]");
+				CachedNames.Indexed("TransparentLightingBuffer", i));
 
 			ActiveView.DdgiDebug[i] = EnsureConstantBufferCapacity(
 				device,
 				ActiveView.DdgiDebug[i],
 				_ddgiDebugBufferSizeInBytes,
-				$"DdgiDebugBuffer[{i}]");
+				CachedNames.Indexed("DdgiDebugBuffer", i));
 
 			_drawCountPerBucketBuffers[i] ??= device.CreateBuffer(new BufferDescriptor(
 				(ulong)(GpuDrawExecutionLanes.ExecutionLaneCount * sizeof(uint)),
@@ -607,7 +607,7 @@ public sealed class GpuDrawResources : IDisposable
 					instanceCapacity,
 					Marshal.SizeOf<GpuDrawBatchData>(),
 					BufferUsage.Structured,
-					$"BatchBuffer[{i}]");
+					CachedNames.Indexed("BatchBuffer", i));
 				// Batch entries first, then the LodGroup threshold sets GpuDrawPass places after them.
 				_batchLodBuffers[i] = ReplaceTable(
 					device,
@@ -615,14 +615,14 @@ public sealed class GpuDrawResources : IDisposable
 					instanceCapacity + GpuDrawLodParams.MaxThresholdSetCount,
 					System.Runtime.CompilerServices.Unsafe.SizeOf<GpuDrawBatchLodData>(),
 					BufferUsage.Structured,
-					$"BatchLodBuffer[{i}]");
+					CachedNames.Indexed("BatchLodBuffer", i));
 				_instanceGenerationBuffers[i] = ReplaceTable(
 					device,
 					_instanceGenerationBuffers[i],
 					instanceCapacity,
 					sizeof(uint),
 					BufferUsage.Structured,
-					$"InstanceGenerationBuffer[{i}]");
+					CachedNames.Indexed("InstanceGenerationBuffer", i));
 			}
 
 			grew = true;
@@ -671,7 +671,7 @@ public sealed class GpuDrawResources : IDisposable
 					meshCapacity,
 					sizeof(uint),
 					BufferUsage.Structured,
-					$"MeshGenerationBuffer[{i}]");
+					CachedNames.Indexed("MeshGenerationBuffer", i));
 			}
 
 			grew = true;
@@ -702,7 +702,7 @@ public sealed class GpuDrawResources : IDisposable
 					materialCapacity,
 					sizeof(uint),
 					BufferUsage.Structured,
-					$"MaterialGenerationBuffer[{i}]");
+					CachedNames.Indexed("MaterialGenerationBuffer", i));
 			}
 
 			grew = true;
@@ -787,31 +787,31 @@ public sealed class GpuDrawResources : IDisposable
 			_instanceUpdateBuffers[slot],
 			instanceUpdateCount,
 			Marshal.SizeOf<GpuDrawInstanceUpdateData>(),
-			$"InstanceUpdateBuffer[{slot}]");
+			CachedNames.Indexed("InstanceUpdateBuffer", slot));
 		_meshUpdateBuffers[slot] = EnsureUploadBufferCapacity(
 			device,
 			_meshUpdateBuffers[slot],
 			meshUpdateCount,
 			Marshal.SizeOf<GpuDrawMeshUpdateData>(),
-			$"MeshUpdateBuffer[{slot}]");
+			CachedNames.Indexed("MeshUpdateBuffer", slot));
 		_materialUpdateBuffers[slot] = EnsureUploadBufferCapacity(
 			device,
 			_materialUpdateBuffers[slot],
 			materialUpdateCount,
 			Marshal.SizeOf<GpuDrawMaterialUpdateData>(),
-			$"MaterialUpdateBuffer[{slot}]");
+			CachedNames.Indexed("MaterialUpdateBuffer", slot));
 		_terrainMaterialUpdateBuffers[slot] = EnsureUploadBufferCapacity(
 			device,
 			_terrainMaterialUpdateBuffers[slot],
 			terrainMaterialUpdateCount,
 			Marshal.SizeOf<GpuTerrainMaterialUpdateData>(),
-			$"TerrainMaterialUpdateBuffer[{slot}]");
+			CachedNames.Indexed("TerrainMaterialUpdateBuffer", slot));
 		_terrainLayerUpdateBuffers[slot] = EnsureUploadBufferCapacity(
 			device,
 			_terrainLayerUpdateBuffers[slot],
 			terrainLayerUpdateCount,
 			Marshal.SizeOf<GpuTerrainLayerUpdateData>(),
-			$"TerrainLayerUpdateBuffer[{slot}]");
+			CachedNames.Indexed("TerrainLayerUpdateBuffer", slot));
 	}
 
 	/// <summary>
@@ -866,37 +866,37 @@ public sealed class GpuDrawResources : IDisposable
 				ActiveView.ClusterPointLight[i],
 				ClusteredLightingShared.MaxPointLights,
 				Marshal.SizeOf<PointLightGpuData>(),
-				$"ClusterPointLightBuffer[{i}]");
+				CachedNames.Indexed("ClusterPointLightBuffer", i));
 			_clusterAabbBuffers[i] = EnsureStructuredBufferCapacity(
 				device,
 				_clusterAabbBuffers[i],
 				requiredClusterCount,
 				Marshal.SizeOf<ClusterAabbGpuData>(),
-				$"ClusterAabbBuffer[{i}]");
+				CachedNames.Indexed("ClusterAabbBuffer", i));
 			_clusterHeaderBuffers[i] = EnsureStructuredBufferCapacity(
 				device,
 				_clusterHeaderBuffers[i],
 				requiredClusterCount,
 				Marshal.SizeOf<ClusterHeaderGpuData>(),
-				$"ClusterHeaderBuffer[{i}]");
+				CachedNames.Indexed("ClusterHeaderBuffer", i));
 			_clusterLightIndexBuffers[i] = EnsureStructuredBufferCapacity(
 				device,
 				_clusterLightIndexBuffers[i],
 				requiredLightIndexCapacity,
 				sizeof(uint),
-				$"ClusterLightIndexBuffer[{i}]");
+				CachedNames.Indexed("ClusterLightIndexBuffer", i));
 			_clusterWriteCursorBuffers[i] = EnsureStructuredBufferCapacity(
 				device,
 				_clusterWriteCursorBuffers[i],
 				requiredClusterCount,
 				sizeof(uint),
-				$"ClusterWriteCursorBuffer[{i}]");
+				CachedNames.Indexed("ClusterWriteCursorBuffer", i));
 			ActiveView.ClusterOverflow[i] = EnsureStructuredBufferCapacity(
 				device,
 				ActiveView.ClusterOverflow[i],
 				2,
 				sizeof(uint),
-				$"ClusterOverflowBuffer[{i}]");
+				CachedNames.Indexed("ClusterOverflowBuffer", i));
 		}
 
 		CommitBindingInvalidation("Clustered lighting capacity growth");
@@ -915,7 +915,7 @@ public sealed class GpuDrawResources : IDisposable
 				ActiveView.DecalProjector[i],
 				_decalProjectorCapacity,
 				Marshal.SizeOf<GpuDecalProjectorData>(),
-				$"DecalProjectorBuffer[{i}]");
+				CachedNames.Indexed("DecalProjectorBuffer", i));
 		}
 
 		CommitBindingInvalidation("Decal capacity growth");
@@ -927,11 +927,11 @@ public sealed class GpuDrawResources : IDisposable
 		for (var i = 0; i < MaxFramesInFlight; i++)
 		{
 			ActiveView.FogVolume[i] = EnsureStructuredBufferCapacity(
-				device, ActiveView.FogVolume[i], volumeCount, Marshal.SizeOf<GpuFogVolumeData>(), $"FogVolumeBuffer[{i}]");
+				device, ActiveView.FogVolume[i], volumeCount, Marshal.SizeOf<GpuFogVolumeData>(), CachedNames.Indexed("FogVolumeBuffer", i));
 			_fogCellHeaderBuffers[i] = EnsureStructuredBufferCapacity(
-				device, _fogCellHeaderBuffers[i], cellCount, Marshal.SizeOf<GpuFogCellHeader>(), $"FogCellHeaderBuffer[{i}]");
+				device, _fogCellHeaderBuffers[i], cellCount, Marshal.SizeOf<GpuFogCellHeader>(), CachedNames.Indexed("FogCellHeaderBuffer", i));
 			_fogVolumeIndexBuffers[i] = EnsureStructuredBufferCapacity(
-				device, _fogVolumeIndexBuffers[i], indexCount, sizeof(uint), $"FogVolumeIndexBuffer[{i}]");
+				device, _fogVolumeIndexBuffers[i], indexCount, sizeof(uint), CachedNames.Indexed("FogVolumeIndexBuffer", i));
 		}
 		CommitBindingInvalidation("Fog volume capacity growth");
 	}

@@ -29,7 +29,13 @@ public sealed class FrameSnapshotGpuDrawTests
 	{
 		foreach (var lane in GpuDrawExecutionLanes.Definitions.ToArray().Where(lane => !lane.ReverseWinding))
 		{
-			Assert.That(GpuDrawExecutionLanes.TryGetDefinition(lane.Key with { ReverseWinding = true }, out var mirrored), Is.True);
+			var hasMirror = GpuDrawExecutionLanes.TryGetDefinition(lane.Key with { ReverseWinding = true }, out var mirrored);
+			Assert.That(hasMirror, Is.EqualTo(GpuDrawExecutionLanes.HasMirroredLane(lane)));
+			if (hasMirror == false)
+			{
+				continue;
+			}
+
 			Assert.That(mirrored.Participation, Is.EqualTo(lane.Participation));
 			Assert.That(mirrored.ResolveCullMode(global::WolfEngine.Rendering.Abstraction.CullMode.Back),
 				Is.EqualTo(lane.ResolveCullMode(global::WolfEngine.Rendering.Abstraction.CullMode.Back)));
@@ -1242,7 +1248,7 @@ public sealed class FrameSnapshotGpuDrawTests
 
 	private static TerrainDrawSurface CreateTerrainSurface(float heightBlendSharpness = 4.0f, float autoMaterialBlendDegrees = 6.0f)
 	{
-		return new TerrainDrawSurface(
+		return TerrainDrawSurface.ForSingleTile(
 			heightmap: null,
 			layerIndexMap: null,
 			layerWeightMap: null,

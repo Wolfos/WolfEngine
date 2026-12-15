@@ -565,37 +565,6 @@ public sealed class SceneAuthoringServiceTests
 	}
 
 	[Test]
-	public void WaterPointDrag_MovesOnePointAndUndoRestoresIt()
-	{
-		var entity = _scene.World.CreateEntity("River", Matrix4x4.CreateTranslation(new Vector3(10.0f, 0.0f, 0.0f)));
-		var original = new[]
-		{
-			new WaterBodyPoint { Position = new Vector3(0.0f, 5.0f, 0.0f) },
-			new WaterBodyPoint { Position = new Vector3(0.0f, 4.0f, 10.0f) }
-		};
-		_scene.World.AddComponent(entity, new WaterBody { Points = original });
-		new TransformSystem().PreRender(0.0f, _scene.World);
-		var target = new WaterPointGizmoTarget(_scene, entity, 1, _authoring);
-
-		target.BeginEdit();
-		target.SetWorldPosition(0, new Vector3(12.0f, 3.0f, 10.0f));
-		target.EndEdit(commit: true);
-
-		var moved = _scene.World.GetComponent<WaterBody>(entity).Points;
-		Assert.Multiple(() =>
-		{
-			Assert.That(moved[1].Position, Is.EqualTo(new Vector3(2.0f, 3.0f, 10.0f)));
-			Assert.That(moved[0].Position, Is.EqualTo(new Vector3(0.0f, 5.0f, 0.0f)));
-			Assert.That(original[1].Position, Is.EqualTo(new Vector3(0.0f, 4.0f, 10.0f)), "The drag must not change the array undo keeps.");
-		});
-
-		Assert.That(_history.Undo(), Is.True);
-		Assert.That(_scene.World.GetComponent<WaterBody>(entity).Points[1].Position, Is.EqualTo(new Vector3(0.0f, 4.0f, 10.0f)));
-		Assert.That(_history.Redo(), Is.True);
-		Assert.That(_scene.World.GetComponent<WaterBody>(entity).Points[1].Position, Is.EqualTo(new Vector3(2.0f, 3.0f, 10.0f)));
-	}
-
-	[Test]
 	public void ComponentEdit_SeveralEntities_RecordsOnlyThoseThatChanged()
 	{
 		var changedEntity = CreateLight(intensity: 1.0f);
@@ -787,6 +756,46 @@ public sealed class SceneAuthoringServiceTests
 		var result = _authoring.SetEnabled(_scene, entity, true);
 
 		Assert.That(result.Succeeded, Is.False);
+		Assert.That(_history.CanUndo, Is.False);
+	}
+
+	[Test]
+	public void SetComponentEnabled_IsOneUndoStepAcrossTheEntities()
+	{
+		var world = _scene.World;
+		var first = world.CreateEntity("First");
+		var second = world.CreateEntity("Second");
+		var without = world.CreateEntity("Without");
+		world.AddComponent(first, new Light { Intensity = 2.0f });
+		world.AddComponent(second, new Light { Intensity = 3.0f });
+
+		var result = _authoring.SetComponentEnabled(_scene, [first, second, without], typeof(Light), false);
+
+		Assert.That(result.Succeeded, Is.True);
+		Assert.That(world.IsEnabled<Light>(first), Is.False);
+		Assert.That(world.IsEnabled<Light>(second), Is.False);
+		Assert.That(world.GetComponent<Light>(second).Intensity, Is.EqualTo(3.0f));
+		Assert.That(_interactionState.IsSceneDirty, Is.True);
+
+		Assert.That(_history.Undo(), Is.True);
+		Assert.That(world.IsEnabled<Light>(first), Is.True);
+		Assert.That(world.IsEnabled<Light>(second), Is.True);
+		Assert.That(_history.CanUndo, Is.False);
+
+		Assert.That(_history.Redo(), Is.True);
+		Assert.That(world.IsEnabled<Light>(first), Is.False);
+		Assert.That(world.IsEnabled<Light>(second), Is.False);
+	}
+
+	[Test]
+	public void SetComponentEnabled_ToTheCurrentStateOrWithoutTheComponent_IsRefused()
+	{
+		var world = _scene.World;
+		var entity = world.CreateEntity("Entity");
+		world.AddComponent(entity, new Light());
+
+		Assert.That(_authoring.SetComponentEnabled(_scene, [entity], typeof(Light), true).Succeeded, Is.False);
+		Assert.That(_authoring.SetComponentEnabled(_scene, [entity], typeof(MeshRenderer), false).Succeeded, Is.False);
 		Assert.That(_history.CanUndo, Is.False);
 	}
 

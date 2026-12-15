@@ -53,13 +53,8 @@ public sealed class DdgiFinalGatherPass
 			.ReadTexture(resources.GBufferDepth, ResourceState.ShaderResource)
 			.ReadTexture(resources.GBufferNormal, ResourceState.ShaderResource)
 			.ReadTexture(resources.GBufferEmissive, ResourceState.ShaderResource)
-			.ReadTexture(resources.DdgiIrradianceL0HistoryWrite, ResourceState.ShaderResource)
-			.ReadTexture(resources.DdgiIrradianceLyHistoryWrite, ResourceState.ShaderResource)
-			.ReadTexture(resources.DdgiIrradianceLzHistoryWrite, ResourceState.ShaderResource)
-			.ReadTexture(resources.DdgiIrradianceLxHistoryWrite, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiProbeSample, ResourceState.ShaderResource)
 			.ReadTexture(resources.DdgiVisibilityHistoryWrite, ResourceState.ShaderResource)
-			.ReadTexture(resources.DdgiProbeStateWrite, ResourceState.ShaderResource)
-			.ReadTexture(resources.DdgiProbeActivity, ResourceState.ShaderResource)
 			.ReadTexture(resources.DdgiProbeRelocationDecision, ResourceState.ShaderResource)
 			.ReadTexture(resources.ShadowMapDepth0, ResourceState.ShaderResource)
 			.ReadTexture(resources.ShadowMapDepth1, ResourceState.ShaderResource)
@@ -133,13 +128,8 @@ public sealed class DdgiFinalGatherPass
 			Irradiance = _bindlessRegistry.GetTextureHandle(irradiance),
 			LinearSampler = _linearSampler,
 			ErrorTexture = _bindlessRegistry.ErrorTextureHandle,
-			DdgiIrradianceL0 = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiIrradianceL0HistoryWrite)),
-			DdgiIrradianceLy = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiIrradianceLyHistoryWrite)),
-			DdgiIrradianceLz = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiIrradianceLzHistoryWrite)),
-			DdgiIrradianceLx = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiIrradianceLxHistoryWrite)),
+			DdgiProbeSample = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiProbeSample)),
 			DdgiVisibility = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiVisibilityHistoryWrite)),
-			DdgiProbeState = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiProbeStateWrite)),
-			DdgiProbeActivity = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiProbeActivity)),
 			DdgiProbeRelocationDecision = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiProbeRelocationDecision)),
 			FramebufferSize = resources.SceneFramebufferSize,
 			DispatchSize = new(outputTexture.Descriptor.Width, outputTexture.Descriptor.Height),
@@ -159,7 +149,6 @@ public sealed class DdgiFinalGatherPass
 			DdgiViewBias = Math.Max(ddgiConfig.ViewBias, 0.0f),
 			DdgiHorizontalBlendDistance = Math.Max(ddgiConfig.HorizontalBlendDistance, 0.001f),
 			DdgiVerticalBlendDistance = Math.Max(ddgiConfig.VerticalBlendDistance, 0.001f),
-			DdgiProbeRelocationEnabled = ddgiConfig.ProbeRelocationEnabled,
 			ShadowMap0 = _bindlessRegistry.RegisterDepthTexture(context.GetTexture(resources.ShadowMapDepth0)),
 			ShadowMap1 = _bindlessRegistry.RegisterDepthTexture(context.GetTexture(resources.ShadowMapDepth1)),
 			ShadowMap2 = _bindlessRegistry.RegisterDepthTexture(context.GetTexture(resources.ShadowMapDepth2)),
@@ -205,13 +194,8 @@ public sealed class DdgiFinalGatherPass
 		bindlessWriter.SetUInt("irradianceHandle", config.Irradiance.Value);
 		bindlessWriter.SetUInt("samplerHandle", config.LinearSampler.Value);
 		bindlessWriter.SetUInt("errorTextureHandle", config.ErrorTexture.Value);
-		bindlessWriter.SetUInt("ddgiIrradianceL0Handle", config.DdgiIrradianceL0.Value);
-		bindlessWriter.SetUInt("ddgiIrradianceLyHandle", config.DdgiIrradianceLy.Value);
-		bindlessWriter.SetUInt("ddgiIrradianceLzHandle", config.DdgiIrradianceLz.Value);
-		bindlessWriter.SetUInt("ddgiIrradianceLxHandle", config.DdgiIrradianceLx.Value);
+		bindlessWriter.SetUInt("ddgiProbeSampleHandle", config.DdgiProbeSample.Value);
 		bindlessWriter.SetUInt("ddgiVisibilityHandle", config.DdgiVisibility.Value);
-		bindlessWriter.SetUInt("ddgiProbeStateHandle", config.DdgiProbeState.Value);
-		bindlessWriter.SetUInt("ddgiProbeActivityHandle", config.DdgiProbeActivity.Value);
 		bindlessWriter.SetUInt("ddgiProbeRelocationDecisionHandle", config.DdgiProbeRelocationDecision.Value);
 		bindlessWriter.SetUInt("shadowMapHandle0", config.ShadowMap0.Value);
 		bindlessWriter.SetUInt("shadowMapHandle1", config.ShadowMap1.Value);
@@ -259,7 +243,6 @@ public sealed class DdgiFinalGatherPass
 		settingsWriter.SetFloat("ddgiViewBias", config.DdgiViewBias);
 		settingsWriter.SetFloat("ddgiHorizontalBlendDistance", config.DdgiHorizontalBlendDistance);
 		settingsWriter.SetFloat("ddgiVerticalBlendDistance", config.DdgiVerticalBlendDistance);
-		settingsWriter.SetUInt("ddgiProbeRelocationEnabled", config.DdgiProbeRelocationEnabled ? 1u : 0u);
 
 		config.ShadowData.WriteRayHitCascadeSettings(settingsWriter, sceneData.UnjitteredViewProjection);
 		commandList.SetComputeConstants(settingsWriter.RegisterIndex, settingsWriter.AsBytes());

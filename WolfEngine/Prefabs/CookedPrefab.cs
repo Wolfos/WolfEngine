@@ -47,7 +47,7 @@ public static class CookedPrefab
 				}
 
 				var serializedType = SerializedTypeRegistry.GetComponent(componentType);
-				components.Add(new CookedComponent(serializedType, cookComponent(component, serializedType)));
+				components.Add(new CookedComponent(serializedType, cookComponent(component, serializedType), component.Enabled));
 			}
 
 			entities.Add(new CookedEntity

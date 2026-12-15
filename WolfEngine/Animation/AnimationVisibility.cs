@@ -19,8 +19,7 @@ internal sealed class AnimationVisibility
 		_hasCamera = false;
 		foreach (var entry in world.View<Camera, WorldTransform>())
 		{
-			if (world.IsEnabled(entry.Entity) == false ||
-				world.TryGetCurrentWorldMatrix(entry.Entity, out var cameraWorld) == false ||
+			if (world.TryGetCurrentWorldMatrix(entry.Entity, out var cameraWorld) == false ||
 				Matrix4x4.Invert(cameraWorld, out var view) == false)
 			{
 				continue;
@@ -39,11 +38,6 @@ internal sealed class AnimationVisibility
 
 		foreach (var entry in world.View<SkinnedMeshRenderer>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			ref var renderer = ref entry.First;
 			var animatorEntity = renderer.AnimatorEntity.IsValid ? renderer.AnimatorEntity : entry.Entity;
 			if (world.HasComponent<Animator>(animatorEntity) == false)
@@ -57,9 +51,13 @@ internal sealed class AnimationVisibility
 				continue;
 			}
 
+			// The last drawn pose's bounds are in the space the skin is drawn in; the bind pose's are a fallback until one is
+			// drawn, and miss a mesh whose units differ from its rig's.
 			var mesh = renderer.Mesh ?? (renderer.MeshAsset.IsValid ? renderer.MeshAsset.Asset : null);
-			if (mesh is null || world.TryGetCurrentWorldMatrix(entry.Entity, out var transform) == false ||
-				Outside(mesh.BoundingSphere.Center, mesh.BoundingSphere.Radius * MathF.Max(2, renderer.BoundsExpansion), transform) == false)
+			var bounds = renderer.TryGetPoseBounds(out var poseBounds) ? poseBounds : mesh?.BoundingSphere;
+			if (bounds is not { } sphere ||
+				world.TryGetCurrentWorldMatrix(entry.Entity, out var transform) == false ||
+				Outside(sphere.Center, sphere.Radius * MathF.Max(2, renderer.BoundsExpansion), transform) == false)
 			{
 				_visible.Add(animatorEntity);
 			}

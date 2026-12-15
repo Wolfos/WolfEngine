@@ -37,6 +37,14 @@ public sealed class FontCompiler : IFontCompiler
 			map.Add(cp, id);
 			glyphIds.Add(id);
 		}
+
+		foreach (var rune in (settings.ExtraCharacters ?? "").EnumerateRunes())
+		{
+			if (map.ContainsKey(rune.Value) || font.TryGetNominalGlyph(rune.Value, out var id) == false) continue;
+
+			map.Add(rune.Value, id);
+			glyphIds.Add(id);
+		}
 		// Include ligature/context glyphs selected by the proof text without changing the original glyph ID space.
 		foreach (var line in PreviewText.Split('\n'))
 		{

@@ -7,12 +7,14 @@ cbuffer ImGuiBindless : register(b1)
     uint samplerHandle;
     uint sampleTexture;
     float distanceRange;
+    float textDilation;
 };
 #else
 cbuffer UiDraw : register(b1)
 {
     uint sampleTexture;
     float distanceRange;
+    float textDilation;
 };
 #endif
 
@@ -56,8 +58,9 @@ float3 LinearToSrgb(float3 linearColor)
 
 float4 fragmentShader(PixelInput input) : SV_TARGET
 {
-    // Solid geometry can share the atlas batch without being textured.
-    if (sampleTexture == 0 || input.UV.x < 0) return input.Color;
+    // Solid geometry can share a font atlas batch without being textured; it marks itself with a negative UV. Only
+    // there: an image's edge can interpolate to a UV just below zero and must still sample.
+    if (sampleTexture == 0 || (sampleTexture == 2 && input.UV.x < 0)) return input.Color;
 #if defined(WOLF_TARGET_METAL)
     Texture2D<float4> texture0 = GetTexture(textureHandle);
     SamplerState sampler0 = GetSampler(samplerHandle);
@@ -74,7 +77,7 @@ float4 fragmentShader(PixelInput input) : SV_TARGET
         float2 unitRange = distanceRange / float2(width, height);
         float2 screenTexSize = 1.0 / max(abs(ddx(input.UV)) + abs(ddy(input.UV)), float2(0.000001));
         float screenRange = max(0.5 * dot(unitRange, screenTexSize), 1.0);
-        return float4(input.Color.rgb, input.Color.a * saturate((median - 0.5) * screenRange + 0.5));
+        return float4(input.Color.rgb, input.Color.a * saturate((median - 0.5 + textDilation) * screenRange + 0.5));
     }
     // The texture's alpha holds data rather than coverage, so only the vertex alpha blends.
     if (sampleTexture == 3) return float4(input.Color.rgb * sampled.rgb, input.Color.a);

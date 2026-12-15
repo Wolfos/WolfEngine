@@ -34,6 +34,7 @@ When the view traces reflections, the prepass and the transparent trace run ever
 ## Limits
 
 - **Ray traced mode only:** the screen-space tracer has no transparent layer.
+- **Mirror rays only:** with `Sampling = Stochastic`, transparent surfaces still trace one mirror ray, blurred by the GGX lobe's footprint. Their trace has no resolve or denoiser: the G-buffer's motion vectors describe the opaque surface behind the glass, and water's ripples change every frame, so temporal accumulation would ghost or smear. Water and glass are close to mirrors, where mirror rays are already correct.
 - **One layer:** only the nearest flagged surface per pixel. Glass seen through glass, or a window seen through water, reflects the sky probe.
 - **Transparents in reflections:** the ray tracing scene leaves out alpha-blended materials, so reflections show no glass or water.
 - **Reflections from below:** water seen from below reflects itself (`water.md`), not the traced scene.

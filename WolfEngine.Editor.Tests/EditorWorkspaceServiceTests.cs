@@ -329,4 +329,41 @@ public sealed class EditorWorkspaceServiceTests
 
 		Assert.That(service.ActiveWorkspace.Name, Is.EqualTo("Animation"));
 	}
+	[Test]
+	public void ConsoleOpensNextToTheLogInNewAndOlderLayoutsOnce()
+	{
+		var fresh = new EditorWorkspaceService((EditorWorkspacePreferences?)null);
+
+		Assert.That(fresh.Workspaces[0].OpenWindows, Does.Contain(EditorWindowIds.Console));
+		Assert.That(fresh.Workspaces[1].OpenWindows, Does.Contain(EditorWindowIds.Console));
+
+		var withLogId = Guid.Parse("0c7e2a4b-9f51-4a8e-8d0b-3a6f1e2c5d71");
+		var withoutLogId = Guid.Parse("5b1d9e3c-7a24-4f6b-9c8e-2d4a6b8f0e13");
+		var olderLayout = new EditorWorkspacePreferences
+		{
+			Version = 1,
+			AnimationWorkspaceSeeded = true,
+			AnimationGraphWorkspaceRenamed = true,
+			AnimateWorkspaceSeeded = true,
+			ActiveWorkspaceId = withLogId,
+			Workspaces =
+			[
+				new EditorWorkspacePreference { Id = withLogId, Name = "Scene", OpenWindowIds = [EditorWindowIds.Scene, EditorWindowIds.Log] },
+				new EditorWorkspacePreference { Id = withoutLogId, Name = "Lighting", OpenWindowIds = [EditorWindowIds.Scene] }
+			]
+		};
+
+		var upgraded = new EditorWorkspaceService(olderLayout);
+
+		Assert.That(upgraded.Workspaces.Single(workspace => workspace.Id == withLogId).OpenWindows, Does.Contain(EditorWindowIds.Console));
+		Assert.That(upgraded.Workspaces.Single(workspace => workspace.Id == withoutLogId).OpenWindows, Does.Not.Contain(EditorWindowIds.Console));
+
+		olderLayout.ConsoleWindowSeeded = true;
+		var closedByUser = new EditorWorkspaceService(olderLayout);
+
+		Assert.That(
+			closedByUser.Workspaces.Single(workspace => workspace.Id == withLogId).OpenWindows,
+			Does.Not.Contain(EditorWindowIds.Console),
+			"once seeded, a closed Console stays closed");
+	}
 }

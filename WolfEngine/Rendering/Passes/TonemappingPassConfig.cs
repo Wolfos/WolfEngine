@@ -8,6 +8,9 @@ public readonly struct TonemappingPassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 	public required DescriptorHandle InputHandle { get; init; }
+
+	/// <summary>The view's 1x1 exposure texture; the linear multiplier is in x.</summary>
+	public required DescriptorHandle ExposureHandle { get; init; }
 	public required DescriptorHandle OutputHandle { get; init; }
 	public required DescriptorHandle LinearSampler { get; init; }
 	public required Int2 RenderSize { get; init; }

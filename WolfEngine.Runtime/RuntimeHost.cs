@@ -6,11 +6,14 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using WolfEngine.Animation;
 using WolfEngine.AssetPipeline;
 using WolfEngine.Audio;
+using WolfEngine.Gizmos;
 using WolfEngine.ECS;
 using WolfEngine.Gameplay;
 using WolfEngine.Input;
+using WolfEngine.Logging;
 using WolfEngine.Mathematics;
 using WolfEngine.Physics;
+using WolfEngine.Profiling;
 using WolfEngine.Rendering;
 using WolfEngine.Rendering.Passes;
 using WolfEngine.Rendering.Shaders;
@@ -81,6 +84,7 @@ public sealed class RuntimeHost : IDisposable
 {
 	private readonly ServiceProvider _services;
 	private readonly IGameplayModule _gameplay;
+	private readonly GameplayServices _gameplayServices;
 	private readonly GameplayWorldSession _session;
 	private readonly RenderGraph _renderGraph;
 	private readonly SplashScreen _splashScreen;
@@ -110,6 +114,11 @@ public sealed class RuntimeHost : IDisposable
 	{
 		Settings = settings;
 		_services = services;
+
+		// Only the editor reads the frame profiler. Left on, it builds a tree of every measured scope each frame and
+		// throws it away.
+		FrameProfiler.Instance.Enabled = false;
+
 		_gameplay = options.Gameplay;
 		_frameCount = options.FrameCount;
 		_worldManager = services.GetRequiredService<IWorldManager>();
@@ -142,31 +151,52 @@ public sealed class RuntimeHost : IDisposable
 		_splashScreen = services.GetRequiredService<SplashScreen>();
 		_initialSceneId = options.Catalog.Manifest.InitialSceneId;
 
+		// First, so every other system sees the cells that came and went this frame.
+		_worldManager.AddSystem(
+			new CellStreamingSystem(services.GetRequiredService<CellStreamingService>()),
+			SystemExecutionGroup.Gameplay);
 		_worldManager.AddSystem<CameraResolutionUpdater>();
 		_worldManager.AddSystem(new AnimationRenderResourceLifecycle(services.GetRequiredService<RenderGraph>()));
 		// Before TransformSystem, so exposed bone sockets propagate in the frame they are posed.
 		// Tagged Game, not the default All, so animation holds its pose while the world is paused.
-		_worldManager.AddSystem(new AnimationSystem(WorldTag.Game));
+		_worldManager.AddSystem(new AnimationSystem(WorldTag.Game, services.GetService<ILogService>()));
+		// Right after animation, so root motion moves characters by the pose just evaluated.
+		_worldManager.AddSystem(new RootMotionSystem(_rigidbodySystem is null ? null : services.GetRequiredService<CharacterControllerSystem>()));
+		_worldManager.AddSystem(new WaterSystem(WorldTag.Game));
 		if (_rigidbodySystem is not null)
 		{
 			// Register before TransformSystem so interpolated child poses propagate this frame.
 			_worldManager.AddSystem(new VehicleSystem(), SystemExecutionGroup.Gameplay);
 			_worldManager.AddSystem(_rigidbodySystem, SystemExecutionGroup.Gameplay);
+			// After the simulation step, so idle characters are pushed by the bodies that just moved; and after
+			// animation, so hitboxes take this frame's bone poses.
+			_worldManager.AddSystem(services.GetRequiredService<CharacterControllerSystem>(), SystemExecutionGroup.Gameplay);
+			_worldManager.AddSystem(new BoneHitboxSystem(), SystemExecutionGroup.Gameplay);
 		}
 		else
 		{
 			Console.WriteLine("runtime physics disabled");
 		}
 
+		// After the character controllers, which navmesh agents walk through.
+		var navigation = new Navigation.NavigationSystem(
+			_rigidbodySystem is null ? null : services.GetRequiredService<CharacterControllerSystem>());
+		_worldManager.AddSystem(navigation, SystemExecutionGroup.Gameplay);
+
 		_worldManager.AddSystem<TransformSystem>();
 		// After transforms, so attached effects follow this frame's poses.
 		_worldManager.AddSystem(new VfxSystem(services.GetRequiredService<VfxService>()), SystemExecutionGroup.Gameplay);
+		_worldManager.AddSystem(new SpatialAudioSystem(services.GetRequiredService<IAudioService>()), SystemExecutionGroup.Gameplay);
+		_worldManager.AddSystem(new MusicPlayerSystem(services.GetRequiredService<MusicPlayer>()), SystemExecutionGroup.Gameplay);
+
+		// Gameplay services live as long as the game runs, across every scene the session replaces.
+		_gameplayServices = GameplayServices.Create(_gameplay, services);
 
 		var renderGraph = _renderGraph;
 		_session = new GameplayWorldSession(
 			_worldManager,
 			_gameplay,
-			services,
+			_gameplayServices.Provider,
 			next =>
 			{
 				if (renderGraph.RebindView(_primaryView, next) == false)
@@ -174,7 +204,7 @@ public sealed class RuntimeHost : IDisposable
 					throw new InvalidOperationException("Runtime render view is unavailable.");
 				}
 			},
-			_audio.StopAll);
+			_audio.StopSceneAudio);
 	}
 
 	public CookedRuntimeSettings Settings { get; }
@@ -385,13 +415,25 @@ public sealed class RuntimeHost : IDisposable
 			_sceneRequests.CancelPending();
 			_frameCoordinator.RequestShutdown();
 			_renderer.RequestShutdown();
+
+			// After the session stopped, so no gameplay system still uses a service being disposed. Last, because
+			// gameplay code may throw here, and the host must shut down regardless.
+			_gameplayServices.Dispose();
 		}
 	}
 
 	public void Dispose()
 	{
-		AssetDatabase.ClearInstanceRegistry();
-		_services.Dispose();
+		try
+		{
+			// Also when the host is disposed without Stop. Disposing twice does nothing.
+			_gameplayServices.Dispose();
+		}
+		finally
+		{
+			AssetDatabase.ClearInstanceRegistry();
+			_services.Dispose();
+		}
 	}
 
 	/// <summary>Diagnostic: <c>WOLF_MEMORY_REPORT_FRAME=N</c> prints where memory goes once N frames have run.</summary>
@@ -440,6 +482,7 @@ public sealed class RuntimeHost : IDisposable
 		services.AddSingleton<IUiFrameProvider>(nullUi);
 		services.AddSingleton<IImGuiInputSink>(nullUi);
 		services.AddSingleton<IImGuiRenderer>(NullImGuiRenderer.Instance);
+		services.AddSingleton<IGizmoRenderer>(NullGizmoRenderer.Instance);
 		services.AddSingleton(catalog);
 		services.AddSingleton<IFontContentProvider>(new WolfPackFontContentProvider(catalog));
 		services.AddSingleton<ITextureSourceProvider>(new WolfPackTextureSourceProvider(catalog));
@@ -447,12 +490,16 @@ public sealed class RuntimeHost : IDisposable
 		services.AddSingleton<AudioService>();
 		services.AddSingleton<IAudioService>(provider => provider.GetRequiredService<AudioService>());
 		services.AddSingleton<IAudioRuntime>(provider => provider.GetRequiredService<AudioService>());
+		services.AddSingleton<MusicPlayer>();
+		services.AddSingleton<IMusicPlayer>(provider => provider.GetRequiredService<MusicPlayer>());
 		services.AddSingleton<IMaterialTypeRegistry, MaterialTypeRegistry>();
 		services.AddSingleton<RuntimeAssetStore>();
 		services.AddSingleton<IRuntimeAssetStore>(provider => provider.GetRequiredService<RuntimeAssetStore>());
 		services.AddSingleton<IAssetInstanceRegistry>(provider => provider.GetRequiredService<RuntimeAssetStore>());
 		services.AddSingleton<IRuntimeSceneLoader, RuntimeSceneLoader>();
+		services.AddSingleton<ISceneEntityTargetDirectory>(new CookedSceneEntityTargetDirectory(catalog));
 		services.AddSingleton<RigidbodySystem>();
+		services.AddSingleton<CharacterControllerSystem>();
 	}
 
 	private void ProcessSceneLoadRequest()
@@ -493,11 +540,6 @@ public sealed class RuntimeHost : IDisposable
 	{
 		foreach (var entry in world.View<Camera, WorldTransform>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			camera = entry.First;
 			transform = entry.Second;
 

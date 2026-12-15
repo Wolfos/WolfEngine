@@ -185,3 +185,11 @@ float3 ApplyAerialPerspective(float3 color, float4 aerialPerspective)
 {
     return color * (1.0f - aerialPerspective.a) + aerialPerspective.rgb;
 }
+
+/// ApplyAerialPerspective with the in-scattered light scaled by the fraction of the view path the
+/// sun reaches (ComputeViewRaySunVisibility). Extinction is kept whole: shadow takes light away
+/// from the path, not the air that dims what lies behind it.
+float3 ApplyAerialPerspective(float3 color, float4 aerialPerspective, float sunVisibility)
+{
+    return color * (1.0f - aerialPerspective.a) + aerialPerspective.rgb * sunVisibility;
+}

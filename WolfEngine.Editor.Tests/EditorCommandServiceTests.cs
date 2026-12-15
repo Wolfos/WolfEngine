@@ -1096,7 +1096,7 @@ public sealed class EditorCommandServiceTests
 		public void CloseProject() => throw new NotSupportedException();
 		public AssetDatabaseRefreshResult ReloadAssetDatabase() => throw new NotSupportedException();
 		public void ReloadAssetDatabaseFromIndex() => throw new NotSupportedException();
-		public void RefreshAssetSource(string relativeSourcePath) => throw new NotSupportedException();
+		public AssetSourceImportStatus RefreshAssetSource(string relativeSourcePath) => throw new NotSupportedException();
 		public void SaveAssetDatabase(AssetDatabase database) => throw new NotSupportedException();
 		public AssetDatabase CloneCurrentAssetDatabase() => throw new NotSupportedException();
 

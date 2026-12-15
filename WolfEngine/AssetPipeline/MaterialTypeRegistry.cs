@@ -26,7 +26,8 @@ public enum MaterialPropertyKind
 	WaterRefractionStrength,
 	WaterShoreFade,
 	WaterFlowNormalStrength,
-	TracedReflections
+	TracedReflections,
+	ImpostorFrames
 }
 
 public sealed class MaterialPropertyDefinition
@@ -140,6 +141,19 @@ public sealed class MaterialTypeRegistry : IMaterialTypeRegistry
 		new() { Kind = MaterialPropertyKind.NormalTexture, DisplayName = "Normal" }
 	];
 
+	// An impostor's textures and frames are written by the baker; only its factors and cutoff are tuned by hand.
+	private static readonly IReadOnlyList<MaterialPropertyDefinition> ImpostorProperties =
+	[
+		new() { Kind = MaterialPropertyKind.BaseColor, DisplayName = "Base Color" },
+		new() { Kind = MaterialPropertyKind.MetallicFactor, DisplayName = "Metallic" },
+		new() { Kind = MaterialPropertyKind.RoughnessFactor, DisplayName = "Roughness" },
+		new() { Kind = MaterialPropertyKind.AlphaCutoff, DisplayName = "Alpha Cutoff" },
+		new() { Kind = MaterialPropertyKind.ImpostorFrames, DisplayName = "Frames" },
+		new() { Kind = MaterialPropertyKind.AlbedoTexture, DisplayName = "Albedo and Coverage" },
+		new() { Kind = MaterialPropertyKind.OrmTexture, DisplayName = "ORM and Translucency" },
+		new() { Kind = MaterialPropertyKind.NormalTexture, DisplayName = "Normal and Depth" }
+	];
+
 	private readonly IReadOnlyList<MaterialTypeDescriptor> _descriptors =
 	[
 		new()
@@ -181,6 +195,14 @@ public sealed class MaterialTypeRegistry : IMaterialTypeRegistry
 			ShaderPath = "transparent_forward.slang",
 			RuntimeAlphaMode = AlphaMode.AlphaBlend,
 			Properties = WaterProperties
+		},
+		new()
+		{
+			Type = MaterialAssetType.Impostor,
+			DisplayName = "Impostor",
+			ShaderPath = "impostor_gbuffer.slang",
+			RuntimeAlphaMode = AlphaMode.AlphaTest,
+			Properties = ImpostorProperties
 		}
 	];
 

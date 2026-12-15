@@ -307,6 +307,17 @@ void ReflectionsScreenSpaceCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         NeighbourReflectionHitUv(uint2(pixel.x, min(pixel.y + 1u, size.y - 1u)), size, trace.rayDistance, trace.uv),
         size);
 
+    ReflectionLobeFootprint lobe = ComputeReflectionLobeFootprint(
+        position + reflectionDirection * trace.rayDistance,
+        trace.uv,
+        normal,
+        viewDirection,
+        reflectionDirection,
+        roughness,
+        trace.rayDistance,
+        viewProjection,
+        size);
+
     // The trace runs against this frame's depth buffer but the only shaded color available
     // ahead of deferred lighting is last frame's. Reproject the hit through the hit pixel's
     // motion vector so the pyramid fetch lands on the same surface point.
@@ -318,7 +329,7 @@ void ReflectionsScreenSpaceCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         velocityHandle,
         size,
         trace.uv,
-        roughness,
+        lobe,
         edgeFade,
         footprintLevel,
         reprojectionStrength,

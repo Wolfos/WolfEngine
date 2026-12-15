@@ -1,0 +1,7 @@
+.list { position: absolute; left: 0; top: 0; width: 200px; height: 100px; overflow-y: auto; }
+.row { width: 180px; height: 50px; }
+.fade { position: absolute; left: 400px; top: 0; width: 50px; height: 50px; opacity: 1; transition: opacity 1s linear; }
+.hidden { opacity: 0; }
+.marker { position: absolute; left: -10px; top: -5px; width: 20px; height: 10px; background-color: #ff0000; }
+.circle { position: absolute; left: 600px; top: 0; width: 100px; height: 100px; border-radius: 50%; overflow: hidden; }
+.inside { width: 100px; height: 100px; }

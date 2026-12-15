@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace WolfEngine;
 
@@ -29,6 +30,22 @@ public sealed class ComponentDocument
 	/// <c>gameplay:</c> followed by their full name, so they survive gameplay assembly renames and versions.
 	/// </summary>
 	public string TypeId { get; set; } = string.Empty;
+
+	/// <summary>
+	/// The component's own enabled setting (see <see cref="WolfEngine.ECS.World.SetEnabled{T}"/>). Files write it only
+	/// when it is false.
+	/// </summary>
+	[JsonIgnore]
+	public bool Enabled { get; set; } = true;
+
+	/// <summary>Reads and writes <see cref="Enabled"/>, present in a file only when the component is disabled.</summary>
+	[JsonPropertyName(nameof(Enabled))]
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public bool? SerializedEnabled
+	{
+		get => Enabled ? null : false;
+		set => Enabled = value ?? true;
+	}
 
 	public JsonElement Data { get; set; }
 }

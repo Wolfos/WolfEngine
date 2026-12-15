@@ -43,6 +43,9 @@ public sealed class DrawRecordSet : IDisposable
 
 	private readonly SortedDictionary<uint, AllocatedPage>[] _commandPages =
 		new SortedDictionary<uint, AllocatedPage>[GpuDrawResources.IndirectCommandBufferSlotCount * GpuDrawExecutionLanes.ExecutionLaneCount];
+	// Each lane's pages as an array, built when first asked for after a page is added. Passes ask every frame.
+	private readonly DrawRecordPage[]?[] _allocatedPageArrays =
+		new DrawRecordPage[]?[GpuDrawResources.IndirectCommandBufferSlotCount * GpuDrawExecutionLanes.ExecutionLaneCount];
 	// One compaction range per allocated page, handed out as pages are created and never reused, since pages live
 	// as long as the set.
 	private IGfxBuffer? _compactedExecutionRanges;
@@ -148,6 +151,7 @@ public sealed class DrawRecordSet : IDisposable
 			IndirectCommandPageCapacity,
 			$"{laneName} slot{slotIndex} page{pageIndex}");
 		pages.Add(pageIndex, new AllocatedPage(commandBuffer, _compactedExecutionRangeCount));
+		_allocatedPageArrays[FlattenSlotLaneIndex(slotIndex, executionLaneIndex)] = null;
 		_compactedExecutionRangeCount++;
 		EnsureCompactedExecutionRangeCapacity(device, _compactedExecutionRangeCount);
 		return commandBuffer;
@@ -194,14 +198,22 @@ public sealed class DrawRecordSet : IDisposable
 		return TryGetPage(slotIndex, executionLaneIndex, GetPageIndex(commandIndex), out commandBuffer);
 	}
 
+	/// <remarks>The array is shared between calls until a page is added, so it must not be written to.</remarks>
 	public DrawRecordPage[] GetAllocatedPages(int slotIndex, int executionLaneIndex)
 	{
 		ValidateSlot(slotIndex);
 		ValidateLane(executionLaneIndex);
 
-		var pages = _commandPages[FlattenSlotLaneIndex(slotIndex, executionLaneIndex)];
+		var laneIndex = FlattenSlotLaneIndex(slotIndex, executionLaneIndex);
+		if (_allocatedPageArrays[laneIndex] is { } cached)
+		{
+			return cached;
+		}
+
+		var pages = _commandPages[laneIndex];
 		if (pages.Count == 0)
 		{
+			_allocatedPageArrays[laneIndex] = Array.Empty<DrawRecordPage>();
 			return Array.Empty<DrawRecordPage>();
 		}
 
@@ -217,6 +229,7 @@ public sealed class DrawRecordSet : IDisposable
 				page.Value.CompactedExecutionRangeIndex);
 		}
 
+		_allocatedPageArrays[laneIndex] = result;
 		return result;
 	}
 
@@ -288,6 +301,7 @@ public sealed class DrawRecordSet : IDisposable
 			}
 
 			_commandPages[i].Clear();
+			_allocatedPageArrays[i] = null;
 		}
 	}
 

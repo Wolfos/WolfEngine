@@ -57,6 +57,7 @@ internal readonly record struct GpuFoliageSet(
 /// <param name="TerrainMaterial">The material the terrain draws with, whose terrain table entry holds its maps.</param>
 /// <param name="TerrainSize">The terrain's size along its local X and Z.</param>
 /// <param name="LocalCamera">The view's camera in the terrain's local space.</param>
+/// <param name="Occupancy">Where the terrain's placed foliage stands, which grows no detail; null for nowhere.</param>
 internal readonly record struct GpuDetailFoliageSet(
 	int WorldId,
 	Entity Entity,
@@ -65,4 +66,5 @@ internal readonly record struct GpuDetailFoliageSet(
 	Material TerrainMaterial,
 	Vector2 TerrainSize,
 	float HeightScale,
-	Vector3 LocalCamera);
+	Vector3 LocalCamera,
+	TerrainFoliageOccupancy? Occupancy);

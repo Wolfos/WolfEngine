@@ -61,6 +61,15 @@ internal sealed class MetalBottomLevelAccelerationStructure : IGfxBottomLevelAcc
 
 	public MTLFence BuildFence { get; }
 
+	/// <summary>How many more TLAS builds wait for this one's last build: those that could overlap it on the GPU.</summary>
+	public int PendingFenceWaits { get; set; }
+
+	/// <summary>The last TLAS build that used this structure.</summary>
+	public ulong LastTopLevelBuild { get; set; }
+
+	/// <summary>This structure's place among the ones <see cref="LastTopLevelBuild"/> used.</summary>
+	public uint TopLevelIndex { get; set; }
+
 	public void Dispose()
 	{
 		GpuMemoryCensus.Untrack(this);
@@ -92,14 +101,21 @@ internal sealed class MetalTopLevelAccelerationStructure : IGfxTopLevelAccelerat
 {
 	public MTLInstanceAccelerationStructureDescriptor MetalDescriptor;
 	public NSArray InstancedAccelerationStructures;
-	public readonly List<MTLAccelerationStructure> ReferencedBottomLevelAccelerationStructures = new();
+
+	/// <summary>The bottom-level structures the instances use, each once: what <see cref="InstancedAccelerationStructures"/> holds.</summary>
+	public IntPtr[] ReferencedAccelerationStructures = [];
+
+	public int ReferencedAccelerationStructureCount;
+
+	private readonly MTLBuffer[] _instanceDescriptorBuffers;
+	private int _instanceDescriptorBufferIndex;
 
 	public MetalTopLevelAccelerationStructure(
 		string? name,
 		in TopLevelAccelerationStructureDescriptor descriptor,
 		MTLInstanceAccelerationStructureDescriptor metalDescriptor,
 		MTLAccelerationStructure accelerationStructure,
-		MTLBuffer instanceDescriptorBuffer,
+		MTLBuffer[] instanceDescriptorBuffers,
 		MTLBuffer scratchBuffer,
 		MTLFence buildFence)
 	{
@@ -107,11 +123,15 @@ internal sealed class MetalTopLevelAccelerationStructure : IGfxTopLevelAccelerat
 		Descriptor = descriptor;
 		MetalDescriptor = metalDescriptor;
 		AccelerationStructure = accelerationStructure;
-		InstanceDescriptorBuffer = instanceDescriptorBuffer;
+		_instanceDescriptorBuffers = instanceDescriptorBuffers;
 		ScratchBuffer = scratchBuffer;
 		BuildFence = buildFence;
 		GpuMemoryCensus.Track(this, "TLAS", accelerationStructure.NativePtr, name);
-		GpuMemoryCensus.Track(this, "TLAS instances", instanceDescriptorBuffer.NativePtr, name);
+		foreach (var instanceDescriptorBuffer in instanceDescriptorBuffers)
+		{
+			GpuMemoryCensus.Track(this, "TLAS instances", instanceDescriptorBuffer.NativePtr, name);
+		}
+
 		GpuMemoryCensus.Track(this, "TLAS scratch", scratchBuffer.NativePtr, name);
 	}
 
@@ -121,11 +141,20 @@ internal sealed class MetalTopLevelAccelerationStructure : IGfxTopLevelAccelerat
 
 	public MTLAccelerationStructure AccelerationStructure { get; }
 
-	public MTLBuffer InstanceDescriptorBuffer { get; }
-
 	public MTLBuffer ScratchBuffer { get; }
 
 	public MTLFence BuildFence { get; }
+
+	/// <summary>
+	/// The buffer for the next build's instances. There is one per frame in flight, so writing it doesn't change the
+	/// instances of a build the GPU hasn't finished.
+	/// </summary>
+	public MTLBuffer NextInstanceDescriptorBuffer()
+	{
+		_instanceDescriptorBufferIndex = (_instanceDescriptorBufferIndex + 1) % _instanceDescriptorBuffers.Length;
+
+		return _instanceDescriptorBuffers[_instanceDescriptorBufferIndex];
+	}
 
 	public void Dispose()
 	{
@@ -140,9 +169,9 @@ internal sealed class MetalTopLevelAccelerationStructure : IGfxTopLevelAccelerat
 			ScratchBuffer.Dispose();
 		}
 
-		if (InstanceDescriptorBuffer.NativePtr != IntPtr.Zero)
+		foreach (var instanceDescriptorBuffer in _instanceDescriptorBuffers)
 		{
-			InstanceDescriptorBuffer.Dispose();
+			instanceDescriptorBuffer.Dispose();
 		}
 
 		if (InstancedAccelerationStructures.NativePtr != IntPtr.Zero)

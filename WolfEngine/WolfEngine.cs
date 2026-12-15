@@ -22,10 +22,15 @@ public static class WolfEngine
 	public static void ConfigureServices(IServiceCollection services)
 	{
 		services.AddSingleton<ILogService, LogService>();
+		services.AddSingleton<ConsoleCommands.ConsoleCommandRegistry>();
 		services.AddSingleton<Gameplay.SceneLoadRequests>();
 		services.AddSingleton<Gameplay.ISceneLoadService>(sp => sp.GetRequiredService<Gameplay.SceneLoadRequests>());
+		services.AddSingleton<Gameplay.CellStreamingService>();
+		services.AddSingleton<Gameplay.ICellStreamingService>(sp => sp.GetRequiredService<Gameplay.CellStreamingService>());
 		services.AddSingleton<Gameplay.ApplicationQuitRequests>();
 		services.AddSingleton<Gameplay.IApplicationQuitService>(sp => sp.GetRequiredService<Gameplay.ApplicationQuitRequests>());
+		services.AddSingleton<Gameplay.CoroutineService>();
+		services.AddSingleton<Gameplay.ICoroutineService>(sp => sp.GetRequiredService<Gameplay.CoroutineService>());
 		services.AddSingleton<EngineShaderCatalog>();
 		services.AddSingleton<IImageLoader, StbImageLoader>();
 		services.AddSingleton<ITextureFactory, TextureFactory>();
@@ -36,6 +41,8 @@ public static class WolfEngine
 		services.AddSingleton<IArenaAllocator, ArenaAllocator>();
 		services.AddSingleton<PointerInputQueue>();
 		services.AddSingleton<IInputSystem, InputSystem>();
+		services.AddSingleton<CursorLockState>();
+		services.AddSingleton<ICursorLockService>(sp => sp.GetRequiredService<CursorLockState>());
 		services.AddSingleton<IPointerInputRouter>(NullPointerInputRouter.Instance);
 		services.AddSingleton<ImGuiUiSystem>();
 		services.AddSingleton<IImGuiInputSink>(sp => sp.GetRequiredService<ImGuiUiSystem>());
@@ -105,13 +112,15 @@ public static class WolfEngine
 		
 		Ecs.ConfigureServices(services);
 		var provider = services.BuildServiceProvider();
-		AddDefaultSystems(provider.GetRequiredService<IWorldManager>());
+		AddDefaultSystems(provider.GetRequiredService<IWorldManager>(), provider.GetService<ILogService>());
 	}
-	public static void AddDefaultSystems(IWorldManager worldManager)
+
+	/// <param name="log">Where systems report problems with the content they run, such as an Animator that cannot play.</param>
+	public static void AddDefaultSystems(IWorldManager worldManager, ILogService? log = null)
 	{
 		worldManager.AddSystem<CameraResolutionUpdater>();
 		// Before TransformSystem, so exposed bone sockets propagate in the frame they are posed.
-		worldManager.AddSystem<AnimationSystem>();
+		worldManager.AddSystem(new AnimationSystem(WorldTag.All, log));
 		worldManager.AddSystem<TransformSystem>();
 	}
 }

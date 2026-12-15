@@ -8,6 +8,7 @@ using WolfEngine.Physics;
 using WolfEngine.Editor.Automation;
 using WolfEngine.Audio;
 using WolfEngine.Dialogue;
+using WolfEngine.Gizmos;
 using WolfEngine.Logging;
 
 namespace WolfEngine.Editor;
@@ -41,7 +42,18 @@ public static class Program
 	{
 		services.AddSingleton<WolfEngineEditor>();
 		services.AddSingleton<RigidbodySystem>();
+		services.AddSingleton<CharacterControllerSystem>();
+		services.AddSingleton<Navigation.NavigationSystem>();
+		services.AddSingleton<NavMeshBakeService>();
+		services.AddSingleton<NavMeshGizmoDrawer>();
 		services.AddSingleton<IEditorPlaySession, EditorPlaySession>();
+		services.AddSingleton<EditorGameplayServices>();
+		services.AddSingleton(provider => new EditorConsole(
+			provider.GetRequiredService<ConsoleCommands.ConsoleCommandRegistry>(),
+			provider.GetRequiredService<IEditorPlaySession>(),
+			provider.GetRequiredService<EditorGameplayServices>(),
+			provider,
+			provider.GetService<ILogService>()));
 		services.AddSingleton<EditorCameraContext>();
 		services.AddSingleton<EditorRenderViews>();
 		services.AddSingleton<IRenderViewHost>(provider => provider.GetRequiredService<RenderGraph>());
@@ -56,7 +68,6 @@ public static class Program
 		services.AddSingleton<IEditorAssetRefreshService, EditorAssetRefreshService>();
 		services.AddSingleton<IEditorSceneSnapshotService, EditorSceneSnapshotService>();
 		services.AddSingleton<IEditorAssetSnapshotService, EditorAssetSnapshotService>();
-		services.AddSingleton<ITerrainTexturePreviewRegistry, TerrainTexturePreviewRegistry>();
 		services.AddSingleton<ITerrainAssetPersistenceService, TerrainAssetPersistenceService>();
 		services.AddSingleton<TerrainFoliageAssetService>();
 		services.AddSingleton<IEditorUndoRedoService, EditorUndoRedoService>();
@@ -98,6 +109,8 @@ public static class Program
 		services.AddSingleton<AudioService>();
 		services.AddSingleton<IAudioService>(provider => provider.GetRequiredService<AudioService>());
 		services.AddSingleton<IAudioRuntime>(provider => provider.GetRequiredService<AudioService>());
+		services.AddSingleton<MusicPlayer>();
+		services.AddSingleton<IMusicPlayer>(provider => provider.GetRequiredService<MusicPlayer>());
 		services.AddSingleton<IAudioClipRuntimeResolver, AudioClipRuntimeResolver>();
 		services.AddSingleton<IYarnProjectRuntimeResolver, YarnProjectRuntimeResolver>();
 		services.AddSingleton<IMaterialImporter, MaterialImporter>();
@@ -119,9 +132,11 @@ public static class Program
 		services.AddSingleton<MaterialAssetEditor>();
 		services.AddSingleton<VfxAssetEditor>();
 		services.AddSingleton<DataAssetEditor>();
+		services.AddSingleton<SceneStreamingSettingsService>();
 		services.AddSingleton<SceneAssetEditor>();
 		services.AddSingleton<PrefabAssetEditor>();
 		services.AddSingleton<ModelAssetEditor>();
+		services.AddSingleton<SkeletonAssetEditor>();
         services.AddSingleton<AnimationWindow>();
 		services.AddSingleton<AnimationClipEditorSession>();
 		services.AddSingleton<IEditorDocumentEditor>(provider => provider.GetRequiredService<AnimationClipEditorSession>());
@@ -144,6 +159,7 @@ public static class Program
 		services.AddSingleton<IEditorAssetHandler, SceneEditorAssetHandler>();
 		services.AddSingleton<IEditorAssetHandler, PrefabEditorAssetHandler>();
 		services.AddSingleton<IEditorAssetHandler, ModelEditorAssetHandler>();
+		services.AddSingleton<IEditorAssetHandler, SkeletonEditorAssetHandler>();
 		services.AddSingleton<IEditorAssetHandlerRegistry, EditorAssetHandlerRegistry>();
 		services.AddSingleton<IEditorWorkspaceService, EditorWorkspaceService>();
 		services.AddSingleton<EditorWindowRegistry>();
@@ -152,16 +168,24 @@ public static class Program
 		services.AddSingleton<IAssetThumbnailLoader, AssetThumbnailLoader>();
 		services.AddSingleton<IIconManager, IconManager>();
 		services.AddSingleton<IGizmoLineRenderer, GizmoLineRenderer>();
+		services.AddSingleton<IGizmoRenderer>(provider => provider.GetRequiredService<IGizmoLineRenderer>());
 		services.AddSingleton<TerrainToolSettingsOverlay>();
 		services.AddSingleton<TerrainBrushPreviewDecalController>();
-		services.AddSingleton<ITerrainBrushGpuExecutor, TerrainBrushGpuExecutor>();
 		services.AddSingleton<ISceneAuthoringService, SceneAuthoringService>();
+		services.AddSingleton<ISceneEntityTargetGuard, SceneEntityTargetGuard>();
+		services.AddSingleton<EditorSceneEntityTargetDirectory>(provider => new EditorSceneEntityTargetDirectory(provider.GetRequiredService<IEditorProjectService>(), () => provider.GetRequiredService<IEditorSceneWorkspace>().CurrentScene));
+		services.AddSingleton<Gameplay.ISceneEntityTargetDirectory>(provider => provider.GetRequiredService<EditorSceneEntityTargetDirectory>());
 		services.AddSingleton<ITerrainAuthoringService, TerrainAuthoringService>();
+		services.AddSingleton<TerrainTileAuthoringService>();
 		services.AddSingleton<FoliageAuthoringService>();
+		services.AddSingleton<FoliageTypeRuntimeCache>();
+		services.AddSingleton<FoliageInstanceInspector>();
+		services.AddSingleton<TerrainTileToolController>();
 		services.AddSingleton<TerrainToolController>();
 		services.AddSingleton<BoxColliderGizmoDrawer>();
 		services.AddSingleton<SphereColliderGizmoDrawer>();
 		services.AddSingleton<CapsuleColliderGizmoDrawer>();
+		services.AddSingleton<PhysicsColliderGizmoOverlay>();
 		services.AddSingleton<LightGizmoDrawer>();
 		services.AddSingleton<CameraGizmoDrawer>();
 		services.AddSingleton<EntityIconGizmoDrawer>();
@@ -184,6 +208,9 @@ public static class Program
 		services.AddSingleton<AssetEditorWindow>();
 		services.AddSingleton<MaterialImporterWindow>();
 		services.AddSingleton<ProfilerWindow>();
+		services.AddSingleton<NavigationWindow>();
+		services.AddSingleton<CoroutinesWindow>();
+		services.AddSingleton<ConsoleWindow>();
 		services.AddSingleton(provider => new LogWindow(
 			provider.GetRequiredService<IEditorLogStore>(),
 			provider.GetRequiredService<IIconManager>()));

@@ -1,4 +1,5 @@
 using System.Numerics;
+using WolfEngine.ECS;
 using WolfEngine.Editor.UnityImport;
 
 namespace WolfEngine.Editor.Tests;
@@ -74,6 +75,41 @@ public sealed class UnityWaterConversionTests
 			Assert.That(plan.Origin.Y, Is.EqualTo(7.0f).Within(1e-4f));
 			Assert.That(plan.Points, Has.Length.EqualTo(4));
 			Assert.That(plan.Points.All(point => point.Position.Y == 0.0f), Is.True);
+		});
+	}
+
+	[Test]
+	public void AddBody_PutsTheRiverOnAnOpenSplineAndTheLakeOnAClosedOne()
+	{
+		var world = new World(WorldTag.Authoring);
+		var river = world.CreateEntity("River", Matrix4x4.Identity);
+		var lake = world.CreateEntity("Lake", Matrix4x4.Identity);
+		var riverPoints = new[]
+		{
+			new WaterBodyPoint { Position = Vector3.Zero, Width = 3.0f, FlowSpeed = 2.0f, Foam = 0.5f },
+			new WaterBodyPoint { Position = Vector3.UnitZ * 5.0f, Width = 4.0f, FlowSpeed = 1.0f }
+		};
+		var corners = new[] { Vector3.Zero, Vector3.UnitX * 10.0f, new Vector3(10.0f, 0.0f, 10.0f) }
+			.Select(corner => new WaterBodyPoint { Position = corner })
+			.ToArray();
+		var materialId = Guid.NewGuid();
+
+		UnityWaterConversion.AddBody(world, river, new UnityWaterBodyPlan("River", WaterBodyKind.River, riverPoints, Vector3.Zero, null), materialId);
+		UnityWaterConversion.AddBody(world, lake, new UnityWaterBodyPlan("Lake", WaterBodyKind.Lake, corners, Vector3.UnitY, null), materialId);
+
+		var riverSpline = world.GetComponent<Spline>(river);
+		var lakeSpline = world.GetComponent<Spline>(lake);
+		Assert.Multiple(() =>
+		{
+			Assert.That(world.GetComponent<WaterBody>(river).Material.NodeId, Is.EqualTo(materialId));
+			Assert.That(riverSpline.Closed, Is.False);
+			Assert.That(riverSpline.Points, Is.EqualTo(riverPoints.Select(point => point.Position).ToArray()));
+			Assert.That(riverSpline.GetChannelValues(WaterBody.WidthChannel), Is.EqualTo(new[] { 3.0f, 4.0f }));
+			Assert.That(riverSpline.GetChannelValues(WaterBody.FlowSpeedChannel), Is.EqualTo(new[] { 2.0f, 1.0f }));
+			Assert.That(riverSpline.GetChannelValues(WaterBody.FoamChannel), Is.EqualTo(new[] { 0.5f, 0.0f }));
+			Assert.That(lakeSpline.Closed, Is.True);
+			Assert.That(lakeSpline.Interpolation, Is.EqualTo(SplineInterpolation.Linear));
+			Assert.That(world.GetComponent<WaterBody>(lake).IsValidWith(lakeSpline), Is.True);
 		});
 	}
 

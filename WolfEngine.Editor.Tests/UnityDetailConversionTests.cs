@@ -56,6 +56,30 @@ public sealed class UnityDetailConversionTests
 		});
 	}
 
+	[Test]
+	public void Accumulator_FitsOneDensityPerLayerAcrossTerrainsWithTheirOwnLayerOrders()
+	{
+		// Both terrains have grass on the left half and rock on the right, but list them in opposite orders. Plants grow on
+		// grass only: four per cell on the first terrain, two on the second.
+		var alphamaps = CreateHalves();
+		var area = (float)(Resolution * Resolution);
+		var first = UnityDetailConversion.MeasureBlocks(alphamaps, Resolution, 2, [0, 1], 2, Resolution, area);
+		var second = UnityDetailConversion.MeasureBlocks(alphamaps, Resolution, 2, [1, 0], 2, Resolution, area);
+		var accumulator = new UnityDetailFitAccumulator(2);
+
+		accumulator.Add(first, CreateDetails((x, _) => x < Resolution / 2 ? (ushort)4 : (ushort)0), 1.0f);
+		accumulator.Add(second, CreateDetails((x, _) => x >= Resolution / 2 ? (ushort)2 : (ushort)0), 1.0f);
+		var fit = accumulator.Solve();
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(fit.Densities[0], Is.EqualTo(3.0f).Within(0.3f));
+			Assert.That(fit.Densities[1], Is.EqualTo(0.0f).Within(0.3f));
+			Assert.That(fit.PaintedPlants, Is.EqualTo(Resolution * Resolution * 3.0).Within(0.01));
+			Assert.That(fit.FittedPlants, Is.EqualTo(fit.PaintedPlants).Within(fit.PaintedPlants * 0.05));
+		});
+	}
+
 	private static byte[] CreateHalves()
 	{
 		var plane = Resolution * Resolution;

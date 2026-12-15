@@ -28,6 +28,9 @@ internal sealed class YogaLayoutEngine : IUiLayoutEngine
 		public int AppliedTextRevision { get; set; } = -1;
 		public bool NativeTextStale { get; set; }
 		public Texture? AppliedImage { get; set; }
+
+		/// <summary>Whether the style was applied as a child of a container that scrolls along its main axis.</summary>
+		public bool AppliedInScroller { get; set; }
 	}
 
 	private Binding? _root;
@@ -121,6 +124,7 @@ internal sealed class YogaLayoutEngine : IUiLayoutEngine
 	{
 		var styleChanged = force || !ReferenceEquals(binding.AppliedStyle, binding.Source.Style) &&
 			!Equals(binding.AppliedStyle, binding.Source.Style);
+		styleChanged |= binding.AppliedInScroller != InScroller(binding);
 		var textChanged = binding.Source.IsText && (binding.AppliedTextRevision != binding.Text.Revision ||
 			!string.Equals(binding.Source.Text, binding.AppliedText, StringComparison.Ordinal));
 		var imageChanged = binding.Source.IsImage &&
@@ -279,8 +283,13 @@ internal sealed class YogaLayoutEngine : IUiLayoutEngine
 		YGNodeStyleSetFlexDirection(yoga, style.Row ? YGFlexDirection.Row : YGFlexDirection.Column);
 		YGNodeStyleSetFlexWrap(yoga, style.Wrap ? YGWrap.Wrap : YGWrap.NoWrap);
 		YGNodeStyleSetPositionType(yoga, style.Absolute ? YGPositionType.Absolute : YGPositionType.Relative);
+		// A scroll container lays its children out at their own size instead of shrinking them to fit.
+		YGNodeStyleSetOverflow(yoga, style.ScrollX || style.ScrollY ? YGOverflow.Scroll : YGOverflow.Visible);
 		YGNodeStyleSetFlexGrow(yoga, style.FlexGrow);
-		YGNodeStyleSetFlexShrink(yoga, style.FlexShrink);
+		// Yoga has no automatic minimum size, so items in a scroll container would shrink to fit it instead of
+		// overflowing. As in a browser for items with a definite size, they keep their size and the content scrolls.
+		binding.AppliedInScroller = InScroller(binding);
+		YGNodeStyleSetFlexShrink(yoga, binding.AppliedInScroller ? 0 : style.FlexShrink);
 		YGNodeStyleSetGap(yoga, YGGutter.All, style.Gap);
 		SetSpacing(yoga, style.Padding, false, viewportWidth, viewportHeight, style.FontSize, style.RootFontSize);
 		SetSpacing(yoga, style.Margin, true, viewportWidth, viewportHeight, style.FontSize, style.RootFontSize);
@@ -306,6 +315,17 @@ internal sealed class YogaLayoutEngine : IUiLayoutEngine
 		binding.AppliedText = source.Text;
 		binding.AppliedImage = source.Image;
 		binding.AppliedTextRevision = binding.Text.Revision;
+	}
+
+	private static bool InScroller(Binding binding)
+	{
+		if (binding.Parent is not { } parent)
+		{
+			return false;
+		}
+
+		var style = parent.Source.Style;
+		return style.Row ? style.ScrollX : style.ScrollY;
 	}
 
 	private static YGSize MeasureText(Node node, float width, MeasureMode widthMode, float height, MeasureMode heightMode)

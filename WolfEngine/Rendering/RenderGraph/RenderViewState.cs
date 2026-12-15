@@ -82,6 +82,7 @@ internal sealed class RenderViewState
 		ReleaseColorPyramidResources();
 		ReleaseDdgiHistoryResources();
 		ReleaseFinalGatherHistoryResources();
+		ReleaseReflectionHistoryResources();
 		HasPreviousFrameShape = false;
 		HasPreviousResolvedProjection = false;
 		PreviousResolvedProjection = Matrix4x4.Identity;
@@ -273,6 +274,25 @@ internal sealed class RenderViewState
 		DescribeFinalGatherHistory);
 
 	/// <summary>
+	/// Ping-pong history of stochastic ray traced reflections' temporal accumulation at full resolution, one slot per
+	/// <see cref="ReflectionHistorySlot"/>.
+	/// </summary>
+	public readonly ViewHistory<Int2> ReflectionHistory = new(
+		"Reflections",
+		ReflectionHistorySlot.Count,
+		DescribeReflectionHistory);
+
+	/// <summary>
+	/// The view's exposure, 1x1: last frame's is what auto exposure adapts from. It is the viewer's adaptation rather
+	/// than anything of the world's, so it survives a resize and a rebind to another world: stepping out of a dungeon
+	/// scene into a daylight one eases into the light. See docs/auto-exposure.md.
+	/// </summary>
+	public readonly ViewHistory<AutoExposurePass.HistoryShape> ExposureHistory = new(
+		"Exposure",
+		1,
+		AutoExposurePass.DescribeHistory);
+
+	/// <summary>
 	/// Ends the frame for every history: those this frame imported swap, the rest become invalid. Companion state a
 	/// family keeps beside its history is committed by the caller first, while <see cref="ViewHistory.IsImported"/>
 	/// still says whether this frame ran the effect.
@@ -285,6 +305,8 @@ internal sealed class RenderViewState
 		CloudHistory.Complete(resources);
 		DdgiHistory.Complete(resources);
 		FinalGatherHistory.Complete(resources);
+		ReflectionHistory.Complete(resources);
+		ExposureHistory.Complete(resources);
 	}
 
 	/// <summary>
@@ -298,6 +320,7 @@ internal sealed class RenderViewState
 		FogHistory.Invalidate();
 		CloudHistory.Invalidate();
 		FinalGatherHistory.Invalidate();
+		ReflectionHistory.Invalidate();
 	}
 
 	/// <summary>
@@ -318,6 +341,8 @@ internal sealed class RenderViewState
 		ReleaseColorPyramidResources();
 		ReleaseDdgiHistoryResources();
 		ReleaseFinalGatherHistoryResources();
+		ReleaseReflectionHistoryResources();
+		ExposureHistory.Release();
 		Sky.Release();
 		SceneRenderTarget.Release(device);
 		PresentedSceneTarget.Release(device);
@@ -381,6 +406,11 @@ internal sealed class RenderViewState
 	public void ReleaseFinalGatherHistoryResources()
 	{
 		FinalGatherHistory.Release();
+	}
+
+	public void ReleaseReflectionHistoryResources()
+	{
+		ReflectionHistory.Release();
 	}
 
 	public void ReleaseDdgiHistoryResources()
@@ -447,6 +477,16 @@ internal sealed class RenderViewState
 	private static TextureDescriptor DescribeCloudHistory(CloudHistoryShape shape, int slot)
 	{
 		return CloudViewResources.DescribeTraceTexture(shape.TraceSize, CloudHistorySlot.GetFormat(slot));
+	}
+
+	private static TextureDescriptor DescribeReflectionHistory(Int2 size, int slot)
+	{
+		return new TextureDescriptor(
+			size.X,
+			size.Y,
+			ReflectionHistorySlot.GetFormat(slot),
+			TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
+			new ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f));
 	}
 
 	private static TextureDescriptor DescribeFinalGatherHistory(Int2 traceSize, int slot)

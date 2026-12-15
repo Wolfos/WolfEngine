@@ -27,7 +27,8 @@ cbuffer DetailGenerateParams : register(b12)
 {
     // The main camera, in the terrain's local space.
     float4 localCamera;
-    // x, y: the terrain's size along local X and Z. z: its height scale. w: largest axis scale of its transform.
+    // x, y: the size of one terrain tile along local X and Z. z: the height scale. w: largest axis scale of the
+    // terrain's transform.
     float4 terrainSize;
     // The type's bounds in its own space: centre and radius.
     float4 typeBounds;
@@ -45,6 +46,19 @@ cbuffer DetailGenerateParams : register(b12)
     uint layerCount;
     uint seed;
     uint terrainMaterialHandle;
+    // Placed foliage occupancy, see TerrainFoliageOccupancy.cs. Read only when occupancyEnabled is 1.
+    float occupancyCellSize;
+    float occupancyTexelSize;
+    uint occupancyResolution;
+    uint occupancyEnabled;
+    int occupancyTableMinX;
+    int occupancyTableMinZ;
+    uint occupancyTableTilesX;
+    uint occupancyTableTilesZ;
+    uint occupancyCellsX;
+    uint occupancyCellsZ;
+    uint occupancyWordsPerMask;
+    uint occupancyTableLength;
 };
 
 // Mirrors GpuDetailEntry in TerrainDetailRuntime.cs.
@@ -63,6 +77,8 @@ RWStructuredBuffer<GpuFoliageChunk> g_DetailChunks : register(u1);
 StructuredBuffer<GpuTerrainMaterialData> g_TerrainMaterialTable : register(t2);
 StructuredBuffer<GpuTerrainLayerData> g_TerrainLayerTable : register(t3);
 StructuredBuffer<GpuDetailEntry> g_DetailEntries : register(t4);
+// A cell table over the terrain's tile rectangle, then one bit mask per cell that placed foliage footprints reach.
+StructuredBuffer<uint> g_DetailOccupancy : register(t5);
 
 groupshared float gs_MinHeight[WOLF_DETAIL_GROUP_SIZE];
 groupshared float gs_MaxHeight[WOLF_DETAIL_GROUP_SIZE];
@@ -107,22 +123,6 @@ float DetailClumpNoise(float2 position, uint salt)
     return saturate(coarse * 0.65f + fine * 0.35f);
 }
 
-float3 ComputeDetailTerrainNormal(Texture2D<float4> heightmap, uint width, uint height, float2 uv, float heightScale)
-{
-    float2 texel = float2(
-        width > 1 ? 1.0f / (width - 1) : 0.0f,
-        height > 1 ? 1.0f / (height - 1) : 0.0f);
-    float left = SampleTerrainHeightBicubic(heightmap, width, height, uv - float2(texel.x, 0.0f), heightScale);
-    float right = SampleTerrainHeightBicubic(heightmap, width, height, uv + float2(texel.x, 0.0f), heightScale);
-    float down = SampleTerrainHeightBicubic(heightmap, width, height, uv - float2(0.0f, texel.y), heightScale);
-    float up = SampleTerrainHeightBicubic(heightmap, width, height, uv + float2(0.0f, texel.y), heightScale);
-    float spacingX = terrainSize.x / max(width - 1, 1);
-    float spacingZ = terrainSize.y / max(height - 1, 1);
-    float3 tangentX = float3(max(spacingX * 2.0f, 0.001f), right - left, 0.0f);
-    float3 tangentZ = float3(0.0f, up - down, max(spacingZ * 2.0f, 0.001f));
-    return normalize(cross(tangentZ, tangentX));
-}
-
 // Hamilton product: the rotation b, then a.
 float4 MultiplyQuaternions(float4 a, float4 b)
 {
@@ -148,6 +148,43 @@ uint QuantizeDetailUnorm16(float value, float minimum, float maximum)
     }
 
     return uint(round(saturate((value - minimum) / extent) * 65535.0f));
+}
+
+// Whether placed foliage stands at a local position of a tile. Mirrors TerrainFoliageOccupancy.IsOccupied.
+bool IsDetailCandidateOccupied(float2 local, int2 tile, float2 tileMinCorner)
+{
+    if (occupancyEnabled == 0u)
+    {
+        return false;
+    }
+
+    int2 tableTile = tile - int2(occupancyTableMinX, occupancyTableMinZ);
+    if (tableTile.x < 0 ||
+        tableTile.y < 0 ||
+        tableTile.x >= int(occupancyTableTilesX) ||
+        tableTile.y >= int(occupancyTableTilesZ))
+    {
+        return false;
+    }
+
+    float2 inTile = local - tileMinCorner;
+    int2 cell = clamp(
+        int2(floor(inTile / occupancyCellSize)),
+        int2(0, 0),
+        int2(int(occupancyCellsX) - 1, int(occupancyCellsZ) - 1));
+    uint tileIndex = uint(tableTile.y) * occupancyTableTilesX + uint(tableTile.x);
+    uint entry = g_DetailOccupancy[(tileIndex * occupancyCellsZ + uint(cell.y)) * occupancyCellsX + uint(cell.x)];
+    if (entry == 0u)
+    {
+        return false;
+    }
+
+    float2 inCell = inTile - float2(cell) * occupancyCellSize;
+    int lastTexel = int(occupancyResolution) - 1;
+    int2 texel = clamp(int2(floor(inCell / occupancyTexelSize)), int2(0, 0), int2(lastTexel, lastTexel));
+    uint bit = uint(texel.y) * occupancyResolution + uint(texel.x);
+    uint word = g_DetailOccupancy[occupancyTableLength + (entry - 1u) * occupancyWordsPerMask + (bit >> 5u)];
+    return ((word >> (bit & 31u)) & 1u) != 0u;
 }
 
 struct DetailPlant
@@ -177,23 +214,34 @@ DetailPlant EvaluateCandidate(int2 cell)
 
     float spacing = grid.x;
     float2 local = (float2(cell) + float2(DetailHashToUnit(hash0), DetailHashToUnit(hash1))) * spacing;
-    float2 uv = local / terrainSize.xy + 0.5f;
-    if (any(uv < 0.0f) || any(uv > 1.0f))
-    {
-        return plant;
-    }
-
     if (IsPackedHandleValid(terrainMaterialHandle) == false)
     {
         return plant;
     }
 
+    // Candidates cover the camera's window; only those on a tile that exists grow.
     GpuTerrainMaterialData terrainData = g_TerrainMaterialTable[GetHandleIndex(terrainMaterialHandle)];
-    Texture2D<float4> heightmap = GetTexture(terrainData.heightmapHandle);
-    uint heightmapWidth = 1;
-    uint heightmapHeight = 1;
-    heightmap.GetDimensions(heightmapWidth, heightmapHeight);
-    float terrainHeight = SampleTerrainHeightBicubic(heightmap, heightmapWidth, heightmapHeight, uv, terrainData.heightScale);
+    int2 tile = GetTerrainTileAt(terrainData, local);
+    if (LoadTerrainTileEntry(g_TerrainLayerTable, terrainData, tile).present == false)
+    {
+        return plant;
+    }
+
+    float2 tileMinCorner = GetTerrainTileMinCorner(terrainData, tile);
+    if (IsDetailCandidateOccupied(local, tile, tileMinCorner))
+    {
+        return plant;
+    }
+
+    // Nothing grows in a terrain hole.
+    float2 uv = (local - tileMinCorner) / GetTerrainTileSize(terrainData);
+    if (IsTerrainHoleAt(g_TerrainLayerTable, terrainData, tile, uv))
+    {
+        return plant;
+    }
+
+    TerrainHeightNeighborhood heights = LoadTerrainHeightNeighborhood(g_TerrainLayerTable, terrainData, tile);
+    float terrainHeight = SampleTerrainHeightTiled(heights, uv);
     float3 position = float3(local.x, terrainHeight, local.y);
 
     // Distance thinning, measured in world metres as the cull measures its distances.
@@ -205,15 +253,14 @@ DetailPlant EvaluateCandidate(int2 cell)
         return plant;
     }
 
-    float3 normal = ComputeDetailTerrainNormal(heightmap, heightmapWidth, heightmapHeight, uv, terrainData.heightScale);
+    float3 normal = ComputeTerrainNormalTiled(heights, uv, GetTerrainTileSize(terrainData));
     float slopeDegrees = degrees(acos(saturate(normal.y)));
-    TerrainLayerBlend blend = SampleTerrainLayerBlend(
-        GetTexture(terrainData.layerIndexMapHandle),
-        GetTexture(terrainData.layerWeightMapHandle),
+    TerrainLayerBlend blend = SampleTerrainLayerBlendTiled(
         g_TerrainLayerTable,
+        terrainData,
+        tile,
         uv,
-        normal,
-        terrainData);
+        normal);
     float4 weights = NormalizeTerrainLayerWeights(blend.weights);
 
     // Density blends by layer weight; the rest of the entry comes from the layer contributing the most.

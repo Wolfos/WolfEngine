@@ -5,12 +5,35 @@ using WolfEngine.ECS;
 
 namespace WolfEngine.Animation;
 
+/// <summary>What an <see cref="Animator"/> does while none of its meshes is visible to the main camera.</summary>
+public enum AnimatorCullingMode
+{
+	/// <summary>
+	/// Advance the clock only. No transition runs, curves keep their last values and markers are skipped, including on
+	/// the frame the animator becomes visible again. The cheapest mode, for animators gameplay doesn't read.
+	/// </summary>
+	AdvanceClock,
+
+	/// <summary>
+	/// Keep what gameplay reads up to date: transitions run, and curves, markers and root motion are evaluated every
+	/// frame, but no bone is sampled or skinned (see <see cref="AnimationGraphInstance.EvaluateGameplay"/>). For characters
+	/// whose curves and markers drive gameplay, such as an enemy attacking from behind the camera.
+	/// </summary>
+	UpdateGameplay,
+
+	/// <summary>Evaluate fully, visible or not: for gameplay that reads bone poses offscreen, such as weapon sweeps.</summary>
+	AlwaysAnimate
+}
+
 /// <summary>One graph instance shared by every mesh on a character rig.</summary>
 public struct Animator : IEntityComponent, IJsonOnDeserialized
 {
 	public AssetRef<Skeleton> SkeletonAsset;
 	public AssetRef<AnimationGraph> GraphAsset;
 	public AssetRef<AnimationSet> ClipSetAsset;
+
+	/// <summary>What the animator does while it is offscreen.</summary>
+	public AnimatorCullingMode Culling;
 
 	[JsonIgnore] internal Skeleton? Skeleton;
 	[JsonIgnore] internal AnimationGraph? Graph;
@@ -25,7 +48,21 @@ public struct Animator : IEntityComponent, IJsonOnDeserialized
 	[JsonIgnore] internal bool BindPosePrepared;
 	[JsonIgnore] internal uint PoseGeneration;
 	[JsonIgnore] internal uint LastRenderedPoseGeneration;
+
+	/// <summary>
+	/// Set every frame by a <see cref="RootMotion"/> that reads this animator, and cleared by <see cref="AnimationSystem"/>
+	/// when it evaluates, so an animator whose root motion moves a character is not culled off screen.
+	/// </summary>
+	[JsonIgnore] internal bool RootMotionRequested;
 	[JsonIgnore] public string? Diagnostic { get; internal set; }
+
+	/// <summary>The diagnostic last written to the log, so each failure is reported once rather than every frame.</summary>
+	[JsonIgnore] internal string? ReportedDiagnostic;
+
+	// The assets that last failed to compile together, so a failing Animator is not compiled again every frame.
+	[JsonIgnore] private Skeleton? _failedSkeleton;
+	[JsonIgnore] private AnimationGraph? _failedGraph;
+	[JsonIgnore] private AnimationSet? _failedClips;
 
 	private static readonly AnimationNode Rest = new() { Kind = AnimationNodeKind.BindPose };
 	private static readonly AnimationNode RestOutput = new() { Kind = AnimationNodeKind.Output, Inputs = [Rest.Id] };
@@ -84,26 +121,56 @@ public struct Animator : IEntityComponent, IJsonOnDeserialized
 			return true;
 		}
 
+		if (Diagnostic is not null &&
+		    ReferenceEquals(_failedSkeleton, skeleton) &&
+		    ReferenceEquals(_failedGraph, graph) &&
+		    ReferenceEquals(_failedClips, clips))
+		{
+			return false;
+		}
+
 		try
 		{
 			var program = AnimationGraphCompiler.GetOrCompile(graph, skeleton, clips, Resolve);
-			GraphInstance = program.CreateInstance();
+			var instance = program.CreateInstance();
+
+			// Other clips for the same graph, such as those of the weapon a character just drew, don't start it over.
+			var continues =
+				GraphInstance is not null &&
+				ReferenceEquals(Graph, graph) &&
+				instance.ContinueFrom(GraphInstance);
+			GraphInstance = instance;
 			Skeleton = skeleton;
 			Graph = graph;
 			ClipSet = clips;
 			Pose = GraphInstance.Output;
-			SkinningMatrices = new Matrix4x4[skeleton.BoneCount];
-			PreviousSkinningMatrices = new Matrix4x4[skeleton.BoneCount];
-			HasPreviousPose = false;
-			WasVisibilityCulled = false;
+			if (continues)
+			{
+				// The same pose in a new instance, whose sockets need it in model space before the next evaluation.
+				Pose.ComputeSkinningMatrices(skeleton, SkinningMatrices!);
+			}
+			else
+			{
+				SkinningMatrices = new Matrix4x4[skeleton.BoneCount];
+				PreviousSkinningMatrices = new Matrix4x4[skeleton.BoneCount];
+				HasPreviousPose = false;
+				WasVisibilityCulled = false;
+			}
+
 			BindPosePrepared = false;
 			Bindings = null;
 			Diagnostic = null;
+			_failedSkeleton = null;
+			_failedGraph = null;
+			_failedClips = null;
 			return true;
 		}
 		catch (InvalidOperationException exception)
 		{
 			Diagnostic = exception.Message;
+			_failedSkeleton = skeleton;
+			_failedGraph = graph;
+			_failedClips = clips;
 			return false;
 		}
 	}
@@ -128,7 +195,12 @@ public struct Animator : IEntityComponent, IJsonOnDeserialized
 		BindPosePrepared = false;
 		PoseGeneration = 0;
 		LastRenderedPoseGeneration = 0;
+		RootMotionRequested = false;
 		Diagnostic = null;
+		ReportedDiagnostic = null;
+		_failedSkeleton = null;
+		_failedGraph = null;
+		_failedClips = null;
 	}
 }
 

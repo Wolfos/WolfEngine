@@ -428,8 +428,6 @@ public class ThreeDFileImporter : IThreeDFileImporter
         }
     }
 
-    private static bool IsSrgb(TextureSemantic semantic) => semantic is TextureSemantic.BaseColor or TextureSemantic.Emissive;
-
     private static unsafe float GetMaterialFloat(Assimp assimp, AssimpMaterial* material, string key, float defaultValue)
         => GetMaterialScalar(assimp, material, key, defaultValue, clampToUnitRange: true);
 

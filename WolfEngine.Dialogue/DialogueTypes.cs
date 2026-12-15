@@ -16,15 +16,71 @@ public enum DialogueState
 	Waiting
 }
 
-/// <summary>A markup span such as <c>[b]Sharp[/b]</c>, over the <see cref="DialogueLine.Text"/> it was parsed from.</summary>
-public readonly record struct DialogueMarkup(string Name, int Position, int Length);
+/// <summary>
+/// A markup span such as <c>[b]Sharp[/b]</c>, or a marker such as <c>[pause=500/]</c> with no length, over the
+/// <see cref="DialogueLine.Text"/> it was parsed from.
+/// </summary>
+/// <param name="Properties">
+/// The span's properties as written, such as <c>pause</c> to <c>500</c>. The value of <c>[pause=500/]</c> is under the
+/// span's own name.
+/// </param>
+public readonly record struct DialogueMarkup(string Name, int Position, int Length, IReadOnlyDictionary<string, string> Properties)
+{
+	public DialogueMarkup(string name, int position, int length)
+		: this(name, position, length, EmptyProperties)
+	{
+	}
+
+	private static readonly IReadOnlyDictionary<string, string> EmptyProperties = new Dictionary<string, string>();
+}
 
 /// <summary>One line ready to show: its speaker split off, substitutions filled in and markup parsed out.</summary>
 /// <param name="Id">The Yarn line ID, stable across edits, for localization later.</param>
 /// <param name="Speaker">The <c>Name:</c> prefix of the line, or null when it has none.</param>
 /// <param name="Text">The plain text to show, without its speaker or markup tags.</param>
 /// <param name="Markup">The markup spans over <paramref name="Text"/>.</param>
-public sealed record DialogueLine(string Id, string? Speaker, string Text, IReadOnlyList<DialogueMarkup> Markup);
+/// <param name="Metadata">
+/// The line's hashtags without the <c>#</c>, such as <c>animation:2</c>, for gameplay to read. The <c>line:</c> ID tag is
+/// not among them.
+/// </param>
+public sealed record DialogueLine(
+	string Id,
+	string? Speaker,
+	string Text,
+	IReadOnlyList<DialogueMarkup> Markup,
+	IReadOnlyList<string> Metadata)
+{
+	public DialogueLine(string id, string? speaker, string text, IReadOnlyList<DialogueMarkup> markup)
+		: this(id, speaker, text, markup, [])
+	{
+	}
+
+	/// <summary>
+	/// The value of the hashtag <c>#key:value</c>, or null when the line has none. A bare <c>#key</c> has an empty value.
+	/// </summary>
+	public string? GetMetadata(string key)
+	{
+		ArgumentException.ThrowIfNullOrEmpty(key);
+
+		foreach (var tag in Metadata)
+		{
+			if (tag.Length == key.Length &&
+			    tag.Equals(key, StringComparison.Ordinal))
+			{
+				return string.Empty;
+			}
+
+			if (tag.Length > key.Length &&
+			    tag[key.Length] == ':' &&
+			    tag.StartsWith(key, StringComparison.Ordinal))
+			{
+				return tag[(key.Length + 1)..];
+			}
+		}
+
+		return null;
+	}
+}
 
 /// <summary>An option the player may pick. Options whose condition failed are never offered.</summary>
 public sealed record DialogueOption(int Index, DialogueLine Line)

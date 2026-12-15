@@ -43,6 +43,9 @@ internal sealed class RenderGraphPassSet
 		CloudPass = new(renderer, shaderSource, bindlessResourceRegistry);
 		ReflectionsPass = new(shaderSource, bindlessResourceRegistry, renderer, gpuDrawResources, RayTracingScene, ShadowMapPass);
 		ReflectionsUpsamplePass = new(shaderSource, bindlessResourceRegistry);
+		ReflectionsResolvePass = new(shaderSource, bindlessResourceRegistry);
+		ReflectionsTemporalPass = new(shaderSource, bindlessResourceRegistry);
+		ReflectionsFilterPass = new(shaderSource, bindlessResourceRegistry);
 		DdgiFinalGatherPass = new(
 			shaderSource,
 			bindlessResourceRegistry,
@@ -54,6 +57,7 @@ internal sealed class RenderGraphPassSet
 		TemporalAntiAliasingPass = new(shaderSource, bindlessResourceRegistry);
 		TemporalHistoryStorePass = new(shaderSource, bindlessResourceRegistry);
 		Fsr3Pass = new(shaderSource, bindlessResourceRegistry);
+		AutoExposurePass = new(shaderSource, bindlessResourceRegistry);
 		TransparentForwardPass = new(shaderSource, bindlessResourceRegistry, drawRecords, gpuDrawResources);
 		WaterPass = new(shaderSource, bindlessResourceRegistry);
 		BloomPass = new(shaderSource, bindlessResourceRegistry);
@@ -96,11 +100,15 @@ internal sealed class RenderGraphPassSet
 	public CloudPass CloudPass { get; }
 	public ReflectionsPass ReflectionsPass { get; }
 	public ReflectionsUpsamplePass ReflectionsUpsamplePass { get; }
+	public ReflectionsResolvePass ReflectionsResolvePass { get; }
+	public ReflectionsTemporalPass ReflectionsTemporalPass { get; }
+	public ReflectionsFilterPass ReflectionsFilterPass { get; }
 	public DdgiFinalGatherPass DdgiFinalGatherPass { get; }
 	public DdgiFinalGatherSvgfPass DdgiFinalGatherSvgfPass { get; }
 	public TemporalAntiAliasingPass TemporalAntiAliasingPass { get; }
 	public TemporalHistoryStorePass TemporalHistoryStorePass { get; }
 	public Fsr3Pass Fsr3Pass { get; }
+	public AutoExposurePass AutoExposurePass { get; }
 	public TransparentForwardPass TransparentForwardPass { get; }
 	public WaterPass WaterPass { get; }
 	public BloomPass BloomPass { get; }

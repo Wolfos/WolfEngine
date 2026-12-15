@@ -574,7 +574,7 @@ public sealed partial class AnimationWindow : EditorWindow, IEditorReopenableDoc
 		};
 		var count = kind switch
 		{
-			AnimationNodeKind.Blend or AnimationNodeKind.MaskedBlend or AnimationNodeKind.Locomotion1D => 2,
+			AnimationNodeKind.Blend or AnimationNodeKind.MaskedBlend or AnimationNodeKind.Locomotion1D or AnimationNodeKind.Blend2D => 2,
 			AnimationNodeKind.Output or AnimationNodeKind.CurveRemap or AnimationNodeKind.Select or AnimationNodeKind.StateMachine => 1,
 			_ => 0
 		};
@@ -586,6 +586,11 @@ public sealed partial class AnimationWindow : EditorWindow, IEditorReopenableDoc
 		if (kind == AnimationNodeKind.Locomotion1D)
 		{
 			node.Thresholds = [0.0f, 1.0f];
+		}
+
+		if (kind == AnimationNodeKind.Blend2D)
+		{
+			node.Positions = [new AnimationBlendPosition(), new AnimationBlendPosition { Y = 1.0f }];
 		}
 
 		graph.Nodes.Add(node);

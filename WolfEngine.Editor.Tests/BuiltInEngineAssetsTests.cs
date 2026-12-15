@@ -14,6 +14,7 @@ public sealed class BuiltInEngineAssetsTests
 		AssertNodeId(assetsRoot, "Materials/Default.mat.json", "main", BuiltInEngineAssets.DefaultMaterial.NodeId);
 		AssertNodeId(assetsRoot, "Primitives/Cube.obj", "mesh:root-0-Cube:0:Cube", BuiltInEngineAssets.CubeMesh.NodeId);
 		AssertNodeId(assetsRoot, "Primitives/Sphere.obj", "mesh:root-0-Sphere:0:Sphere", BuiltInEngineAssets.SphereMesh.NodeId);
+		AssertNodeId(assetsRoot, "Primitives/ImpostorCard.obj", "mesh:root-0-ImpostorCard:0:ImpostorCard", BuiltInEngineAssets.ImpostorCardMesh.NodeId);
 	}
 
 	private static void AssertNodeId(string assetsRoot, string relativeSourcePath, string subAssetKey, Guid expectedNodeId)

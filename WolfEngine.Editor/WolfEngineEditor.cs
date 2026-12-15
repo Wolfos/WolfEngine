@@ -45,6 +45,7 @@ public class WolfEngineEditor
 	private readonly EditorGui _editorGui;
 	private readonly IEditorSceneWorkspace _sceneWorkspace;
 	private readonly IEditorPlaySession _playSession;
+	private readonly PlayModeCursorLock _playModeCursorLock;
 	private readonly IGameplayAssemblyHost _gameplayAssemblyHost;
 	private readonly IEditorSceneReloadService _sceneReloadService;
 	private readonly IAssetInstanceRegistry _assetInstanceRegistry;
@@ -64,6 +65,7 @@ public class WolfEngineEditor
 	private readonly RigidbodySystem _rigidbodySystem;
 	private readonly IAudioRuntime _audioRuntime;
 	private readonly GameplayExceptionReporter _gameplayExceptionReporter;
+	private readonly EditorGameplayServices _gameplayServices;
 	private EditorPlayState _lastAudioPlayState = EditorPlayState.Edit;
 	private readonly ViewportFrameLimiter _viewportFrameLimiter = new();
 	// Time the editor has advanced since it last published a scene snapshot, which is what preview views advance by.
@@ -82,6 +84,7 @@ public class WolfEngineEditor
 	private EditorAutomationController? _automationController;
 	private EditorRemoteAutomationController? _remoteAutomationController;
 	private EditorCameraSystem _editorCameraSystem = null!;
+	private EditorCameraPoseMemory _editorCameraPoseMemory = null!;
 
 	public WolfEngineEditor(
 		IWorldManager worldManager,
@@ -146,11 +149,16 @@ public class WolfEngineEditor
 		_audioRuntime = audioRuntime ?? throw new ArgumentNullException(nameof(audioRuntime));
 		_gameplayExceptionReporter = new GameplayExceptionReporter(logService);
 		_worldManager.SetExceptionHandler(SystemExecutionGroup.Gameplay, _gameplayExceptionReporter.ReportSystem);
+		_worldManager.SetCoroutineExceptionHandler(_gameplayExceptionReporter.ReportCoroutine);
 		ArgumentNullException.ThrowIfNull(serviceProvider);
 		_editorRenderViews = serviceProvider.GetService(typeof(EditorRenderViews)) as EditorRenderViews;
 		_renderFeatures = serviceProvider.GetService(typeof(IRenderFeatureRegistry)) as IRenderFeatureRegistry;
 		_serviceProvider = serviceProvider;
 		_rigidbodySystem = serviceProvider.GetRequiredService<RigidbodySystem>();
+		_gameplayServices = serviceProvider.GetRequiredService<EditorGameplayServices>();
+		_playModeCursorLock = ActivatorUtilities.CreateInstance<PlayModeCursorLock>(serviceProvider);
+		// After RuntimeSceneUnloading has detached the gameplay systems, so none still uses a disposed service.
+		_playSession.Stopped += ReleaseGameplayServices;
 	}
 
 	public void Run()
@@ -160,6 +168,8 @@ public class WolfEngineEditor
 		_automationController?.Initialize();
 		_remoteAutomationController?.Initialize();
 		EditorLoop();
+		PersistEditorCameraPose();
+		ReleaseGameplayServices();
 	}
 
 	public void SetAutomationController(EditorAutomationController automationController)
@@ -190,17 +200,35 @@ public class WolfEngineEditor
 		};
 		_sceneWorkspace.Initialize(authoringScene);
 
+		// First, so every other system sees the cells that came and went this frame.
+		_worldManager.AddSystem(
+			new Gameplay.CellStreamingSystem(_serviceProvider.GetRequiredService<Gameplay.CellStreamingService>()),
+			SystemExecutionGroup.Gameplay);
 		_worldManager.AddSystem<CameraResolutionUpdater>();
         _worldManager.AddSystem(new AnimationRenderResourceLifecycle(_serviceProvider.GetRequiredService<RenderGraph>()));
         // Authoring renders skeletons at rest without advancing or compiling animation graphs.
         // Keep this before TransformSystem so newly added bind-pose sockets propagate immediately.
         _worldManager.AddSystem(new BindPoseAnimationSystem(), SystemExecutionGroup.Shared);
-        _worldManager.AddSystem(new AnimationSystem(WorldTag.Game), SystemExecutionGroup.Gameplay);
+		_worldManager.AddSystem(
+			new AnimationSystem(WorldTag.Game, _serviceProvider.GetRequiredService<ILogService>()),
+			SystemExecutionGroup.Gameplay);
+		// Right after animation, so root motion moves characters by the pose just evaluated.
+		_worldManager.AddSystem(new RootMotionSystem(_serviceProvider.GetRequiredService<CharacterControllerSystem>()), SystemExecutionGroup.Gameplay);
 		_worldManager.AddSystem<TransformSystem>();
 		// After transforms, so attached effects follow this frame's poses; gameplay group, so they pause with Play.
 		_worldManager.AddSystem(
 			new VfxSystem(_serviceProvider.GetRequiredService<VfxService>()),
 			SystemExecutionGroup.Gameplay);
+		_worldManager.AddSystem(new SpatialAudioSystem(_serviceProvider.GetRequiredService<IAudioService>()), SystemExecutionGroup.Gameplay);
+		if (_serviceProvider.GetService<MusicPlayer>() is { } musicPlayer)
+		{
+			_worldManager.AddSystem(new MusicPlayerSystem(musicPlayer), SystemExecutionGroup.Gameplay);
+			_serviceProvider.GetService<ConsoleCommands.ConsoleCommandRegistry>()?.Register(new MusicConsoleCommand(musicPlayer));
+		}
+
+		// The water clock: the authoring scene's waves move in Edit mode, and Play mode's stop with Play mode's pause.
+		_worldManager.AddSystem(new WaterSystem(WorldTag.Authoring), SystemExecutionGroup.Shared);
+		_worldManager.AddSystem(new WaterSystem(WorldTag.Game), SystemExecutionGroup.Gameplay);
 		_editorCameraSystem = _serviceProvider.GetRequiredService<EditorCameraSystem>();
 		_worldManager.AddSystem(_editorCameraSystem);
 		_worldManager.AddSystem(_boxColliderGizmoDrawer);
@@ -220,6 +248,10 @@ public class WolfEngineEditor
 		authoringScene.EntityIcons.Add(sun, "light");
 
 		_editorCamera = CreateEditorCamera(_editorWorld);
+		_editorCameraPoseMemory = new EditorCameraPoseMemory(
+			_serviceProvider.GetRequiredService<IEditorProjectService>(),
+			_editorWorld,
+			_editorCamera);
 		_currentScene = _playSession.ActiveScene;
 		BindSceneView();
 	}
@@ -239,18 +271,27 @@ public class WolfEngineEditor
 				continue;
 			}
 
-			var frameStart = stopwatch.Elapsed;
 			FrameProfiler.Instance.BeginFrame("Editor Frame");
+			using (FrameProfiler.Instance.Measure("Wait for Renderer"))
+			{
+				// Stay one frame ahead of the renderer. A snapshot write waits for its slot, but that slot is freed
+				// by the last scene frame, not by a UI-only frame published since, so it is not enough on its own.
+				// Waiting before the frame's time is taken makes frame times follow the rate frames are shown at. Taken
+				// earlier, they would also vary with how long the editor took, and motion would look uneven.
+				_editorFrameCoordinator.WaitUntilObserved();
+			}
 
+			var frameStart = stopwatch.Elapsed;
 			var deltaTime = _automationController?.DeltaTime ?? (float)(frameStart - last).TotalSeconds;
 			last = frameStart;
 			var pointerViewport = _viewportStateBus.GetUiState(RenderViewId.Primary);
 			var pointerRouter = _serviceProvider.GetService(typeof(IPointerInputRouter)) as IPointerInputRouter ?? NullPointerInputRouter.Instance;
-			_inputSystem.ProcessPointerInput(pointerRouter, new PointerInputContext(
-				_playSession.State == EditorPlayState.Playing && !_operationService.Current.IsActive,
-				pointerViewport.Visible && pointerViewport.PointerAvailable,
-				pointerViewport.Visible && (pointerViewport.Focused || pointerViewport.PointerAvailable || pointerViewport.PointerCaptured),
-				pointerViewport.ImageMin, pointerViewport.ImageMax - pointerViewport.ImageMin));
+			_inputSystem.ProcessPointerInput(
+				pointerRouter,
+				_playModeCursorLock.CreatePointerContext(
+					_playSession.State == EditorPlayState.Playing && !_operationService.Current.IsActive,
+					pointerViewport));
+			_playModeCursorLock.Update();
 			UpdateAudioLifecycle(deltaTime);
 
 			// A loading operation owns editor state. Keep publishing frames, but do not let
@@ -263,12 +304,13 @@ public class WolfEngineEditor
 				ProcessQuitRequest();
 				ProcessSceneLoadRequest();
 				SyncCurrentScene();
+				SyncEditorCameraPose();
 				ValidateSelection();
 				EnsureGameplayModuleBound();
 
 				using (FrameProfiler.Instance.Measure("World Update"))
 				{
-					_editorCameraSystem.BeginFrame();
+					_editorCameraSystem.BeginFrame(deltaTime);
 					UpdatePhysics(deltaTime);
 					UpdateGameplay(deltaTime);
 					var (worldMask, groupMask) = GetExecutionMask();
@@ -285,9 +327,6 @@ public class WolfEngineEditor
 			using (FrameProfiler.Instance.Measure("Publish Snapshot"))
 			{
 				PublishCamera();
-				// Stay one frame ahead of the renderer. A snapshot write waits for its slot, but that slot is freed
-				// by the last scene frame, not by a UI-only frame published since, so it is not enough on its own.
-				_editorFrameCoordinator.WaitUntilObserved();
 				_unpublishedSceneTime += deltaTime;
 				if (IsSceneFrameDue(frameStart))
 				{
@@ -428,6 +467,31 @@ public class WolfEngineEditor
 		RestoreSelectedEntities(_currentScene, selectedEntityIds);
 	}
 
+	/// <summary>Moves the editor camera to where it was left when the authoring scene becomes another scene.</summary>
+	private void SyncEditorCameraPose()
+	{
+		try
+		{
+			_editorCameraPoseMemory.Update(_playSession.AuthoringScene);
+		}
+		catch (Exception exception)
+		{
+			_notificationService.ReportError($"Failed to save the editor camera position preference: {exception.Message}");
+		}
+	}
+
+	private void PersistEditorCameraPose()
+	{
+		try
+		{
+			_editorCameraPoseMemory.Persist();
+		}
+		catch (Exception exception)
+		{
+			_notificationService.ReportError($"Failed to save the editor camera position preference: {exception.Message}");
+		}
+	}
+
 	private void UpdateGameplay(float deltaTime)
 	{
 		if (_playSession.State != EditorPlayState.Playing ||
@@ -542,15 +606,45 @@ public class WolfEngineEditor
 		// record of them, so nothing could resume the world.
 		runtimeScene.World.ClearPauseReasons();
 
+		var gameplayServices = AcquireGameplayServices(loadResult);
+		_serviceProvider.GetService<CoroutineService>()?.Bind(runtimeScene.World);
 		_gameplayExceptionReporter.Run(
 			nameof(IGameplayModule.CreateSystems),
-			() => RegisterGameplaySystems(loadResult.Module?.CreateSystems(_serviceProvider)));
+			() => RegisterGameplaySystems(loadResult.Module?.CreateSystems(gameplayServices)));
 		_gameplayExceptionReporter.Run(
 			nameof(IGameplayModule.OnLoaded),
 			() => loadResult.Module?.OnLoaded(runtimeScene.World));
 		_boundGameplayGeneration = loadResult.Generation;
 		_boundGameplayWorld = runtimeScene.World;
 		_boundGameplayModule = loadResult.Module;
+	}
+
+	/// <summary>
+	/// The module's services for this Play session, kept across scene loads. The engine's alone when there is no module
+	/// or its <see cref="IGameplayModule.ConfigureServices"/> failed; the systems that needed gameplay services then
+	/// report the failure as they are created.
+	/// </summary>
+	private IServiceProvider AcquireGameplayServices(GameplayLoadResult loadResult)
+	{
+		if (loadResult.Module is not { } module)
+		{
+			return _serviceProvider;
+		}
+
+		if (_gameplayExceptionReporter.TryRun(
+			    nameof(IGameplayModule.ConfigureServices),
+			    () => _gameplayServices.Acquire(module, loadResult.Generation),
+			    out IServiceProvider services))
+		{
+			return services;
+		}
+
+		return _serviceProvider;
+	}
+
+	private void ReleaseGameplayServices()
+	{
+		_gameplayExceptionReporter.Run("gameplay service disposal", _gameplayServices.Release);
 	}
 
 	private void HandleGameplayBuildAndReload()
@@ -587,6 +681,12 @@ public class WolfEngineEditor
 
 		UnbindGameplayModule();
 		_playSession.Stop();
+		// Play restarts within this frame, so UpdateAudioLifecycle never sees it stop. The old module's music goes too,
+		// and a Play mode restarted paused pauses audio again.
+		_audioRuntime.StopAll();
+		_lastAudioPlayState = EditorPlayState.Edit;
+		// Stopping Play released them, but they must not keep the old gameplay assembly loaded in any case.
+		ReleaseGameplayServices();
 		_editorGui.PrepareForGameplayReload();
 
 		_assetInstanceRegistry.ClearCachedInstances();
@@ -613,7 +713,7 @@ public class WolfEngineEditor
 	{
 		ArgumentNullException.ThrowIfNull(scene);
 
-		foreach (var entry in scene.World.View<MeshRenderer>())
+		foreach (var entry in scene.World.ViewIncludingDisabled<MeshRenderer>())
 		{
 			ref var meshRenderer = ref entry.First;
 			meshRenderer.RefreshResolvedAssets(_renderGraph);
@@ -723,11 +823,6 @@ public class WolfEngineEditor
 	{
 		foreach (var entry in world.View<Camera, WorldTransform>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			camera = entry.First;
 			cameraWorldTransform = entry.Second;
 			return true;
@@ -764,12 +859,17 @@ public class WolfEngineEditor
 			return;
 		}
 
+		// Before OnUnloading, so coroutines' finally blocks run while the module and its systems are still there.
+		_gameplayExceptionReporter.Run("coroutine cancellation", _boundGameplayWorld.Coroutines.CancelAll);
+		_serviceProvider.GetService<CoroutineService>()?.Bind(null);
 		_gameplayExceptionReporter.Run(
 			nameof(IGameplayModule.OnUnloading),
 			() => _boundGameplayModule?.OnUnloading(_boundGameplayWorld));
 		// Features the module forgot to unregister must not outlive it: they hold its types.
 		_renderFeatures?.UnregisterWorld(_boundGameplayWorld);
-		_audioRuntime.StopAll();
+		// Only the world's own sounds: music plays on through a scene load. Stopping Play mode stops everything, in
+		// UpdateAudioLifecycle.
+		_audioRuntime.StopSceneAudio();
 		for (var index = _registeredGameplaySystems.Count - 1; index >= 0; index--)
 		{
 			var system = _registeredGameplaySystems[index];

@@ -307,6 +307,7 @@ public sealed class RenderViewSnapshot
 		Config.Wind = config.Wind;
 		Config.AntiAliasing = config.AntiAliasing;
 		Config.Tonemapping = config.Tonemapping;
+		Config.AutoExposure = config.AutoExposure;
 		Config.ColorGrading = config.ColorGrading;
 		Config.Bloom = config.Bloom;
 		Config.Decals = config.Decals;
@@ -411,7 +412,7 @@ public sealed class FrameSnapshot
 			snapshot.SeedPreviousCameraFrom(previous);
 		}
 
-		var insertIndex = _viewEntries.FindIndex(candidate => candidate.View.CompareTo(view) > 0);
+		var insertIndex = FindInsertIndex(_viewEntries, view);
 		if (insertIndex < 0)
 		{
 			_viewEntries.Add(snapshot);
@@ -425,6 +426,23 @@ public sealed class FrameSnapshot
 		return snapshot;
 	}
 
+	/// <summary>
+	/// The index of the first view ordered after <paramref name="view"/>, or -1. A loop rather than a lambda: a
+	/// lambda capturing a parameter allocates its closure on every call, and this is asked for every frame.
+	/// </summary>
+	private static int FindInsertIndex(List<RenderViewSnapshot> views, RenderViewId view)
+	{
+		for (var i = 0; i < views.Count; i++)
+		{
+			if (views[i].View.CompareTo(view) > 0)
+			{
+				return i;
+			}
+		}
+
+		return -1;
+	}
+
 	private void Activate(RenderViewSnapshot snapshot)
 	{
 		if (_views.Contains(snapshot))
@@ -432,7 +450,7 @@ public sealed class FrameSnapshot
 			return;
 		}
 
-		var insertIndex = _views.FindIndex(candidate => candidate.View.CompareTo(snapshot.View) > 0);
+		var insertIndex = FindInsertIndex(_views, snapshot.View);
 		if (insertIndex < 0)
 		{
 			_views.Add(snapshot);

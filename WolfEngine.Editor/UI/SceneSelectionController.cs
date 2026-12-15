@@ -17,7 +17,7 @@ public enum ScenePickSelectionMode
 }
 
 /// <summary>
-/// Turns a left click on the scene viewport into an entity selection.
+/// Turns a left click on the scene viewport into a selection: an entity, or one placed foliage instance.
 /// </summary>
 public sealed class SceneSelectionController
 {
@@ -34,17 +34,20 @@ public sealed class SceneSelectionController
 	private readonly EditorViewportStateBus _viewportStateBus;
 	private readonly EditorCameraContext _cameraContext;
 	private readonly RigidbodySystem _rigidbodySystem;
+	private readonly FoliageTypeRuntimeCache _foliageTypes;
 	private bool _pressOwnedByViewport;
 	private Vector2 _pressPosition;
 
 	public SceneSelectionController(
 		EditorViewportStateBus viewportStateBus,
 		EditorCameraContext cameraContext,
-		RigidbodySystem rigidbodySystem)
+		RigidbodySystem rigidbodySystem,
+		FoliageTypeRuntimeCache foliageTypes)
 	{
 		_viewportStateBus = viewportStateBus ?? throw new ArgumentNullException(nameof(viewportStateBus));
 		_cameraContext = cameraContext ?? throw new ArgumentNullException(nameof(cameraContext));
 		_rigidbodySystem = rigidbodySystem ?? throw new ArgumentNullException(nameof(rigidbodySystem));
+		_foliageTypes = foliageTypes ?? throw new ArgumentNullException(nameof(foliageTypes));
 	}
 
 	/// <summary>
@@ -65,7 +68,12 @@ public sealed class SceneSelectionController
 	/// Must run after the transform gizmo has handled the frame, so a press that the gizmo claimed is
 	/// visible here and does not also move the selection.
 	/// </summary>
-	internal void Update(EditorScene scene)
+	/// <param name="scene">The scene the viewport shows.</param>
+	/// <param name="canSelectFoliage">
+	/// False in play mode: its scene shares the terrain asset foliage lives in, so editing an instance there would change
+	/// the authoring scene's foliage.
+	/// </param>
+	internal void Update(EditorScene scene, bool canSelectFoliage)
 	{
 		ArgumentNullException.ThrowIfNull(scene);
 
@@ -110,18 +118,21 @@ public sealed class SceneSelectionController
 		var io = ImGui.GetIO();
 		var primaryModifierDown = io.KeyCtrl || io.KeySuper;
 		ApplySelection(
-			scene.World,
+			scene,
 			viewportState,
 			mousePosition,
-			ResolveSelectionMode(io.KeyShift, primaryModifierDown));
+			ResolveSelectionMode(io.KeyShift, primaryModifierDown),
+			canSelectFoliage);
 	}
 
 	private void ApplySelection(
-		World world,
+		EditorScene scene,
 		in SceneViewportUiState viewportState,
 		Vector2 mousePosition,
-		ScenePickSelectionMode mode)
+		ScenePickSelectionMode mode,
+		bool canSelectFoliage)
 	{
+		var world = scene.World;
 		var renderState = _viewportStateBus.GetRenderState(RenderViewId.Primary);
 		if (_cameraContext.TryGet(out var camera, out _) == false ||
 		    SceneViewportRayUtility.TryBuildWorldRay(viewportState, mousePosition, renderState.ViewProjection, out var ray) == false)
@@ -130,7 +141,20 @@ public sealed class SceneSelectionController
 		}
 
 		var maxDistance = MathF.Max(camera.FarPlane, MinimumPickDistance);
-		if (TryPick(world, ray, maxDistance, out var entity) == false)
+		var hasEntity = TryPick(world, ray, maxDistance, out var entity, out var entityDistance);
+		if (canSelectFoliage &&
+		    FoliageViewportPicker.TryPick(
+			    world,
+			    ray,
+			    hasEntity ? entityDistance : maxDistance,
+			    _foliageTypes,
+			    out var foliageHit))
+		{
+			ApplyFoliageSelection(scene, foliageHit, mode);
+			return;
+		}
+
+		if (hasEntity == false)
 		{
 			// A click on empty space clears the selection, but a modified click is an edit to an
 			// existing selection and must not throw it away when it misses.
@@ -158,15 +182,39 @@ public sealed class SceneSelectionController
 		}
 	}
 
-	private bool TryPick(World world, in Ray ray, float maxDistance, out Entity entity)
+	/// <summary>
+	/// Foliage instances are selected one at a time and never together with entities, so a modified click does not add
+	/// one to a selection of entities, and must not throw that selection away either.
+	/// </summary>
+	private static void ApplyFoliageSelection(EditorScene scene, in FoliagePickHit hit, ScenePickSelectionMode mode)
+	{
+		if (mode != ScenePickSelectionMode.Replace && EditorGui.HasSelectedEntity) return;
+
+		if (FoliageInstanceSelection.TryCreate(scene, hit.Terrain, hit.Id, out var selection) == false) return;
+
+		if (mode == ScenePickSelectionMode.Toggle &&
+		    EditorGui.TryGetSelectedFoliage(scene, out var selected) &&
+		    selected.Terrain == selection.Terrain &&
+		    selected.Id == selection.Id)
+		{
+			EditorGui.ClearEntitySelection();
+			return;
+		}
+
+		EditorGui.SelectFoliageInstance(selection);
+	}
+
+	private bool TryPick(World world, in Ray ray, float maxDistance, out Entity entity, out float distance)
 	{
 		entity = default;
+		distance = maxDistance;
 		var hasMeshHit = SceneViewportPicker.TryPick(world, ray, maxDistance, out var meshHit);
 		var meshDistance = hasMeshHit ? meshHit.Distance : float.PositiveInfinity;
 		if (TryPickTerrain(world, ray, maxDistance, out var terrainEntity, out var terrainDistance) &&
 		    terrainDistance < meshDistance)
 		{
 			entity = terrainEntity;
+			distance = terrainDistance;
 			return true;
 		}
 
@@ -176,6 +224,7 @@ public sealed class SceneSelectionController
 		}
 
 		entity = meshHit.Entity;
+		distance = meshDistance;
 		return true;
 	}
 
@@ -217,10 +266,7 @@ public sealed class SceneSelectionController
 	{
 		foreach (var entry in world.View<WorldTransform, TerrainComponent>())
 		{
-			if (world.IsEnabled(entry.Entity))
-			{
-				return true;
-			}
+			return true;
 		}
 
 		return false;

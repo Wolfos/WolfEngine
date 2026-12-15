@@ -18,13 +18,8 @@ cbuffer BindlessHandles : register(b0)
     uint gbufferDepthHandle;
     uint ambientOcclusionHandle;
     uint reflectionsHandle;
-    uint ddgiIrradianceL0Handle;
-    uint ddgiIrradianceLyHandle;
-    uint ddgiIrradianceLzHandle;
-    uint ddgiIrradianceLxHandle;
+    uint ddgiProbeSampleHandle;
     uint ddgiVisibilityHandle;
-    uint ddgiProbeStateHandle;
-    uint ddgiProbeActivityHandle;
     uint ddgiProbeRelocationDecisionHandle;
     uint ddgiFinalContributionHandle;
     uint ddgiProbeBaseWeightDebugHandle;
@@ -91,7 +86,6 @@ cbuffer LightingParams : register(b2)
     float ddgiViewBias;
     float ddgiHorizontalBlendDistance;
     float ddgiVerticalBlendDistance;
-    uint ddgiProbeRelocationEnabled;
     float shadowMaxDistance;
     float nearPlane;
     float farPlane;
@@ -139,14 +133,8 @@ DdgiSampleParams MakeDdgiSampleParams()
     params.horizontalBlendDistance = ddgiHorizontalBlendDistance;
     params.verticalBlendDistance = ddgiVerticalBlendDistance;
     params.enabled = ddgiEnabled;
-    params.probeRelocationEnabled = ddgiProbeRelocationEnabled;
-    params.irradianceL0Handle = ddgiIrradianceL0Handle;
-    params.irradianceLyHandle = ddgiIrradianceLyHandle;
-    params.irradianceLzHandle = ddgiIrradianceLzHandle;
-    params.irradianceLxHandle = ddgiIrradianceLxHandle;
+    params.probeSampleHandle = ddgiProbeSampleHandle;
     params.visibilityHandle = ddgiVisibilityHandle;
-    params.probeStateHandle = ddgiProbeStateHandle;
-    params.probeActivityHandle = ddgiProbeActivityHandle;
     params.relocationDecisionHandle = ddgiProbeRelocationDecisionHandle;
     params.samplerHandle = samplerHandle;
     return params;
@@ -186,8 +174,8 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         if (atmosphereEnabled != 0u)
         {
             AtmosphereLuts atmosphereLuts = MakeAtmosphereLuts(atmosphereTransmittanceLutHandle, 0u, samplerHandle);
-            skyColor = SampleSkyViewLut(atmosphere, skyViewLutHandle, samplerHandle, skyDir) +
-                GetSunDiscLuminance(atmosphere, atmosphereLuts, skyDir);
+            skyColor = (SampleSkyViewLut(atmosphere, skyViewLutHandle, samplerHandle, skyDir) +
+                GetSunDiscLuminance(atmosphere, atmosphereLuts, skyDir)) * SkyTint(skyEnvironment);
         }
         else
         {
@@ -245,6 +233,11 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     float3 viewPos = ReconstructViewPosition(dispatchThreadId.xy, uint2(width, height), depth, camera.invProjection);
     float3 viewDir = normalize(-cameraRelativeWorldPos);
 
+    if (isFoliage)
+    {
+        normal = FaceFoliageNormalToViewer(normal, viewDir);
+    }
+
     SurfaceLightingInput surface;
     surface.worldPos = cameraRelativeWorldPos;
     surface.normal = normal;
@@ -262,29 +255,57 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         shadedDirectionalLights[0].colorIntensity.rgb *= cloudShadow;
     }
 
-    float3 color = EvaluateDirectionalLights(
-        surface,
-        viewDir,
-        directionalLightCount,
-        shadedDirectionalLights,
-        shadowViewProjection0,
-        shadowViewProjection1,
-        shadowViewProjection2,
-        shadowMapHandle0,
-        shadowMapHandle1,
-        shadowMapHandle2,
-        shadowSamplerHandle,
-        shadowSplitsBlend.xyz,
-        shadowSplitsBlend.w,
-        shadowLightIndex,
-        shadowTexelSizeBiasStrength.xy,
-        shadowDepthBiases.xyz,
-        shadowNormalOffsets.xyz,
-        shadowTexelSizeBiasStrength.w,
-        shadowsEnabled,
-        shadowMaxDistance,
-        true,
-        isFoliage ? foliageTranslucency : 0.0f);
+    // Foliage shares each light's shadow lookup between its direct and transmitted light.
+    float3 color;
+    if (isFoliage)
+    {
+        color = EvaluateDirectionalLightsWithTransmission(
+            surface,
+            viewDir,
+            foliageTranslucency,
+            directionalLightCount,
+            shadedDirectionalLights,
+            shadowViewProjection0,
+            shadowViewProjection1,
+            shadowViewProjection2,
+            shadowMapHandle0,
+            shadowMapHandle1,
+            shadowMapHandle2,
+            shadowSamplerHandle,
+            shadowSplitsBlend.xyz,
+            shadowSplitsBlend.w,
+            shadowLightIndex,
+            shadowTexelSizeBiasStrength.xy,
+            shadowDepthBiases.xyz,
+            shadowNormalOffsets.xyz,
+            shadowTexelSizeBiasStrength.w,
+            shadowsEnabled,
+            shadowMaxDistance);
+    }
+    else
+    {
+        color = EvaluateDirectionalLights(
+            surface,
+            viewDir,
+            directionalLightCount,
+            shadedDirectionalLights,
+            shadowViewProjection0,
+            shadowViewProjection1,
+            shadowViewProjection2,
+            shadowMapHandle0,
+            shadowMapHandle1,
+            shadowMapHandle2,
+            shadowSamplerHandle,
+            shadowSplitsBlend.xyz,
+            shadowSplitsBlend.w,
+            shadowLightIndex,
+            shadowTexelSizeBiasStrength.xy,
+            shadowDepthBiases.xyz,
+            shadowNormalOffsets.xyz,
+            shadowTexelSizeBiasStrength.w,
+            shadowsEnabled,
+            shadowMaxDistance);
+    }
 
     uint clusterIndex = ComputeClusterIndex(dispatchThreadId.xy, uint2(framebufferSizeX, framebufferSizeY), max(viewPos.z, nearPlane), nearPlane, farPlane);
     ClusterHeader header = g_ClusterHeaders[clusterIndex];
@@ -308,12 +329,21 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         ddgiDebug);
 
     // Each source uses the same surface BRDF, so blend the incoming radiance first.
-    float3 skyRadiance = SamplePrefiltered(
-        prefilteredHandle, samplerHandle, reflect(-viewDir, normalize(normal)), roughness) * IBL_EXPOSURE;
-    float3 probeRadiance = EvaluateDdgiRadiance(ddgiSample, reflect(-viewDir, normal));
-    float ddgiSpecularBlend = ddgiSample.valid != 0u
-        ? ddgiGridInfluence * smoothstep(0.25f, 0.6f, roughness)
-        : 0.0f;
+    float3 reflectionDirection = reflect(-viewDir, normalize(normal));
+    float3 skyRadiance = SamplePrefiltered(prefilteredHandle, samplerHandle, reflectionDirection, roughness) * IBL_EXPOSURE;
+    float3 probeRadiance = EvaluateDdgiRadiance(ddgiSample, reflectionDirection);
+    float ddgiSpecularBlend = 0.0f;
+    if (ddgiSample.valid != 0u)
+    {
+        float3 skyIrradianceInReflection = GetTexture(irradianceHandle)
+            .SampleLevel(GetSampler(samplerHandle), DirToEnvUV(reflectionDirection), 0.0f).rgb * IBL_EXPOSURE / PI;
+        float3 skySpecularOcclusion = DdgiSkySpecularOcclusion(probeRadiance, skyIrradianceInReflection);
+        skyRadiance *= lerp(1.0f.xxx, skySpecularOcclusion, ddgiGridInfluence);
+
+        // Probe radiance is too low frequency to stand in for a glossy reflection, so below this roughness the
+        // occluded sky keeps its detail and the probes only shade it.
+        ddgiSpecularBlend = ddgiGridInfluence * smoothstep(0.25f, 0.6f, roughness);
+    }
     float3 specularRadiance = lerp(skyRadiance, probeRadiance, ddgiSpecularBlend);
     if (reflectionsEnabled != 0u)
     {
@@ -388,7 +418,23 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     if (atmosphereEnabled != 0u)
     {
         float4 aerialPerspective = SampleAerialPerspective(aerialPerspectiveHandle, samplerHandle, uv, length(cameraRelativeWorldPos));
-        color = ApplyAerialPerspective(color, aerialPerspective);
+        float sunVisibility = ComputeViewRaySunVisibility(
+            cameraRelativeWorldPos,
+            dispatchThreadId.xy,
+            shadowViewProjection0,
+            shadowViewProjection1,
+            shadowViewProjection2,
+            shadowMapHandle0,
+            shadowMapHandle1,
+            shadowMapHandle2,
+            shadowSamplerHandle,
+            shadowSplitsBlend.xyz,
+            shadowDepthBiases.xyz,
+            shadowTexelSizeBiasStrength.w,
+            shadowLightIndex,
+            shadowsEnabled,
+            shadowMaxDistance);
+        color = ApplyAerialPerspective(color, aerialPerspective, sunVisibility);
     }
 
     // Clouds in front of the surface, already carrying the atmosphere between them and the camera.

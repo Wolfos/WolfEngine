@@ -39,7 +39,7 @@ public sealed class EntityGizmoDrawerTests
 
 		new LightGizmoDrawer(renderer).OnDrawGizmos(world);
 
-		Assert.That(renderer.Lines.Count, Is.EqualTo(3 * GizmoShapes.CircleSegments));
+		Assert.That(renderer.Lines.Count, Is.EqualTo(3 * global::WolfEngine.Gizmos.GizmoDrawing.CircleSegments));
 		foreach (var line in renderer.Lines)
 		{
 			Assert.That(line.Start.Length(), Is.EqualTo(5.0f).Within(1e-3f));

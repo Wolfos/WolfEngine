@@ -60,18 +60,28 @@ public static class TerrainLayerMapUtility
 		}
 	}
 
+	/// <summary>
+	/// Halves a layer map: each texel takes the four layers with the most weight across the 2x2 texels below it, ties
+	/// going to the lower layer, with their weights normalised to sum to 255.
+	/// </summary>
+	/// <remarks>
+	/// It runs for every texel of every mip of every tile when a terrain loads and whenever a tile's layers are painted,
+	/// so it allocates nothing per texel. Four texels of four channels hold at most sixteen layers.
+	/// </remarks>
 	private static (TextureMipData Indices, TextureMipData Weights) Downsample(TextureMipData sourceIndices, TextureMipData sourceWeights)
 	{
 		var width = Math.Max(1, sourceIndices.Width / 2);
 		var height = Math.Max(1, sourceIndices.Height / 2);
 		var indices = new byte[width * height * 4];
 		var weights = new byte[width * height * 4];
+		Span<byte> layers = stackalloc byte[16];
+		Span<int> totals = stackalloc int[16];
 
 		for (var y = 0; y < height; y++)
 		{
 			for (var x = 0; x < width; x++)
 			{
-				var layerTotals = new Dictionary<byte, int>();
+				var count = 0;
 				for (var oy = 0; oy < 2; oy++)
 				{
 					for (var ox = 0; ox < 2; ox++)
@@ -81,38 +91,41 @@ public static class TerrainLayerMapUtility
 						var sourceOffset = ((sy * sourceIndices.Width) + sx) * 4;
 						for (var channel = 0; channel < 4; channel++)
 						{
-							var layer = sourceIndices.Data[sourceOffset + channel];
 							var weight = sourceWeights.Data[sourceOffset + channel];
 							if (weight == 0)
 							{
 								continue;
 							}
 
-							layerTotals[layer] = layerTotals.TryGetValue(layer, out var total) ? total + weight : weight;
+							var layer = sourceIndices.Data[sourceOffset + channel];
+							count = AddLayerWeight(layers, totals, count, layer, weight);
 						}
 					}
 				}
 
 				var destinationOffset = ((y * width) + x) * 4;
-				var topLayers = layerTotals
-					.OrderByDescending(pair => pair.Value)
-					.ThenBy(pair => pair.Key)
-					.Take(4)
-					.ToArray();
-				if (topLayers.Length == 0)
+				if (count == 0)
 				{
 					weights[destinationOffset] = 255;
 					continue;
 				}
 
-				var totalWeight = topLayers.Sum(pair => pair.Value);
-				var remaining = 255;
-				for (var i = 0; i < topLayers.Length; i++)
+				var kept = Math.Min(4, count);
+				SortHeaviestFirst(layers, totals, count, kept);
+
+				var totalWeight = 0;
+				for (var i = 0; i < kept; i++)
 				{
-					indices[destinationOffset + i] = topLayers[i].Key;
-					var value = i == topLayers.Length - 1
+					totalWeight += totals[i];
+				}
+
+				var remaining = 255;
+				for (var i = 0; i < kept; i++)
+				{
+					indices[destinationOffset + i] = layers[i];
+					var value = i == kept - 1
 						? remaining
-						: Math.Clamp((int)MathF.Round(topLayers[i].Value / (float)totalWeight * 255.0f), 0, remaining);
+						: Math.Clamp((int)MathF.Round(totals[i] / (float)totalWeight * 255.0f), 0, remaining);
 					weights[destinationOffset + i] = (byte)value;
 					remaining -= value;
 				}
@@ -120,6 +133,43 @@ public static class TerrainLayerMapUtility
 		}
 
 		return (new TextureMipData(width, height, indices), new TextureMipData(width, height, weights));
+	}
+
+	/// <summary>Adds weight to a layer's total, starting a total for a layer not seen yet. Returns the layer count.</summary>
+	private static int AddLayerWeight(Span<byte> layers, Span<int> totals, int count, byte layer, int weight)
+	{
+		for (var i = 0; i < count; i++)
+		{
+			if (layers[i] == layer)
+			{
+				totals[i] += weight;
+				return count;
+			}
+		}
+
+		layers[count] = layer;
+		totals[count] = weight;
+		return count + 1;
+	}
+
+	/// <summary>Moves the <paramref name="kept"/> heaviest layers to the front, heaviest first and ties by lower layer.</summary>
+	private static void SortHeaviestFirst(Span<byte> layers, Span<int> totals, int count, int kept)
+	{
+		for (var i = 0; i < kept; i++)
+		{
+			var best = i;
+			for (var candidate = i + 1; candidate < count; candidate++)
+			{
+				if (totals[candidate] > totals[best] ||
+				    (totals[candidate] == totals[best] && layers[candidate] < layers[best]))
+				{
+					best = candidate;
+				}
+			}
+
+			(layers[i], layers[best]) = (layers[best], layers[i]);
+			(totals[i], totals[best]) = (totals[best], totals[i]);
+		}
 	}
 
 	private static void ValidateMipPair(TextureMipData indexMip, TextureMipData weightMip)

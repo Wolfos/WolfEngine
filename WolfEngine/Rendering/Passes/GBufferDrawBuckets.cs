@@ -19,7 +19,13 @@ public enum GpuDrawBucketId
 	/// Water surfaces, drawn in the transparent pass with the water shader. A material reaches it through
 	/// <see cref="Material.Water"/>, not its alpha mode; see docs/water.md.
 	/// </summary>
-	Water = 3
+	Water = 3,
+
+	/// <summary>
+	/// Octahedral impostors, drawn in the G-buffer and shadow passes by the impostor shaders, which build a card facing
+	/// the view. A material reaches it through <see cref="Material.Impostor"/>; see docs/impostors.md.
+	/// </summary>
+	Impostor = 4
 }
 
 public readonly struct GBufferDrawBucketDefinition
@@ -213,7 +219,14 @@ public static class GBufferDrawBuckets
 			"ForwardTransparent.ExecuteWater",
 			"Water",
 			"WOLF_WATER",
-			DrawPassParticipation.ForwardTransparent));
+			DrawPassParticipation.ForwardTransparent),
+		new GBufferDrawBucketDefinition(
+			GpuDrawBucketId.Impostor,
+			executionIndex: 4,
+			"GBuffer.ExecuteImpostor",
+			"Impostor",
+			string.Empty,
+			DrawPassParticipation.GBuffer | DrawPassParticipation.ShadowCaster));
 
 	public static GBufferDrawBucketRegistry Registry => _registry;
 	public static ReadOnlySpan<GBufferDrawBucketDefinition> Definitions => _registry.Definitions;

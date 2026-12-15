@@ -63,7 +63,8 @@ internal static class EditorPrefabUtility
 			Name = source.Name,
 			Enabled = source.Enabled,
 			LocalTransform = source.LocalTransform,
-			ComponentTypeIds = source.ComponentTypeIds.ToList()
+			ComponentTypeIds = source.ComponentTypeIds.ToList(),
+			EnabledComponentTypeIds = source.EnabledComponentTypeIds?.ToList()
 		};
 	}
 
@@ -78,7 +79,27 @@ internal static class EditorPrefabUtility
 			return false;
 		}
 
-		return TryResolvePrefabSourceEntity(projectService, savedEntity.PrefabSourcePath[0], new HashSet<Guid>(), out sourceEntity);
+		return TryResolvePrefabSourceEntity(projectService, savedEntity.PrefabSourcePath[0], new HashSet<Guid>(), null, out sourceEntity);
+	}
+
+	/// <summary>
+	/// Resolves the prefab entity <paramref name="savedEntity"/> is an instance of, reading each prefab file once per
+	/// <paramref name="cache"/>. A scene load resolves every instance entity, so without a cache it would parse a prefab
+	/// once for each of its entities in each of its instances.
+	/// </summary>
+	public static bool TryResolvePrefabSourceEntity(
+		IEditorProjectService projectService,
+		SavedEntity savedEntity,
+		PrefabSourceCache cache,
+		out SavedEntity sourceEntity)
+	{
+		if (savedEntity.PrefabSourcePath.Count == 0)
+		{
+			sourceEntity = null!;
+			return false;
+		}
+
+		return TryResolvePrefabSourceEntity(projectService, savedEntity.PrefabSourcePath[0], new HashSet<Guid>(), cache, out sourceEntity);
 	}
 
 	public static SavedEntity MergePrefabSourceEntity(SavedEntity savedEntity, SavedEntity sourceEntity)
@@ -107,15 +128,18 @@ internal static class EditorPrefabUtility
 			var overrideComponent = merged.Components.FirstOrDefault(candidate =>
 				string.Equals(candidate.TypeId, sourceComponent.TypeId, StringComparison.Ordinal) ||
 				string.Equals(candidate.Type, sourceComponent.Type, StringComparison.Ordinal));
-			if (overrideComponent is not null &&
-			    (merged.PrefabOverrides.HasComponentOverride(sourceComponent.TypeId) ||
-			     merged.PrefabOverrides.HasComponentOverride(sourceComponent.Type)))
-			{
-				mergedComponents.Add(CloneComponent(overrideComponent));
-				continue;
-			}
+			var mergedComponent = overrideComponent is not null &&
+			                      (merged.PrefabOverrides.HasComponentOverride(sourceComponent.TypeId) ||
+			                       merged.PrefabOverrides.HasComponentOverride(sourceComponent.Type))
+				? CloneComponent(overrideComponent)
+				: CloneComponent(sourceComponent);
 
-			mergedComponents.Add(CloneComponent(sourceComponent));
+			// The enabled setting follows the prefab unless the instance overrides it, apart from the data.
+			var enabledOverridden = overrideComponent is not null &&
+			                        (merged.PrefabOverrides.HasComponentEnabledOverride(sourceComponent.TypeId) ||
+			                         merged.PrefabOverrides.HasComponentEnabledOverride(sourceComponent.Type));
+			mergedComponent.Enabled = enabledOverridden ? overrideComponent!.Enabled : sourceComponent.Enabled;
+			mergedComponents.Add(mergedComponent);
 		}
 
 		for (var i = 0; i < merged.Components.Count; i++)
@@ -156,10 +180,17 @@ internal static class EditorPrefabUtility
 			var sourceComponent = sourceEntity.Components.FirstOrDefault(candidate =>
 				string.Equals(candidate.TypeId, component.TypeId, StringComparison.Ordinal) ||
 				string.Equals(candidate.Type, component.Type, StringComparison.Ordinal));
+			var typeId = string.IsNullOrWhiteSpace(component.TypeId) ? component.Type : component.TypeId;
 			if (sourceComponent is null ||
 			    string.Equals(SerializeValue(component.Data), SerializeValue(sourceComponent.Data), StringComparison.Ordinal) == false)
 			{
-				overrides.ComponentTypeIds.Add(string.IsNullOrWhiteSpace(component.TypeId) ? component.Type : component.TypeId);
+				overrides.ComponentTypeIds.Add(typeId);
+			}
+
+			if (sourceComponent is not null && component.Enabled != sourceComponent.Enabled)
+			{
+				overrides.EnabledComponentTypeIds ??= [];
+				overrides.EnabledComponentTypeIds.Add(typeId);
 			}
 		}
 
@@ -189,6 +220,7 @@ internal static class EditorPrefabUtility
 		{
 			Type = source.Type,
 			TypeId = source.TypeId,
+			Enabled = source.Enabled,
 			Data = source.Data.Clone()
 		};
 	}
@@ -416,6 +448,7 @@ internal static class EditorPrefabUtility
 		IEditorProjectService projectService,
 		SavedPrefabLink sourceLink,
 		HashSet<Guid> prefabAssetStack,
+		PrefabSourceCache? cache,
 		out SavedEntity sourceEntity)
 	{
 		sourceEntity = null!;
@@ -432,9 +465,10 @@ internal static class EditorPrefabUtility
 			throw new InvalidOperationException($"Cyclic prefab nesting detected while resolving prefab '{sourceLink.PrefabAssetId}'.");
 		}
 
-		var prefabFile = PrefabAssetFile.Load(projectService.GetAbsoluteAssetPath(
-			sourceLink.PrefabAssetId, prefabAsset.RelativeAssetPath));
-		var source = prefabFile.Entities.FirstOrDefault(entity => entity.EntityId == sourceLink.PrefabEntityId);
+		var absolutePath = projectService.GetAbsoluteAssetPath(sourceLink.PrefabAssetId, prefabAsset.RelativeAssetPath);
+		var source = cache is null
+			? PrefabAssetFile.Load(absolutePath).Entities.FirstOrDefault(entity => entity.EntityId == sourceLink.PrefabEntityId)
+			: cache.Find(sourceLink.PrefabAssetId, absolutePath, sourceLink.PrefabEntityId);
 		if (source is null)
 		{
 			prefabAssetStack.Remove(sourceLink.PrefabAssetId);
@@ -443,7 +477,7 @@ internal static class EditorPrefabUtility
 
 		sourceEntity = CloneEntity(source);
 		if (sourceEntity.PrefabSourcePath.Count > 0 &&
-		    TryResolvePrefabSourceEntity(projectService, sourceEntity.PrefabSourcePath[0], prefabAssetStack, out var nestedSource))
+		    TryResolvePrefabSourceEntity(projectService, sourceEntity.PrefabSourcePath[0], prefabAssetStack, cache, out var nestedSource))
 		{
 			sourceEntity = MergePrefabSourceEntity(sourceEntity, nestedSource);
 		}
@@ -455,5 +489,31 @@ internal static class EditorPrefabUtility
 	private static string SerializeValue<T>(T value)
 	{
 		return JsonSerializer.Serialize(value, AssetJson.SerializerOptions);
+	}
+}
+
+/// <summary>
+/// The entities of the prefab files read while resolving prefab instances, by prefab asset and entity id. Resolved
+/// entities are cloned before use, so the cached ones are never changed. Use one per operation, such as a scene load or
+/// save, since it does not see prefab files change.
+/// </summary>
+internal sealed class PrefabSourceCache
+{
+	private readonly Dictionary<Guid, Dictionary<Guid, SavedEntity>> _entitiesByPrefab = new();
+
+	public SavedEntity? Find(Guid prefabAssetId, string absolutePath, Guid prefabEntityId)
+	{
+		if (_entitiesByPrefab.TryGetValue(prefabAssetId, out var entities) == false)
+		{
+			entities = new Dictionary<Guid, SavedEntity>();
+			foreach (var entity in PrefabAssetFile.Load(absolutePath).Entities)
+			{
+				entities.TryAdd(entity.EntityId, entity);
+			}
+
+			_entitiesByPrefab[prefabAssetId] = entities;
+		}
+
+		return entities.GetValueOrDefault(prefabEntityId);
 	}
 }

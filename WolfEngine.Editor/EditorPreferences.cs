@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ImGuiNET;
@@ -22,6 +23,8 @@ public class EditorPreferences
 	public Dictionary<ImGuiCol, ColorRGBA> EditorColors { get; set; } = new();
 	public float SceneViewportResolutionScale { get; set; } = 1.0f;
 	public bool ShowEntityIconGizmos { get; set; } = true;
+	public bool ShowAllColliderGizmos { get; set; } = false;
+	public bool ShowGameplayGizmos { get; set; } = false;
 	// Limit how often the 3D views are drawn, not the editor as a whole. The names predate that and stay so that
 	// saved preferences keep loading.
 	public bool LimitFPS { get; set; } = false;
@@ -30,6 +33,8 @@ public class EditorPreferences
 	// The asset each document kind last had open, per project path. Assets are kept by GUID so that moving or
 	// renaming them while the editor is closed does not lose them.
 	public Dictionary<string, Dictionary<EditorDocumentKind, Guid>> LastDocumentAssetIds { get; set; } = new();
+	// Where the editor camera was left in each scene, per project path and scene asset GUID.
+	public Dictionary<string, Dictionary<Guid, EditorCameraPosePreference>> EditorCameraPoses { get; set; } = new();
 
 	// Read only to migrate preferences saved before every document kind was remembered.
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -89,6 +94,46 @@ public class EditorPreferences
 		}
 
 		_instance.ShowEntityIconGizmos = show;
+	}
+
+	public static bool GetShowAllColliderGizmos()
+	{
+		if (_instance == null)
+		{
+			_instance = new EditorPreferences();
+		}
+
+		return _instance.ShowAllColliderGizmos;
+	}
+
+	public static void SetShowAllColliderGizmos(bool show)
+	{
+		if (_instance == null)
+		{
+			_instance = new EditorPreferences();
+		}
+
+		_instance.ShowAllColliderGizmos = show;
+	}
+
+	public static bool GetShowGameplayGizmos()
+	{
+		if (_instance == null)
+		{
+			_instance = new EditorPreferences();
+		}
+
+		return _instance.ShowGameplayGizmos;
+	}
+
+	public static void SetShowGameplayGizmos(bool show)
+	{
+		if (_instance == null)
+		{
+			_instance = new EditorPreferences();
+		}
+
+		_instance.ShowGameplayGizmos = show;
 	}
 
 	public static bool GetLimitFPS()
@@ -189,6 +234,36 @@ public class EditorPreferences
 		}
 
 		existing[kind] = assetId;
+	}
+
+	public static EditorCameraPosePreference? GetEditorCameraPose(string projectPath, Guid sceneAssetId)
+	{
+		_instance ??= new EditorPreferences();
+		var key = GetProjectKey(projectPath);
+		if (_instance.EditorCameraPoses.TryGetValue(key, out var poses) == false) return null;
+
+		return poses.TryGetValue(sceneAssetId, out var pose)
+			? pose
+			: null;
+	}
+
+	public static void SetEditorCameraPose(string projectPath, Guid sceneAssetId, EditorCameraPosePreference pose)
+	{
+		ArgumentNullException.ThrowIfNull(pose);
+		if (sceneAssetId == Guid.Empty)
+		{
+			throw new ArgumentException("A camera pose is remembered only for a saved scene.", nameof(sceneAssetId));
+		}
+
+		_instance ??= new EditorPreferences();
+		var key = GetProjectKey(projectPath);
+		if (_instance.EditorCameraPoses.TryGetValue(key, out var poses) == false)
+		{
+			poses = new Dictionary<Guid, EditorCameraPosePreference>();
+			_instance.EditorCameraPoses[key] = poses;
+		}
+
+		poses[sceneAssetId] = pose;
 	}
 
 	private static string GetProjectKey(string projectPath)
@@ -296,11 +371,25 @@ public class EditorPreferences
 	}
 }
 
+/// <summary>
+/// The editor camera's position and orientation in a scene. Orientation is kept as the yaw and pitch the camera
+/// controls steer by, in radians, since the editor camera never rolls.
+/// </summary>
+public sealed class EditorCameraPosePreference
+{
+	public Vector3 Position { get; set; }
+	public float Yaw { get; set; }
+	public float Pitch { get; set; }
+}
+
 public sealed class EditorWorkspacePreferences
 {
 	public bool AnimationWorkspaceSeeded { get; set; }
 	public bool AnimationGraphWorkspaceRenamed { get; set; }
 	public bool AnimateWorkspaceSeeded { get; set; }
+
+	/// <summary>Whether the Console window was opened next to the Log in workspaces saved before it existed.</summary>
+	public bool ConsoleWindowSeeded { get; set; }
 	public int Version { get; set; }
 	public Guid ActiveWorkspaceId { get; set; }
 	public List<EditorWorkspacePreference> Workspaces { get; set; } = new();

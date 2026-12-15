@@ -141,6 +141,9 @@ public static class GpuMaterialFlags
 	/// <summary>A transparent material whose reflections are traced; see <see cref="Material.TracedReflections"/>.</summary>
 	public const uint TracedReflections = 1u << 5;
 
+	/// <summary>The material uses the impostor shading model; <see cref="GpuImpostorMaterial"/> holds its parameters.</summary>
+	public const uint Impostor = 1u << 6;
+
 	public static uint FromMaterial(Material material)
 	{
 		var flags = 0u;
@@ -160,6 +163,11 @@ public static class GpuMaterialFlags
 			flags |= Water;
 		}
 
+		if (material.Impostor is not null)
+		{
+			flags |= Impostor;
+		}
+
 		if (material.TracedReflections && material.AlphaMode == AlphaMode.AlphaBlend)
 		{
 			flags |= TracedReflections;
@@ -171,7 +179,7 @@ public static class GpuMaterialFlags
 
 /// <summary>
 /// The parameters of a material's shading model, in the material table's shading words. Each model reads them its own
-/// way: <see cref="GpuFoliageMaterial"/> and <see cref="GpuWaterMaterial"/>. All zero for the standard surface model.
+/// way: <see cref="GpuFoliageMaterial"/>, <see cref="GpuWaterMaterial"/> and <see cref="GpuImpostorMaterial"/>. All zero for the standard surface model.
 /// </summary>
 public readonly struct GpuShadingModelBlock
 {
@@ -198,6 +206,11 @@ public readonly struct GpuShadingModelBlock
 		if (material.Water is not null)
 		{
 			return GpuWaterMaterial.FromMaterial(material);
+		}
+
+		if (material.Impostor is not null)
+		{
+			return GpuImpostorMaterial.FromMaterial(material);
 		}
 
 		return default;
@@ -278,6 +291,26 @@ public static class GpuWaterMaterial
 		var highBits = BitConverter.HalfToUInt16Bits((Half)high);
 
 		return lowBits | ((uint)highBits << 16);
+	}
+}
+
+/// <summary>
+/// An impostor material's shading block: frames per side, the <see cref="ImpostorProjection"/>, and the atlas
+/// coverage followed by zeros. Mirrors impostor_common.slang.
+/// </summary>
+public static class GpuImpostorMaterial
+{
+	public static GpuShadingModelBlock FromMaterial(Material material)
+	{
+		if (material.Impostor is not { } impostor)
+		{
+			return default;
+		}
+
+		return new GpuShadingModelBlock(
+			(uint)impostor.FramesPerSide,
+			(uint)impostor.Projection,
+			new Vector4(impostor.AtlasCoverage, 0.0f, 0.0f, 0.0f));
 	}
 }
 
@@ -366,13 +399,19 @@ public readonly struct GpuMaterialData
 	public readonly uint WindPad1;
 }
 
+/// <summary>
+/// A terrain's entry in the terrain material table. Mirrors GpuTerrainMaterialData in draw_data.slang. The terrain's
+/// tiles are found through its indirection table: <see cref="TileGridWidth"/> by <see cref="TileGridHeight"/> rows of
+/// the terrain layer table from <see cref="TileTableStart"/>, one per grid cell of the bounding rectangle from
+/// <see cref="TileGridMinX"/>, <see cref="TileGridMinY"/>; see <see cref="GpuTerrainLayerUpdateData.ForTile"/>.
+/// </summary>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 public readonly struct GpuTerrainMaterialData
 {
 	public GpuTerrainMaterialData(
-		uint heightmapHandle,
-		uint layerIndexMapHandle,
-		uint layerWeightMapHandle,
+		uint tileTableStart,
+		uint tileGridWidth,
+		uint tileGridHeight,
 		uint hasLayerMaps,
 		uint heightmapSamplerHandle,
 		uint layerSamplerHandle,
@@ -381,11 +420,19 @@ public readonly struct GpuTerrainMaterialData
 		uint layerCount,
 		float heightBlendSharpness,
 		float heightScale,
-		float autoMaterialBlendDegrees)
+		float autoMaterialBlendDegrees,
+		int tileGridMinX,
+		int tileGridMinY,
+		float tileSizeX,
+		float tileSizeZ,
+		uint heightmapWidth,
+		uint heightmapHeight,
+		uint layerMapWidth,
+		uint layerMapHeight)
 	{
-		HeightmapHandle = heightmapHandle;
-		LayerIndexMapHandle = layerIndexMapHandle;
-		LayerWeightMapHandle = layerWeightMapHandle;
+		TileTableStart = tileTableStart;
+		TileGridWidth = tileGridWidth;
+		TileGridHeight = tileGridHeight;
 		HasLayerMaps = hasLayerMaps;
 		HeightmapSamplerHandle = heightmapSamplerHandle;
 		LayerSamplerHandle = layerSamplerHandle;
@@ -395,15 +442,19 @@ public readonly struct GpuTerrainMaterialData
 		HeightBlendSharpness = heightBlendSharpness;
 		HeightScale = heightScale;
 		AutoMaterialBlendDegrees = autoMaterialBlendDegrees;
-		_pad0 = 0;
-		_pad1 = 0;
-		_pad2 = 0;
-		_pad3 = 0;
+		TileGridMinX = tileGridMinX;
+		TileGridMinY = tileGridMinY;
+		TileSizeX = tileSizeX;
+		TileSizeZ = tileSizeZ;
+		HeightmapWidth = heightmapWidth;
+		HeightmapHeight = heightmapHeight;
+		LayerMapWidth = layerMapWidth;
+		LayerMapHeight = layerMapHeight;
 	}
 
-	public readonly uint HeightmapHandle;
-	public readonly uint LayerIndexMapHandle;
-	public readonly uint LayerWeightMapHandle;
+	public readonly uint TileTableStart;
+	public readonly uint TileGridWidth;
+	public readonly uint TileGridHeight;
 	public readonly uint HasLayerMaps;
 	public readonly uint HeightmapSamplerHandle;
 	public readonly uint LayerSamplerHandle;
@@ -413,10 +464,14 @@ public readonly struct GpuTerrainMaterialData
 	public readonly float HeightBlendSharpness;
 	public readonly float HeightScale;
 	public readonly float AutoMaterialBlendDegrees;
-	private readonly uint _pad0;
-	private readonly uint _pad1;
-	private readonly uint _pad2;
-	private readonly uint _pad3;
+	public readonly int TileGridMinX;
+	public readonly int TileGridMinY;
+	public readonly float TileSizeX;
+	public readonly float TileSizeZ;
+	public readonly uint HeightmapWidth;
+	public readonly uint HeightmapHeight;
+	public readonly uint LayerMapWidth;
+	public readonly uint LayerMapHeight;
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
@@ -815,46 +870,42 @@ public readonly struct GpuFogCellHeader
 	public readonly uint Count;
 }
 
+/// <summary>One terrain material table write. Mirrors GpuTerrainMaterialUpdateData in draw_data.slang.</summary>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 public readonly struct GpuTerrainMaterialUpdateData
 {
-	public GpuTerrainMaterialUpdateData(
-		uint materialHandle,
-		uint heightmapHandle,
-		uint layerIndexMapHandle,
-		uint layerWeightMapHandle,
-		uint hasLayerMaps,
-		uint heightmapSamplerHandle,
-		uint layerSamplerHandle,
-		uint layerMapSamplerHandle,
-		uint layerStart,
-		uint layerCount,
-		float heightBlendSharpness,
-		float heightScale,
-		float autoMaterialBlendDegrees)
+	public GpuTerrainMaterialUpdateData(uint materialHandle, in GpuTerrainMaterialData data)
 	{
 		MaterialHandle = materialHandle;
-		HeightmapHandle = heightmapHandle;
-		LayerIndexMapHandle = layerIndexMapHandle;
-		LayerWeightMapHandle = layerWeightMapHandle;
-		HasLayerMaps = hasLayerMaps;
-		HeightmapSamplerHandle = heightmapSamplerHandle;
-		LayerSamplerHandle = layerSamplerHandle;
-		LayerMapSamplerHandle = layerMapSamplerHandle;
-		LayerStart = layerStart;
-		LayerCount = layerCount;
-		HeightBlendSharpness = heightBlendSharpness;
-		HeightScale = heightScale;
-		AutoMaterialBlendDegrees = autoMaterialBlendDegrees;
+		TileTableStart = data.TileTableStart;
+		TileGridWidth = data.TileGridWidth;
+		TileGridHeight = data.TileGridHeight;
+		HasLayerMaps = data.HasLayerMaps;
+		HeightmapSamplerHandle = data.HeightmapSamplerHandle;
+		LayerSamplerHandle = data.LayerSamplerHandle;
+		LayerMapSamplerHandle = data.LayerMapSamplerHandle;
+		LayerStart = data.LayerStart;
+		LayerCount = data.LayerCount;
+		HeightBlendSharpness = data.HeightBlendSharpness;
+		HeightScale = data.HeightScale;
+		AutoMaterialBlendDegrees = data.AutoMaterialBlendDegrees;
+		TileGridMinX = data.TileGridMinX;
+		TileGridMinY = data.TileGridMinY;
+		TileSizeX = data.TileSizeX;
+		TileSizeZ = data.TileSizeZ;
+		HeightmapWidth = data.HeightmapWidth;
+		HeightmapHeight = data.HeightmapHeight;
+		LayerMapWidth = data.LayerMapWidth;
+		LayerMapHeight = data.LayerMapHeight;
 		_pad0 = 0;
 		_pad1 = 0;
 		_pad2 = 0;
 	}
 
 	public readonly uint MaterialHandle;
-	public readonly uint HeightmapHandle;
-	public readonly uint LayerIndexMapHandle;
-	public readonly uint LayerWeightMapHandle;
+	public readonly uint TileTableStart;
+	public readonly uint TileGridWidth;
+	public readonly uint TileGridHeight;
 	public readonly uint HasLayerMaps;
 	public readonly uint HeightmapSamplerHandle;
 	public readonly uint LayerSamplerHandle;
@@ -864,6 +915,14 @@ public readonly struct GpuTerrainMaterialUpdateData
 	public readonly float HeightBlendSharpness;
 	public readonly float HeightScale;
 	public readonly float AutoMaterialBlendDegrees;
+	public readonly int TileGridMinX;
+	public readonly int TileGridMinY;
+	public readonly float TileSizeX;
+	public readonly float TileSizeZ;
+	public readonly uint HeightmapWidth;
+	public readonly uint HeightmapHeight;
+	public readonly uint LayerMapWidth;
+	public readonly uint LayerMapHeight;
 	private readonly uint _pad0;
 	private readonly uint _pad1;
 	private readonly uint _pad2;
@@ -921,4 +980,39 @@ public readonly struct GpuTerrainLayerUpdateData
 	public readonly uint HasOrm;
 	private readonly uint _pad2;
 	private readonly uint _pad3;
+
+	/// <summary>
+	/// A row of a terrain's indirection table, which shares the terrain layer table with the layers: row
+	/// <paramref name="rowIndex"/> after <paramref name="tableStart"/>. The layer row's first fields carry the tile's
+	/// heightmap, layer index map and layer weight map handles, its resident mip and whether it exists, and its hole
+	/// mask's handle and whether it has holes; see LoadTerrainTileEntry in terrain_height_sampling.slang.
+	/// </summary>
+	public static GpuTerrainLayerUpdateData ForTile(
+		uint materialHandle,
+		uint tableStart,
+		uint rowIndex,
+		uint heightmapHandle,
+		uint layerIndexMapHandle,
+		uint layerWeightMapHandle,
+		uint residentMip,
+		bool present,
+		uint holeMaskHandle = 0,
+		bool hasHoles = false)
+	{
+		return new GpuTerrainLayerUpdateData(
+			materialHandle,
+			tableStart,
+			rowIndex,
+			heightmapHandle,
+			layerIndexMapHandle,
+			layerWeightMapHandle,
+			residentMip,
+			present ? 1u : 0u,
+			0.0f,
+			holeMaskHandle,
+			hasHoles ? 1u : 0u,
+			0.0f,
+			0,
+			0);
+	}
 }

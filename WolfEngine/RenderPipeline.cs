@@ -110,11 +110,14 @@ public class RenderPipeline : IRenderPipeline
 	private readonly FoliageDrawGather _foliageDrawGather = new();
 	private readonly WaterRuntimeCache _waterRuntimeCache = new();
 	private readonly TerrainDetailRuntimeCache _terrainDetailRuntimeCache = new();
+	private readonly TerrainFoliageOccupancyCache _foliageOccupancyCache = new();
 	private readonly DebugPrimitiveMeshFactory _debugPrimitiveMeshFactory = new();
 	private readonly Dictionary<GpuDrawDatabase, List<World>> _renderWorldsByDatabase = new();
 	private readonly Dictionary<GpuDrawDatabase, int> _forcedReconcileSnapshotsByDatabase = new();
 	private readonly Dictionary<GpuDrawDatabase, bool> _gpuHardeningStressByDatabase = new();
 	private readonly List<Entity> _dirtyWorldTransformRemovalScratch = new();
+	private readonly List<PendingDetailFoliage> _pendingDetailFoliage = new();
+	private readonly List<ActiveRenderVolume> _activeRenderVolumes = new();
 	private readonly VfxService? _vfx;
 	private int _stressFrame;
 
@@ -180,7 +183,7 @@ public class RenderPipeline : IRenderPipeline
 				snapshot = _renderGraph.TryGetViewBinding(RenderViewId.Primary, out var world, out var generation)
 					? frameSnapshot.BindView(RenderViewId.Primary, world, generation)
 					: frameSnapshot.GetOrCreateView(RenderViewId.Primary);
-				PrepareViewSnapshot(snapshot, camera, cameraWorldTransform, config);
+				PrepareViewSnapshot(snapshot, camera, cameraWorldTransform, config, worlds);
 			}
 
 			PopulateSnapshot(snapshot, cameraWorldTransform, config, worlds);
@@ -248,7 +251,8 @@ public class RenderPipeline : IRenderPipeline
 					snapshot,
 					submission.Camera,
 					submission.CameraWorldTransform,
-					submission.Config);
+					submission.Config,
+					[worlds[i]]);
 				PopulateSnapshot(
 					snapshot,
 					submission.CameraWorldTransform,
@@ -305,10 +309,14 @@ public class RenderPipeline : IRenderPipeline
 		RenderViewSnapshot snapshot,
 		Camera camera,
 		WorldTransform cameraWorldTransform,
-		RenderConfig config)
+		RenderConfig config,
+		IReadOnlyList<World> worlds)
 	{
 		snapshot.SetCamera(camera, cameraWorldTransform);
 		snapshot.SetConfig(config);
+		ApplyRenderVolumes(snapshot.Config, cameraWorldTransform.LocalToWorld.Translation, worlds);
+		// Everything below reads the resolved settings, since a volume can change the colour grading table.
+		config = snapshot.Config;
 
 		var lookupTableRef = config.ColorGrading.LookupTable;
 		var lookupTable = lookupTableRef.IsValid ? lookupTableRef.Asset : null;
@@ -329,6 +337,30 @@ public class RenderPipeline : IRenderPipeline
 		}
 
 		snapshot.SetSkyHdri(hdri);
+	}
+
+	/// <summary>
+	/// Blends the render volumes around the camera into the snapshot's copy of the config. Without volumes the
+	/// config is the scene's as it stands. See docs/render-volumes.md.
+	/// </summary>
+	private void ApplyRenderVolumes(RenderConfig resolvedConfig, Vector3 cameraPosition, IReadOnlyList<World> worlds)
+	{
+		using (FrameProfiler.Instance.Measure("Resolve render volumes"))
+		{
+			_activeRenderVolumes.Clear();
+			for (var i = 0; i < (worlds?.Count ?? 0); i++)
+			{
+				if (worlds![i] is { } world)
+				{
+					RenderVolumeResolver.Collect(world, cameraPosition, _activeRenderVolumes);
+				}
+			}
+
+			if (_activeRenderVolumes.Count > 0)
+			{
+				RenderVolumeResolver.Resolve(resolvedConfig, _activeRenderVolumes);
+			}
+		}
 	}
 
 	private void PopulateSnapshot(
@@ -412,12 +444,6 @@ public class RenderPipeline : IRenderPipeline
 
 						ref var dirty = ref entry.Third;
 						dirty.Consumed++;
-						if (world.IsEnabled(entry.Entity) == false)
-						{
-							gpuDrawDatabase.RemovePersistentMesh(entry.Entity);
-							continue;
-						}
-
 						if (meshRenderer.TryValidate() == false) continue;
 
 						var mesh = meshRenderer.Mesh;
@@ -456,8 +482,6 @@ public class RenderPipeline : IRenderPipeline
                     long paletteTicks = 0, snapshotTicks = 0, drawTicks = 0;
 					foreach (var entry in world.View<WorldTransform, SkinnedMeshRenderer>())
 					{
-						if (world.IsEnabled(entry.Entity) == false) continue;
-
 						ref var transform = ref entry.First;
 						ref var skinnedRenderer = ref entry.Second;
 
@@ -486,13 +510,23 @@ public class RenderPipeline : IRenderPipeline
                             ? transform.LocalToWorld * world.GetComponent<WorldTransform>(animatorEntity).WorldToLocal
                             : transform.LocalToWorld;
                         skinnedRenderer.PrepareSkinningPalette(skinningMatrices, previousSkinningMatrices, animator.PoseGeneration, meshToAnimator);
+						var hasPoseBounds = skinnedRenderer.UpdatePoseBounds(sourceMesh);
                         paletteTicks += System.Diagnostics.Stopwatch.GetTimestamp() - paletteStart;
                         var snapshotStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         snapshot.AddSkinning(sourceMesh, instanceMesh, skinnedRenderer.LocalSkinningMatrices,
                             skinnedRenderer.PreviousLocalSkinningMatrices, skinnedRenderer.LocalPoseGeneration);
 						snapshotTicks += System.Diagnostics.Stopwatch.GetTimestamp() - snapshotStart;
                         var drawStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                        gpuDrawDatabase.TouchMesh(entry.Entity, instanceMesh, material, transform.LocalToWorld);
+						// Bounds fitted to the pose being drawn, since the bind pose's say little about it.
+						if (hasPoseBounds && skinnedRenderer.TryGetPoseBounds(out var poseBounds))
+						{
+							gpuDrawDatabase.TouchMesh(entry.Entity, instanceMesh, material, transform.LocalToWorld, poseBounds);
+						}
+						else
+						{
+							gpuDrawDatabase.TouchMesh(entry.Entity, instanceMesh, material, transform.LocalToWorld);
+						}
+
                         drawTicks += System.Diagnostics.Stopwatch.GetTimestamp() - drawStart;
 					}
                     FrameProfiler.Instance.RecordElapsed("Skin palette conversion", paletteTicks);
@@ -506,11 +540,6 @@ public class RenderPipeline : IRenderPipeline
 					// already exists; outlining the source mesh would trace the bind pose.
 					foreach (var entry in world.View<WorldTransform, OutlineHighlight>())
 					{
-						if (world.IsEnabled(entry.Entity) == false)
-						{
-							continue;
-						}
-
 						if (TryResolveOutlineMesh(world, entry.Entity, out var outlineMesh) == false)
 						{
 							continue;
@@ -523,6 +552,11 @@ public class RenderPipeline : IRenderPipeline
 							outline.Color,
 							outline.GetResolvedThicknessPixels());
 					}
+
+					foreach (var entry in world.View<WorldTransform, TerrainComponent, FoliageOutlineHighlight>())
+					{
+						GatherFoliageOutline(snapshot, entry.First.LocalToWorld, entry.Second, entry.Third);
+					}
 				}
 
 				using (FrameProfiler.Instance.Measure("Clean used dirties"))
@@ -532,7 +566,7 @@ public class RenderPipeline : IRenderPipeline
 					{
 						ref var dirty = ref entry.First;
 						if (dirty.Consumed >= DirtyWorldTransformSyncCount ||
-						    (dirty.Consumed == 0 && world.HasComponent<MeshRenderer>(entry.Entity) == false))
+						    (dirty.Consumed == 0 && world.IsEffectivelyEnabled<MeshRenderer>(entry.Entity) == false))
 						{
 							_dirtyWorldTransformRemovalScratch.Add(entry.Entity);
 						}
@@ -548,11 +582,6 @@ public class RenderPipeline : IRenderPipeline
 				{
 					foreach (var entry in world.View<WorldTransform, DebugPrimitiveRenderer>())
 					{
-						if (world.IsEnabled(entry.Entity) == false)
-						{
-							continue;
-						}
-
 						ref var transform = ref entry.First;
 						ref var debugPrimitive = ref entry.Second;
 						var primitiveMesh = _debugPrimitiveMeshFactory.GetMesh(debugPrimitive.GetResolvedPrimitiveType());
@@ -567,13 +596,9 @@ public class RenderPipeline : IRenderPipeline
 
 				using (FrameProfiler.Instance.Measure("Gather terrain"))
 				{
+					_pendingDetailFoliage.Clear();
 					foreach (var entry in world.View<WorldTransform, TerrainComponent>())
 					{
-						if (world.IsEnabled(entry.Entity) == false)
-						{
-							continue;
-						}
-
 						_terrainRuntimeCache.CollectSharedTerrain(
 							_renderGraph,
 							world,
@@ -583,8 +608,9 @@ public class RenderPipeline : IRenderPipeline
 							cameraOrigin,
 							gpuDrawDatabase);
 
-						if (entry.Second.Foliage.Asset is { } foliage &&
-						    _foliageRuntimeCache.Resolve(foliage, _renderGraph) is { } foliageRuntime)
+						TerrainFoliageMigration.TryMigrate(entry.Second);
+						if (entry.Second.TerrainAsset.Asset is { } terrainAsset &&
+						    _foliageRuntimeCache.Resolve(terrainAsset, _renderGraph) is { } foliageRuntime)
 						{
 							_foliageDrawGather.Gather(
 								gpuDrawDatabase,
@@ -594,13 +620,15 @@ public class RenderPipeline : IRenderPipeline
 								cameraOrigin);
 						}
 
-						GatherDetailFoliage(gpuDrawDatabase, entry.Entity, ref entry.Second, entry.First.LocalToWorld, cameraOrigin);
+						CollectDetailFoliage(entry.Entity, ref entry.Second, entry.First.LocalToWorld, cameraOrigin);
 					}
+
+					TouchDetailFoliage(gpuDrawDatabase);
 				}
 
 				using (FrameProfiler.Instance.Measure("Gather water"))
 				{
-					_waterRuntimeCache.Gather(_renderGraph, world, gpuDrawDatabase);
+					_waterRuntimeCache.Gather(_renderGraph, world, gpuDrawDatabase, cameraOrigin);
 				}
 
 				using (FrameProfiler.Instance.Measure("Gather lights"))
@@ -636,7 +664,7 @@ public class RenderPipeline : IRenderPipeline
 				{
 					foreach (var entry in world.View<WorldTransform, FogVolume>())
 					{
-						if (world.IsEnabled(entry.Entity) && entry.Second.IsValid)
+						if (entry.Second.IsValid)
 						{
 							snapshot.AddFogVolume(entry.Second, entry.First.LocalToWorld);
 						}
@@ -664,32 +692,89 @@ public class RenderPipeline : IRenderPipeline
 	/// <summary>
 	/// Adds a terrain's detail foliage, grown from its layers' biomes, once the terrain has a material to draw with.
 	/// </summary>
-	private void GatherDetailFoliage(
-		GpuDrawDatabase gpuDrawDatabase,
+	/// <summary>
+	/// Resolves a terrain's detail foliage for this view, to be touched once every terrain is collected: the view's
+	/// candidate budget is shared by all of them, so their distance scale depends on every terrain the view draws.
+	/// </summary>
+	private void CollectDetailFoliage(
 		Entity entity,
 		ref TerrainComponent terrain,
 		in Matrix4x4 localToWorld,
 		Vector3 cameraOrigin)
 	{
+		TerrainFoliageOccupancy? occupancy = null;
+		if (terrain.TerrainAsset.Asset is { } terrainAsset &&
+		    terrain.TryResolveTileLayout(out var layout))
+		{
+			occupancy = _foliageOccupancyCache.Resolve(terrainAsset, layout);
+		}
+
 		if (terrain.Material is not { } terrainMaterial ||
-		    terrain.LayerSetAsset.Asset is not { } layerSet ||
-		    _terrainDetailRuntimeCache.Resolve(layerSet, _renderGraph) is not { } detail ||
-		    detail.ChunkCount == 0 ||
+		    terrain.ResolveLayerSet().Asset is not { } layerSet ||
+		    _terrainDetailRuntimeCache.ResolveContent(layerSet, _renderGraph) is not { } content ||
 		    Matrix4x4.Invert(localToWorld, out var worldToLocal) == false)
 		{
 			return;
 		}
 
-		FoliageDrawGather.TouchDetailResourceAnchors(gpuDrawDatabase, entity, detail);
-		gpuDrawDatabase.TouchDetailFoliage(
+		_pendingDetailFoliage.Add(new PendingDetailFoliage(
 			entity,
-			detail,
+			content,
 			localToWorld,
 			terrainMaterial,
-			terrain.GetResolvedWorldSize(),
+			terrain.GetResolvedTileSize(),
 			terrain.GetResolvedHeightScale(),
-			Vector3.Transform(cameraOrigin, worldToLocal));
+			Vector3.Transform(cameraOrigin, worldToLocal),
+			occupancy));
 	}
+
+	/// <summary>
+	/// Touches every collected terrain's detail foliage at one distance scale, which keeps the candidates the view
+	/// generates across all of its terrains within <see cref="TerrainDetailRuntime.MaxCandidateCount"/>.
+	/// </summary>
+	private void TouchDetailFoliage(GpuDrawDatabase gpuDrawDatabase)
+	{
+		var requested = 0.0;
+		for (var i = 0; i < _pendingDetailFoliage.Count; i++)
+		{
+			requested += _pendingDetailFoliage[i].Content.RequestedCandidateCount;
+		}
+
+		var distanceScale = TerrainDetailRuntime.GetViewDistanceScale(requested);
+		for (var i = 0; i < _pendingDetailFoliage.Count; i++)
+		{
+			var pending = _pendingDetailFoliage[i];
+			var detail = TerrainDetailRuntimeCache.GetRuntime(pending.Content, distanceScale);
+			if (detail.ChunkCount == 0)
+			{
+				continue;
+			}
+
+			FoliageDrawGather.TouchDetailResourceAnchors(gpuDrawDatabase, pending.Entity, detail);
+			gpuDrawDatabase.TouchDetailFoliage(
+				pending.Entity,
+				detail,
+				pending.LocalToWorld,
+				pending.TerrainMaterial,
+				pending.TileSize,
+				pending.HeightScale,
+				pending.LocalCamera,
+				pending.Occupancy);
+		}
+
+		_pendingDetailFoliage.Clear();
+	}
+
+	/// <summary>A terrain's detail foliage resolved for this view, waiting for the view's distance scale.</summary>
+	private readonly record struct PendingDetailFoliage(
+		Entity Entity,
+		TerrainDetailContent Content,
+		Matrix4x4 LocalToWorld,
+		Material TerrainMaterial,
+		Vector2 TileSize,
+		float HeightScale,
+		Vector3 LocalCamera,
+		TerrainFoliageOccupancy? Occupancy);
 
 	internal static void RemoveMeshesForWorldTransformRemovals(World world, GpuDrawDatabase gpuDrawDatabase)
 	{
@@ -701,10 +786,10 @@ public class RenderPipeline : IRenderPipeline
 
 			var entity = removal.Entity;
 			if (world.IsAlive(entity) &&
-			    world.HasComponent<WorldTransform>(entity) &&
-			    world.HasComponent<MeshRenderer>(entity))
+			    world.IsEffectivelyEnabled<WorldTransform>(entity) &&
+			    world.IsEffectivelyEnabled<MeshRenderer>(entity))
 			{
-				// Another component was removed, or the renderer was added back; resync instead of removing.
+				// Another component was removed or disabled, or the renderer came back; resync instead of removing.
 				world.MarkWorldTransformChanged(entity);
 				continue;
 			}
@@ -843,11 +928,6 @@ public class RenderPipeline : IRenderPipeline
 
 		foreach (var entry in world.View<WorldTransform, DecalProjector>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			ref var transform = ref entry.First;
 			ref var projector = ref entry.Second;
 			if (projector.IsValid == false)
@@ -861,11 +941,6 @@ public class RenderPipeline : IRenderPipeline
 
 		foreach (var entry in world.View<WorldTransform, TerrainComponent>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			ref var terrainTransform = ref entry.First;
 			ref var terrain = ref entry.Second;
 			if (terrain.AuthoringBrushPreviewDecal is not { } previewProjector ||
@@ -881,6 +956,35 @@ public class RenderPipeline : IRenderPipeline
 		}
 	}
 
+	/// <summary>Outlines one placed foliage instance by its most detailed meshes, wherever it is drawn from.</summary>
+	private void GatherFoliageOutline(
+		RenderViewSnapshot snapshot,
+		in Matrix4x4 terrainLocalToWorld,
+		in TerrainComponent terrain,
+		in FoliageOutlineHighlight outline)
+	{
+		if (terrain.TerrainAsset.Asset is not { } terrainAsset ||
+		    terrainAsset.Foliage.TryGetInstance(outline.Instance, out var instance) == false ||
+		    _foliageRuntimeCache.Resolve(terrainAsset, _renderGraph) is not { } runtime ||
+		    (uint)instance.TypeIndex >= (uint)runtime.Types.Length ||
+		    runtime.Types[instance.TypeIndex] is not { } type)
+		{
+			return;
+		}
+
+		var instanceToWorld = TerrainFoliageRuntime.GetInstanceTransform(instance) * terrainLocalToWorld;
+		foreach (var renderer in type.Renderers)
+		{
+			if (renderer.FirstLevel > 0) continue;
+
+			snapshot.AddOutline(
+				renderer.Mesh,
+				renderer.LocalTransform * instanceToWorld,
+				outline.Color,
+				outline.ThicknessPixels);
+		}
+	}
+
 	/// <summary>
 	/// The mesh whose silhouette an outlined entity should trace. Entities without
 	/// renderable geometry -- lights, cameras, bare transforms -- have none, and
@@ -889,7 +993,7 @@ public class RenderPipeline : IRenderPipeline
 	private static bool TryResolveOutlineMesh(World world, Entity entity, out Mesh mesh)
 	{
 		mesh = null!;
-		if (world.HasComponent<SkinnedMeshRenderer>(entity))
+		if (world.IsEffectivelyEnabled<SkinnedMeshRenderer>(entity))
 		{
 			ref var skinnedRenderer = ref world.GetComponent<SkinnedMeshRenderer>(entity);
 			if (skinnedRenderer.SkinnedInstance is not { } skinnedInstance)
@@ -901,7 +1005,7 @@ public class RenderPipeline : IRenderPipeline
 			return true;
 		}
 
-		if (world.HasComponent<MeshRenderer>(entity) == false)
+		if (world.IsEffectivelyEnabled<MeshRenderer>(entity) == false)
 		{
 			return false;
 		}

@@ -39,9 +39,18 @@ public static class YarnProjectCompiler
 				string.Join(Environment.NewLine, errors.Select(error => "  " + Describe(projectRootPath, error))));
 		}
 
-		var lines = (result.StringTable ?? new Dictionary<string, StringInfo>())
-			.ToDictionary(pair => pair.Key, pair => pair.Value.text ?? string.Empty, StringComparer.Ordinal);
-		YarnProjectArtifact.Write(absoluteArtifactPath, result.Program, lines);
+		var stringTable = result.StringTable ?? new Dictionary<string, StringInfo>();
+		var lines = stringTable.ToDictionary(pair => pair.Key, pair => pair.Value.text ?? string.Empty, StringComparer.Ordinal);
+		var metadata = new Dictionary<string, string[]>(StringComparer.Ordinal);
+		foreach (var (id, info) in stringTable)
+		{
+			if (YarnProject.FilterMetadata(info.metadata) is { } tags)
+			{
+				metadata[id] = tags;
+			}
+		}
+
+		YarnProjectArtifact.Write(absoluteArtifactPath, result.Program, lines, metadata);
 		return new YarnProjectSummary
 		{
 			NodeNames = result.Program.Nodes.Keys.Order(StringComparer.Ordinal).ToArray(),

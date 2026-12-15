@@ -136,6 +136,13 @@ public sealed partial class AnimationWindow
 					{
 						preview.Instance.SetBool(handle, previous.GetParameter(oldHandle) != 0);
 					}
+					else if (parameter.Type == AnimationParameterType.Trigger)
+					{
+						if (previous.GetParameter(oldHandle) != 0)
+						{
+							preview.Instance.SetTrigger(handle);
+						}
+					}
 					else
 					{
 						preview.Instance.SetFloat(handle, previous.GetParameter(oldHandle));
@@ -301,6 +308,23 @@ public sealed partial class AnimationWindow
 					if (EditorUIUtility.InputInt(parameter.Name, ref integer))
 					{
 						instance.SetInteger(handle, integer);
+					}
+
+					break;
+
+				case AnimationParameterType.Trigger:
+					// Checked while set; a transition that tests it unchecks it when it fires.
+					var set = value != 0;
+					if (EditorUIUtility.Checkbox($"{parameter.Name} (trigger)", ref set))
+					{
+						if (set)
+						{
+							instance.SetTrigger(handle);
+						}
+						else
+						{
+							instance.ResetTrigger(handle);
+						}
 					}
 
 					break;

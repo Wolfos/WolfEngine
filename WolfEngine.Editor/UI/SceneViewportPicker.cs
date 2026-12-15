@@ -36,7 +36,7 @@ public static class SceneViewportPicker
 			ref var transform = ref entry.First;
 			ref var meshRenderer = ref entry.Second;
 
-			if (world.IsEnabled(entry.Entity) == false || meshRenderer.TryValidate() == false)
+			if (meshRenderer.TryValidate() == false)
 			{
 				continue;
 			}
@@ -53,7 +53,7 @@ public static class SceneViewportPicker
 		{
 			ref var transform = ref entry.First;
 			ref var skinnedRenderer = ref entry.Second;
-			if (world.IsEnabled(entry.Entity) == false || skinnedRenderer.TryValidate() == false)
+			if (skinnedRenderer.TryValidate() == false)
 			{
 				continue;
 			}
@@ -70,7 +70,7 @@ public static class SceneViewportPicker
 		return found;
 	}
 
-	private static bool TryIntersectMesh(
+	internal static bool TryIntersectMesh(
 		Mesh mesh,
 		in Matrix4x4 localToWorld,
 		in Ray ray,

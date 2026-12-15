@@ -35,13 +35,17 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
     private readonly IEditorInteractionState _interactionState;
     private readonly ISceneAuthoringService _sceneAuthoring;
     private readonly IEditorAssetRefreshService _assetRefreshService;
+    private readonly FoliageInstanceInspector _foliageInspector;
     private readonly List<ProjectTypeDescriptor> _addableComponentTypes = new();
     private readonly List<Type> _existingComponentTypes = new();
     private readonly Dictionary<string, int> _componentNameCounts = new(StringComparer.Ordinal);
     private string _addComponentSearchText = string.Empty;
     private readonly Dictionary<TerrainEditKey, TerrainComponent> _pendingTerrainEdits = new();
+	private readonly Dictionary<TerrainEditKey, IReadOnlyList<string>> _terrainLodDistanceNotes = new();
     private readonly List<Entity> _componentTargets = new();
     private Type? _pendingRemovedComponentType;
+    private Type? _pendingEnabledComponentType;
+    private bool _pendingComponentEnabled;
     private ISceneComponentEdit? _activeEdit;
     private EditorScene? _activeEditScene;
     private static readonly Vector2 EntityIconSize = Vector2.One * 15.5f;
@@ -56,7 +60,8 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         RenderGraph renderGraph,
         IEditorInteractionState interactionState,
         ISceneAuthoringService sceneAuthoring,
-        IEditorAssetRefreshService assetRefreshService)
+        IEditorAssetRefreshService assetRefreshService,
+        FoliageInstanceInspector foliageInspector)
     {
         _icons = icons;
         _propertyDrawerRegistry = propertyDrawerRegistry;
@@ -67,6 +72,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         _interactionState = interactionState;
         _sceneAuthoring = sceneAuthoring ?? throw new ArgumentNullException(nameof(sceneAuthoring));
         _assetRefreshService = assetRefreshService ?? throw new ArgumentNullException(nameof(assetRefreshService));
+        _foliageInspector = foliageInspector ?? throw new ArgumentNullException(nameof(foliageInspector));
     }
 
     public override string Name => "Components";
@@ -77,6 +83,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         _existingComponentTypes.Clear();
         _componentNameCounts.Clear();
         _pendingTerrainEdits.Clear();
+		_terrainLodDistanceNotes.Clear();
     }
 
     private AssetLinkSelectionButton CreateAssetLinkSelectionButton()
@@ -101,6 +108,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
 		if (EditorGui.HasSelectedEntity)
 		{
             _pendingRemovedComponentType = null;
+            _pendingEnabledComponentType = null;
             DrawEntityControls(scene, EditorGui.SelectedEntity);
             Draw(scene, EditorGui.SelectedEntity, typeof(LocalTransform));
             foreach (var componentType in EditorGui.SelectedComponentTypes)
@@ -122,9 +130,18 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
                 RemoveComponent(scene, EditorGui.SelectedEntity, _pendingRemovedComponentType);
                 _pendingRemovedComponentType = null;
             }
+            else if (_pendingEnabledComponentType is not null)
+            {
+                SetComponentEnabled(scene, _pendingEnabledComponentType, _pendingComponentEnabled);
+                _pendingEnabledComponentType = null;
+            }
 
             ImGui.Separator();
             DrawAddComponentControls(scene, EditorGui.SelectedEntity);
+        }
+        else if (EditorGui.TryGetSelectedFoliage(scene, out var selectedFoliage))
+        {
+            _foliageInspector.Draw(selectedFoliage);
         }
         else
         {
@@ -141,6 +158,8 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         {
             CommitActiveEdit();
         }
+
+        _foliageInspector.CommitWhenIdle();
     }
 
 	public void DrawEntityControls(EditorScene scene, Entity entity)
@@ -392,7 +411,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
 
         if (typeof(T) == typeof(MeshRenderer))
         {
-            var isOpen = BeginComponentSection(typeof(T).Name, out var removeRequested);
+            var isOpen = BeginComponentSection(scene.World, entity, typeof(T), out var removeRequested);
             if (removeRequested)
             {
                 QueueComponentRemoval(typeof(T));
@@ -447,7 +466,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
 
         if (typeof(T) == typeof(Light))
         {
-            var isOpen = BeginComponentSection(typeof(T).Name, out var removeRequested);
+            var isOpen = BeginComponentSection(scene.World, entity, typeof(T), out var removeRequested);
             if (removeRequested)
             {
                 QueueComponentRemoval(typeof(T));
@@ -516,6 +535,18 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
                         targetLight.HorizonFade = lightValue.HorizonFade;
                     });
                 }
+
+				if (DrawWithMixedValue(
+					IsMixed(scene, typeof(Light), [nameof(Light.ShadowStrength)]),
+					() => EditorUIUtility.InputFloat("Shadow strength", ref lightValue.ShadowStrength)))
+				{
+					var nextStrength = Math.Clamp(lightValue.ShadowStrength, 0.0f, 1.0f);
+					ApplyLightEdit(scene, target =>
+					{
+						ref var targetLight = ref world.GetComponent<Light>(target);
+						targetLight.ShadowStrength = nextStrength;
+					});
+				}
             }
 
             ImGui.PopID();
@@ -538,7 +569,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         }
 
         ImGui.PushID(componentType.FullName);
-        var isOpen = BeginComponentSection(componentType.Name, out var removeRequested);
+        var isOpen = BeginComponentSection(world, entity, componentType, out var removeRequested);
         if (removeRequested)
         {
             QueueComponentRemoval(componentType);
@@ -589,6 +620,9 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         }
 
         var currentComponent = (TerrainComponent)componentValue;
+
+		// A terrain saved with distances the engine overrides shows the ones in use, and that is not an edit to apply.
+		var savedLodDistanceNotes = TerrainLodDistanceNotes.Correct(ref currentComponent);
         var key = new TerrainEditKey(world, entity);
         if (_pendingTerrainEdits.TryGetValue(key, out var stagedComponent) == false)
         {
@@ -597,7 +631,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
 
         object stagedValue = stagedComponent;
         ImGui.PushID(componentType.FullName);
-        var isOpen = BeginComponentSection(componentType.Name, out var removeRequested);
+        var isOpen = BeginComponentSection(world, entity, componentType, out var removeRequested);
         if (removeRequested)
         {
             QueueComponentRemoval(componentType);
@@ -611,11 +645,28 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
             return;
         }
 
-        if (RuntimeComponentFieldEditor.ApplyPublicFields(componentType, propertyDrawerRegistry, ref stagedValue, scene, entity, CreateAssetLinkSelectionButton()))
+        var terrainAsset = currentComponent.TerrainAsset.Asset;
+        if (RuntimeComponentFieldEditor.ApplyPublicFields(
+                componentType,
+                propertyDrawerRegistry,
+                ref stagedValue,
+                scene,
+                entity,
+                CreateAssetLinkSelectionButton(),
+                readOnlyReason: field => GetTerrainFieldOverride(field, terrainAsset)))
         {
             stagedComponent = (TerrainComponent)stagedValue;
             _pendingTerrainEdits[key] = stagedComponent;
+			_terrainLodDistanceNotes.Remove(key);
         }
+
+		// Not while typing: the 1 of 150 can be too small where 150 is not. Nor during a click, as the notes this adds would
+		// push the Apply button out from under the pointer.
+		if (ImGui.IsAnyItemActive() == false &&
+		    ImGui.IsAnyMouseDown() == false)
+		{
+			CorrectTerrainLodDistances(key, ref stagedComponent);
+		}
 
         var hasPendingChanges = TerrainComponentEquals(stagedComponent, currentComponent) == false;
         if (hasPendingChanges == false)
@@ -625,8 +676,18 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         else
         {
             _pendingTerrainEdits[key] = stagedComponent;
-            ImGui.TextDisabled("Changes staged until Apply.");
         }
+
+		if (_terrainLodDistanceNotes.TryGetValue(key, out var lodDistanceNotes) == false)
+		{
+			lodDistanceNotes = hasPendingChanges ? [] : savedLodDistanceNotes;
+		}
+
+		DrawTerrainLodDistanceNotes(lodDistanceNotes, TerrainLodDistanceNotes.DescribeUnused(stagedComponent));
+		if (hasPendingChanges)
+		{
+			ImGui.TextDisabled("Changes staged until Apply.");
+		}
 
         if (hasPendingChanges == false)
         {
@@ -636,6 +697,9 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         if (ImGui.Button("Apply Terrain Settings"))
         {
             CommitActiveEdit();
+
+			// Going straight from typing to this button leaves no frame without an active item.
+			CorrectTerrainLodDistances(key, ref stagedComponent);
             var edit = _sceneAuthoring.BeginComponentEdit(scene, [entity], componentType, "Edit TerrainComponent");
             edit.Apply(target => RuntimeComponentAccessor.WriteBoxed(world, target, componentType, stagedComponent));
             edit.Commit();
@@ -656,7 +720,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
 
         if (ImGui.Button("Revert Terrain Settings"))
         {
-            _pendingTerrainEdits.Remove(key);
+			ClearPendingTerrainEdit(world, entity);
         }
 
         if (hasPendingChanges == false)
@@ -665,6 +729,54 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         }
 
         ImGui.PopID();
+    }
+
+	private void CorrectTerrainLodDistances(TerrainEditKey key, ref TerrainComponent component)
+	{
+		var notes = TerrainLodDistanceNotes.Correct(ref component);
+		if (notes.Count > 0)
+		{
+			_terrainLodDistanceNotes[key] = notes;
+		}
+	}
+
+	private static void DrawTerrainLodDistanceNotes(IReadOnlyList<string> notes, string? unusedNote)
+	{
+		ImGui.PushStyleColor(ImGuiCol.Text, new ColorRGBA(1.0f, 0.7f, 0.3f, 1.0f));
+		for (var i = 0; i < notes.Count; i++)
+		{
+			ImGui.TextWrapped(notes[i]);
+		}
+
+		if (unusedNote is not null)
+		{
+			ImGui.TextWrapped(unusedNote);
+		}
+
+		ImGui.PopStyleColor();
+	}
+
+    /// <summary>
+    /// Why a terrain component field has no effect: the terrain asset sets the value itself, and the asset's value wins.
+    /// See <see cref="TerrainComponent.GetResolvedTileSize"/>.
+    /// </summary>
+    private static string? GetTerrainFieldOverride(FieldInfo field, TerrainAsset? terrainAsset)
+    {
+        if (terrainAsset is null)
+        {
+            return null;
+        }
+
+        return field.Name switch
+        {
+            nameof(TerrainComponent.WorldSizeMeters) when terrainAsset.HasTileSize =>
+                $"The terrain asset sets its tile size: {terrainAsset.TileSizeMeters.X:0.##} x {terrainAsset.TileSizeMeters.Y:0.##} m.",
+            nameof(TerrainComponent.HeightScaleMeters) when terrainAsset.HeightScaleMeters > 0.01f =>
+                $"The terrain asset sets its height scale: {terrainAsset.HeightScaleMeters:0.##} m.",
+            nameof(TerrainComponent.LayerSetAsset) when terrainAsset.LayerSet.IsValid =>
+                "The terrain asset sets its layer set.",
+            _ => null
+        };
     }
 
     private bool TryGetComponentTargets(World world, Type componentType, out Entity sourceEntity)
@@ -848,11 +960,52 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
 		return draw();
     }
 
-	private bool BeginComponentSection(string label, out bool removeRequested)
+	private bool BeginComponentSection(World world, Entity entity, Type componentType, out bool removeRequested)
 	{
 		_icons.TryGet("delete", out var deleteIcon);
+		var enabled = world.IsComponentEnabled(entity, componentType);
+		var isOpen = EditorComponentSection.DrawHeader(
+			componentType.Name,
+			deleteIcon,
+			ref enabled,
+			IsComponentEnabledMixed(world, componentType, enabled),
+			out var enabledChanged,
+			out removeRequested);
+		if (enabledChanged)
+		{
+			// Applied after the components are drawn: switching moves the component within its pool.
+			_pendingEnabledComponentType ??= componentType;
+			_pendingComponentEnabled = enabled;
+		}
 
-		return EditorComponentSection.DrawHeader(label, deleteIcon, out removeRequested);
+		return isOpen;
+	}
+
+	private static bool IsComponentEnabledMixed(World world, Type componentType, bool enabled)
+	{
+		for (var i = 0; i < EditorGui.SelectedEntities.Count; i++)
+		{
+			var candidate = EditorGui.SelectedEntities[i];
+			if (world.IsAlive(candidate) &&
+			    world.HasComponent(candidate, componentType) &&
+			    world.IsComponentEnabled(candidate, componentType) != enabled)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private void SetComponentEnabled(EditorScene scene, Type componentType, bool enabled)
+	{
+		CommitActiveEdit();
+		if (TryGetComponentTargets(scene.World, componentType, out _) == false)
+		{
+			return;
+		}
+
+		_sceneAuthoring.SetComponentEnabled(scene, _componentTargets.ToArray(), componentType, enabled);
 	}
 
     private void RemoveComponent(EditorScene scene, Entity entity, Type componentType)
@@ -869,7 +1022,9 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
 
     private void ClearPendingTerrainEdit(World world, Entity entity)
     {
-        _pendingTerrainEdits.Remove(new TerrainEditKey(world, entity));
+		var key = new TerrainEditKey(world, entity);
+		_pendingTerrainEdits.Remove(key);
+		_terrainLodDistanceNotes.Remove(key);
     }
 
     private static bool TerrainComponentEquals(in TerrainComponent left, in TerrainComponent right)
@@ -1202,6 +1357,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
             {
                 Type = ProjectTypeResolverUtility.GetTypeName(componentType),
                 TypeId = ProjectTypeResolverUtility.GetStableTypeId(componentType),
+                Enabled = world.IsComponentEnabled(entity, componentType),
                 Data = EditorEntityReferenceUtility.SerializeComponentData(scene, componentType, RuntimeComponentAccessor.ReadBoxed(world, entity, componentType))
             });
         }
@@ -1275,6 +1431,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
                 return null;
             });
             RuntimeComponentAccessor.WriteBoxed(world, entity, componentType, componentValue);
+            world.SetComponentEnabled(entity, componentType, component.Enabled);
         }
 
         if (string.IsNullOrWhiteSpace(savedEntity.Icon))

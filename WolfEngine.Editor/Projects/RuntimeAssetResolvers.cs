@@ -8,21 +8,14 @@ namespace WolfEngine.Editor.Projects;
 public sealed class DataAssetRuntimeResolver : IDataAssetRuntimeResolver
 {
 	private readonly IDataAssetStore _dataAssetStore;
-	private readonly TerrainFoliageAssetService? _foliageAssets;
 
-	public DataAssetRuntimeResolver(IDataAssetStore dataAssetStore, TerrainFoliageAssetService? foliageAssets = null)
+	public DataAssetRuntimeResolver(IDataAssetStore dataAssetStore)
 	{
 		_dataAssetStore = dataAssetStore ?? throw new ArgumentNullException(nameof(dataAssetStore));
-		_foliageAssets = foliageAssets;
 	}
 
 	public object? Resolve(RuntimeAssetResolveContext context)
 	{
-		if (context.RuntimeType == typeof(TerrainFoliage) && _foliageAssets?.GetPending(context.AssetId) is { } foliage)
-		{
-			return foliage;
-		}
-
 		var loadedAsset = _dataAssetStore.LoadAsset(context.GetAbsolutePath(context.Asset.RelativeAssetPath)).Asset;
 		if (context.RuntimeType.IsInstanceOfType(loadedAsset) == false)
 		{
@@ -86,7 +79,8 @@ public sealed class MaterialRuntimeAssetResolver : IMaterialRuntimeAssetResolver
 			foliage: materialAsset.GetFoliageShading(),
 			wind: materialAsset.Wind,
 			water: materialAsset.GetWaterShading(),
-			tracedReflections: materialAsset.UsesTracedReflections());
+			tracedReflections: materialAsset.UsesTracedReflections(),
+			impostor: materialAsset.GetImpostorShading());
 	}
 
 	private static Texture? ResolveTexture(AssetRef<Texture> reference)
@@ -345,6 +339,7 @@ public sealed class PrefabRuntimeAssetResolver : IPrefabRuntimeAssetResolver
 			{
 				Type = component.Type,
 				TypeId = component.TypeId,
+				Enabled = component.Enabled,
 				Data = component.Data
 			});
 		}

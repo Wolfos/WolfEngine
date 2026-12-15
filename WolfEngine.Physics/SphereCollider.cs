@@ -4,7 +4,7 @@ using WolfEngine.ECS;
 namespace WolfEngine.Physics;
 
 /// <summary>Authoring shape for a sphere collider.</summary>
-public struct SphereCollider : IEntityComponent
+public struct SphereCollider : IEntityComponent, IPhysicsSyncedComponent
 {
 	public float Radius;
 	public Vector3 Center;
@@ -45,5 +45,12 @@ public struct SphereCollider : IEntityComponent
 		Radius = 0.5f;
 		Center = Vector3.Zero;
 		PhysicsCacheValid = false;
+	}
+
+	bool IPhysicsSyncedComponent.DiffersFromPhysics()
+	{
+		return PhysicsCacheValid == false ||
+		       MathF.Abs(CachedRadius - Radius) > 0.0001f ||
+		       CachedCenter != Center;
 	}
 }

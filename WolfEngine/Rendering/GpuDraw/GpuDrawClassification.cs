@@ -22,9 +22,33 @@ public static class GpuDrawClassification
 		var isSkinned = drawKind == GpuDrawKind.Mesh &&
 		                bucketId != GpuDrawBucketId.AlphaBlend &&
 		                bucketId != GpuDrawBucketId.Water &&
+		                bucketId != GpuDrawBucketId.Impostor &&
 		                mesh?.IsSkinned == true;
 
-		return new GpuDrawExecutionKey(drawKind, bucketId, sidedness, isSkinned, ReversesWinding(world));
+		var key = new GpuDrawExecutionKey(drawKind, bucketId, sidedness, isSkinned, ReversesWinding(world));
+		if (key.ReverseWinding &&
+		    GpuDrawExecutionLanes.TryGetDefinition(key, out _) == false)
+		{
+			// Lanes without a mirrored counterpart draw mirrored instances as they are; see GpuDrawExecutionLanes.
+			return key with { ReverseWinding = false };
+		}
+
+		return key;
+	}
+
+	/// <summary>
+	/// The bucket a terrain chunk draws in: the alpha-test bucket when holes cut through it, so only those chunks pay for
+	/// discarding pixels, and its material's bucket otherwise.
+	/// </summary>
+	public static GpuDrawBucketId ResolveTerrainChunkBucketId(GpuDrawBucketId materialBucketId, in TerrainChunkInstanceData instanceData)
+	{
+		if (instanceData.HasHoles &&
+		    materialBucketId == GpuDrawBucketId.Opaque)
+		{
+			return GpuDrawBucketId.AlphaTest;
+		}
+
+		return materialBucketId;
 	}
 
 	public static bool TryResolveBucketId(GpuDrawKind drawKind, Material material, out GpuDrawBucketId bucketId)
@@ -34,9 +58,7 @@ public static class GpuDrawClassification
 		switch (drawKind)
 		{
 			case GpuDrawKind.Mesh:
-				bucketId = material.Water is not null
-					? GpuDrawBucketId.Water
-					: GBufferDrawBuckets.ResolveBucketId(material.AlphaMode);
+				bucketId = ResolveMeshBucketId(material);
 				return true;
 			case GpuDrawKind.DebugPrimitive:
 				bucketId = material.AlphaMode == AlphaMode.AlphaBlend
@@ -52,6 +74,21 @@ public static class GpuDrawClassification
 		}
 	}
 
+	private static GpuDrawBucketId ResolveMeshBucketId(Material material)
+	{
+		if (material.Water is not null)
+		{
+			return GpuDrawBucketId.Water;
+		}
+
+		if (material.Impostor is not null)
+		{
+			return GpuDrawBucketId.Impostor;
+		}
+
+		return GBufferDrawBuckets.ResolveBucketId(material.AlphaMode);
+	}
+
 	public static GpuDrawBucketId ResolveBucketId(GpuDrawKind drawKind, Material material)
 	{
 		if (TryResolveBucketId(drawKind, material, out var bucketId))
@@ -64,13 +101,16 @@ public static class GpuDrawClassification
 
 	/// <summary>
 	/// Only mesh lanes have double-sided variants: terrain is a heightfield and debug primitives are
-	/// closed hulls, so neither has a back face worth rasterising.
+	/// closed hulls, so neither has a back face worth rasterising. Impostors only have a double-sided lane, since
+	/// their card faces the view however its mesh is wound.
 	/// </summary>
 	public static GpuDrawSidedness ResolveSidedness(GpuDrawKind drawKind, Material material)
 	{
 		ArgumentNullException.ThrowIfNull(material);
 
-		return drawKind == GpuDrawKind.Mesh && material.DoubleSided
+		var doubleSided = material.DoubleSided || material.Impostor is not null;
+
+		return drawKind == GpuDrawKind.Mesh && doubleSided
 			? GpuDrawSidedness.DoubleSided
 			: GpuDrawSidedness.SingleSided;
 	}

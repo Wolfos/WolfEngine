@@ -30,13 +30,8 @@ cbuffer BindlessHandles : register(b0)
     uint irradianceHandle;
     uint samplerHandle;
     uint errorTextureHandle;
-    uint ddgiIrradianceL0Handle;
-    uint ddgiIrradianceLyHandle;
-    uint ddgiIrradianceLzHandle;
-    uint ddgiIrradianceLxHandle;
+    uint ddgiProbeSampleHandle;
     uint ddgiVisibilityHandle;
-    uint ddgiProbeStateHandle;
-    uint ddgiProbeActivityHandle;
     uint ddgiProbeRelocationDecisionHandle;
     uint shadowMapHandle0;
     uint shadowMapHandle1;
@@ -78,7 +73,6 @@ cbuffer FinalGatherSettings : register(b2)
     float ddgiViewBias;
     float ddgiHorizontalBlendDistance;
     float ddgiVerticalBlendDistance;
-    uint ddgiProbeRelocationEnabled;
     RayHitShadowCascades sunShadowCascades;
 };
 
@@ -126,14 +120,8 @@ DdgiSampleParams MakeDdgiSampleParams()
     params.horizontalBlendDistance = ddgiHorizontalBlendDistance;
     params.verticalBlendDistance = ddgiVerticalBlendDistance;
     params.enabled = 1u;
-    params.probeRelocationEnabled = ddgiProbeRelocationEnabled;
-    params.irradianceL0Handle = ddgiIrradianceL0Handle;
-    params.irradianceLyHandle = ddgiIrradianceLyHandle;
-    params.irradianceLzHandle = ddgiIrradianceLzHandle;
-    params.irradianceLxHandle = ddgiIrradianceLxHandle;
+    params.probeSampleHandle = ddgiProbeSampleHandle;
     params.visibilityHandle = ddgiVisibilityHandle;
-    params.probeStateHandle = ddgiProbeStateHandle;
-    params.probeActivityHandle = ddgiProbeActivityHandle;
     params.relocationDecisionHandle = ddgiProbeRelocationDecisionHandle;
     params.samplerHandle = samplerHandle;
     return params;
@@ -274,6 +262,7 @@ float3 SampleGatherDirect(RtHitSurface surface)
             float visibility = ShadowMapSunVisibility(
                 sunShadowCascades,
                 uint3(shadowMapHandle0, shadowMapHandle1, shadowMapHandle2),
+                GetSampler(samplerHandle),
                 surface.worldPosition - camera.cameraOrigin,
                 surface.worldGeometricNormal,
                 lightDirection);

@@ -6,9 +6,11 @@ namespace WolfEngine.Rendering.Passes;
 
 /// <summary>
 /// FSR3 temporal upscaling: reconstructs the display-size scene colour from this frame's jittered lighting and
-/// FSR3's history. Adds every FSR3 graph node, owns the intermediates only those nodes use, and drives the
-/// kernels behind them. The history, the frame info and the transparency mask are view resources, because the
-/// view's history bookkeeping and the transparent pass use them too.
+/// FSR3's history. Adds every FSR3 graph node, owns the intermediates only those nodes use, and drives the kernels
+/// behind them. The history, the frame info and the transparency mask are view resources, because the view's history
+/// bookkeeping and the transparent pass use them too. FSR3 normalises its inputs by the engine's exposure
+/// (<see cref="RenderViewResources.Exposure"/>), the multiplier tonemapping applies, rather than by the estimate its
+/// luma pyramid writes into the frame info.
 /// </summary>
 internal sealed class Fsr3Pass
 {
@@ -81,6 +83,31 @@ internal sealed class Fsr3Pass
 		/// <summary>Display size: Prepare Reactivity writes new locks at the display pixel each jittered sample lands on.</summary>
 		public RenderGraphResourceHandle NewLocks;
 		public RenderGraphResourceHandle LumaInstability;
+
+		/// <summary>
+		/// This view's clear passes, reused every frame: a clear's execute delegate is made once rather than a closure
+		/// per clear per frame. The graph runs them before this view adds its nodes again.
+		/// </summary>
+		public readonly List<ClearJob> Clears = new();
+		public int ClearCount;
+	}
+
+	private sealed class ClearJob
+	{
+		private readonly Fsr3ClearPass _clearPass;
+
+		public ClearJob(Fsr3ClearPass clearPass)
+		{
+			_clearPass = clearPass;
+			Execute = context => _clearPass.Record(context, context.Device, Texture, Size, ValueBits, UintTexture);
+		}
+
+		public RenderGraphResourceHandle Texture;
+		public Int2 Size;
+		public uint ValueBits;
+		public bool UintTexture;
+
+		public Action<RenderGraphContext> Execute { get; }
 	}
 
 	/// <summary>The size of FSR3's shading-change target: half the render size.</summary>
@@ -100,31 +127,32 @@ internal sealed class Fsr3Pass
 		var size = resources.SceneFramebufferSize;
 		var upscaleSize = resources.FramebufferSize;
 		var fsr = CreateViewHandles(graph.Resources, view, size, upscaleSize);
+		fsr.ClearCount = 0;
 
-		AddClear(graph, "FSR3 Clear Reconstructed Depth", fsr.ReconstructedPrevNearestDepth,
+		AddClear(graph, fsr, "FSR3 Clear Reconstructed Depth", fsr.ReconstructedPrevNearestDepth,
 			size, BitConverter.SingleToUInt32Bits(1.0f), true);
-		AddClear(graph, "FSR3 Clear Luma SPD Counter", fsr.LumaSpdAtomic, new Int2(1, 1), 0u, true);
-		AddClear(graph, "FSR3 Clear Shading SPD Counter", fsr.ShadingSpdAtomic, new Int2(1, 1), 0u, true);
+		AddClear(graph, fsr, "FSR3 Clear Luma SPD Counter", fsr.LumaSpdAtomic, new Int2(1, 1), 0u, true);
+		AddClear(graph, fsr, "FSR3 Clear Shading SPD Counter", fsr.ShadingSpdAtomic, new Int2(1, 1), 0u, true);
 		for (var i = 0; i < fsr.LumaSpdMips.Length; i++)
 		{
 			var mipSize = GetMipSize(size, i);
-			AddClear(graph, $"FSR3 Clear Luma Mip {i}", fsr.LumaSpdMips[i], mipSize, 0u, false);
+			AddClear(graph, fsr, CachedNames.Numbered("FSR3 Clear Luma Mip", i), fsr.LumaSpdMips[i], mipSize, 0u, false);
 		}
 
 		var shadingSize = GetShadingChangeSize(size);
 		for (var i = 0; i < fsr.ShadingSpdMips.Length; i++)
 		{
-			AddClear(graph, $"FSR3 Clear Shading Mip {i}", fsr.ShadingSpdMips[i],
+			AddClear(graph, fsr, CachedNames.Numbered("FSR3 Clear Shading Mip", i), fsr.ShadingSpdMips[i],
 				GetMipSize(shadingSize, i), 0u, false);
 		}
 
 		if (history.HistoryValid == false || view.ResetTaaHistoryThisFrame)
 		{
-			AddClear(graph, "FSR3 Clear Frame Info", history.FrameInfo, new Int2(1, 1), 0u, false);
-			AddClear(graph, "FSR3 Clear Internal History", history.InternalHistoryRead, upscaleSize, 0u, false);
-			AddClear(graph, "FSR3 Clear Luma History", history.LumaHistoryRead, size, 0u, false);
-			AddClear(graph, "FSR3 Clear Previous Luma", history.CurrentLumaRead, size, 0u, false);
-			AddClear(graph, "FSR3 Clear Accumulation", history.AccumulationRead, size, 0u, false);
+			AddClear(graph, fsr, "FSR3 Clear Frame Info", history.FrameInfo, new Int2(1, 1), 0u, false);
+			AddClear(graph, fsr, "FSR3 Clear Internal History", history.InternalHistoryRead, upscaleSize, 0u, false);
+			AddClear(graph, fsr, "FSR3 Clear Luma History", history.LumaHistoryRead, size, 0u, false);
+			AddClear(graph, fsr, "FSR3 Clear Previous Luma", history.CurrentLumaRead, size, 0u, false);
+			AddClear(graph, fsr, "FSR3 Clear Accumulation", history.AccumulationRead, size, 0u, false);
 		}
 
 		graph.AddPass("FSR3 Prepare Inputs", PassKind.Compute)
@@ -155,7 +183,7 @@ internal sealed class Fsr3Pass
 			.ReadTexture(history.CurrentLumaWrite, ResourceState.ShaderResource)
 			.ReadTexture(history.CurrentLumaRead, ResourceState.ShaderResource)
 			.ReadTexture(fsr.DilatedMotionVectors, ResourceState.ShaderResource)
-			.ReadTexture(history.FrameInfo, ResourceState.ShaderResource)
+			.ReadTexture(resources.Exposure, ResourceState.ShaderResource)
 			.WriteTexture(fsr.ShadingSpdAtomic, ResourceState.UnorderedAccess);
 		foreach (var mip in fsr.ShadingSpdMips)
 		{
@@ -179,7 +207,7 @@ internal sealed class Fsr3Pass
 		// at the lifetime boundary, after those earlier intermediates have finished using the alias.
 		// Otherwise their depth/luma payload is read as a positive lock and stale colour history is
 		// protected from rectification, producing bright trails behind moving opaque geometry.
-		AddClear(graph, "FSR3 Clear New Locks", fsr.NewLocks, upscaleSize, 0u, false);
+		AddClear(graph, fsr, "FSR3 Clear New Locks", fsr.NewLocks, upscaleSize, 0u, false);
 
 		graph.AddPass("FSR3 Prepare Reactivity", PassKind.Compute)
 			.ReadTexture(fsr.ReconstructedPrevNearestDepth, ResourceState.UnorderedAccess)
@@ -192,14 +220,14 @@ internal sealed class Fsr3Pass
 			.ReadTexture(history.AccumulationRead, ResourceState.ShaderResource)
 			.ReadTexture(fsr.ShadingChange, ResourceState.ShaderResource)
 			.ReadTexture(history.CurrentLumaWrite, ResourceState.ShaderResource)
-			.ReadTexture(history.FrameInfo, ResourceState.ShaderResource)
+			.ReadTexture(resources.Exposure, ResourceState.ShaderResource)
 			.WriteTexture(history.AccumulationWrite, ResourceState.UnorderedAccess)
 			.WriteTexture(fsr.DilatedReactiveMasks, ResourceState.UnorderedAccess)
 			.WriteTexture(fsr.NewLocks, ResourceState.UnorderedAccess)
 			.SetExecute(_prepareReactivityExecute);
 
 		graph.AddPass("FSR3 Luma Instability", PassKind.Compute)
-			.ReadTexture(history.FrameInfo, ResourceState.ShaderResource)
+			.ReadTexture(resources.Exposure, ResourceState.ShaderResource)
 			.ReadTexture(fsr.DilatedReactiveMasks, ResourceState.ShaderResource)
 			.ReadTexture(fsr.DilatedMotionVectors, ResourceState.ShaderResource)
 			.ReadTexture(history.LumaHistoryRead, ResourceState.ShaderResource)
@@ -210,7 +238,7 @@ internal sealed class Fsr3Pass
 			.SetExecute(_lumaInstabilityExecute);
 
 		graph.AddPass("FSR3 Accumulate", PassKind.Compute)
-			.ReadTexture(history.FrameInfo, ResourceState.ShaderResource)
+			.ReadTexture(resources.Exposure, ResourceState.ShaderResource)
 			.ReadTexture(resources.LightingBuffer, ResourceState.ShaderResource)
 			.ReadTexture(fsr.DilatedMotionVectors, ResourceState.ShaderResource)
 			.ReadTexture(fsr.DilatedReactiveMasks, ResourceState.ShaderResource)
@@ -223,7 +251,7 @@ internal sealed class Fsr3Pass
 
 		graph.AddPass("FSR3 RCAS", PassKind.Compute)
 			.ReadTexture(history.InternalHistoryWrite, ResourceState.ShaderResource)
-			.ReadTexture(history.FrameInfo, ResourceState.ShaderResource)
+			.ReadTexture(resources.Exposure, ResourceState.ShaderResource)
 			.WriteTexture(resources.ResolvedSceneColor, ResourceState.UnorderedAccess)
 			.SetExecute(_rcasExecute);
 
@@ -236,7 +264,7 @@ internal sealed class Fsr3Pass
 				.ReadTexture(history.InternalHistoryWrite, ResourceState.ShaderResource)
 				.ReadTexture(history.CurrentLumaWrite, ResourceState.ShaderResource)
 				.ReadTexture(history.CurrentLumaRead, ResourceState.ShaderResource)
-				.ReadTexture(history.FrameInfo, ResourceState.ShaderResource)
+				.ReadTexture(resources.Exposure, ResourceState.ShaderResource)
 				.WriteTexture(resources.ResolvedSceneColor, ResourceState.UnorderedAccess)
 				.SetExecute(_debugViewExecute);
 		}
@@ -256,9 +284,9 @@ internal sealed class Fsr3Pass
 		handles.ReconstructedPrevNearestDepth = CreateUintTexture(resources, size);
 		handles.FarthestDepthMip1 = CreateTexture(resources, halfSize);
 		handles.LumaSpdAtomic = CreateUintTexture(resources, new Int2(1, 1));
-		handles.LumaSpdMips = CreateSpdMips(resources, size);
+		handles.LumaSpdMips = CreateSpdMips(resources, size, handles.LumaSpdMips);
 		handles.ShadingSpdAtomic = CreateUintTexture(resources, new Int2(1, 1));
-		handles.ShadingSpdMips = CreateSpdMips(resources, halfSize);
+		handles.ShadingSpdMips = CreateSpdMips(resources, halfSize, handles.ShadingSpdMips);
 		handles.ShadingChange = CreateTexture(resources, GetShadingChangeSize(size));
 		handles.DilatedReactiveMasks = CreateTexture(resources, size);
 		handles.NewLocks = CreateTexture(resources, upscaleSize);
@@ -269,15 +297,27 @@ internal sealed class Fsr3Pass
 
 	private void AddClear(
 		RenderGraph graph,
+		ViewHandles view,
 		string name,
 		RenderGraphResourceHandle texture,
 		Int2 size,
 		uint valueBits,
 		bool uintTexture)
 	{
+		if (view.ClearCount == view.Clears.Count)
+		{
+			view.Clears.Add(new ClearJob(_clearPass));
+		}
+
+		var clear = view.Clears[view.ClearCount];
+		view.ClearCount++;
+		clear.Texture = texture;
+		clear.Size = size;
+		clear.ValueBits = valueBits;
+		clear.UintTexture = uintTexture;
 		graph.AddPass(name, PassKind.Compute)
 			.WriteTexture(texture, ResourceState.UnorderedAccess)
-			.SetExecute(context => _clearPass.Record(context, context.Device, texture, size, valueBits, uintTexture));
+			.SetExecute(clear.Execute);
 	}
 
 	private static Int2 GetMipSize(Int2 sourceSize, int mipIndex)
@@ -345,11 +385,12 @@ internal sealed class Fsr3Pass
 
 	private void ExecuteShadingChangePyramid(RenderGraphContext context)
 	{
-		var history = context.ViewState.FrameResources.Fsr3;
+		var resources = context.ViewState.FrameResources;
+		var history = resources.Fsr3;
 		var fsr = context.ViewState.GetPassState<ViewHandles>();
 		var constants = BuildConstants(context);
 		var config = _shadingChangePyramidPass.BuildConfig(context, context.Device,
-			history.CurrentLumaWrite, history.CurrentLumaRead, fsr.DilatedMotionVectors, history.FrameInfo,
+			history.CurrentLumaWrite, history.CurrentLumaRead, fsr.DilatedMotionVectors, resources.Exposure,
 			fsr.ShadingSpdAtomic, fsr.ShadingSpdMips, in constants);
 		_shadingChangePyramidPass.Record(context, in config);
 	}
@@ -375,7 +416,7 @@ internal sealed class Fsr3Pass
 			resources.GBufferDepth,
 			resources.GBufferVelocity,
 			resources.GBufferMaterial, history.TransparencyMask, history.AccumulationRead, history.AccumulationWrite,
-			fsr.ShadingChange, history.CurrentLumaWrite, history.FrameInfo, fsr.DilatedReactiveMasks,
+			fsr.ShadingChange, history.CurrentLumaWrite, resources.Exposure, fsr.DilatedReactiveMasks,
 			fsr.NewLocks, in constants,
 			settings.AlphaTestReactiveScale,
 			settings.TransparencyAndCompositionMaskScale);
@@ -384,11 +425,12 @@ internal sealed class Fsr3Pass
 
 	private void ExecuteLumaInstability(RenderGraphContext context)
 	{
-		var history = context.ViewState.FrameResources.Fsr3;
+		var resources = context.ViewState.FrameResources;
+		var history = resources.Fsr3;
 		var fsr = context.ViewState.GetPassState<ViewHandles>();
 		var constants = BuildConstants(context);
 		var config = _lumaInstabilityPass.BuildConfig(context, context.Device,
-			history.FrameInfo, fsr.DilatedReactiveMasks, fsr.DilatedMotionVectors, history.LumaHistoryRead,
+			resources.Exposure, fsr.DilatedReactiveMasks, fsr.DilatedMotionVectors, history.LumaHistoryRead,
 			history.LumaHistoryWrite, fsr.FarthestDepthMip1, history.CurrentLumaWrite, fsr.LumaInstability,
 			in constants);
 		_lumaInstabilityPass.Record(context, in config);
@@ -401,7 +443,7 @@ internal sealed class Fsr3Pass
 		var fsr = context.ViewState.GetPassState<ViewHandles>();
 		var constants = BuildConstants(context);
 		var config = _accumulatePass.BuildConfig(context, context.Device,
-			history.FrameInfo, resources.LightingBuffer, fsr.DilatedMotionVectors,
+			resources.Exposure, resources.LightingBuffer, fsr.DilatedMotionVectors,
 			fsr.DilatedReactiveMasks, fsr.FarthestDepthMip1, fsr.LumaInstability, fsr.NewLocks,
 			history.InternalHistoryRead, history.InternalHistoryWrite, in constants);
 		_accumulatePass.Record(context, in config);
@@ -414,7 +456,7 @@ internal sealed class Fsr3Pass
 		var constants = BuildConstants(context);
 		var settings = resources.Config.AntiAliasing;
 		var config = _rcasPass.BuildConfig(context, context.Device,
-			history.InternalHistoryWrite, resources.ResolvedSceneColor, history.FrameInfo,
+			history.InternalHistoryWrite, resources.ResolvedSceneColor, resources.Exposure,
 			in constants, settings.Sharpness, settings.EnableSharpening);
 		_rcasPass.Record(context, in config);
 	}
@@ -428,7 +470,7 @@ internal sealed class Fsr3Pass
 		var config = _debugViewPass.BuildConfig(context, context.Device,
 			fsr.DilatedReactiveMasks, fsr.DilatedMotionVectors, fsr.DilatedDepth,
 			history.InternalHistoryWrite, history.CurrentLumaWrite, history.CurrentLumaRead,
-			resources.ResolvedSceneColor, history.FrameInfo, in constants);
+			resources.ResolvedSceneColor, resources.Exposure, in constants);
 		_debugViewPass.Record(context, in config);
 	}
 
@@ -451,9 +493,15 @@ internal sealed class Fsr3Pass
 			TextureUsage.ShaderResource | TextureUsage.UnorderedAccess));
 	}
 
-	private static RenderGraphResourceHandle[] CreateSpdMips(RenderGraphResourceRegistry resources, Int2 sourceSize)
+	/// <summary>Fills <paramref name="reuse"/> when it is the right length, as it is after the first frame.</summary>
+	private static RenderGraphResourceHandle[] CreateSpdMips(
+		RenderGraphResourceRegistry resources,
+		Int2 sourceSize,
+		RenderGraphResourceHandle[] reuse)
 	{
-		var result = new RenderGraphResourceHandle[Fsr3LumaPyramidPass.SpdMipCount];
+		var result = reuse.Length == Fsr3LumaPyramidPass.SpdMipCount
+			? reuse
+			: new RenderGraphResourceHandle[Fsr3LumaPyramidPass.SpdMipCount];
 		var size = new Int2(Math.Max(sourceSize.X / 2, 1), Math.Max(sourceSize.Y / 2, 1));
 		for (var i = 0; i < result.Length; i++)
 		{

@@ -14,6 +14,7 @@ public readonly struct DdgiPassConfig
 	public required IGfxPipeline RelocatePipeline { get; init; }
 	public required IGfxPipeline IrradianceIntegratePipeline { get; init; }
 	public required IGfxPipeline VisibilityIntegratePipeline { get; init; }
+	public required IGfxPipeline ProbeSamplePackPipeline { get; init; }
 	public required IGfxTopLevelAccelerationStructure TopLevelAccelerationStructure { get; init; }
 	public required DescriptorHandle TraceIrradianceHandle { get; init; }
 	public required DescriptorHandle TraceVisibilityHandle { get; init; }
@@ -37,6 +38,11 @@ public readonly struct DdgiPassConfig
 	public required DescriptorHandle ProbeActivityMarksHandle { get; init; }
 	public required IGfxTexture ProbeActivityMarksTexture { get; init; }
 	public required DescriptorHandle ProbeRelocationDecisionHandle { get; init; }
+	public required DescriptorHandle IrradianceL0CurrentHandle { get; init; }
+	public required DescriptorHandle IrradianceLyCurrentHandle { get; init; }
+	public required DescriptorHandle IrradianceLzCurrentHandle { get; init; }
+	public required DescriptorHandle IrradianceLxCurrentHandle { get; init; }
+	public required DescriptorHandle ProbeSampleWriteHandle { get; init; }
 	public required SkyEnvironmentBinding SkyEnvironment { get; init; }
 	public required DescriptorHandle SamplerHandle { get; init; }
 	public required DescriptorHandle ErrorTextureHandle { get; init; }

@@ -649,6 +649,56 @@ public sealed class ScenePersistenceTests
 	}
 
 	[Test]
+	public void CaptureForPlay_CopiesPrefabInstancesAsTheyAreInTheWorld()
+	{
+		using var environment = new TestEnvironment();
+		var prefabAuthoringScene = environment.Factory.New();
+		prefabAuthoringScene.Name = "Prefab Authoring";
+		var root = prefabAuthoringScene.World.CreateEntity("Root");
+		prefabAuthoringScene.World.AddTransform(root, Matrix4x4.Identity);
+		var child = prefabAuthoringScene.World.CreateEntity("Child");
+		prefabAuthoringScene.World.AddTransform(child, Matrix4x4.CreateTranslation(1.0f, 2.0f, 3.0f));
+		prefabAuthoringScene.World.SetParent(child, root);
+		prefabAuthoringScene.World.AddComponent(root, new EntityReferenceComponent
+		{
+			Target = child
+		});
+		var sphere = SphereCollider.CreateDefault();
+		sphere.Radius = 2.0f;
+		prefabAuthoringScene.World.AddComponent(root, sphere);
+		prefabAuthoringScene.World.AddComponent(root, BoxCollider.CreateDefault());
+		var prefab = environment.PrefabCreator.SaveEntityAsPrefab(prefabAuthoringScene, root, "Assets/Prefabs");
+		Assert.That(prefab.Success, Is.True, prefab.ErrorMessage);
+
+		var scene = environment.Factory.New();
+		scene.Name = "Prefab Instance Scene";
+		environment.PipelineService.InstantiatePrefab(environment.ProjectService.ProjectRootPath!, prefab.AssetId!.Value, scene);
+		var instanceRoot = FindEntityByName(scene.World, "Root");
+		var instanceChild = FindEntityByName(scene.World, "Child");
+
+		// Unsaved edits to the instance: a value changed, a child moved and a prefab component taken off.
+		scene.World.GetComponent<SphereCollider>(instanceRoot).Radius = 5.0f;
+		scene.World.SetLocalPosition(instanceChild, new Vector3(9.0f, 8.0f, 7.0f));
+		scene.World.RemoveComponent<BoxCollider>(instanceRoot);
+		var reloadService = new EditorSceneReloadService(environment.TypeResolver, environment.ProjectService);
+
+		var snapshot = reloadService.CaptureForPlay(scene);
+		var play = reloadService.Restore(snapshot, WorldTag.Game);
+
+		var playRoot = FindEntityByName(play.World, "Root");
+		var playChild = FindEntityByName(play.World, "Child");
+		Assert.Multiple(() =>
+		{
+			Assert.That(snapshot.IsResolved, Is.True);
+			Assert.That(play.World.GetComponent<SphereCollider>(playRoot).Radius, Is.EqualTo(5.0f));
+			Assert.That(play.World.HasComponent<BoxCollider>(playRoot), Is.False);
+			Assert.That(play.World.GetComponent<LocalTransform>(playChild).LocalPosition, Is.EqualTo(new Vector3(9.0f, 8.0f, 7.0f)));
+			Assert.That(play.World.GetComponent<EntityReferenceComponent>(playRoot).Target, Is.EqualTo(playChild));
+			Assert.That(play.EntityPrefabSourcePaths.ContainsKey(playRoot), Is.True);
+		});
+	}
+
+	[Test]
 	public void SaveEntityAsPrefab_InstantiateScene_PreservesEntityReferenceWithinPrefab()
 	{
 		using var environment = new TestEnvironment();
@@ -970,6 +1020,31 @@ public sealed class ScenePersistenceTests
 				Directory.Delete(ParentDirectory, recursive: true);
 			}
 		}
+	}
+
+	[TestCase(true)]
+	[TestCase(false)]
+	public void StreamingSettings_AreSavedToTheFileAndTheOpenScene(bool isOpen)
+	{
+		using var environment = new TestEnvironment();
+		var scene = environment.Factory.New();
+		scene.Name = "Streamed";
+		environment.Factory.Save(scene);
+		var workspace = Substitute.For<IEditorSceneWorkspace>();
+		workspace.CurrentScene.Returns(isOpen ? scene : environment.Factory.New());
+		var service = new SceneStreamingSettingsService(environment.ProjectService, workspace);
+		Assert.That(environment.ProjectService.TryGetAsset(scene.AssetId, out var asset), Is.True);
+		Assert.That(service.Load(asset).StreamCells, Is.False, "Off by default.");
+		var settings = new SceneStreamingSettings(true, 3, 150.0f);
+
+		service.Save(asset, settings);
+
+		Assert.That(service.Load(asset), Is.EqualTo(settings));
+		Assert.That(workspace.CurrentScene.StreamCells, Is.EqualTo(isOpen));
+		var reloaded = environment.Factory.Load(scene.AssetId);
+		Assert.That(reloaded.GlobalCellId, Is.EqualTo(scene.GlobalCellId));
+		environment.Factory.Save(reloaded);
+		Assert.That(service.Load(asset), Is.EqualTo(settings), "Saving the scene keeps them.");
 	}
 
 	private sealed class TestAssetInstanceRegistry : IAssetInstanceRegistry

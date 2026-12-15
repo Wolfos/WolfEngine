@@ -198,62 +198,8 @@ public sealed class AudioPipelineTests
 		for (var i = 0; i < frames * channels; i++) writer.Write((short)(Math.Sin(i * 0.05) * short.MaxValue * 0.1));
 	}
 
-	private static AssetRef<AudioClip> Clip(Guid id) => new() { NodeId = id };
+	private static AssetRef<AudioClip> Clip(Guid id) => AudioTestDoubles.Clip(id);
 
-	private static async Task Eventually(Func<bool> condition, int timeoutMilliseconds = 500)
-	{
-		var until = Environment.TickCount64 + timeoutMilliseconds;
-		while (!condition() && Environment.TickCount64 < until) await Task.Delay(5);
-		Assert.That(condition(), Is.True, "Timed out waiting for the audio thread.");
-	}
-
-	private sealed class TestContentProvider(AudioStorageMode storageMode = AudioStorageMode.Predecoded) : IAudioContentProvider
-	{
-		private int _openCount;
-		public int OpenCount => Volatile.Read(ref _openCount);
-		public AudioContentStream Open(Guid assetId)
-		{
-			Interlocked.Increment(ref _openCount);
-			return new()
-		{
-			Header = new AudioArtifactHeader { Codec = "wav-pcm16", StorageMode = storageMode, Channels = 1, SampleRate = 48000 },
-			Payload = new MemoryStream("fake"u8.ToArray())
-		};
-		}
-	}
-
-	private sealed class FakeBackend : IAudioBackend
-	{
-		private readonly object _lock = new();
-		public List<FakeVoice> Voices { get; } = [];
-		public List<int> ThreadIds { get; } = [];
-		public List<int> VoiceCreateThreadIds { get; } = [];
-		public int VoiceCount { get { lock (_lock) return Voices.Count; } }
-		public float MasterVolume { get; private set; }
-		public float SfxVolume { get; private set; }
-		public IAudioBackendVoice CreateVoice(AudioContentStream content, AudioBus bus, bool loop, float volume, float pitch)
-		{
-			TrackThread();
-			lock (_lock) VoiceCreateThreadIds.Add(Environment.CurrentManagedThreadId);
-			var voice = new FakeVoice(content);
-			lock (_lock) Voices.Add(voice);
-			return voice;
-		}
-		public void SetBusVolume(AudioBus bus, float volume) { TrackThread(); if (bus == AudioBus.Sfx) SfxVolume = volume; }
-		public void SetMasterVolume(float volume) { TrackThread(); MasterVolume = volume; }
-		public void Dispose() => TrackThread();
-		private void TrackThread() { lock (_lock) ThreadIds.Add(Environment.CurrentManagedThreadId); }
-	}
-
-	private sealed class FakeVoice(AudioContentStream content) : IAudioBackendVoice
-	{
-		public bool Disposed { get; private set; }
-		public bool IsFinished => false;
-		public void Start() { }
-		public void Pause() { }
-		public void SetVolume(float volume) { }
-		public void SetPitch(float pitch) { }
-		public void StopWithFade(float seconds) { }
-		public void Dispose() { Disposed = true; content.Dispose(); }
-	}
+	private static Task Eventually(Func<bool> condition, int timeoutMilliseconds = 500) =>
+		AudioTestDoubles.Eventually(condition, timeoutMilliseconds);
 }

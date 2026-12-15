@@ -29,9 +29,17 @@ public readonly record struct WaterSurfaceSample(float Height, Vector2 Flow, flo
 /// See docs/water.md.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Where bodies overlap, the higher surface wins, so a point counts as under water if it is under any of them. Stretches
 /// of river steeper than <see cref="MaxRasterisedSlopeDegrees"/> are left out: a waterfall's face is not a surface to be
 /// under, and leaving it out keeps the pool below it from reading as submerged under the fall.
+/// </para>
+/// <para>
+/// A river covers the quads its render mesh is built from: between consecutive centreline samples, out to half the width
+/// along each sample's <see cref="WaterPathSample.Right"/>, plus half a texel. Each quad is filled by scanline, so a
+/// texel is visited about once however wide the river is. Where a tight bend folds quads over each other, the texel
+/// takes the segment it is relatively nearest to.
+/// </para>
 /// </remarks>
 public sealed class WaterMap
 {
@@ -56,9 +64,13 @@ public sealed class WaterMap
 
 	private readonly Dictionary<(int X, int Z), float[]> _tiles;
 
-	private WaterMap(Dictionary<(int X, int Z), float[]> tiles)
+	/// <summary>The look each stored look reads as, or null to read them as stored. See <see cref="WithLooks"/>.</summary>
+	private readonly int[]? _looks;
+
+	private WaterMap(Dictionary<(int X, int Z), float[]> tiles, int[]? looks = null)
 	{
 		_tiles = tiles;
+		_looks = looks;
 	}
 
 	public static WaterMap Empty { get; } = new(new Dictionary<(int X, int Z), float[]>());
@@ -87,6 +99,19 @@ public sealed class WaterMap
 		}
 
 		return new WaterMap(tiles);
+	}
+
+	/// <summary>
+	/// The same surface with its looks translated: a texel built with look <c>n</c> reads as <c>looks[n]</c>, and as 0
+	/// where <paramref name="looks"/> has no entry <c>n</c>. The tiles are shared rather than copied, so this is cheap
+	/// enough to do whenever the looks change. Looks translate from how the map was built, not from an earlier
+	/// translation.
+	/// </summary>
+	public WaterMap WithLooks(IReadOnlyList<int> looks)
+	{
+		ArgumentNullException.ThrowIfNull(looks);
+
+		return new WaterMap(_tiles, looks.ToArray());
 	}
 
 	/// <summary>
@@ -163,7 +188,7 @@ public sealed class WaterMap
 			tile[offset],
 			new Vector2(tile[offset + 1], tile[offset + 2]),
 			tile[offset + 3],
-			(int)tile[offset + 4]);
+			TranslateLook(tile[offset + 4]));
 		return true;
 	}
 
@@ -204,6 +229,10 @@ public sealed class WaterMap
 					}
 
 					tile.AsSpan(source, TexelStride).CopyTo(destination.Slice(target, TexelStride));
+					if (_looks is not null)
+					{
+						destination[target + 4] = TranslateLook(tile[source + 4]);
+					}
 				}
 			}
 		}
@@ -211,11 +240,34 @@ public sealed class WaterMap
 
 	private static void RasteriseRiver(Dictionary<(int X, int Z), float[]> tiles, WaterPathSample[] samples, int look)
 	{
+		if (samples.Length < 2)
+		{
+			return;
+		}
+
 		var maxSlope = MathF.Tan(MaxRasterisedSlopeDegrees * MathF.PI / 180.0f);
 		var halfTexel = TexelSizeMeters * 0.5f;
 
-		// The best segment per texel for this river, so a bend's overlapping segments don't fight over a texel.
-		var best = new Dictionary<(int X, int Z), (float Score, WaterSurfaceSample Surface)>();
+		// Each sample's two bank corners, worked out once so neighbouring quads share their edge exactly and a texel on
+		// it is filled by one of them, never both or neither.
+		var left = new Vector2[samples.Length];
+		var right = new Vector2[samples.Length];
+		for (var i = 0; i < samples.Length; i++)
+		{
+			var sample = samples[i];
+			var centre = new Vector2(sample.Position.X, sample.Position.Z);
+			var across = new Vector2(sample.Right.X, sample.Right.Z);
+			var acrossLength = across.Length();
+			across = acrossLength > 1e-6f
+				? across / acrossLength
+				: new Vector2(sample.Tangent.Z, -sample.Tangent.X);
+			var reach = (sample.Width * 0.5f) + halfTexel;
+			left[i] = centre - (across * reach);
+			right[i] = centre + (across * reach);
+		}
+
+		var scratch = new RiverScratch(look);
+		Span<float> crossings = stackalloc float[4];
 		for (var i = 0; i < samples.Length - 1; i++)
 		{
 			var a = samples[i];
@@ -235,48 +287,185 @@ public sealed class WaterMap
 				continue;
 			}
 
-			var flowDirection = direction / length;
-			var reach = (Math.Max(a.Width, b.Width) * 0.5f) + TexelSizeMeters;
-			var minX = (int)MathF.Floor((Math.Min(a2.X, b2.X) - reach) / TexelSizeMeters);
-			var maxX = (int)MathF.Floor((Math.Max(a2.X, b2.X) + reach) / TexelSizeMeters);
-			var minZ = (int)MathF.Floor((Math.Min(a2.Y, b2.Y) - reach) / TexelSizeMeters);
-			var maxZ = (int)MathF.Floor((Math.Max(a2.Y, b2.Y) + reach) / TexelSizeMeters);
-			for (var z = minZ; z <= maxZ; z++)
+			var segment = new RiverSegment(a, b, a2, direction, lengthSquared, direction / length);
+			ReadOnlySpan<Vector2> quad = [left[i], left[i + 1], right[i + 1], right[i]];
+			FillQuad(quad, crossings, scratch, segment);
+		}
+
+		scratch.MergeInto(tiles);
+	}
+
+	/// <summary>
+	/// Fills the texels whose centres are inside <paramref name="quad"/>, by scanline with the even-odd rule, so a quad a
+	/// tight bend twisted into a bow tie fills its two triangles. Rows and columns are half-open, so quads that share an
+	/// edge share its texels out between them.
+	/// </summary>
+	private static void FillQuad(
+		ReadOnlySpan<Vector2> quad,
+		Span<float> crossings,
+		RiverScratch scratch,
+		in RiverSegment segment)
+	{
+		var minZ = float.MaxValue;
+		var maxZ = float.MinValue;
+		for (var i = 0; i < quad.Length; i++)
+		{
+			minZ = MathF.Min(minZ, quad[i].Y);
+			maxZ = MathF.Max(maxZ, quad[i].Y);
+		}
+
+		var firstRow = (int)MathF.Ceiling((minZ / TexelSizeMeters) - 0.5f);
+		var lastRow = (int)MathF.Ceiling((maxZ / TexelSizeMeters) - 0.5f) - 1;
+		for (var z = firstRow; z <= lastRow; z++)
+		{
+			var centreZ = (z + 0.5f) * TexelSizeMeters;
+			var count = 0;
+			for (var i = 0; i < quad.Length; i++)
 			{
-				for (var x = minX; x <= maxX; x++)
+				var p = quad[i];
+				var q = quad[(i + 1) % quad.Length];
+				if (p.Y == q.Y)
 				{
-					var centre = new Vector2((x + 0.5f) * TexelSizeMeters, (z + 0.5f) * TexelSizeMeters);
-					var t = Math.Clamp(Vector2.Dot(centre - a2, direction) / lengthSquared, 0.0f, 1.0f);
-					var distance = Vector2.Distance(centre, a2 + (direction * t));
-					var halfWidth = (a.Width + ((b.Width - a.Width) * t)) * 0.5f;
+					continue;
+				}
 
-					// Half a texel of slack, so a bank-to-bank texel row is not lost to where its centre falls.
-					if (distance > halfWidth + halfTexel)
+				// From the lower end, so an edge two quads share gives both the same crossing to the last bit.
+				var low = p.Y < q.Y ? p : q;
+				var high = p.Y < q.Y ? q : p;
+				if (centreZ < low.Y || centreZ >= high.Y)
+				{
+					continue;
+				}
+
+				crossings[count] = low.X + ((centreZ - low.Y) * (high.X - low.X) / (high.Y - low.Y));
+				count++;
+			}
+
+			crossings[..count].Sort();
+			for (var i = 0; i + 1 < count; i += 2)
+			{
+				var firstColumn = (int)MathF.Ceiling((crossings[i] / TexelSizeMeters) - 0.5f);
+				var endColumn = (int)MathF.Ceiling((crossings[i + 1] / TexelSizeMeters) - 0.5f);
+				for (var x = firstColumn; x < endColumn; x++)
+				{
+					scratch.Offer(x, z, segment);
+				}
+			}
+		}
+	}
+
+	private readonly record struct RiverSegment(
+		WaterPathSample A,
+		WaterPathSample B,
+		Vector2 Start,
+		Vector2 Direction,
+		float LengthSquared,
+		Vector2 FlowDirection);
+
+	/// <summary>
+	/// One river's surface before it joins the map: per texel, how near the centreline the best segment so far passed
+	/// and that segment's surface. Kept apart from the map so a bend's overlapping quads compare with each other, not
+	/// with other bodies, which compare by height when merged.
+	/// </summary>
+	private sealed class RiverScratch
+	{
+		/// <summary>Floats per texel: score, height, flow X, flow Z and foam.</summary>
+		private const int Stride = 5;
+
+		private readonly Dictionary<(int X, int Z), float[]> _tiles = new();
+		private (int X, int Z) _lastKey = (int.MinValue, int.MinValue);
+		private readonly int _look;
+		private float[]? _lastTile;
+
+		public RiverScratch(int look)
+		{
+			_look = look;
+		}
+
+		public void Offer(int x, int z, in RiverSegment segment)
+		{
+			var centre = new Vector2((x + 0.5f) * TexelSizeMeters, (z + 0.5f) * TexelSizeMeters);
+			var t = Math.Clamp(Vector2.Dot(centre - segment.Start, segment.Direction) / segment.LengthSquared, 0.0f, 1.0f);
+			var distance = Vector2.Distance(centre, segment.Start + (segment.Direction * t));
+			var a = segment.A;
+			var b = segment.B;
+			var halfWidth = (a.Width + ((b.Width - a.Width) * t)) * 0.5f;
+			var score = distance / Math.Max(halfWidth, 1e-3f);
+
+			var tile = GetTile(x, z, out var tileOriginX, out var tileOriginZ);
+			var offset = (((z - tileOriginZ) * TileTexels) + (x - tileOriginX)) * Stride;
+			if (tile[offset] <= score)
+			{
+				return;
+			}
+
+			var speed = a.FlowSpeed + ((b.FlowSpeed - a.FlowSpeed) * t);
+			tile[offset] = score;
+			tile[offset + 1] = a.Position.Y + ((b.Position.Y - a.Position.Y) * t);
+			tile[offset + 2] = segment.FlowDirection.X * speed;
+			tile[offset + 3] = segment.FlowDirection.Y * speed;
+			tile[offset + 4] = a.Foam + ((b.Foam - a.Foam) * t);
+		}
+
+		/// <summary>Writes every texel this river reached into the map's tiles, where no higher surface is already.</summary>
+		public void MergeInto(Dictionary<(int X, int Z), float[]> tiles)
+		{
+			foreach (var (key, scratchTile) in _tiles)
+			{
+				if (tiles.TryGetValue(key, out var tile) == false)
+				{
+					tile = CreateEmptyTile();
+					tiles.Add(key, tile);
+				}
+
+				for (var texel = 0; texel < TileTexels * TileTexels; texel++)
+				{
+					var source = texel * Stride;
+					if (float.IsPositiveInfinity(scratchTile[source]))
 					{
 						continue;
 					}
 
-					var score = distance / Math.Max(halfWidth, 1e-3f);
-					var key = (x, z);
-					if (best.TryGetValue(key, out var existing) && existing.Score <= score)
+					var target = texel * TexelStride;
+					var height = scratchTile[source + 1];
+					if (tile[target] > NoWaterThreshold && tile[target] >= height)
 					{
 						continue;
 					}
 
-					var speed = a.FlowSpeed + ((b.FlowSpeed - a.FlowSpeed) * t);
-					var surface = new WaterSurfaceSample(
-						a.Position.Y + ((b.Position.Y - a.Position.Y) * t),
-						flowDirection * speed,
-						a.Foam + ((b.Foam - a.Foam) * t),
-						look);
-					best[key] = (score, surface);
+					tile[target] = height;
+					tile[target + 1] = scratchTile[source + 2];
+					tile[target + 2] = scratchTile[source + 3];
+					tile[target + 3] = scratchTile[source + 4];
+					tile[target + 4] = _look;
 				}
 			}
 		}
 
-		foreach (var (key, value) in best)
+		private float[] GetTile(int x, int z, out int originX, out int originZ)
 		{
-			WriteTexel(tiles, key.X, key.Z, value.Surface);
+			var key = (FloorDiv(x, TileTexels), FloorDiv(z, TileTexels));
+			originX = key.Item1 * TileTexels;
+			originZ = key.Item2 * TileTexels;
+			if (key == _lastKey)
+			{
+				return _lastTile!;
+			}
+
+			if (_tiles.TryGetValue(key, out var tile) == false)
+			{
+				tile = new float[TileTexels * TileTexels * Stride];
+				for (var i = 0; i < tile.Length; i += Stride)
+				{
+					tile[i] = float.PositiveInfinity;
+				}
+
+				_tiles.Add(key, tile);
+			}
+
+			_lastKey = key;
+			_lastTile = tile;
+			return tile;
 		}
 	}
 
@@ -309,7 +498,7 @@ public sealed class WaterMap
 			for (var x = minX; x <= maxX; x++)
 			{
 				var centre = new Vector2((x + 0.5f) * TexelSizeMeters, (z + 0.5f) * TexelSizeMeters);
-				if (WaterPolygon.Contains(outline, centre))
+				if (SplineMath.ContainsXZ(outline, centre))
 				{
 					WriteTexel(tiles, x, z, surface);
 				}
@@ -349,6 +538,17 @@ public sealed class WaterMap
 		}
 
 		return tile;
+	}
+
+	private int TranslateLook(float stored)
+	{
+		var look = (int)stored;
+		if (_looks is null)
+		{
+			return look;
+		}
+
+		return look >= 0 && look < _looks.Length ? _looks[look] : 0;
 	}
 
 	private static int TexelOffset(int localX, int localZ)

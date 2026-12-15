@@ -297,10 +297,25 @@ public sealed class DialogueRunner : IDisposable
 
 		var markup = parsed.Attributes
 			.Where(attribute => attribute.Name != LineParser.CharacterAttribute)
-			.Select(attribute => new DialogueMarkup(attribute.Name, attribute.Position, attribute.Length))
+			.Select(attribute => new DialogueMarkup(
+				attribute.Name,
+				attribute.Position,
+				attribute.Length,
+				attribute.Properties.ToDictionary(
+					property => property.Key,
+					property => FormatMarkupValue(property.Value),
+					StringComparer.Ordinal)))
 			.ToArray();
-		return new DialogueLine(line.ID, speaker, parsed.Text, markup);
+		return new DialogueLine(line.ID, speaker, parsed.Text, markup, _project?.GetLineMetadata(line.ID) ?? []);
 	}
+
+	private static string FormatMarkupValue(MarkupValue value) => value.Type switch
+	{
+		MarkupValueType.Integer => value.IntegerValue.ToString(CultureInfo.InvariantCulture),
+		MarkupValueType.Float => value.FloatValue.ToString(CultureInfo.InvariantCulture),
+		MarkupValueType.Bool => value.BoolValue ? "true" : "false",
+		_ => value.StringValue ?? string.Empty
+	};
 
 	private static T Argument<T>(string function, IConvertible[] arguments, int index)
 	{

@@ -188,12 +188,12 @@ public sealed class VolumetricFogTests
 	public void BinnerPlacesVolumeInFrontOfCameraInCenterCells()
 	{
 		var grid = new Int3(64, 32, 64);
-		var result = VolumetricFogBinner.Build(Scene(Volume(new Vector3(0.0f, 0.0f, 50.0f), 4.0f)), grid, MaxDistance);
+		var result = new VolumetricFogBinner().Build(Scene(Volume(new Vector3(0.0f, 0.0f, 50.0f), 4.0f)), grid, MaxDistance);
 		var cells = OccupiedCells(result);
 		var expectedSlice = VolumetricFogBinner.DepthToSlice(50.0f, Near, MaxDistance, grid.Z) / VolumetricFogBinner.MacroCellSize;
 		Assert.Multiple(() =>
 		{
-			Assert.That(result.Volumes, Has.Length.EqualTo(1));
+			Assert.That(result.Volumes, Has.Count.EqualTo(1));
 			Assert.That(result.CellGrid, Is.EqualTo(new Int3(16, 8, 16)));
 			Assert.That(cells, Is.Not.Empty);
 			Assert.That(cells.All(cell => cell.X is >= 7 and <= 8 && cell.Y is >= 3 and <= 4), Is.True);
@@ -206,8 +206,8 @@ public sealed class VolumetricFogTests
 	public void BinnerUsesScreenSpaceRowsWithOriginAtTop()
 	{
 		var grid = new Int3(64, 32, 64);
-		var above = OccupiedCells(VolumetricFogBinner.Build(Scene(Volume(new Vector3(0.0f, 20.0f, 50.0f), 4.0f)), grid, MaxDistance));
-		var below = OccupiedCells(VolumetricFogBinner.Build(Scene(Volume(new Vector3(0.0f, -20.0f, 50.0f), 4.0f)), grid, MaxDistance));
+		var above = OccupiedCells(new VolumetricFogBinner().Build(Scene(Volume(new Vector3(0.0f, 20.0f, 50.0f), 4.0f)), grid, MaxDistance));
+		var below = OccupiedCells(new VolumetricFogBinner().Build(Scene(Volume(new Vector3(0.0f, -20.0f, 50.0f), 4.0f)), grid, MaxDistance));
 		Assert.That(above.Max(cell => cell.Y), Is.LessThan(below.Min(cell => cell.Y)));
 	}
 
@@ -215,8 +215,8 @@ public sealed class VolumetricFogTests
 	public void BinnerCullsVolumesBehindCameraOrBeyondMaxDistance()
 	{
 		var grid = new Int3(64, 32, 64);
-		var behind = VolumetricFogBinner.Build(Scene(Volume(new Vector3(0.0f, 0.0f, -50.0f), 4.0f)), grid, MaxDistance);
-		var beyond = VolumetricFogBinner.Build(Scene(Volume(new Vector3(0.0f, 0.0f, MaxDistance + 50.0f), 4.0f)), grid, MaxDistance);
+		var behind = new VolumetricFogBinner().Build(Scene(Volume(new Vector3(0.0f, 0.0f, -50.0f), 4.0f)), grid, MaxDistance);
+		var beyond = new VolumetricFogBinner().Build(Scene(Volume(new Vector3(0.0f, 0.0f, MaxDistance + 50.0f), 4.0f)), grid, MaxDistance);
 		Assert.Multiple(() =>
 		{
 			Assert.That(behind.Volumes, Is.Empty);
@@ -229,9 +229,27 @@ public sealed class VolumetricFogTests
 	public void BinnerCoversWholeScreenForVolumeContainingCamera()
 	{
 		var grid = new Int3(64, 32, 64);
-		var result = VolumetricFogBinner.Build(Scene(Volume(Vector3.Zero, 20.0f)), grid, MaxDistance);
+		var result = new VolumetricFogBinner().Build(Scene(Volume(Vector3.Zero, 20.0f)), grid, MaxDistance);
 		var nearCells = OccupiedCells(result).Where(cell => cell.Z == 0).ToArray();
 		Assert.That(nearCells, Has.Length.EqualTo(result.CellGrid.X * result.CellGrid.Y));
+	}
+
+	[Test]
+	public void BinnerReusedForAnotherFrame_KeepsNothingFromTheLastOne()
+	{
+		var grid = new Int3(64, 32, 64);
+		var binner = new VolumetricFogBinner();
+		binner.Build(Scene(Volume(Vector3.Zero, 20.0f)), grid, MaxDistance);
+
+		var result = binner.Build(Scene(Volume(new Vector3(0.0f, 0.0f, 50.0f), 4.0f)), grid, MaxDistance);
+		var expected = new VolumetricFogBinner().Build(Scene(Volume(new Vector3(0.0f, 0.0f, 50.0f), 4.0f)), grid, MaxDistance);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(result.Volumes.ToArray(), Is.EqualTo(expected.Volumes.ToArray()));
+			Assert.That(result.CellHeaders.ToArray(), Is.EqualTo(expected.CellHeaders.ToArray()));
+			Assert.That(result.VolumeIndices.ToArray(), Is.EqualTo(expected.VolumeIndices.ToArray()));
+		});
 	}
 
 	[Test]
@@ -384,7 +402,7 @@ public sealed class VolumetricFogTests
 	{
 		var cells = new List<Int3>();
 		var grid = result.CellGrid;
-		for (var i = 0; i < result.CellHeaders.Length; i++)
+		for (var i = 0; i < result.CellHeaders.Count; i++)
 		{
 			if (result.CellHeaders[i].Count == 0) continue;
 			cells.Add(new Int3(i % grid.X, i / grid.X % grid.Y, i / (grid.X * grid.Y)));

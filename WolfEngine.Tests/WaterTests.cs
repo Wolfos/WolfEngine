@@ -94,7 +94,7 @@ public sealed class WaterTests
 			Point(40.0f, 0.0f, 0.0f)
 		};
 
-		var chunks = WaterMeshBuilder.BuildLake(outline);
+		var chunks = WaterMeshBuilder.BuildLake(outline.Select(point => point.Position).ToArray());
 
 		var area = 0.0f;
 		foreach (var chunk in chunks)
@@ -161,6 +161,126 @@ public sealed class WaterTests
 			// The fall's top is at 20 metres; only the lake under it remains.
 			Assert.That(map.TrySample(0.0f, 0.75f, out var underFall), Is.True);
 			Assert.That(underFall.Height, Is.LessThan(3.5f));
+		});
+	}
+
+	[Test]
+	public void WaterMap_EndsARiverSquareLikeItsMesh()
+	{
+		var river = new WaterMapRiver(WaterRiverPath.Sample(new[]
+		{
+			Point(0.0f, 5.0f, 0.0f, 20.0f),
+			Point(0.0f, 5.0f, 40.0f, 20.0f)
+		}));
+
+		var map = WaterMap.Build([river]);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(map.TrySample(0.0f, 1.0f, out _), Is.True);
+			Assert.That(map.TrySample(9.0f, 20.0f, out _), Is.True);
+			Assert.That(map.TrySample(-9.0f, 39.0f, out _), Is.True);
+			Assert.That(map.TrySample(12.0f, 20.0f, out _), Is.False);
+
+			// Past its ends there is no water, as the mesh draws none there.
+			Assert.That(map.TrySample(0.0f, -2.0f, out _), Is.False);
+			Assert.That(map.TrySample(0.0f, 42.0f, out _), Is.False);
+		});
+	}
+
+	[Test]
+	public void WaterMap_FillsABendTighterThanTheRiverWithoutGaps()
+	{
+		// A 30 m wide river turning on a 10 m radius, so its inner bank folds back over itself.
+		var points = new List<WaterBodyPoint>();
+		points.Add(Point(-10.0f, 2.0f, -40.0f, 30.0f));
+		for (var i = 0; i <= 12; i++)
+		{
+			var angle = MathF.PI * i / 12.0f;
+			points.Add(Point(-10.0f * MathF.Cos(angle), 2.0f, 10.0f * MathF.Sin(angle), 30.0f));
+		}
+
+		points.Add(Point(10.0f, 2.0f, -40.0f, 30.0f));
+		var samples = WaterRiverPath.Sample(points.ToArray());
+		var map = WaterMap.Build([new WaterMapRiver(samples)]);
+
+		// Every texel well inside the river, by distance to its centreline, holds water.
+		var missing = 0;
+		var inside = 0;
+		for (var z = -100; z < 80; z++)
+		{
+			for (var x = -80; x < 80; x++)
+			{
+				var centre = new Vector2((x + 0.5f) * WaterMap.TexelSizeMeters, (z + 0.5f) * WaterMap.TexelSizeMeters);
+				var nearest = float.MaxValue;
+				for (var i = 0; i < samples.Length - 1; i++)
+				{
+					var a = new Vector2(samples[i].Position.X, samples[i].Position.Z);
+					var b = new Vector2(samples[i + 1].Position.X, samples[i + 1].Position.Z);
+					var along = b - a;
+					var t = Math.Clamp(Vector2.Dot(centre - a, along) / along.LengthSquared(), 0.0f, 1.0f);
+					nearest = MathF.Min(nearest, Vector2.Distance(centre, a + (along * t)));
+				}
+
+				if (nearest > 14.0f)
+				{
+					continue;
+				}
+
+				// Leave out the square ends, where the centreline's nearest point is its first or last sample.
+				var first = new Vector2(samples[0].Position.X, samples[0].Position.Z);
+				var last = new Vector2(samples[^1].Position.X, samples[^1].Position.Z);
+				if (centre.Y < first.Y + 1.0f || centre.Y < last.Y + 1.0f)
+				{
+					continue;
+				}
+
+				inside++;
+				if (map.TryGetTexel(x, z, out _) == false)
+				{
+					missing++;
+				}
+			}
+		}
+
+		Assert.That(inside, Is.GreaterThan(1000));
+		Assert.That(missing, Is.EqualTo(0));
+	}
+
+	[Test]
+	public void WaterMap_WithLooks_TranslatesLooksAndKeepsTheSurface()
+	{
+		var map = WaterMap.Build([
+			new WaterMapLake(Square(0.0f, 0.0f, 10.0f), 1.0f, Look: 0),
+			new WaterMapLake(Square(20.0f, 0.0f, 10.0f), 2.0f, Look: 1),
+			new WaterMapLake(Square(40.0f, 0.0f, 10.0f), 3.0f, Look: 2)
+		]);
+
+		var translated = map.WithLooks([5, 6]);
+		const int size = 128;
+		var window = new float[size * size * WaterMap.TexelStride];
+		for (var i = 0; i < window.Length; i += WaterMap.TexelStride)
+		{
+			window[i] = WaterMap.NoWaterHeight;
+		}
+
+		translated.MergeWindow(0, 0, size, window);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(translated.TrySample(5.0f, 5.0f, out var first), Is.True);
+			Assert.That(first.Look, Is.EqualTo(5));
+			Assert.That(first.Height, Is.EqualTo(1.0f).Within(1e-4f));
+			Assert.That(translated.TrySample(25.0f, 5.0f, out var second), Is.True);
+			Assert.That(second.Look, Is.EqualTo(6));
+
+			// A look the table has no entry for reads as the first.
+			Assert.That(translated.TrySample(45.0f, 5.0f, out var third), Is.True);
+			Assert.That(third.Look, Is.EqualTo(0));
+
+			Assert.That(window[((10 * size) + 50) * WaterMap.TexelStride + 4], Is.EqualTo(6.0f));
+			Assert.That(map.TrySample(25.0f, 5.0f, out var untranslated), Is.True);
+			Assert.That(untranslated.Look, Is.EqualTo(1));
 		});
 	}
 

@@ -143,7 +143,7 @@ struct ShadowReceiverPlane
     float2 depthGradient;
 };
 
-float ShadowCompare(Texture2D<float4> shadowMap, int2 texel, int2 shadowMapSize, ShadowReceiverPlane receiver)
+float ShadowCompare(float shadowMapDepth, int2 texel, int2 shadowMapSize, ShadowReceiverPlane receiver)
 {
     if (texel.x < 0 || texel.y < 0 || texel.x >= shadowMapSize.x || texel.y >= shadowMapSize.y)
     {
@@ -152,20 +152,27 @@ float ShadowCompare(Texture2D<float4> shadowMap, int2 texel, int2 shadowMapSize,
 
     float2 texelCenterUv = (float2(texel) + 0.5f) / float2(shadowMapSize);
     float receiverDepth = receiver.depth + dot(receiver.depthGradient, texelCenterUv - receiver.uv);
-    float depth = shadowMap.Load(int3(texel, 0)).r;
-    return receiverDepth <= depth ? 1.0f : 0.0f;
+    return receiverDepth <= shadowMapDepth ? 1.0f : 0.0f;
 }
 
-float SampleShadowBilinearPCF(Texture2D<float4> shadowMap, float2 sampleUV, int2 shadowMapSize, ShadowReceiverPlane receiver)
+/// Bilinearly filtered shadow test against the receiver plane. The 2x2 footprint is read with one
+/// gather instead of four loads, which roughly halves the cost of the 9-tap filter. The gather is
+/// taken at the footprint's shared corner so it selects exactly the texels the weights assume, and
+/// texels outside the map are lit by the bounds test, so the sampler's address mode does not matter.
+float SampleShadowBilinearPCF(Texture2D<float4> shadowMap, SamplerState gatherSampler, float2 sampleUV, int2 shadowMapSize, ShadowReceiverPlane receiver)
 {
     float2 texelPos = sampleUV * float2(shadowMapSize) - 0.5f;
     int2 texel00 = int2(floor(texelPos));
     float2 fracPos = saturate(texelPos - float2(texel00));
 
-    float s00 = ShadowCompare(shadowMap, texel00, shadowMapSize, receiver);
-    float s10 = ShadowCompare(shadowMap, texel00 + int2(1, 0), shadowMapSize, receiver);
-    float s01 = ShadowCompare(shadowMap, texel00 + int2(0, 1), shadowMapSize, receiver);
-    float s11 = ShadowCompare(shadowMap, texel00 + int2(1, 1), shadowMapSize, receiver);
+    // Gather order: x = (0, 1), y = (1, 1), z = (1, 0), w = (0, 0).
+    float2 gatherUv = (float2(texel00) + 1.0f) / float2(shadowMapSize);
+    float4 depths = shadowMap.GatherRed(gatherSampler, gatherUv);
+
+    float s00 = ShadowCompare(depths.w, texel00, shadowMapSize, receiver);
+    float s10 = ShadowCompare(depths.z, texel00 + int2(1, 0), shadowMapSize, receiver);
+    float s01 = ShadowCompare(depths.x, texel00 + int2(0, 1), shadowMapSize, receiver);
+    float s11 = ShadowCompare(depths.y, texel00 + int2(1, 1), shadowMapSize, receiver);
 
     float sx0 = lerp(s00, s10, fracPos.x);
     float sx1 = lerp(s01, s11, fracPos.x);
@@ -243,7 +250,7 @@ float ComputeDirectionalShadow(
     }
 
     Texture2D<float4> shadowMap = GetTexture(shadowMapHandle);
-    float shadowSamplerCompat = (shadowSamplerHandle == 0u) ? 0.0f : 0.0f;
+    SamplerState shadowSampler = GetSampler(shadowSamplerHandle);
     uint shadowWidth, shadowHeight;
     shadowMap.GetDimensions(shadowWidth, shadowHeight);
     int2 shadowMapSizeInt = int2(max(int(shadowWidth), 1), max(int(shadowHeight), 1));
@@ -268,7 +275,7 @@ float ComputeDirectionalShadow(
     float v2 = s.y / vw2 + 2.0f;
 
     ShadowReceiverPlane receiver;
-    receiver.depth = shadowPos.z - depthBias + shadowSamplerCompat;
+    receiver.depth = shadowPos.z - depthBias;
     receiver.uv = uv;
     receiver.depthGradient = ComputeShadowReceiverDepthGradient(receiverNormal, lightDirection, shadowViewProjection);
     float visibility = 0.0f;
@@ -293,15 +300,15 @@ float ComputeDirectionalShadow(
     float w12 = uw1 * vw2;
     float w22 = uw2 * vw2;
 
-    visibility += SampleShadowBilinearPCF(shadowMap, sampleUV00, shadowMapSizeInt, receiver) * w00;
-    visibility += SampleShadowBilinearPCF(shadowMap, sampleUV10, shadowMapSizeInt, receiver) * w10;
-    visibility += SampleShadowBilinearPCF(shadowMap, sampleUV20, shadowMapSizeInt, receiver) * w20;
-    visibility += SampleShadowBilinearPCF(shadowMap, sampleUV01, shadowMapSizeInt, receiver) * w01;
-    visibility += SampleShadowBilinearPCF(shadowMap, sampleUV11, shadowMapSizeInt, receiver) * w11;
-    visibility += SampleShadowBilinearPCF(shadowMap, sampleUV21, shadowMapSizeInt, receiver) * w21;
-    visibility += SampleShadowBilinearPCF(shadowMap, sampleUV02, shadowMapSizeInt, receiver) * w02;
-    visibility += SampleShadowBilinearPCF(shadowMap, sampleUV12, shadowMapSizeInt, receiver) * w12;
-    visibility += SampleShadowBilinearPCF(shadowMap, sampleUV22, shadowMapSizeInt, receiver) * w22;
+    visibility += SampleShadowBilinearPCF(shadowMap, shadowSampler, sampleUV00, shadowMapSizeInt, receiver) * w00;
+    visibility += SampleShadowBilinearPCF(shadowMap, shadowSampler, sampleUV10, shadowMapSizeInt, receiver) * w10;
+    visibility += SampleShadowBilinearPCF(shadowMap, shadowSampler, sampleUV20, shadowMapSizeInt, receiver) * w20;
+    visibility += SampleShadowBilinearPCF(shadowMap, shadowSampler, sampleUV01, shadowMapSizeInt, receiver) * w01;
+    visibility += SampleShadowBilinearPCF(shadowMap, shadowSampler, sampleUV11, shadowMapSizeInt, receiver) * w11;
+    visibility += SampleShadowBilinearPCF(shadowMap, shadowSampler, sampleUV21, shadowMapSizeInt, receiver) * w21;
+    visibility += SampleShadowBilinearPCF(shadowMap, shadowSampler, sampleUV02, shadowMapSizeInt, receiver) * w02;
+    visibility += SampleShadowBilinearPCF(shadowMap, shadowSampler, sampleUV12, shadowMapSizeInt, receiver) * w12;
+    visibility += SampleShadowBilinearPCF(shadowMap, shadowSampler, sampleUV22, shadowMapSizeInt, receiver) * w22;
 
     float weightSum = w00 + w10 + w20 + w01 + w11 + w21 + w02 + w12 + w22;
     return weightSum > 0.0f ? visibility / weightSum : 1.0f;
@@ -448,18 +455,177 @@ float3 AccumulateLight(
     return (diffuse + specular) * lightColor * attenuation * NdotL * shadowFactor;
 }
 
-/// How much sunlight a thin foliage surface transmits from behind: the back face's diffuse term plus a
-/// forward-scattering lobe toward a viewer looking into the light. NdotL is taken against the front normal.
-float EvaluateDirectionalTransmittance(float NdotL, float3 viewDir, float3 L)
+/// The shadow factor of directional light lightIndex at worldPos: 1 unless it is the shadow-casting light
+/// and the receiver is within the shadow distance. shadowNormal sets the side of the surface the shadow map
+/// is looked up from.
+float EvaluateDirectionalShadow(
+    float3 worldPos,
+    float3 shadowNormal,
+    float3 L,
+    uint lightIndex,
+    float4x4 shadowViewProjection0,
+    float4x4 shadowViewProjection1,
+    float4x4 shadowViewProjection2,
+    uint shadowMapHandle0,
+    uint shadowMapHandle1,
+    uint shadowMapHandle2,
+    uint shadowSamplerHandle,
+    float3 shadowSplits,
+    float shadowCascadeBlendDistance,
+    uint shadowLightIndex,
+    float2 shadowTexelSize,
+    float3 shadowDepthBiases,
+    float3 shadowNormalOffsets,
+    float shadowStrength,
+    uint shadowsEnabled,
+    float shadowMaxDistance)
 {
-    float backNdotL = saturate(-NdotL);
-    float forwardScatter = pow(saturate(dot(viewDir, -L)), 8.0f);
-    // Thin leaves scatter light forward strongly; the lobe still needs light on the back face to exist.
-    return backNdotL + forwardScatter * saturate(backNdotL + 0.5f) * 2.0f;
+    if (shadowsEnabled == 0u || lightIndex != shadowLightIndex)
+    {
+        return 1.0f;
+    }
+
+    float maxShadowDistanceSq = shadowMaxDistance * shadowMaxDistance;
+    float receiverDistanceSq = dot(worldPos, worldPos);
+    if (shadowMaxDistance > 0.0f && receiverDistanceSq > maxShadowDistanceSq)
+    {
+        return 1.0f;
+    }
+
+    float pcf = ComputeCascadedDirectionalShadow(
+        worldPos,
+        shadowNormal,
+        L,
+        sqrt(receiverDistanceSq),
+        shadowViewProjection0,
+        shadowViewProjection1,
+        shadowViewProjection2,
+        shadowMapHandle0,
+        shadowMapHandle1,
+        shadowMapHandle2,
+        shadowSamplerHandle,
+        shadowSplits,
+        shadowCascadeBlendDistance,
+        shadowTexelSize,
+        shadowDepthBiases,
+        shadowNormalOffsets);
+
+    return lerp(1.0f, pcf, saturate(shadowStrength));
 }
 
-/// Pass transmissionTranslucency > 0 for foliage to add the light transmitted through the leaf from
-/// behind, tinted by albedo and scaled by translucency.
+/// Shadow-map samples taken along each view ray by ComputeViewRaySunVisibility.
+static const uint VIEW_RAY_SUN_VISIBILITY_SAMPLE_COUNT = 8u;
+
+/// One unfiltered shadow test of a point in the medium. The four texels of a gather are averaged,
+/// which is enough for a value that is itself averaged along a ray, at a fraction of the cost of
+/// the surface filter. A point outside the cascade is lit.
+float SampleMediumShadow(
+    float3 position,
+    float4x4 shadowViewProjection,
+    uint shadowMapHandle,
+    uint shadowSamplerHandle,
+    float depthBias)
+{
+    float4 shadowPosH = mul(float4(position, 1.0f), shadowViewProjection);
+    if (shadowPosH.w <= 0.0f)
+    {
+        return 1.0f;
+    }
+
+    float3 shadowPos = shadowPosH.xyz / shadowPosH.w;
+    float2 uv = float2(shadowPos.x * 0.5f + 0.5f, 1.0f - (shadowPos.y * 0.5f + 0.5f));
+    if (uv.x <= 0.0f || uv.x >= 1.0f || uv.y <= 0.0f || uv.y >= 1.0f)
+    {
+        return 1.0f;
+    }
+
+    if (shadowPos.z <= 0.0f || shadowPos.z >= 1.0f)
+    {
+        return 1.0f;
+    }
+
+    Texture2D<float4> shadowMap = GetTexture(shadowMapHandle);
+    float4 casterDepths = shadowMap.GatherRed(GetSampler(shadowSamplerHandle), uv);
+    float receiverDepth = shadowPos.z - depthBias;
+    float4 lit = step(receiverDepth.xxxx, casterDepths);
+
+    return dot(lit, 0.25f.xxxx);
+}
+
+/// The fraction of the path from the camera to cameraRelativeEnd that the sun reaches, for
+/// scaling light the atmosphere scatters toward the camera along that path. The aerial
+/// perspective volume is integrated without the shadow map, so without this a ray that ends on
+/// an interior wall still collects the full sunlit in-scatter, and the sun's forward-scattering
+/// glow shows through roofs and walls.
+///
+/// The path is marched up to the shadow distance and the rest counts as lit. In-scatter is
+/// weighted evenly along the path, which holds while the path is short next to the atmosphere's
+/// scale height, the range where the shadow map exists at all. Only the first directional light
+/// is the atmosphere's sun, so another shadow-casting light leaves the path lit.
+float ComputeViewRaySunVisibility(
+    float3 cameraRelativeEnd,
+    uint2 pixel,
+    float4x4 shadowViewProjection0,
+    float4x4 shadowViewProjection1,
+    float4x4 shadowViewProjection2,
+    uint shadowMapHandle0,
+    uint shadowMapHandle1,
+    uint shadowMapHandle2,
+    uint shadowSamplerHandle,
+    float3 shadowSplits,
+    float3 shadowDepthBiases,
+    float shadowStrength,
+    uint shadowLightIndex,
+    uint shadowsEnabled,
+    float shadowMaxDistance)
+{
+    if (shadowsEnabled == 0u || shadowLightIndex != 0u)
+    {
+        return 1.0f;
+    }
+
+    float pathLength = length(cameraRelativeEnd);
+    if (pathLength <= 1e-4f)
+    {
+        return 1.0f;
+    }
+
+    float marchLength = shadowMaxDistance > 0.0f
+        ? min(pathLength, shadowMaxDistance)
+        : pathLength;
+    float3 direction = cameraRelativeEnd / pathLength;
+
+    // Interleaved gradient noise staggers the samples between neighbouring pixels, which turns
+    // the banding of a short march into fine noise.
+    float jitter = frac(52.9829189f * frac(dot(float2(pixel) + 0.5f, float2(0.06711056f, 0.00583715f))));
+    float stepLength = marchLength / float(VIEW_RAY_SUN_VISIBILITY_SAMPLE_COUNT);
+    float visibilitySum = 0.0f;
+
+    for (uint i = 0u; i < VIEW_RAY_SUN_VISIBILITY_SAMPLE_COUNT; ++i)
+    {
+        float distance = (float(i) + jitter) * stepLength;
+        float3 position = direction * distance;
+
+        if (distance <= shadowSplits.x)
+        {
+            visibilitySum += SampleMediumShadow(position, shadowViewProjection0, shadowMapHandle0, shadowSamplerHandle, shadowDepthBiases.x);
+        }
+        else if (distance <= shadowSplits.y)
+        {
+            visibilitySum += SampleMediumShadow(position, shadowViewProjection1, shadowMapHandle1, shadowSamplerHandle, shadowDepthBiases.y);
+        }
+        else
+        {
+            visibilitySum += SampleMediumShadow(position, shadowViewProjection2, shadowMapHandle2, shadowSamplerHandle, shadowDepthBiases.z);
+        }
+    }
+
+    float marchedVisibility = visibilitySum / float(VIEW_RAY_SUN_VISIBILITY_SAMPLE_COUNT);
+    marchedVisibility = lerp(1.0f, marchedVisibility, saturate(shadowStrength));
+
+    return (marchedVisibility * marchLength + (pathLength - marchLength)) / pathLength;
+}
+
 float3 EvaluateDirectionalLights(
     SurfaceLightingInput surface,
     float3 viewDir,
@@ -480,71 +646,130 @@ float3 EvaluateDirectionalLights(
     float3 shadowNormalOffsets,
     float shadowStrength,
     uint shadowsEnabled,
-    float shadowMaxDistance,
-    bool skipBackFacingLights = false,
-    float transmissionTranslucency = 0.0f)
+    float shadowMaxDistance)
 {
-    float3 color = 0.0f.xxx;
     float3 normal = normalize(surface.normal);
+    float3 color = 0.0f.xxx;
+    [unroll]
+    for (uint i = 0; i < directionalLightCount && i < MAX_DIRECTIONAL_LIGHTS; ++i)
+    {
+        DirectionalLightData light = directionalLights[i];
+        float3 L = -normalize(light.directionAndType.xyz);
+
+        // A surface facing away from the light gets nothing from it, so it skips the shadow lookup.
+        if (dot(normal, L) <= 0.0f)
+        {
+            continue;
+        }
+
+        float3 lightColor = light.colorIntensity.rgb * light.colorIntensity.a;
+        float shadow = EvaluateDirectionalShadow(
+                surface.worldPos,
+                surface.normal,
+                L,
+                i,
+                shadowViewProjection0,
+                shadowViewProjection1,
+                shadowViewProjection2,
+                shadowMapHandle0,
+                shadowMapHandle1,
+                shadowMapHandle2,
+                shadowSamplerHandle,
+                shadowSplits,
+                shadowCascadeBlendDistance,
+                shadowLightIndex,
+                shadowTexelSize,
+                shadowDepthBiases,
+                shadowNormalOffsets,
+                shadowStrength,
+                shadowsEnabled,
+                shadowMaxDistance);
+        color += AccumulateLight(surface, viewDir, lightColor, L, 1.0f, shadow);
+    }
+
+    return color;
+}
+
+/// Direct sunlight on a thin foliage surface plus the light transmitted through it from behind: the back
+/// face's diffuse term and a forward-scattering lobe toward a viewer looking into the light, tinted by albedo
+/// and scaled by translucency.
+///
+/// Both terms share one shadow lookup per light, taken from the side of the leaf the light reaches: the
+/// front for direct light, the back for light coming through. So the leaf does not shadow its own
+/// transmission, while leaves between it and the sun still do. Where the light reaches the front, the
+/// back-face term is zero and only the forward-scattering lobe uses that front-side shadow.
+float3 EvaluateDirectionalLightsWithTransmission(
+    SurfaceLightingInput surface,
+    float3 viewDir,
+    float translucency,
+    uint directionalLightCount,
+    DirectionalLightData directionalLights[MAX_DIRECTIONAL_LIGHTS],
+    float4x4 shadowViewProjection0,
+    float4x4 shadowViewProjection1,
+    float4x4 shadowViewProjection2,
+    uint shadowMapHandle0,
+    uint shadowMapHandle1,
+    uint shadowMapHandle2,
+    uint shadowSamplerHandle,
+    float3 shadowSplits,
+    float shadowCascadeBlendDistance,
+    uint shadowLightIndex,
+    float2 shadowTexelSize,
+    float3 shadowDepthBiases,
+    float3 shadowNormalOffsets,
+    float shadowStrength,
+    uint shadowsEnabled,
+    float shadowMaxDistance)
+{
+    float3 normal = normalize(surface.normal);
+    float transmissionScale = max(translucency, 0.0f) * (1.0f - surface.metallic) / PI;
+    float3 color = 0.0f.xxx;
     [unroll]
     for (uint i = 0; i < directionalLightCount && i < MAX_DIRECTIONAL_LIGHTS; ++i)
     {
         DirectionalLightData light = directionalLights[i];
         float3 L = -normalize(light.directionAndType.xyz);
         float NdotL = dot(normal, L);
-        // The direct BRDF is zero for back-facing light, so it needs no cascade lookup there.
-        bool evaluateFront = skipBackFacingLights == false || NdotL > 0.0f;
-        float transmittance = transmissionTranslucency > 0.0f
-            ? EvaluateDirectionalTransmittance(NdotL, viewDir, L)
+        float backNdotL = saturate(-NdotL);
+        float forwardScatter = pow(saturate(dot(viewDir, -L)), 8.0f);
+        // Thin leaves scatter light forward strongly; the lobe still needs light on the back face to exist.
+        float transmittance = transmissionScale > 0.0f
+            ? backNdotL + forwardScatter * saturate(backNdotL + 0.5f) * 2.0f
             : 0.0f;
-        if (evaluateFront == false && transmittance <= 0.0f)
+        if (NdotL <= 0.0f && transmittance <= 0.0f)
         {
             continue;
         }
-        float3 lightColor = light.colorIntensity.rgb * light.colorIntensity.a;
-        float shadow = 1.0f;
-        if (shadowsEnabled != 0u && i == shadowLightIndex)
-        {
-            float maxShadowDistanceSq = shadowMaxDistance * shadowMaxDistance;
-            float receiverDistanceSq = dot(surface.worldPos, surface.worldPos);
-            if (shadowMaxDistance <= 0.0f || receiverDistanceSq <= maxShadowDistanceSq)
-            {
-                float receiverDistance = sqrt(receiverDistanceSq);
-                // Look the shadow up from the side of the surface that faces the light. For the
-                // front-face BRDF that is the surface normal whenever the term is non-zero. For
-                // transmission through a thin leaf it keeps the leaf from shadowing its own
-                // transmitted light, while leaves between it and the sun still do. Because both terms
-                // want the same side, one lookup serves them both.
-                float3 shadowNormal = transmittance > 0.0f && NdotL < 0.0f ? -normal : surface.normal;
-                float pcf = ComputeCascadedDirectionalShadow(
-                    surface.worldPos,
-                    shadowNormal,
-                    L,
-                    receiverDistance,
-                    shadowViewProjection0,
-                    shadowViewProjection1,
-                    shadowViewProjection2,
-                    shadowMapHandle0,
-                    shadowMapHandle1,
-                    shadowMapHandle2,
-                    shadowSamplerHandle,
-                    shadowSplits,
-                    shadowCascadeBlendDistance,
-                    shadowTexelSize,
-                    shadowDepthBiases,
-                    shadowNormalOffsets);
-                shadow = lerp(1.0f, pcf, saturate(shadowStrength));
-            }
-        }
 
-        if (evaluateFront)
+        float3 shadowNormal = NdotL >= 0.0f ? normal : -normal;
+        float shadow = EvaluateDirectionalShadow(
+                surface.worldPos,
+                shadowNormal,
+                L,
+                i,
+                shadowViewProjection0,
+                shadowViewProjection1,
+                shadowViewProjection2,
+                shadowMapHandle0,
+                shadowMapHandle1,
+                shadowMapHandle2,
+                shadowSamplerHandle,
+                shadowSplits,
+                shadowCascadeBlendDistance,
+                shadowLightIndex,
+                shadowTexelSize,
+                shadowDepthBiases,
+                shadowNormalOffsets,
+                shadowStrength,
+                shadowsEnabled,
+                shadowMaxDistance);
+        float3 lightColor = light.colorIntensity.rgb * light.colorIntensity.a;
+        if (NdotL > 0.0f)
         {
             color += AccumulateLight(surface, viewDir, lightColor, L, 1.0f, shadow);
         }
-        if (transmittance > 0.0f)
-        {
-            color += surface.albedo * transmissionTranslucency * (1.0f - surface.metallic) * lightColor * transmittance * shadow / PI;
-        }
+
+        color += surface.albedo * transmissionScale * lightColor * transmittance * shadow;
     }
 
     return color;
@@ -626,7 +851,7 @@ float3 EvaluateSpecularImageBasedLightingFromRadiance(
     // Applying FresnelSchlick(NdotV, F0) here again exaggerates grazing reflections,
     // including on fully rough dielectrics.
     float3 specular = environmentRadiance * (F0 * brdf.x + brdf.y);
-    return specular * 0.5f * occlusion;
+    return specular * occlusion;
 }
 
 float3 EvaluateSpecularImageBasedLighting(

@@ -10,12 +10,16 @@ public sealed class CookedSceneCell
 
 	private static readonly uint Magic = CookedFileHeader.Tag('W', 'C', 'E', 'L');
 
-	private CookedSceneCell(IReadOnlyList<CookedEntity> entities)
+	private CookedSceneCell(IReadOnlyList<CookedEntity> entities, Guid cellId)
 	{
 		Entities = entities;
+		CellId = cellId;
 	}
 
 	public IReadOnlyList<CookedEntity> Entities { get; }
+
+	/// <summary>The cell's asset id, which the targets it loads are registered under. Empty when the reader didn't say.</summary>
+	public Guid CellId { get; }
 
 	public static byte[] Write(IReadOnlyList<CookedEntity> entities)
 	{
@@ -29,7 +33,8 @@ public sealed class CookedSceneCell
 	}
 
 	/// <summary>Reads a cooked cell. Component data refers into <paramref name="data"/>, which must not be modified.</summary>
-	public static CookedSceneCell Read(byte[] data)
+	/// <param name="cellId">The cell's asset id, so that unloading the cell can forget its targets.</param>
+	public static CookedSceneCell Read(byte[] data, Guid cellId = default)
 	{
 		ArgumentNullException.ThrowIfNull(data);
 
@@ -41,7 +46,7 @@ public sealed class CookedSceneCell
 			throw new InvalidDataException($"The cooked scene cell has {reader.Remaining} unexpected bytes after its entities.");
 		}
 
-		return new CookedSceneCell(entities);
+		return new CookedSceneCell(entities, cellId);
 	}
 
 	/// <summary>
@@ -49,7 +54,12 @@ public sealed class CookedSceneCell
 	/// parents. Entity references resolve across all the cells, so a reference into another cell of the same scene
 	/// finds its target; a reference to an entity that is not loaded becomes the invalid entity.
 	/// </summary>
-	public static void Instantiate(World world, IReadOnlyList<CookedSceneCell> cells)
+	/// <remarks>
+	/// Every <see cref="SceneEntityTarget"/> gets its entity's scene GUID as its id and is registered in
+	/// <see cref="World.SceneTargets"/> under <paramref name="sceneId"/> and its cell's <see cref="CellId"/>.
+	/// </remarks>
+	/// <returns>Finds the created entities by the id they were saved under.</returns>
+	public static IEntityReferenceDecoder Instantiate(World world, IReadOnlyList<CookedSceneCell> cells, Guid sceneId = default)
 	{
 		ArgumentNullException.ThrowIfNull(world);
 		ArgumentNullException.ThrowIfNull(cells);
@@ -61,12 +71,8 @@ public sealed class CookedSceneCell
 			for (var i = 0; i < cellEntities.Count; i++)
 			{
 				var saved = cellEntities[i];
-				var entity = saved.Name is null ? world.CreateEntity() : world.CreateEntity(saved.Name);
-				if (saved.LocalTransform is { } transform)
-				{
-					world.AddTransform(entity, transform);
-				}
-
+				var entity = world.CreateEntity();
+				InitializeEntity(world, saved, entity);
 				world.SetEnabled(entity, saved.Enabled);
 				entities.Add(saved.EntityId, entity);
 			}
@@ -79,14 +85,7 @@ public sealed class CookedSceneCell
 			{
 				var saved = cellEntities[i];
 				var entity = entities.Decode(saved.EntityId);
-				for (var componentIndex = 0; componentIndex < saved.Components.Count; componentIndex++)
-				{
-					var component = saved.Components[componentIndex];
-					var reader = new BinaryAssetReader(component.Data.Span, entities);
-					component.Type.ReadAndAdd(ref reader, world, entity);
-					EnsureFullyRead(ref reader, component, saved.EntityId);
-				}
-
+				AddComponents(world, saved, entity, entities);
 				if (saved.ParentEntityId is { } parentId)
 				{
 					var parent = entities.Decode(parentId);
@@ -95,7 +94,41 @@ public sealed class CookedSceneCell
 						world.SetParent(entity, parent);
 					}
 				}
+
+				if (world.HasComponent<SceneEntityTarget>(entity))
+				{
+					world.GetComponent<SceneEntityTarget>(entity).Id = saved.EntityId;
+					world.SceneTargets.Add(saved.EntityId, entity, sceneId, cells[cellIndex].CellId);
+				}
 			}
+		}
+
+		return entities;
+	}
+
+	/// <summary>Gives <paramref name="entity"/> the name and transform <paramref name="saved"/> has.</summary>
+	internal static void InitializeEntity(World world, CookedEntity saved, Entity entity)
+	{
+		if (saved.Name is not null)
+		{
+			world.AddComponent(entity, new NameComponent { Name = saved.Name });
+		}
+
+		if (saved.LocalTransform is { } transform)
+		{
+			world.AddTransform(entity, transform);
+		}
+	}
+
+	/// <summary>Gives <paramref name="entity"/> the components <paramref name="saved"/> has.</summary>
+	internal static void AddComponents(World world, CookedEntity saved, Entity entity, IEntityReferenceDecoder references)
+	{
+		for (var i = 0; i < saved.Components.Count; i++)
+		{
+			var component = saved.Components[i];
+			var reader = new BinaryAssetReader(component.Data.Span, references);
+			component.ReadAndAdd(ref reader, world, entity);
+			EnsureFullyRead(ref reader, component, saved.EntityId);
 		}
 	}
 

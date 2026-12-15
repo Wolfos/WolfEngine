@@ -1,0 +1,13 @@
+@namespace WolfEngine.UI.Tests
+<input id="name" class="field" placeholder="Your name" maxlength="12" @bind="Model.Name" @bind:event="oninput" @onchange="Changed" />
+<input id="code" class="field" type="password" />
+<button id="go" class="go" @onclick='() => Model.Calls.Add("go")'>Go</button>
+<div id="echo">@Model.Name</div>
+@code {
+	[Parameter] public InteractionModel Model { get; set; } = null!;
+
+	private void Changed(ChangeEventArgs args)
+	{
+		Model.Committed = args.Value?.ToString() ?? string.Empty;
+	}
+}

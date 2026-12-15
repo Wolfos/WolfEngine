@@ -5,6 +5,7 @@ using ImGuiNET;
 using WolfEngine.AssetPipeline;
 using WolfEngine.ECS;
 using WolfEngine.Editor.Projects;
+using WolfEngine.Logging;
 using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.UI;
@@ -18,7 +19,8 @@ public readonly record struct PropertyDrawerContext(
 	Entity? OwnerEntity = null,
 	MemberInfo? Member = null,
 	AssetLinkSelectionButton? AssetLinkSelectionButton = null,
-	bool IsMixedValue = false);
+	bool IsMixedValue = false,
+	bool IsReadOnly = false);
 
 public readonly record struct PropertyDrawerResult(bool Handled, bool Changed, object? Value);
 
@@ -45,6 +47,21 @@ public interface IPropertyDrawerRegistry
 
 public static class PropertyDrawerRegistryExtensions
 {
+	/// <summary>Draws an asset field that names its asset and can select it, but not change it.</summary>
+	public static void DrawReadOnlyAssetRef<T>(
+		this IPropertyDrawerRegistry registry,
+		string label,
+		AssetRef<T> value,
+		AssetLinkSelectionButton? selectionButton = null)
+	{
+		registry.Draw(new PropertyDrawerContext(
+			label,
+			typeof(AssetRef<T>),
+			value,
+			AssetLinkSelectionButton: selectionButton,
+			IsReadOnly: true));
+	}
+
 	/// <summary>Draws a hand-placed asset field with the same picker the generic inspectors use.</summary>
 	public static bool DrawAssetRef<T>(
 		this IPropertyDrawerRegistry registry,
@@ -75,11 +92,19 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 	private readonly IEditorProjectService _projectService;
 	private readonly IProjectTypeResolver _typeResolver;
 	private readonly Dictionary<uint, string> _assetLinkSearchTexts = new();
+	private readonly SceneEntityRefPropertyDrawer _sceneEntityRefs;
+	private readonly PhysicsLayerPropertyDrawer _physicsLayers;
 
-	public PropertyDrawerRegistry(IEditorProjectService projectService, IProjectTypeResolver typeResolver)
+	public PropertyDrawerRegistry(
+		IEditorProjectService projectService,
+		IProjectTypeResolver typeResolver,
+		IGameplayAssemblyHost? gameplay = null,
+		ILogService? log = null)
 	{
 		_projectService = projectService ?? throw new ArgumentNullException(nameof(projectService));
 		_typeResolver = typeResolver ?? throw new ArgumentNullException(nameof(typeResolver));
+		_sceneEntityRefs = new SceneEntityRefPropertyDrawer(projectService);
+		_physicsLayers = new PhysicsLayerPropertyDrawer(gameplay, log);
 	}
 
 	public PropertyDrawerResult Draw(PropertyDrawerContext context)
@@ -90,6 +115,16 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		}
 		var valueType = context.ValueType;
 		var value = context.Value;
+
+		if (_sceneEntityRefs.TryDraw(context, out var sceneEntityRefResult))
+		{
+			return sceneEntityRefResult;
+		}
+
+		if (_physicsLayers.TryDraw(context, out var physicsLayerResult))
+		{
+			return physicsLayerResult;
+		}
 
 		if (TryDrawEntityLink(context, out var entityLinkResult))
 		{
@@ -242,6 +277,7 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 			currentId,
 			GetCandidates,
 			context.AssetLinkSelectionButton,
+			context.IsReadOnly,
 			out var nextId);
 
 		result = changed
@@ -275,7 +311,7 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 				: isCandidate(currentAsset)
 					? currentAsset.Name
 					: "Invalid";
-		if (DrawAssetPickerPopup(label, previewLabel, assetId, GetCandidates, selectionButton, out var chosenId) == false)
+		if (DrawAssetPickerPopup(label, previewLabel, assetId, GetCandidates, selectionButton, isReadOnly: false, out var chosenId) == false)
 		{
 			return false;
 		}
@@ -291,6 +327,7 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		Guid currentId,
 		Func<IReadOnlyList<AssetDatabaseEntry>> getCandidates,
 		AssetLinkSelectionButton? selectionButton,
+		bool isReadOnly,
 		out Guid chosenId)
 	{
 		var selectedId = currentId;
@@ -393,7 +430,8 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		},
 			selectionButton is { } button
 				? () => DrawAssetLinkSelectionButton(button, currentId)
-				: null);
+				: null,
+			isReadOnly: isReadOnly);
 
 		chosenId = selectedId;
 		return changed;

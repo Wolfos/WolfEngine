@@ -8,6 +8,12 @@ public sealed record FontImportSettings
 	public int PixelsPerEm { get; init; } = 48;
 	public int DistanceRange { get; init; } = 6;
 	public int AtlasWidth { get; init; } = 512;
+
+	/// <summary>
+	/// Characters to bake besides printable ASCII, which is always baked, such as "ƒ▲é". A character the font lacks is
+	/// skipped.
+	/// </summary>
+	public string ExtraCharacters { get; init; } = "";
 }
 
 public interface IFontCompiler

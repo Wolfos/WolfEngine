@@ -1,10 +1,24 @@
 using System.Numerics;
+using WolfEngine.ECS;
 using WolfEngine.Serialization;
 
 namespace WolfEngine.AssetPipeline;
 
-/// <summary>A component cooked to binary: its serializer and the bytes that serializer reads.</summary>
-public readonly record struct CookedComponent(SerializedComponentType Type, ReadOnlyMemory<byte> Data);
+/// <summary>
+/// A component cooked to binary: its serializer, the bytes that serializer reads, and its own enabled setting.
+/// </summary>
+public readonly record struct CookedComponent(SerializedComponentType Type, ReadOnlyMemory<byte> Data, bool Enabled = true)
+{
+	/// <summary>Reads the component, adds it to <paramref name="entity"/> and applies its enabled setting.</summary>
+	public void ReadAndAdd(ref BinaryAssetReader reader, World world, Entity entity)
+	{
+		Type.ReadAndAdd(ref reader, world, entity);
+		if (Enabled == false)
+		{
+			world.SetComponentEnabled(entity, Type.Type, false);
+		}
+	}
+}
 
 /// <summary>An entity as cooked scene cells and prefabs store it.</summary>
 public sealed class CookedEntity
@@ -32,6 +46,9 @@ internal static class CookedEntityTable
 		HasName = 1 << 1,
 		Enabled = 1 << 2,
 		HasTransform = 1 << 3,
+
+		// A list of the entity's disabled components follows its components. Files without it read as before.
+		HasDisabledComponents = 1 << 4,
 	}
 
 	public static void Write(BinaryAssetWriter writer, IReadOnlyList<CookedEntity> entities)
@@ -118,6 +135,20 @@ internal static class CookedEntityTable
 			flags |= EntityFlags.HasTransform;
 		}
 
+		var disabledComponentCount = 0;
+		for (var i = 0; i < entity.Components.Count; i++)
+		{
+			if (entity.Components[i].Enabled == false)
+			{
+				disabledComponentCount++;
+			}
+		}
+
+		if (disabledComponentCount > 0)
+		{
+			flags |= EntityFlags.HasDisabledComponents;
+		}
+
 		writer.WriteGuid(entity.EntityId);
 		writer.WriteByte((byte)flags);
 		if (entity.ParentEntityId is { } parent)
@@ -141,6 +172,20 @@ internal static class CookedEntityTable
 			var component = entity.Components[i];
 			writer.WriteVarUInt32((uint)typeIndices[component.Type]);
 			writer.WriteBlock(component.Data.Span);
+		}
+
+		if (disabledComponentCount == 0)
+		{
+			return;
+		}
+
+		writer.WriteCount(disabledComponentCount);
+		for (var i = 0; i < entity.Components.Count; i++)
+		{
+			if (entity.Components[i].Enabled == false)
+			{
+				writer.WriteVarUInt32((uint)i);
+			}
 		}
 	}
 
@@ -170,6 +215,22 @@ internal static class CookedEntityTable
 			var offset = reader.Position;
 			reader.ReadBytes(length);
 			components[i] = new CookedComponent(types[typeIndex], source.Slice(offset, length));
+		}
+
+		if ((flags & EntityFlags.HasDisabledComponents) != 0)
+		{
+			var disabledCount = reader.ReadBoundedCount();
+			for (var i = 0; i < disabledCount; i++)
+			{
+				var componentIndex = reader.ReadVarUInt32();
+				if (componentIndex >= (uint)components.Length)
+				{
+					throw new InvalidDataException(
+						$"Cooked entity '{entityId}' disables component {componentIndex}, but it has {components.Length}.");
+				}
+
+				components[componentIndex] = components[componentIndex] with { Enabled = false };
+			}
 		}
 
 		return new CookedEntity

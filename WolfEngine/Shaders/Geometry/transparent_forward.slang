@@ -51,6 +51,8 @@ cbuffer TransparentEnvironmentParams : register(b0)
     CloudComposite cloudComposite;
     /// The water lane's inputs; see water_surface.slang. Other lanes leave them unread.
     WaterMapWindowParams waterMap;
+    /// The frame's ocean, which the water lane's vertex shader moves the ocean grid with; see water_common.slang.
+    WaterOceanParams waterOcean;
     /// The lit scene and its linear view depth as they were before transparents, for refraction and absorption.
     uint waterSceneColorHandle;
     uint waterSceneDepthHandle;
@@ -178,6 +180,28 @@ VSOutput vertexShader(VSInput input)
 
     GpuInstanceData instanceData = g_InstanceTable[instanceId];
 
+#if defined(WOLF_WATER)
+    // The ocean grid is the only water mesh without a normal; its vertices are placed around the camera here, on the
+    // waves. See WaterOceanGrid.
+    if (dot(input.normal, input.normal) < 0.25f)
+    {
+        float seaLevel = mul(float4(0.0f, 0.0f, 0.0f, 1.0f), instanceData.world).y;
+        OceanGridVertex ocean = PlaceOceanGridVertex(waterOcean, input.position, input.uv, input.tangent, seaLevel, cameraPosition);
+        float3 oceanRelative = ocean.worldPosition - cameraPosition;
+        float3 oceanTangent = normalize(float3(1.0f, 0.0f, 0.0f) - ocean.normal * ocean.normal.x);
+        output.position = mul(float4(oceanRelative, 1.0f), viewProjection);
+        output.worldPos = oceanRelative;
+        output.viewPos = mul(float4(oceanRelative, 1.0f), viewMatrix).xyz;
+        output.normal = ocean.normal;
+        // In metres over the calm sea, as on a lake: U along +X and V along +Z, which the bitangent's sign gives. The
+        // sign's size of 2 tells the fragment shader this is the ocean; see IsOceanFragment.
+        output.uv = ocean.restPosition;
+        output.tangent = float4(oceanTangent, -WATER_OCEAN_TANGENT_SIGN);
+        output.instanceId = instanceId;
+        return output;
+    }
+#endif
+
     float4 worldPosition = mul(float4(input.position, 1.0f), instanceData.world);
     GpuMaterialData vertexMaterial = g_MaterialTable[ResolveVertexMaterialIndex(instanceData.materialHandle)];
     worldPosition.xyz += EvaluateWindOffset(
@@ -267,6 +291,28 @@ float4 LoadTracedReflection(float4 position, uint instanceId, GpuMaterialData ma
     return GetTexture(reflectionRadianceHandle).SampleLevel(GetSampler(samplerHandle), uv, 0.0f);
 }
 
+// The share of the aerial perspective's in-scatter the sun puts on the path to this fragment; see
+// ComputeViewRaySunVisibility.
+float ComputeTransparentSunVisibility(float3 cameraRelativeWorldPos, float2 fragmentPosition)
+{
+    return ComputeViewRaySunVisibility(
+        cameraRelativeWorldPos,
+        uint2(fragmentPosition),
+        shadowViewProjection0,
+        shadowViewProjection1,
+        shadowViewProjection2,
+        shadowMapHandle0,
+        shadowMapHandle1,
+        shadowMapHandle2,
+        shadowSamplerHandle,
+        shadowSplitsBlend.xyz,
+        shadowDepthBiases.xyz,
+        shadowTexelSizeBiasStrength.w,
+        shadowLightIndex,
+        shadowsEnabled,
+        shadowMaxDistance);
+}
+
 // The sky's specular reflection, or where a reflection was traced for this fragment, the traced one in its place by its
 // weight, as deferred lighting does for opaque surfaces.
 float3 EvaluateTransparentSpecular(SurfaceLightingInput surface, float3 viewDir, float4 traced)
@@ -349,6 +395,21 @@ float3 EvaluateWaterDirectionalLight(SurfaceLightingInput surface, float3 viewDi
         shadowMaxDistance);
 }
 
+bool IsOceanFragment(VSOutput input)
+{
+    return abs(input.tangent.w) > 1.5f;
+}
+
+// The ocean is endless, so it runs under rivers and lakes above sea level too. Where the water map holds a higher
+// surface, the ocean is not drawn, as the CPU query and under-water fog also take the higher surface.
+void DiscardOceanUnderHigherWater(VSOutput input, WaterMapSample map)
+{
+    if (IsOceanFragment(input) && map.valid && map.height > input.worldPos.y + cameraPosition.y)
+    {
+        discard;
+    }
+}
+
 // Where the water surface is and how it moves at a fragment: the rippled shading normal and the geometric one, both
 // facing the viewer, the flow in UV space and the water map there. The reflection prepass takes its normal from here
 // too, so traced reflections follow the same ripples.
@@ -392,6 +453,21 @@ WaterSurfaceFrame ComputeWaterSurfaceFrame(
     return frame;
 }
 
+// What the surface reflects of its surroundings: the sky probe, or where a reflection was traced, the traced one by its
+// weight, times water's Fresnel. Water is smooth, so this is the mirror's Fresnel, not the split-sum average over a
+// rough lobe, which loses nearly all light at grazing angles and turned distant water black under a bright horizon.
+float3 EvaluateWaterEnvironmentReflection(float3 normal, float3 viewDir, float roughness, float fresnel, float4 traced)
+{
+    float3 reflectionDir = reflect(-viewDir, normal);
+    float3 radiance = SamplePrefiltered(prefilteredHandle, samplerHandle, reflectionDir, roughness) * IBL_EXPOSURE;
+    if (traced.a > 0.0f)
+    {
+        radiance = lerp(radiance, traced.rgb, saturate(traced.a));
+    }
+
+    return radiance * fresnel;
+}
+
 // The water shading model: sky and sun reflected by the rippled surface, over what is under it refracted and absorbed
 // on the way through the water and lit water scattered back, with foam on top. From below, the scene above shows
 // through Snell's window and the rest reflects the water. See docs/water.md.
@@ -410,6 +486,7 @@ TransparentOutput ShadeWater(VSOutput input, bool isFrontFace, GpuMaterialData m
     SamplerState sampler = GetSampler(materialData.samplerHandle);
     Texture2D<float4> foamTexture = GetTexture(materialData.albedoHandle);
     WaterSurfaceFrame frame = ComputeWaterSurfaceFrame(input, isFrontFace, materialData, water);
+    DiscardOceanUnderHigherWater(input, frame.map);
     float3 normal = frame.normal;
     float3 geometricNormal = frame.geometricNormal;
     float2 uvFlow = frame.uvFlow;
@@ -471,7 +548,12 @@ TransparentOutput ShadeWater(VSOutput input, bool isFrontFace, GpuMaterialData m
     if (isFrontFace)
     {
         float3 reflected = EvaluateWaterDirectionalLight(surface, viewDir) +
-            EvaluateTransparentSpecular(surface, viewDir, LoadTracedReflection(input.position, input.instanceId, materialData));
+            EvaluateWaterEnvironmentReflection(
+                normal,
+                viewDir,
+                surface.roughness,
+                fresnel,
+                LoadTracedReflection(input.position, input.instanceId, materialData));
         float3 transmittance = exp(-water.absorptionPerMeter * pathLength);
         float3 body = refracted * transmittance + scattered * (1.0f.xxx - transmittance);
 
@@ -504,7 +586,7 @@ TransparentOutput ShadeWater(VSOutput input, bool isFrontFace, GpuMaterialData m
     if (isFrontFace && aerialPerspectiveEnabled != 0u)
     {
         float4 aerialPerspective = SampleAerialPerspective(aerialPerspectiveHandle, samplerHandle, screenUv, surfaceDistance);
-        color = ApplyAerialPerspective(color, aerialPerspective);
+        color = ApplyAerialPerspective(color, aerialPerspective, ComputeTransparentSunVisibility(input.worldPos, input.position.xy));
     }
 
     if (isFrontFace && fogEnabled != 0u)
@@ -546,6 +628,7 @@ ReflectionPrepassOutput fragmentShader(VSOutput input, bool isFrontFace : SV_IsF
 
 #if defined(WOLF_WATER)
     WaterSurfaceFrame frame = ComputeWaterSurfaceFrame(input, true, materialData, UnpackWaterMaterial(materialData));
+    DiscardOceanUnderHigherWater(input, frame.map);
     float3 normal = frame.normal;
     float roughness = saturate(materialData.metallicRoughness.y);
 #else
@@ -661,7 +744,7 @@ TransparentOutput fragmentShader(VSOutput input, bool isFrontFace : SV_IsFrontFa
     {
         float2 screenUv = input.position.xy / float2(frameSizeX, frameSizeY);
         float4 aerialPerspective = SampleAerialPerspective(aerialPerspectiveHandle, samplerHandle, screenUv, length(input.worldPos));
-        color = ApplyAerialPerspective(color, aerialPerspective);
+        color = ApplyAerialPerspective(color, aerialPerspective, ComputeTransparentSunVisibility(input.worldPos, input.position.xy));
     }
 
     if (fogEnabled != 0u)

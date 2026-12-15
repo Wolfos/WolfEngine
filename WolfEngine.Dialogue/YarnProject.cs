@@ -25,16 +25,29 @@ public interface IYarnProjectRuntimeResolver : IRuntimeAssetResolver;
 public sealed class YarnProject
 {
 	private readonly Dictionary<string, string> _lines;
+	private readonly Dictionary<string, string[]> _metadata;
 
 	public YarnProject(string name, Yarn.Program program, IReadOnlyDictionary<string, string> lines)
+		: this(name, program, lines, new Dictionary<string, string[]>())
+	{
+	}
+
+	/// <param name="metadata">Each line's hashtags without the <c>#</c>, by line ID; lines with none may be left out.</param>
+	public YarnProject(
+		string name,
+		Yarn.Program program,
+		IReadOnlyDictionary<string, string> lines,
+		IReadOnlyDictionary<string, string[]> metadata)
 	{
 		ArgumentNullException.ThrowIfNull(name);
 		ArgumentNullException.ThrowIfNull(program);
 		ArgumentNullException.ThrowIfNull(lines);
+		ArgumentNullException.ThrowIfNull(metadata);
 
 		Name = name;
 		Program = program;
 		_lines = new Dictionary<string, string>(lines, StringComparer.Ordinal);
+		_metadata = new Dictionary<string, string[]>(metadata, StringComparer.Ordinal);
 	}
 
 	public string Name { get; }
@@ -51,6 +64,27 @@ public sealed class YarnProject
 
 	/// <summary>The raw text of line <paramref name="lineId"/>, or null when the string table has no such line.</summary>
 	public string? GetLineText(string lineId) => _lines.GetValueOrDefault(lineId);
+
+	/// <summary>The hashtags of line <paramref name="lineId"/> without the <c>#</c>, such as <c>animation:2</c>.</summary>
+	public IReadOnlyList<string> GetLineMetadata(string lineId) =>
+		_metadata.TryGetValue(lineId, out var tags) ? tags : [];
+
+	/// <summary>Every line's hashtags, by line ID, for lines that have any.</summary>
+	public IReadOnlyDictionary<string, string[]> LineMetadata => _metadata;
+
+	/// <summary>
+	/// A line's hashtags as the compiler reports them, without the <c>line:</c> ID tag every line has, which gameplay
+	/// has no use for. Null for a line with no others.
+	/// </summary>
+	public static string[]? FilterMetadata(IEnumerable<string>? tags)
+	{
+		var kept = tags?
+			.Where(tag => string.IsNullOrEmpty(tag) == false &&
+			              tag.StartsWith("line:", StringComparison.Ordinal) == false)
+			.ToArray();
+
+		return kept is { Length: > 0 } ? kept : null;
+	}
 }
 
 /// <summary>

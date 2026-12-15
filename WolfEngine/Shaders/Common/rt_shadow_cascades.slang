@@ -19,6 +19,7 @@ struct RayHitShadowCascades
 float ShadowMapSunVisibility(
     RayHitShadowCascades cascades,
     uint3 shadowMapHandles,
+    SamplerState gatherSampler,
     float3 relativePosition,
     float3 geometricNormal,
     float3 lightDirection)
@@ -86,5 +87,5 @@ float ShadowMapSunVisibility(
     receiver.depth = shadowNdc.z - cascades.depthBiases[cascadeIndex];
     receiver.uv = shadowUv;
     receiver.depthGradient = ComputeShadowReceiverDepthGradient(geometricNormal, lightDirection, shadowViewProjection);
-    return SampleShadowBilinearPCF(shadowMap, shadowUv, shadowMapSize, receiver);
+    return SampleShadowBilinearPCF(shadowMap, gatherSampler, shadowUv, shadowMapSize, receiver);
 }

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using JoltPhysicsSharp;
 using WolfEngine.ECS;
@@ -61,6 +62,7 @@ internal static class PhysicsWorldRegistry
 			}
 
 			WorldStates.Clear();
+			PhysicsMeshShapes.Clear();
 			Foundation.Shutdown();
 		}
 	}
@@ -152,7 +154,19 @@ internal static class PhysicsWorldRegistry
 internal enum PhysicsBodyOwner
 {
 	Rigidbody,
-	Vehicle
+	Vehicle,
+
+	/// <summary>
+	/// A placed-foliage body streamed in around physics observers by <see cref="FoliageCollisionStreaming"/>. It is in
+	/// <see cref="PhysicsWorldState.BodiesByBodyId"/> only, under the terrain's entity, so queries report the terrain.
+	/// </summary>
+	Foliage,
+
+	/// <summary>
+	/// The inner body of a <see cref="CharacterController"/>, owned by <see cref="CharacterControllerSystem"/>. It is in
+	/// <see cref="PhysicsWorldState.BodiesByBodyId"/> only, under the character's entity, so queries report the character.
+	/// </summary>
+	CharacterController
 }
 
 internal sealed class PhysicsWorldState : IDisposable
@@ -188,25 +202,79 @@ internal sealed class PhysicsWorldState : IDisposable
 	public Dictionary<Entity, PhysicsBodyState> BodiesByEntity { get; } = new();
 	public Dictionary<BodyID, PhysicsBodyState> BodiesByBodyId { get; } = new();
 	public Dictionary<Entity, PhysicsVehicleState> VehiclesByEntity { get; } = new();
+
+	/// <summary>Jolt virtual characters for <see cref="CharacterController"/> components, owned by <see cref="CharacterControllerSystem"/>.</summary>
+	public Dictionary<Entity, PhysicsCharacterState> CharactersByEntity { get; } = new();
 	public List<PhysicsContactEvent> ContactEvents { get; } = new();
 	public PhysicsInterpolationClock InterpolationClock { get; } = new();
+
+	/// <summary>Placed-foliage bodies around physics observers, owned by <see cref="FoliageCollisionStreaming"/>.</summary>
+	public FoliageCollisionWorldState? FoliageCollision { get; set; }
 
 	/// <summary>Fixed steps simulated so far; the step about to run has this index.</summary>
 	public long StepCount { get; set; }
 
 	public List<PhysicsWorldPoseSyncItem> InterpolationPoseBuffer { get; } = new();
-	public int LastBoxColliderCount { get; set; } = -1;
-	public int LastSphereColliderCount { get; set; } = -1;
-	public int LastCapsuleColliderCount { get; set; } = -1;
-	public int LastMeshColliderCount { get; set; } = -1;
-	public int LastTerrainColliderCount { get; set; } = -1;
+	/// <summary>The bodies of <see cref="BodiesByEntity"/> that can move: dynamic and kinematic ones. Most are static.</summary>
+	public Dictionary<Entity, PhysicsBodyState> NonStaticBodies { get; } = new();
+
+	/// <summary>
+	/// Entities with a collider but no body, which each sync tries again: their mesh or terrain may still be loading, or
+	/// their collider may be one that can't have a body, such as a mesh on a dynamic rigidbody.
+	/// </summary>
+	public HashSet<Entity> EntitiesWithoutBody { get; } = new();
+
+	/// <summary>Tells when colliders, filters or vehicles were added, removed, enabled or disabled.</summary>
+	public PhysicsMembershipWatch MembershipWatch { get; } = new();
+
+	/// <summary>Reused by each sync.</summary>
+	public List<Entity> ChangedEntitiesScratch { get; } = new();
+	public List<Entity> BodiesToRemoveScratch { get; } = new();
+	public List<Entity> EntitiesWithoutBodyScratch { get; } = new();
 
 	/// <summary>Reused by each sync for the entities the world recorded as moved, and which of them it has seen.</summary>
 	public List<Entity> MovedEntitiesScratch { get; } = new();
 	public HashSet<Entity> MovedEntitiesVisitedScratch { get; } = new();
 
+	/// <summary>Records a body as its entity's.</summary>
+	public void AddBody(PhysicsBodyState bodyState)
+	{
+		BodiesByEntity.Add(bodyState.Entity, bodyState);
+		BodiesByBodyId.Add(bodyState.BodyId, bodyState);
+		EntitiesWithoutBody.Remove(bodyState.Entity);
+		if (bodyState.Definition.MotionType != MotionType.Static)
+		{
+			NonStaticBodies.Add(bodyState.Entity, bodyState);
+		}
+	}
+
+	/// <summary>Forgets an entity's body, so the next sync gives the entity another if it still has a collider.</summary>
+	public bool RemoveBody(Entity entity, [NotNullWhen(true)] out PhysicsBodyState? bodyState)
+	{
+		if (BodiesByEntity.Remove(entity, out bodyState) == false)
+		{
+			return false;
+		}
+
+		BodiesByBodyId.Remove(bodyState.BodyId);
+		NonStaticBodies.Remove(entity);
+		EntitiesWithoutBody.Add(entity);
+
+		return true;
+	}
+
 	public void Dispose()
 	{
+		FoliageCollision?.Dispose(this);
+		FoliageCollision = null;
+
+		foreach (var characterState in CharactersByEntity.Values)
+		{
+			characterState.Dispose(this);
+		}
+
+		CharactersByEntity.Clear();
+
 		foreach (var vehicleState in VehiclesByEntity.Values)
 		{
 			vehicleState.Dispose(this);
@@ -222,6 +290,8 @@ internal sealed class PhysicsWorldState : IDisposable
 
 		BodiesByEntity.Clear();
 		BodiesByBodyId.Clear();
+		NonStaticBodies.Clear();
+		EntitiesWithoutBody.Clear();
 		ContactEvents.Clear();
 		PhysicsSystem.Dispose();
 		JobSystem.Dispose();
@@ -241,6 +311,14 @@ internal sealed class PhysicsWorldState : IDisposable
 		    BodiesByBodyId.TryGetValue(bodyB.ID, out var bodyStateB) == false)
 		{
 			return ValidateResult.AcceptContact;
+		}
+
+		// A character's inner body is there for queries and other characters. The character itself pushes simulated
+		// bodies and is pushed by them, so the simulation leaves its inner body alone.
+		if (bodyStateA.Owner == PhysicsBodyOwner.CharacterController ||
+		    bodyStateB.Owner == PhysicsBodyOwner.CharacterController)
+		{
+			return ValidateResult.RejectContact;
 		}
 
 		return CanBodiesCollide(bodyStateA.Definition, bodyStateB.Definition)
@@ -517,21 +595,34 @@ internal struct PhysicsBodyInterpolationState
 
 internal sealed class PhysicsShapeHandle : IDisposable
 {
-	public PhysicsShapeHandle(Shape baseShape, RotatedTranslatedShape? translatedShape, Shape shape)
+	/// <param name="children">
+	/// Shapes <paramref name="baseShape"/> was built from, such as a terrain's tile heightfields, released after it.
+	/// </param>
+	public PhysicsShapeHandle(
+		Shape baseShape,
+		RotatedTranslatedShape? translatedShape,
+		Shape shape,
+		IReadOnlyList<Shape>? children = null)
 	{
 		BaseShape = baseShape;
 		TranslatedShape = translatedShape;
 		Shape = shape;
+		Children = children ?? [];
 	}
 
 	public Shape BaseShape { get; }
 	public RotatedTranslatedShape? TranslatedShape { get; }
 	public Shape Shape { get; }
+	public IReadOnlyList<Shape> Children { get; }
 
 	public void Dispose()
 	{
 		TranslatedShape?.Dispose();
 		BaseShape.Dispose();
+		for (var i = 0; i < Children.Count; i++)
+		{
+			Children[i].Dispose();
+		}
 	}
 }
 
@@ -544,36 +635,30 @@ internal readonly record struct PhysicsShapeDefinition(
 	Vector3 Center,
 	Mesh? Mesh,
 	Vector3 MeshScale,
-	float[]? HeightSamples,
-	Vector3 HeightfieldOffset,
-	Vector3 HeightfieldScale,
-	uint HeightfieldSampleCount)
+	PhysicsHeightfieldTile[]? TerrainTiles)
 {
 	public static PhysicsShapeDefinition CreateBox(Vector3 halfExtents, Vector3 center)
 	{
-		return new PhysicsShapeDefinition(PhysicsColliderKind.Box, halfExtents, 0.0f, 0.0f, 0.0f, center, null, Vector3.One, null, Vector3.Zero, Vector3.One, 0);
+		return new PhysicsShapeDefinition(PhysicsColliderKind.Box, halfExtents, 0.0f, 0.0f, 0.0f, center, null, Vector3.One, null);
 	}
 
 	public static PhysicsShapeDefinition CreateCapsule(float halfHeight, float radius, Vector3 center)
 	{
-		return new PhysicsShapeDefinition(PhysicsColliderKind.Capsule, Vector3.Zero, halfHeight, radius, 0.0f, center, null, Vector3.One, null, Vector3.Zero, Vector3.One, 0);
+		return new PhysicsShapeDefinition(PhysicsColliderKind.Capsule, Vector3.Zero, halfHeight, radius, 0.0f, center, null, Vector3.One, null);
 	}
 
 	public static PhysicsShapeDefinition CreateSphere(float radius, Vector3 center)
 	{
-		return new PhysicsShapeDefinition(PhysicsColliderKind.Sphere, Vector3.Zero, 0.0f, 0.0f, radius, center, null, Vector3.One, null, Vector3.Zero, Vector3.One, 0);
+		return new PhysicsShapeDefinition(PhysicsColliderKind.Sphere, Vector3.Zero, 0.0f, 0.0f, radius, center, null, Vector3.One, null);
 	}
 
 	public static PhysicsShapeDefinition CreateMesh(Mesh mesh, Vector3 meshScale)
 	{
-		return new PhysicsShapeDefinition(PhysicsColliderKind.Mesh, Vector3.Zero, 0.0f, 0.0f, 0.0f, Vector3.Zero, mesh, meshScale, null, Vector3.Zero, Vector3.One, 0);
+		return new PhysicsShapeDefinition(PhysicsColliderKind.Mesh, Vector3.Zero, 0.0f, 0.0f, 0.0f, Vector3.Zero, mesh, meshScale, null);
 	}
 
-	public static PhysicsShapeDefinition CreateTerrain(
-		float[] heightSamples,
-		Vector3 heightfieldOffset,
-		Vector3 heightfieldScale,
-		uint heightfieldSampleCount)
+	/// <summary>A terrain collider: one heightfield per tile, all in the terrain entity's space.</summary>
+	public static PhysicsShapeDefinition CreateTerrain(PhysicsHeightfieldTile[] tiles)
 	{
 		return new PhysicsShapeDefinition(
 			PhysicsColliderKind.Terrain,
@@ -584,12 +669,22 @@ internal readonly record struct PhysicsShapeDefinition(
 			Vector3.Zero,
 			null,
 			Vector3.One,
-			heightSamples,
-			heightfieldOffset,
-			heightfieldScale,
-			heightfieldSampleCount);
+			tiles);
 	}
 }
+
+/// <summary>
+/// One terrain tile's heightfield: heights from 0 to 1, row by row, placed with its first sample at
+/// <see cref="Offset"/> and scaled by <see cref="Scale"/> (sample spacing along X and Z, height scale along Y). Hole
+/// samples hold <see cref="HeightfieldHoles.NoCollisionValue"/>, and <see cref="HolePatchTriangles"/> are the solid
+/// triangles beside the holes that marking took with it, three corners each in sample space.
+/// </summary>
+internal readonly record struct PhysicsHeightfieldTile(
+	float[] HeightSamples,
+	Vector3 Offset,
+	Vector3 Scale,
+	uint SampleCount,
+	Vector3[] HolePatchTriangles);
 
 internal readonly record struct PhysicsBodyDefinition(
 	PhysicsShapeDefinition Shape,
@@ -605,7 +700,8 @@ internal readonly record struct PhysicsBodyDefinition(
 	bool IsSensor,
 	uint Layer,
 	uint CollidesWith,
-	MotionType MotionType);
+	MotionType MotionType,
+	Vector3 WorldScale = default);
 
 internal enum PhysicsColliderKind
 {

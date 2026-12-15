@@ -25,7 +25,13 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	internal RenderFeatureRegistry RenderFeatures { get; }
 
 	private readonly RenderGraphResourceRegistry _resourceRegistry;
+	// Pass names are close to a fixed set, so their profiler labels are built once rather than every frame.
+	private const int MaxPassProfileLabels = 1024;
+	private readonly Dictionary<string, string> _passProfileLabels = new(StringComparer.Ordinal);
+	// Handed to every pass in turn rather than one allocated per pass per frame.
+	private RenderGraphContext? _passContext;
 	private readonly RenderGraphFrameBuilder _frameBuilder;
+	private readonly AutoExposurePass _autoExposurePass;
 	private readonly IRenderer _renderer;
 	private readonly IArenaAllocator _arenaAllocator;
 	private readonly List<RenderGraphPass> _passes = new();
@@ -85,7 +91,16 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	private readonly object _resourceSync = new();
 	private readonly HashSet<Material> _pendingMaterials = new(new ReferenceComparer<Material>());
 	private readonly HashSet<Texture> _pendingTextures = new(new ReferenceComparer<Texture>());
-	private readonly HashSet<Material> _trackedMaterials = new(new ReferenceComparer<Material>());
+	// Weak, so that an unloaded material or texture goes.
+	private readonly ConditionalWeakTable<Material, object> _trackedMaterials = new();
+	private readonly WeaklyOwnedResources<Texture, ITextureResources> _textureResources = new();
+	private int _lastObservedFullCollection;
+
+	// New textures upload at most this much per frame, so that loading a cell's textures doesn't hold a frame up.
+	private const long TextureUploadBytesPerFrame = 16L * 1024 * 1024;
+
+	// Of a larger backlog, such as a whole scene's textures, one part in this many uploads per frame.
+	private const int TextureBacklogParts = 16;
 	private readonly ConcurrentQueue<Mesh> _ensureMeshQueue = new();
 	// Materials uploaded since the last frame that ran the graph, which the snapshot databases have yet to hear about.
 	private readonly HashSet<Material> _materialsChangedSinceScene = new(new ReferenceComparer<Material>());
@@ -127,6 +142,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 			hardeningStats,
 			drawRecordEncoder,
 			gpuDrawDiagnosticsSampler);
+		_autoExposurePass = passSet.AutoExposurePass;
 		_frameBuilder = new(
 			resourceRegistry,
 			renderer,
@@ -282,7 +298,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		commandList?.SetBindlessTable(device.GlobalTable);
 		foreach (var pass in _passes)
 		{
-			using (FrameProfiler.Instance.Measure($"Pass: {pass.Name}"))
+			using (FrameProfiler.Instance.Measure(GetPassProfileLabel(pass.Name)))
 			{
 				// Materialize resources used by this pass
 				for (var i = 0; i < pass.Reads.Count; i++)
@@ -327,19 +343,18 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 				_gpuDrawResources.ActiveViewIndex = passSnapshot.View.Index;
 
 				// Execute the pass with the command list and scene data
-				var context = new RenderGraphContext(_resourceRegistry, pass)
-				{
-					CommandList = commandList,
-					// Null on frames with no valid scene camera; the guard above excludes view passes,
-					// and RenderGraphContext.SceneData throws if a shared pass reads it unexpectedly.
-					SceneData = passSceneData!,
-					GpuDrawDatabase = passSnapshot.GpuDrawDatabase,
-					FrameSnapshot = frameSnapshot,
-					ViewSnapshot = passSnapshot,
-					ViewState = _viewRegistry.GetOrCreate(passView),
-					Device = device,
-					SharedResources = _frameBuilder.SharedResources
-				};
+				var context = _passContext ??= new RenderGraphContext(_resourceRegistry, pass);
+				context.BeginPass(pass);
+				context.CommandList = commandList;
+				// Null on frames with no valid scene camera; the guard above excludes view passes,
+				// and RenderGraphContext.SceneData throws if a shared pass reads it unexpectedly.
+				context.SceneData = passSceneData!;
+				context.GpuDrawDatabase = passSnapshot.GpuDrawDatabase;
+				context.FrameSnapshot = frameSnapshot;
+				context.ViewSnapshot = passSnapshot;
+				context.ViewState = _viewRegistry.GetOrCreate(passView);
+				context.Device = device;
+				context.SharedResources = _frameBuilder.SharedResources;
 				pass.Execute(context);
 				commandList.EndEvent();
 			}
@@ -363,7 +378,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		device.ClearPipelineCache();
 		lock (_resourceSync)
 		{
-			foreach (var material in _trackedMaterials)
+			foreach (var (material, _) in _trackedMaterials)
 			{
 				material.MarkGpuResourcesDirty();
 				_pendingMaterials.Add(material);
@@ -770,6 +785,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 			gpuProfilerBackend?.UnsupportedReason ?? "The active graphics backend does not support GPU profiling.");
 		using (FrameProfiler.Instance.Measure("Upload resources"))
 		{
+			ReleaseCollectedResources();
 			var changedTextures = new List<Texture>();
 			ProcessPendingTextures(changedTextures);
 			if (changedTextures.Count > 0)
@@ -1253,6 +1269,15 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	/// <summary>Returns the most recent renderer-thread RTAS snapshot without synchronizing the GPU.</summary>
 	public RayTracingSceneState GetRayTracingSceneState() => Volatile.Read(ref _latestRayTracingSceneState);
 
+	/// <summary>
+	/// Asks the next frame to copy the primary view's exposure back to the CPU, for diagnostics. The frame after it
+	/// waits for the GPU once. See docs/auto-exposure.md.
+	/// </summary>
+	public void RequestExposureReadback() => _autoExposurePass.RequestReadback();
+
+	/// <summary>The primary view's exposure from the last completed readback, or null before one completed.</summary>
+	public ExposureReadback? GetExposureReadback() => _autoExposurePass.LatestReadback;
+
 	/// <summary>Returns the placed foliage in the most recent frame's draw tables. See docs/foliage.md.</summary>
 	public FoliageDrawStats GetFoliageStats() => Volatile.Read(ref _latestFoliageStats).Stats;
 
@@ -1283,7 +1308,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		material.MarkResourceRequested();
 		lock (_resourceSync)
 		{
-			_trackedMaterials.Add(material);
+			_trackedMaterials.TryAdd(material, material.GetType());
 			_pendingMaterials.Add(material);
 		}
 
@@ -1380,8 +1405,10 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
     {
         ArgumentNullException.ThrowIfNull(world);
         var meshes = new HashSet<Mesh>();
-        foreach (var entry in world.View<global::WolfEngine.Animation.SkinnedMeshRenderer>())
+        foreach (var entry in world.ViewIncludingDisabled<global::WolfEngine.Animation.SkinnedMeshRenderer>())
+        {
             if (entry.First.SkinnedInstance is { } mesh) meshes.Add(mesh);
+        }
         _mainThreadDispatcher.Invoke(() =>
         {
             var device = _renderer.GetGfxDevice();
@@ -1402,6 +1429,23 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 			_renderer.GetGfxDevice().Retire(() => _renderer.ReleaseMeshResources(mesh), "Removed mesh geometry"));
 	}
 
+
+	private string GetPassProfileLabel(string passName)
+	{
+		if (_passProfileLabels.TryGetValue(passName, out var label) == false)
+		{
+			// A few names carry an id, such as a gameplay UI surface's, so the set can grow slowly over a session.
+			if (_passProfileLabels.Count >= MaxPassProfileLabels)
+			{
+				_passProfileLabels.Clear();
+			}
+
+			label = $"Pass: {passName}";
+			_passProfileLabels.Add(passName, label);
+		}
+
+		return label;
+	}
 
 	private void ReleasePasses()
 	{
@@ -1496,21 +1540,40 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		ArgumentNullException.ThrowIfNull(changedTextures);
 
 		var pendingTextures = DrainPendingTextures();
+		var uploadBudget = GetTextureUploadBudget(pendingTextures);
 		for (var i = 0; i < pendingTextures.Count; i++)
 		{
 			var texture = pendingTextures[i];
-			texture.ClearResourceRequestPending();
 			if (texture.HasGpuResources && texture.Resources is not null)
 			{
+				texture.ClearResourceRequestPending();
+
 				continue;
 			}
 
 			var currentResources = texture.Resources;
+			if (currentResources is null)
+			{
+				if (uploadBudget <= 0)
+				{
+					lock (_resourceSync)
+					{
+						_pendingTextures.Add(texture);
+					}
+
+					continue;
+				}
+
+				uploadBudget -= GetUploadBytes(texture);
+			}
+
+			texture.ClearResourceRequestPending();
 			var resources = currentResources is not null &&
 			                _renderer.TryUpdateTextureResources(texture, currentResources)
 				? currentResources
 				: _renderer.CreateTextureResources(texture);
 			var previousResources = texture.MarkGpuResourcesCreated(resources);
+			_textureResources.Set(texture, resources);
 			texture.ReleaseMipDataAfterUpload();
 			if (previousResources is not null)
 			{
@@ -1519,6 +1582,54 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 
 			changedTextures.Add(texture);
 		}
+	}
+
+	private static long GetTextureUploadBudget(List<Texture> pendingTextures)
+	{
+		var backlog = 0L;
+		for (var i = 0; i < pendingTextures.Count; i++)
+		{
+			if (pendingTextures[i].Resources is null)
+			{
+				backlog += GetUploadBytes(pendingTextures[i]);
+			}
+		}
+
+		return Math.Max(TextureUploadBytesPerFrame, backlog / TextureBacklogParts);
+	}
+
+	private static long GetUploadBytes(Texture texture)
+	{
+		var bytes = 0L;
+		var mipLevels = texture.MipLevels;
+		for (var i = 0; i < mipLevels.Length; i++)
+		{
+			bytes += mipLevels[i].Data.Length;
+		}
+
+		return bytes;
+	}
+
+	/// <summary>
+	/// Releases the GPU resources of textures and meshes nothing refers to any more. They are found after the garbage
+	/// collections that can have collected them.
+	/// </summary>
+	private void ReleaseCollectedResources()
+	{
+		var fullCollection = GC.CollectionCount(GC.MaxGeneration);
+		if (fullCollection == _lastObservedFullCollection)
+		{
+			return;
+		}
+
+		_lastObservedFullCollection = fullCollection;
+		var orphans = _textureResources.TakeOrphans();
+		for (var i = 0; i < orphans.Count; i++)
+		{
+			QueueTextureResourceRelease(orphans[i]);
+		}
+
+		_renderer.ReleaseCollectedMeshes();
 	}
 
 	private void QueueTextureResourceRelease(ITextureResources resources)
@@ -1640,7 +1751,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	{
 		lock (_resourceSync)
 		{
-			return _trackedMaterials.ToList();
+			return _trackedMaterials.Select(entry => entry.Key).ToList();
 		}
 	}
 

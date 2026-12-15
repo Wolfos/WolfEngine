@@ -173,7 +173,8 @@ public sealed class UiTextureAtlas
 public readonly struct UiDrawCommand
 {
 	public UiDrawCommand(int elemCount, int idxOffset, int vtxOffset, Vector4 clipRect, nint textureId,
-		Texture? atlas = null, float distanceRange = 0, bool solid = false, bool opaque = false, Texture? image = null)
+		Texture? atlas = null, float distanceRange = 0, bool solid = false, bool opaque = false, Texture? image = null,
+		float textDilation = 0)
 	{
 		if (atlas is not null && image is not null)
 		{
@@ -190,6 +191,7 @@ public readonly struct UiDrawCommand
 		Solid = solid;
 		Opaque = opaque;
 		Image = image;
+		TextDilation = textDilation;
 	}
 
 	public int ElemCount { get; }
@@ -199,6 +201,12 @@ public readonly struct UiDrawCommand
 	public nint TextureId { get; }
 	public Texture? Atlas { get; }
 	public float DistanceRange { get; }
+
+	/// <summary>
+	/// For a font atlas: how far, in distance-field units, each glyph's edge moves outward, which draws a bolder weight
+	/// from the same glyphs. Zero draws them as baked.
+	/// </summary>
+	public float TextDilation { get; }
 	public bool Solid { get; }
 	/// <summary>Draws the sampled texture with the vertex alpha only, ignoring the texture's own alpha.</summary>
 	public bool Opaque { get; }

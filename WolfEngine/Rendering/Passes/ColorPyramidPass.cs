@@ -43,7 +43,7 @@ public sealed class ColorPyramidPass
 				? resources.LightingBuffer
 				: levels[level - 1];
 			var output = levels[level];
-			graph.AddPass($"Color Pyramid {level}", PassKind.Compute)
+			graph.AddPass(CachedNames.Numbered("Color Pyramid", level), PassKind.Compute)
 				.ReadTexture(source, ResourceState.ShaderResource)
 				.WriteTexture(output, ResourceState.UnorderedAccess)
 				.SetExecute(context => Execute(context, stage, source, output));
