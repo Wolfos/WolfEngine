@@ -2,5 +2,7 @@
   href: ../Manual/
 - name: Gameplay API
   href: api/gameplay/
+  topicHref: api/gameplay/WolfEngine.Gameplay.yml
 - name: Engine API
   href: api/internals/
+  topicHref: api/internals/WolfEngine.AssetPipeline.yml
