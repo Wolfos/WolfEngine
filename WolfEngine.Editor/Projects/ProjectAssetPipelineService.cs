@@ -2767,7 +2767,8 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 				ImportAudioSource),
 			new AssetImporterDescriptor(
 				AssetImporterIds.YarnProject,
-				1,
+				// 2: lines keep their hashtags.
+				2,
 				YarnProjectConstants.IsSupportedSource,
 				() => "{}",
 				ImportYarnProjectSource,

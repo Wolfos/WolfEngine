@@ -86,6 +86,24 @@ public sealed class YarnProjectImportTests
 	}
 
 	[Test]
+	public void LinesKeepTheirHashtagsButNotTheirLineIds()
+	{
+		WriteYarn("Blacksmith.yarn",
+			"title: Blacksmith\n---\nBlacksmith: Welcome. #animation:2 #lookat:Guard #line:0a1b2c3\nBlacksmith: Bye.\n===");
+
+		var database = _pipeline.RebuildProject(_projectRoot);
+
+		using var runner = new DialogueRunner();
+		runner.Start(Resolve(database.Assets.Single(entry => entry.Type == AssetType.YarnProject)), "Blacksmith");
+		var line = runner.CurrentLine!;
+		Assert.That(line.Metadata, Is.EqualTo(new[] { "animation:2", "lookat:Guard" }));
+		Assert.That(line.GetMetadata("animation"), Is.EqualTo("2"));
+		Assert.That(line.GetMetadata("cameralook"), Is.Null);
+		runner.Advance();
+		Assert.That(runner.CurrentLine!.Metadata, Is.Empty);
+	}
+
+	[Test]
 	public void EachYarnFileIsListedWithTheNodesItDeclares()
 	{
 		WriteYarn("Blacksmith.yarn", "title: Blacksmith\n---\nHi.\n===\n\ntitle: BlacksmithMenu\ntags: menu\n---\ntitle: not a header\n===");

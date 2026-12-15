@@ -53,6 +53,36 @@ public sealed class DialogueRunnerTests
 	}
 
 	[Test]
+	public void MarkersKeepTheirPositionAndProperties()
+	{
+		_runner.Start(Compile("title: Start\n---\nWait.[pause/] Longer.[pause=500/] Done.\n==="), "Start");
+
+		// A self-closing marker takes the space after it, as Yarn Spinner's parser does in Unity too.
+		var line = _runner.CurrentLine!;
+		Assert.That(line.Text, Is.EqualTo("Wait.Longer.Done."));
+		var pauses = line.Markup.Where(markup => markup.Name == "pause").ToArray();
+		Assert.That(pauses.Select(pause => pause.Position), Is.EqualTo(new[] { 5, 12 }));
+		Assert.That(pauses[0].Properties.ContainsKey("pause"), Is.False);
+		Assert.That(pauses[1].Properties["pause"], Is.EqualTo("500"));
+	}
+
+	[Test]
+	public void ArtifactRoundTripsLineHashtags()
+	{
+		var project = Compile("title: Start\n---\nHello. #animation:3\n===");
+		var lineId = project.Lines.Keys.Single();
+		var tagged = new YarnProject("Tagged", project.Program, project.Lines,
+			new Dictionary<string, string[]> { [lineId] = ["animation:3"] });
+		using var stream = new MemoryStream();
+
+		YarnProjectArtifact.Write(stream, tagged.Program, tagged.Lines, tagged.LineMetadata);
+		stream.Position = 0;
+		var read = YarnProjectArtifact.Read(stream, "Tagged");
+
+		Assert.That(read.GetLineMetadata(lineId), Is.EqualTo(new[] { "animation:3" }));
+	}
+
+	[Test]
 	public void OptionsWhoseConditionFailsAreHidden()
 	{
 		_runner.Start(Compile(Blacksmith), "Blacksmith");
