@@ -375,7 +375,11 @@ internal sealed partial class GameplayUiSurface
 		scale = isScreen ? _host.DisplayScale : 1.0f;
 		outputWidth = isScreen ? Math.Max(1, _host.ViewportSize.X) : Math.Max(1, Options.Width);
 		outputHeight = isScreen ? Math.Max(1, _host.ViewportSize.Y) : Math.Max(1, Options.Height);
-		if (isScreen && Options.ReferenceHeight > 0 && float.IsFinite(Options.ReferenceHeight))
+		if (isScreen && Options.ReferenceWidth > 0 && float.IsFinite(Options.ReferenceWidth))
+		{
+			scale = outputWidth / Options.ReferenceWidth;
+		}
+		else if (isScreen && Options.ReferenceHeight > 0 && float.IsFinite(Options.ReferenceHeight))
 		{
 			scale = outputHeight / Options.ReferenceHeight;
 		}

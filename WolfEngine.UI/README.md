@@ -309,7 +309,8 @@ pixels scale so that the viewport is always that many pixels tall, and the width
 follows its aspect ratio. A menu designed at 1920×1080 with `ReferenceHeight = 1080`
 lays out at exactly those pixel values on a 16:9 screen of any size, like Unity's
 canvas scaler set to scale with screen size and match height. Pointer coordinates
-are in the same CSS pixels.
+are in the same CSS pixels. `ReferenceWidth` does the same for the width, like a
+canvas scaler that matches width, and lets the height follow the aspect ratio.
 
 ## Spacing and units
 

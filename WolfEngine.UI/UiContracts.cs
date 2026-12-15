@@ -26,6 +26,14 @@ public sealed record UiSurfaceOptions
 	/// it.
 	/// </summary>
 	public float ReferenceHeight { get; init; }
+
+	/// <summary>
+	/// For a screen surface, the width in CSS pixels that the viewport is laid out at: CSS pixels scale so that the
+	/// viewport is always this wide, and its height follows its aspect ratio. This is Unity's canvas scaler set to scale
+	/// with screen size and match width. It takes precedence over <see cref="ReferenceHeight"/>. Zero, the default,
+	/// leaves it unused. Texture surfaces ignore it.
+	/// </summary>
+	public float ReferenceWidth { get; init; }
 	public string? Name { get; init; }
 	public ColorRGBA ClearColor { get; init; } = new(0, 0, 0, 0);
 }

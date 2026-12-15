@@ -227,6 +227,31 @@ public sealed class ImageTests
 	}
 
 	[Test]
+	public void AReferenceWidthScalesCssPixelsToTheViewportWidth()
+	{
+		using var services = new ServiceCollection().BuildServiceProvider();
+		using var host = new GameplayUiHost(services);
+		host.SetViewportSize(new global::WolfEngine.Mathematics.Int2(2000, 1000), 1.0f);
+		using var surface = (GameplayUiSurface)host.Create<ImageHud>(
+			new UiSurfaceOptions { ReferenceWidth = 1920, ReferenceHeight = 1080 },
+			initialParameters: new Dictionary<string, object?>
+			{
+				[nameof(ImageHud.IconStyle)] = "width: 270px;"
+			});
+
+		// The viewport size takes effect at the start of the next frame.
+		host.BeginFrame(default);
+		Assert.That(host.TryConsumeLatest(out var frame), Is.True);
+		frame.Release();
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(surface.LogicalWidth, Is.EqualTo(1920));
+			Assert.That(surface.LogicalHeight, Is.EqualTo(960));
+		});
+	}
+
+	[Test]
 	public void SwappingToAnImageOfTheSameSizeRepaintsWithoutLayout()
 	{
 		var first = Register(CreateTexture(64, 32));
