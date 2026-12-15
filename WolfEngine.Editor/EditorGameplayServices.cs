@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using WolfEngine.Audio;
 using WolfEngine.ConsoleCommands;
 using WolfEngine.Gameplay;
 using WolfEngine.Logging;
@@ -59,6 +60,13 @@ internal sealed class EditorGameplayServices
 		var current = _current;
 		_current = null;
 		_generation = 0;
+
+		// The layers hold selectors of the gameplay assembly, which may be unloaded next.
+		if (current is not null)
+		{
+			_engineServices.GetService<MusicPlayer>()?.Clear();
+		}
+
 		current?.Dispose();
 	}
 

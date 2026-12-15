@@ -101,6 +101,48 @@ _audio.StopMusic(TimeSpan.FromMilliseconds(500));
 Only one logical music track is active at a time. During a crossfade, the incoming
 and outgoing tracks consume the two reserved music voices.
 
+## Music that follows the game
+
+For music chosen by game state, such as exploration themes by time of day that
+combat interrupts and dungeons silence, use `IMusicPlayer` instead of `PlayMusic`.
+Gameplay adds `MusicLayer`s and removes them; the layer with the highest priority is
+heard. Each layer has an `IMusicSelector` holding the game's rules. The player asks it
+for a `MusicCue` whenever it needs music: a track and the silence after it, a looping
+track, or only a silence. It waits for the track and the silence to end, then asks
+again, so the choice can follow the game as it changes.
+
+```csharp
+public sealed class ExplorationSelector(GameClock clock, ExplorationMusic music) : IMusicSelector
+{
+    public MusicCue SelectNext(in MusicSelection selection)
+    {
+        var track = music.PickFor(clock.Now, avoid: selection.Previous);
+
+        return MusicCue.Track(track, TimeSpan.FromSeconds(Random.Shared.Next(10, 50)));
+    }
+}
+
+var exploration = new MusicLayer("Exploration", 0, new ExplorationSelector(clock, music))
+{
+    Volume = 0.35f,
+    Enter = MusicTransition.FadeOutThenPlay(TimeSpan.FromSeconds(4))
+};
+var combat = new MusicLayer("Combat", 10, new CombatSelector(music)) { Enter = MusicTransition.Cut };
+var dungeon = MusicLayer.Silence("Dungeon", 100);
+
+_music.Add(exploration);
+_music.Add(combat);    // Cuts in.
+_music.Remove(combat); // Combat fades out over 4 s, then exploration picks a new track.
+_music.Repick(exploration); // Entering a town with its own theme.
+```
+
+A layer's `Enter` transition says how it takes over: a cut, a crossfade, or a fade
+out of the old music before it starts. Its `Resume` mode says what happens when a
+higher layer covered it and goes away: `Restart` asks its selector again, while
+`Continue` pauses its track and goes on from there. Music from the player keeps
+playing through scene loads and game pauses, and is never stolen by sound effects.
+The `music` console command shows which layer is heard and what it plays.
+
 ## Buses and master volume
 
 There are three buses, each with its own volume: `Sfx` (the default for

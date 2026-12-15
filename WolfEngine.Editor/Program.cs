@@ -109,6 +109,8 @@ public static class Program
 		services.AddSingleton<AudioService>();
 		services.AddSingleton<IAudioService>(provider => provider.GetRequiredService<AudioService>());
 		services.AddSingleton<IAudioRuntime>(provider => provider.GetRequiredService<AudioService>());
+		services.AddSingleton<MusicPlayer>();
+		services.AddSingleton<IMusicPlayer>(provider => provider.GetRequiredService<MusicPlayer>());
 		services.AddSingleton<IAudioClipRuntimeResolver, AudioClipRuntimeResolver>();
 		services.AddSingleton<IYarnProjectRuntimeResolver, YarnProjectRuntimeResolver>();
 		services.AddSingleton<IMaterialImporter, MaterialImporter>();
