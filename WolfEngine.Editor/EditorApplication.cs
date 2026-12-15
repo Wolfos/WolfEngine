@@ -6,6 +6,7 @@ using WolfEngine.Editor.Projects;
 using WolfEngine.Editor.UI;
 using WolfEngine.ECS;
 using WolfEngine.Physics;
+using WolfEngine.Platform;
 using WolfEngine.Rendering.UI;
 using WolfEngine.Rendering.Shaders;
 using WolfEngine.UI;
@@ -115,6 +116,20 @@ public sealed class EditorApplication : IDisposable
 			AssetDatabase.ClearInstanceRegistry();
 			automationController?.NotifyStopped();
 		}
+	}
+
+	/// <summary>
+	/// Shows the process as an application, in the Dock and the app switcher, or takes it out of them. A host that
+	/// outlives its editor, such as the automation host between runs, hides itself: nothing handles macOS events while no
+	/// editor runs, and macOS would mark a visible application as not responding. Does nothing on other platforms.
+	/// </summary>
+	public static void SetShownAsApplication(bool shown)
+	{
+		if (OperatingSystem.IsMacOS() == false) return;
+
+		new NSApplicationInstance().SetActivationPolicy(shown
+			? NSApplicationActivationPolicy.Regular
+			: NSApplicationActivationPolicy.Prohibited);
 	}
 
 	public void Dispose()

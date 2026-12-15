@@ -56,6 +56,7 @@ public sealed partial class EditorProcessController : IAsyncDisposable
 			EditorRemoteAutomationController? editor = null;
 			try
 			{
+				EditorApplication.SetShownAsApplication(true);
 				application = EditorApplication.Create();
 				editor = application.CreateAutomationController(request.ProjectPath);
 				lock (_sync)
@@ -86,6 +87,10 @@ public sealed partial class EditorProcessController : IAsyncDisposable
 					_application = null;
 					_editor = null;
 				}
+
+				// This thread now only waits for the next start, so macOS would see an application that stopped
+				// responding.
+				EditorApplication.SetShownAsApplication(false);
 			}
 		}
 	}
