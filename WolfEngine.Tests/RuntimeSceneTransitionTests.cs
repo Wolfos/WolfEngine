@@ -125,6 +125,7 @@ public sealed class RuntimeSceneTransitionTests
 
 			var world = new RuntimeSceneLoader(catalog, streaming).Load(sceneId);
 			Assert.That(Names(world), Is.EqualTo(new[] { "Global" }));
+			Assert.That(world.SceneId, Is.EqualTo(sceneId), "The world knows which scene it holds.");
 
 			var player = world.CreateEntity();
 			world.AddTransform(player, System.Numerics.Matrix4x4.Identity);

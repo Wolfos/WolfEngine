@@ -102,6 +102,7 @@ public sealed class SceneEntityTargetEditorTests
 		var reload = new EditorSceneReloadService(CreateTypeResolver());
 		var snapshot = reload.Capture(scene);
 		var play = reload.Restore(snapshot, WorldTag.Game);
+		Assert.That(play.World.SceneId, Is.EqualTo(sceneId), "Play mode's world knows which scene it holds.");
 		var cookedCells = new List<SceneCellEntities>
 		{
 			new(globalCellId, ToDocument(snapshot.GlobalCell).Entities),

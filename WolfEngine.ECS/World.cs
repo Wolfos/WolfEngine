@@ -27,6 +27,14 @@ public class World
 	/// <summary>The loaded <see cref="SceneEntityTarget"/> entities by scene GUID. See <see cref="SceneEntityTargetIndex"/>.</summary>
 	public SceneEntityTargetIndex SceneTargets => _sceneTargets ??= new SceneEntityTargetIndex(this);
 
+	/// <summary>
+	/// The asset id of the scene loaded into this world, such as one gameplay loaded with <c>ISceneLoadService</c>, or
+	/// empty for a world that holds no saved scene, such as a test fixture or a scene never saved. Each scene load makes a
+	/// new world, so it doesn't change while the world lives. The standalone runtime's and the editor's scene loaders set
+	/// it.
+	/// </summary>
+	public Guid SceneId { get; internal set; }
+
 	/// <summary>Set by the <see cref="WorldManager"/> that registers the world.</summary>
 	internal CoroutineExceptionRoute? CoroutineExceptionRoute { get; set; }
 

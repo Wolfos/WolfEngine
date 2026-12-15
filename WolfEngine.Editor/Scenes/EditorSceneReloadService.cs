@@ -227,6 +227,7 @@ public interface IEditorSceneReloadService
 
 		ApplyEntityState(scene, loadedCells, entitiesById, MergeOnce);
 		RestoreHierarchy(scene.World, loadedCells, entitiesById);
+		scene.World.SceneId = scene.AssetId;
 		EditorSceneEntityTargets.Register(scene);
 		if (streams)
 		{

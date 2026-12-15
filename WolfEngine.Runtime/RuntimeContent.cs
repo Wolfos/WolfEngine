@@ -415,7 +415,10 @@ public sealed class RuntimeSceneLoader : IRuntimeSceneLoader
 		foreach (var id in cellIds)
 			cells.Add(CookedSceneCell.Read(_catalog.Read(id), id));
 
-		var world = new World(WorldTag.Game);
+		var world = new World(WorldTag.Game)
+		{
+			SceneId = sceneId
+		};
 		var globalEntities = CookedSceneCell.Instantiate(world, cells, sceneId);
 		if (streams)
 		{
