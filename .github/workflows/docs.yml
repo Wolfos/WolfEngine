@@ -1,0 +1,53 @@
+# Builds the documentation site with DocFX and publishes it to https://wolfengine.eestudio.nl/docs.
+# The deploy key is restricted on the server to writing into the docs folder only.
+
+name: Docs
+
+on:
+  push:
+    branches: [ "master" ]
+  workflow_dispatch:
+
+concurrency:
+  group: docs
+  cancel-in-progress: true
+
+env:
+  DOCS_HOST: 136.144.165.180
+  DOCS_USER: wolfengine-docs
+  DOCS_HOST_KEY: "136.144.165.180 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIInhTvQ/0Q/LiNAFSU4HOC+6rm9i5P/psuVYlasFSd1"
+
+jobs:
+  publish:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 10.0.x
+
+    - name: Restore DocFX
+      run: dotnet tool restore
+
+    # DocFX loads the source generator from its Release output, so generated members appear in the API reference.
+    - name: Build source generators
+      run: dotnet build WolfEngine.SourceGenerators/WolfEngine.SourceGenerators.csproj -c Release
+
+    - name: Build site
+      run: dotnet docfx Documentation/docfx.json
+
+    - name: Publish site
+      env:
+        DOCS_DEPLOY_KEY: ${{ secrets.DOCS_DEPLOY_KEY }}
+      run: |
+        mkdir -p ~/.ssh
+        echo "$DOCS_HOST_KEY" > ~/.ssh/known_hosts
+        echo "$DOCS_DEPLOY_KEY" > ~/.ssh/docs_deploy
+        chmod 600 ~/.ssh/docs_deploy
+        rsync -rlz --delete --checksum \
+          -e "ssh -i ~/.ssh/docs_deploy -o StrictHostKeyChecking=yes" \
+          Documentation/_site/ "$DOCS_USER@$DOCS_HOST:/"
