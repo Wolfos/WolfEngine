@@ -92,6 +92,18 @@ internal sealed record ComputedStyle
 	/// each text node. It changes nothing but what is drawn.
 	/// </summary>
 	public int VisibleCharacters { get; init; } = int.MaxValue;
+
+	/// <summary><c>text-decoration: underline</c>: a line under each line of text, as wide as its characters. Inherited.</summary>
+	public bool Underline { get; init; }
+
+	/// <summary>
+	/// <c>text-underline-offset</c>, in pixels: how far below the baseline the underline's top is. Null for 0.1 em.
+	/// Inherited as a computed length.
+	/// </summary>
+	public float? UnderlineOffset { get; init; }
+
+	/// <summary><c>text-decoration-thickness</c>, in pixels. Null for 0.05 em, at least a pixel. Inherited as a computed length.</summary>
+	public float? UnderlineThickness { get; init; }
 	public float BorderRadius { get; init; }
 
 	/// <summary><see cref="BorderRadius"/> is a percentage of the box's smaller side, so 50% makes a circle.</summary>
@@ -130,7 +142,8 @@ internal sealed class CssStyleSheet
 	// default boxed ValueType hash in the per-node, per-frame cache lookup.
 	private readonly record struct InheritedStyleKey(float FontSize, float RootFontSize, string FontFamily,
 		float LineHeight, bool LineHeightPixels, bool NoWrap, UiTextAlign TextAlign, bool PointerEvents, float Opacity, Vector4 Color,
-		Vector4 CaretColor, int FontWeight, float FontSlant, float LetterSpacing, int VisibleCharacters);
+		Vector4 CaretColor, int FontWeight, float FontSlant, float LetterSpacing, int VisibleCharacters, bool Underline,
+		float? UnderlineOffset, float? UnderlineThickness);
 	private readonly record struct StyleCacheKey(
 		string Name,
 		string? Id,
@@ -198,6 +211,11 @@ internal sealed class CssStyleSheet
 		public float LetterSpacing;
 		public UiLength? LetterSpacingValue;
 		public int VisibleCharacters;
+		public bool Underline;
+		public float? UnderlineOffset;
+		public UiLength? UnderlineOffsetValue;
+		public float? UnderlineThickness;
+		public UiLength? UnderlineThicknessValue;
 		public float BorderRadius;
 		public bool BorderRadiusPercent;
 		public UiBorderImage BorderImage;
@@ -258,6 +276,11 @@ internal sealed class CssStyleSheet
 			LetterSpacing = inherited.LetterSpacing;
 			LetterSpacingValue = null;
 			VisibleCharacters = inherited.VisibleCharacters;
+			Underline = inherited.Underline;
+			UnderlineOffset = inherited.UnderlineOffset;
+			UnderlineOffsetValue = null;
+			UnderlineThickness = inherited.UnderlineThickness;
+			UnderlineThicknessValue = null;
 			BorderRadius = 0;
 			BorderRadiusPercent = false;
 			BorderImage = UiBorderImage.None;
@@ -418,6 +441,35 @@ internal sealed class CssStyleSheet
 					VisibleCharacters = ParseVisibleCharacters(value, VisibleCharacters);
 					break;
 
+				case "text-decoration":
+				case "text-decoration-line":
+					Underline = value == "underline";
+					break;
+
+				case "text-underline-offset":
+					if (value == "auto")
+					{
+						UnderlineOffset = null;
+					}
+					else
+					{
+						UnderlineOffsetValue = Length(value);
+					}
+
+					break;
+
+				case "text-decoration-thickness":
+					if (value == "auto")
+					{
+						UnderlineThickness = null;
+					}
+					else
+					{
+						UnderlineThicknessValue = Length(value);
+					}
+
+					break;
+
 				case "font-family": if (!value.Equals("inherit", StringComparison.OrdinalIgnoreCase)) FontFamily = value; break;
 				case "line-height":
 					LineHeight = value == "normal" ? 0 : Math.Max(0, Number(value, LineHeight));
@@ -466,6 +518,16 @@ internal sealed class CssStyleSheet
 		{
 			if (FontSizeValue is { } length) FontSize = UiCssValues.Resolve(length, vw, vh, FontSize, isRoot ? 16 : RootFontSize, FontSize);
 			if (isRoot) RootFontSize = FontSize;
+			if (UnderlineOffsetValue is { } underlineOffset)
+			{
+				UnderlineOffset = UiCssValues.Resolve(underlineOffset, vw, vh, FontSize, RootFontSize, FontSize);
+			}
+
+			if (UnderlineThicknessValue is { } underlineThickness)
+			{
+				UnderlineThickness = UiCssValues.Resolve(underlineThickness, vw, vh, FontSize, RootFontSize, FontSize);
+			}
+
 			if (LetterSpacingValue is { } spacing)
 			{
 				LetterSpacing = UiCssValues.Resolve(spacing, vw, vh, FontSize, RootFontSize, FontSize);
@@ -517,6 +579,9 @@ internal sealed class CssStyleSheet
 			FontSlant = FontSlant,
 			LetterSpacing = LetterSpacing,
 			VisibleCharacters = VisibleCharacters,
+			Underline = Underline,
+			UnderlineOffset = UnderlineOffset,
+			UnderlineThickness = UnderlineThickness,
 			BorderRadius = BorderRadius,
 			BorderRadiusPercent = BorderRadiusPercent,
 			BorderImage = BorderImage,
@@ -647,7 +712,10 @@ internal sealed class CssStyleSheet
 				inherited.FontWeight,
 				inherited.FontSlant,
 				inherited.LetterSpacing,
-				inherited.VisibleCharacters));
+				inherited.VisibleCharacters,
+				inherited.Underline,
+				inherited.UnderlineOffset,
+				inherited.UnderlineThickness));
 		var cacheable = inlineStyle is null;
 		if (!cacheable || !_styleCache.TryGetValue(cacheKey, out var style))
 		{
@@ -790,6 +858,14 @@ internal sealed class CssStyleSheet
 
 			case "letter-spacing":
 				return value is "normal" or "inherit" || LengthValue(false, true);
+
+			case "text-decoration":
+			case "text-decoration-line":
+				return value is "underline" or "none";
+
+			case "text-underline-offset":
+			case "text-decoration-thickness":
+				return value == "auto" || LengthValue(false, true);
 
 			case "-wolf-visible-characters":
 				return value == "all" ||

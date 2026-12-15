@@ -259,6 +259,35 @@ internal sealed class UiFrameBuilder
 				origin.Y * scale,
 				dilation);
 		}
+
+		if (node.Style.Underline)
+		{
+			AppendUnderlines(geometry, node, text, color, scale);
+		}
+	}
+
+	/// <summary>A line under each line of text, as wide as the line's characters, for <c>text-decoration: underline</c>.</summary>
+	private static void AppendUnderlines(UiGeometryBuilder geometry, UiNode node, UiTextLayout text, uint color, float scale)
+	{
+		var size = node.Style.FontSize;
+		var offset = node.Style.UnderlineOffset ?? size * 0.1f;
+		var thickness = node.Style.UnderlineThickness ?? MathF.Max(1.0f, size * 0.05f);
+		var contentWidth = node.Width - node.ResolvedPadding.Left - node.ResolvedPadding.Right;
+		for (var line = 0; line < text.LineWidths.Length; line++)
+		{
+			var width = text.LineWidths[line];
+			if (width <= 0.0f)
+			{
+				continue;
+			}
+
+			var left = node.PaintLeft + text.LineOffset(line, contentWidth, node.Style.TextAlign);
+			var top = node.PaintTop + text.Baseline + (line * text.LineHeight) + offset;
+			geometry.AddFilledRect(
+				new Vector2(left, top) * scale,
+				new Vector2(left + width, top + thickness) * scale,
+				color);
+		}
 	}
 
 	/// <summary>The weight from which a font's single face is drawn bolder, as browsers synthesize bold.</summary>

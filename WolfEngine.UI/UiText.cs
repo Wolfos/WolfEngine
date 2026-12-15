@@ -83,7 +83,16 @@ internal sealed class UiFont : IDisposable
 internal readonly record struct ShapedGlyph(FontGlyph Glyph, float Advance, Vector2 Offset, int Cluster);
 /// <param name="Character">The index in the laid-out text of the character the glyph draws, for <c>-wolf-visible-characters</c>.</param>
 internal readonly record struct TextGlyph(FontGlyph Glyph, Vector2 Origin, int Line, int Character);
-internal sealed record UiTextLayout(UiFont? Font, TextGlyph[] Glyphs, float Width, float Height, float[] LineWidths)
+/// <param name="Baseline">How far below the top of the text the first line's baseline is.</param>
+/// <param name="LineHeight">How far apart the lines' baselines are.</param>
+internal sealed record UiTextLayout(
+	UiFont? Font,
+	TextGlyph[] Glyphs,
+	float Width,
+	float Height,
+	float[] LineWidths,
+	float Baseline = 0.0f,
+	float LineHeight = 0.0f)
 {
 	// Alignment is a paint operation: share shaping/measurement caches and do not dirty Yoga.
 	public float LineOffset(int line, float contentWidth, UiTextAlign alignment) => alignment switch
@@ -284,7 +293,8 @@ internal sealed class UiTextService(UiFontCatalog? catalog = null)
 		}
 		maximum = Math.Max(maximum, pen);
 		lineWidths.Add(contentEnd);
-		return new UiTextLayout(font, glyphs.ToArray(), maximum, text.Length == 0 ? 0 : (line + 1) * lineHeight, lineWidths.ToArray());
+		return new UiTextLayout(font, glyphs.ToArray(), maximum, text.Length == 0 ? 0 : (line + 1) * lineHeight, lineWidths.ToArray(),
+			baseline, lineHeight);
 		void NewLine() { maximum = Math.Max(maximum, pen); lineWidths.Add(contentEnd); contentEnd = 0; pen = 0; line++; }
 	}
 }

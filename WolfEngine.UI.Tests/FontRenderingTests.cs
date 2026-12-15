@@ -369,6 +369,37 @@ public sealed class FontRenderingTests
 	}
 
 	[Test]
+	public void AnUnderlineRunsUnderEachLineAtItsOffsetBelowTheBaseline()
+	{
+		ColorRGBA white = new(1, 1, 1, 1);
+		var style = Style with { Color = white, Underline = true, UnderlineOffset = 3, UnderlineThickness = 2 };
+		var layout = _text.Layout("ab cd", style, 30);
+		var root = new UiNode { Name = "root", Width = 200, Height = 100 };
+		root.Children.Add(new UiNode { Name = "#text", Text = "ab cd", Width = 30, Height = 100, Style = style, TextLayout = layout });
+
+		var frame = new UiFrameBuilder(_text).Build(root, 200, 100);
+		try
+		{
+			// Four glyphs of four vertices, then a rectangle per line.
+			Assert.That(layout.LineWidths, Has.Length.EqualTo(2));
+			Assert.That(frame.VertexCount, Is.EqualTo(16 + 8));
+			var firstLine = frame.Vertices[16];
+			var secondLine = frame.Vertices[20];
+			Assert.Multiple(() =>
+			{
+				Assert.That(firstLine.Position.Y, Is.EqualTo(layout.Baseline + 3).Within(0.01f));
+				Assert.That(frame.Vertices[18].Position.Y - firstLine.Position.Y, Is.EqualTo(2).Within(0.01f));
+				Assert.That(frame.Vertices[17].Position.X - firstLine.Position.X, Is.EqualTo(layout.LineWidths[0]).Within(0.01f));
+				Assert.That(secondLine.Position.Y - firstLine.Position.Y, Is.EqualTo(layout.LineHeight).Within(0.01f));
+			});
+		}
+		finally
+		{
+			frame.Release();
+		}
+	}
+
+	[Test]
 	public void VisibleCharactersParseFromCssAndReachTheElementsText()
 	{
 		var sheet = CssStyleSheet.Parse(".line { -wolf-visible-characters: 12; } .all { -wolf-visible-characters: all; }");

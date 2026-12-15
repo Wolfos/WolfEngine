@@ -176,6 +176,18 @@ browsers do for a family without bold or italic faces. All three properties inhe
 .flavour-text { font-style: oblique 19.3deg; }
 ```
 
+## Underlines
+
+`text-decoration: underline` draws a line under each line of an element's text, as
+wide as the line's characters, as TextMesh Pro's underline style does.
+`text-underline-offset: <length>` sets how far below the baseline its top is (0.1 em
+when `auto`), and `text-decoration-thickness: <length>` how thick it is (0.05 em, at
+least a pixel, when `auto`). All three inherit.
+
+```css
+.quest-title { text-decoration: underline; text-underline-offset: 6.7px; text-decoration-thickness: 1.6px; }
+```
+
 ## Revealing text
 
 `-wolf-visible-characters: all | <count>` draws only the first `<count>` characters of
