@@ -18,7 +18,7 @@ The engine features a fully integrated editor, runtime, and renderer, with an ar
 |--------|---------|
 | Windows | Actively supported |
 | MacOS | Actively supported |
-| iOS   | A successful proof-of-concept port was made, but currently unsupported |
+| iOS   | A successful proof-of-concept port was made |
 
 ## Current status
 WolfEngine is **NOT** production-ready for third parties. It is currently being used to create games internally. Documentation is scarce and major features are still missing. The current plan is to start testing with third party developers in the second half of 2027.
@@ -33,6 +33,8 @@ When a built-in system does not fit your game, there's no need to replace the en
 
 As part of this vision, WolfEngine is distributed as source code only. An engine should be modified to fit the game, not the other way around.
 
+## AI disclosure
+Like the leading game engines, WolfEngine uses generative AI to speed up development. It is not vibe coded. Much of the earliest code was written by hand, including the ECS, the dual threaded architecture, and the render graph. 
 
 ## Technology
 - C# and .NET
