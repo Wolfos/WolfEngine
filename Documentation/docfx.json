@@ -1,0 +1,67 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dotnet/docfx/main/schemas/docfx.schema.json",
+  "metadata": [
+    {
+      "src": [
+        {
+          "src": "..",
+          "files": [
+            "WolfEngine/WolfEngine.csproj",
+            "WolfEngine.ECS/WolfEngine.ECS.csproj",
+            "WolfEngine.Physics/WolfEngine.Physics.csproj",
+            "WolfEngine.Audio/WolfEngine.Audio.csproj",
+            "WolfEngine.UI/WolfEngine.UI.csproj",
+            "WolfEngine.Runtime/WolfEngine.Runtime.csproj",
+            "WolfEngine.Profiling/WolfEngine.Profiling.csproj"
+          ]
+        }
+      ],
+      "dest": "api",
+      "includeExplicitInterfaceImplementations": true,
+      "memberLayout": "separatePages",
+      "namespaceLayout": "flattened"
+    }
+  ],
+  "build": {
+    "content": [
+      {
+        "files": [
+          "index.md",
+          "toc.yml",
+          "api/**.yml"
+        ]
+      },
+      {
+        "src": "../Manual",
+        "files": [
+          "**.md",
+          "**/toc.yml"
+        ],
+        "dest": "manual"
+      }
+    ],
+    "resource": [
+      {
+        "files": [
+          "images/**"
+        ]
+      }
+    ],
+    "output": "_site",
+    "template": [
+      "default",
+      "templates/singulinkfx"
+    ],
+    "globalMetadata": {
+      "_appTitle": "WolfEngine",
+      "_appName": "WolfEngine",
+      "_appFooter": "WolfEngine documentation",
+      "_enableSearch": true,
+      "_disableContribution": true,
+      "_disableBreadcrumb": false
+    },
+    "sitemap": {
+      "baseUrl": "https://wolfengine.eestudio.nl/docs"
+    }
+  }
+}

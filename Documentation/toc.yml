@@ -1,0 +1,4 @@
+- name: Manual
+  href: ../Manual/
+- name: API reference
+  href: api/
