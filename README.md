@@ -34,7 +34,7 @@ When a built-in system does not fit your game, there's no need to replace the en
 As part of this vision, WolfEngine is distributed as source code only. An engine should be modified to fit the game, not the other way around.
 
 ## AI disclosure
-Like the leading game engines, WolfEngine uses generative AI to speed up development. It is not vibe coded. Much of the earliest code was written by hand, including the ECS, the dual threaded architecture, and the render graph. 
+Like the leading game engines, WolfEngine uses generative AI to speed up development. It is not vibe coded. Much of the earliest code was written by hand, including the ECS, the dual threaded architecture, and the render graph. It is expected that contributors have a solid understanding of the area they're contributing in.
 
 ## Technology
 - C# and .NET
