@@ -335,6 +335,61 @@ public sealed class FontRenderingTests
 	}
 
 	[Test]
+	public void VisibleCharactersDrawOnlyTheStartOfTheTextWhereTheWholeTextWouldBe()
+	{
+		ColorRGBA white = new(1, 1, 1, 1);
+		UiFrameData Build(ComputedStyle style)
+		{
+			var root = new UiNode { Name = "root", Width = 200, Height = 100 };
+			root.Children.Add(new UiNode { Name = "#text", Text = "ab cd", Width = 200, Height = 100, Style = style with { Color = white } });
+
+			return new UiFrameBuilder(_text).Build(root, 200, 100);
+		}
+
+		var whole = Build(Style);
+		// Four letters and a space: the space counts as a character but draws no glyph.
+		var three = Build(Style with { VisibleCharacters = 4 });
+		var none = Build(Style with { VisibleCharacters = 0 });
+		try
+		{
+			Assert.Multiple(() =>
+			{
+				Assert.That(whole.VertexCount, Is.EqualTo(16));
+				Assert.That(three.VertexCount, Is.EqualTo(12));
+				Assert.That(none.VertexCount, Is.Zero);
+				Assert.That(three.Vertices[8].Position, Is.EqualTo(whole.Vertices[8].Position));
+			});
+		}
+		finally
+		{
+			whole.Release();
+			three.Release();
+			none.Release();
+		}
+	}
+
+	[Test]
+	public void VisibleCharactersParseFromCssAndReachTheElementsText()
+	{
+		var sheet = CssStyleSheet.Parse(".line { -wolf-visible-characters: 12; } .all { -wolf-visible-characters: all; }");
+		var root = new UiNode { Name = "div" };
+		root.Attributes["class"] = "line";
+		var text = new UiNode { Name = "#text", Text = "Hello" };
+		root.Children.Add(text);
+		var all = new UiNode { Name = "div" };
+		all.Attributes["class"] = "all";
+		root.Children.Add(all);
+		sheet.Apply(root, 200, 100);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(root.Style.VisibleCharacters, Is.EqualTo(12));
+			Assert.That(text.Style.VisibleCharacters, Is.EqualTo(12));
+			Assert.That(all.Style.VisibleCharacters, Is.EqualTo(int.MaxValue));
+		});
+	}
+
+	[Test]
 	public void SameLengthChangeRemeasuresYogaAndOnlyInvalidatesText()
 	{
 		var root = new UiNode { Name = "root" };

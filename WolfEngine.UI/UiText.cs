@@ -81,7 +81,8 @@ internal sealed class UiFont : IDisposable
 
 /// <param name="Cluster">The UTF-16 index, within the shaped string, of the first character this glyph draws.</param>
 internal readonly record struct ShapedGlyph(FontGlyph Glyph, float Advance, Vector2 Offset, int Cluster);
-internal readonly record struct TextGlyph(FontGlyph Glyph, Vector2 Origin, int Line);
+/// <param name="Character">The index in the laid-out text of the character the glyph draws, for <c>-wolf-visible-characters</c>.</param>
+internal readonly record struct TextGlyph(FontGlyph Glyph, Vector2 Origin, int Line, int Character);
 internal sealed record UiTextLayout(UiFont? Font, TextGlyph[] Glyphs, float Width, float Height, float[] LineWidths)
 {
 	// Alignment is a paint operation: share shaping/measurement caches and do not dirty Yoga.
@@ -275,7 +276,8 @@ internal sealed class UiTextService(UiFontCatalog? catalog = null)
 				var advance = glyph.Advance * size + spacing;
 				if (!style.NoWrap && pen > 0 && pen + advance > width && !space) NewLine();
 				if (glyph.Glyph.AtlasWidth > 0) glyphs.Add(new TextGlyph(glyph.Glyph,
-					new Vector2(pen, baseline + line * lineHeight) + glyph.Offset * size, line));
+					new Vector2(pen, baseline + line * lineHeight) + glyph.Offset * size, line,
+					part.Index + Math.Clamp(glyph.Cluster, 0, token.Length - 1)));
 				pen += advance;
 				if (!space) contentEnd = pen;
 			}

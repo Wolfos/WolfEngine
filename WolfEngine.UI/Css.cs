@@ -84,6 +84,14 @@ internal sealed record ComputedStyle
 
 	/// <summary><c>letter-spacing</c> in pixels, added after every character. Inherited as a computed length.</summary>
 	public float LetterSpacing { get; init; }
+
+	/// <summary>
+	/// <c>-wolf-visible-characters</c>: how many characters of the element's text are drawn, from its start, as TextMesh
+	/// Pro's <c>maxVisibleCharacters</c>. The text is laid out whole, so a typewriter effect never rewraps its lines.
+	/// <see cref="int.MaxValue"/> draws it all. Inherited, so it reaches the element's text, which counts on its own in
+	/// each text node. It changes nothing but what is drawn.
+	/// </summary>
+	public int VisibleCharacters { get; init; } = int.MaxValue;
 	public float BorderRadius { get; init; }
 
 	/// <summary><see cref="BorderRadius"/> is a percentage of the box's smaller side, so 50% makes a circle.</summary>
@@ -122,7 +130,7 @@ internal sealed class CssStyleSheet
 	// default boxed ValueType hash in the per-node, per-frame cache lookup.
 	private readonly record struct InheritedStyleKey(float FontSize, float RootFontSize, string FontFamily,
 		float LineHeight, bool LineHeightPixels, bool NoWrap, UiTextAlign TextAlign, bool PointerEvents, float Opacity, Vector4 Color,
-		Vector4 CaretColor, int FontWeight, float FontSlant, float LetterSpacing);
+		Vector4 CaretColor, int FontWeight, float FontSlant, float LetterSpacing, int VisibleCharacters);
 	private readonly record struct StyleCacheKey(
 		string Name,
 		string? Id,
@@ -189,6 +197,7 @@ internal sealed class CssStyleSheet
 		public float FontSlant;
 		public float LetterSpacing;
 		public UiLength? LetterSpacingValue;
+		public int VisibleCharacters;
 		public float BorderRadius;
 		public bool BorderRadiusPercent;
 		public UiBorderImage BorderImage;
@@ -248,6 +257,7 @@ internal sealed class CssStyleSheet
 			FontSlant = inherited.FontSlant;
 			LetterSpacing = inherited.LetterSpacing;
 			LetterSpacingValue = null;
+			VisibleCharacters = inherited.VisibleCharacters;
 			BorderRadius = 0;
 			BorderRadiusPercent = false;
 			BorderImage = UiBorderImage.None;
@@ -404,6 +414,10 @@ internal sealed class CssStyleSheet
 					};
 					break;
 
+				case "-wolf-visible-characters":
+					VisibleCharacters = ParseVisibleCharacters(value, VisibleCharacters);
+					break;
+
 				case "font-family": if (!value.Equals("inherit", StringComparison.OrdinalIgnoreCase)) FontFamily = value; break;
 				case "line-height":
 					LineHeight = value == "normal" ? 0 : Math.Max(0, Number(value, LineHeight));
@@ -502,6 +516,7 @@ internal sealed class CssStyleSheet
 			FontWeight = FontWeight,
 			FontSlant = FontSlant,
 			LetterSpacing = LetterSpacing,
+			VisibleCharacters = VisibleCharacters,
 			BorderRadius = BorderRadius,
 			BorderRadiusPercent = BorderRadiusPercent,
 			BorderImage = BorderImage,
@@ -631,7 +646,8 @@ internal sealed class CssStyleSheet
 					: new Vector4(-1),
 				inherited.FontWeight,
 				inherited.FontSlant,
-				inherited.LetterSpacing));
+				inherited.LetterSpacing,
+				inherited.VisibleCharacters));
 		var cacheable = inlineStyle is null;
 		if (!cacheable || !_styleCache.TryGetValue(cacheKey, out var style))
 		{
@@ -775,6 +791,10 @@ internal sealed class CssStyleSheet
 			case "letter-spacing":
 				return value is "normal" or "inherit" || LengthValue(false, true);
 
+			case "-wolf-visible-characters":
+				return value == "all" ||
+				       int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _);
+
 			case "flex-grow": case "flex-shrink": case "opacity": return Scalar();
 			case "gap": return LengthValue(false, false) && Length(value).Unit == UiLengthUnit.Pixels;
 			case "line-height": return value == "normal" || Scalar() || value.EndsWith("px", StringComparison.Ordinal) && LengthValue(false, false);
@@ -791,6 +811,19 @@ internal sealed class CssStyleSheet
 				return ValidColor(value) || name == "color" && value == "inherit";
 			default: return false;
 		}
+	}
+
+	/// <summary><c>all</c> or a count of characters, as <see cref="ComputedStyle.VisibleCharacters"/>.</summary>
+	private static int ParseVisibleCharacters(string value, int fallback)
+	{
+		if (value == "all")
+		{
+			return int.MaxValue;
+		}
+
+		return int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var count)
+			? count
+			: fallback;
 	}
 
 	private static UiOverflow ParseOverflow(string value) => value switch

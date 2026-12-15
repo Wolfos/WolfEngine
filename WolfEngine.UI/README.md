@@ -176,6 +176,18 @@ browsers do for a family without bold or italic faces. All three properties inhe
 .flavour-text { font-style: oblique 19.3deg; }
 ```
 
+## Revealing text
+
+`-wolf-visible-characters: all | <count>` draws only the first `<count>` characters of
+an element's text, as TextMesh Pro's `maxVisibleCharacters` does. The whole text is
+still laid out, so a typewriter effect never rewraps a line as a word grows. Spaces
+count as characters. It inherits, so set it on the element that holds the text; it
+changes only what is drawn, never layout.
+
+```razor
+<div class="line" style="-wolf-visible-characters: @Revealed">@Line</div>
+```
+
 ## Image tint
 
 `-wolf-image-tint: <color>` multiplies the element's `background-image`, `border-image`

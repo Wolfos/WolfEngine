@@ -231,8 +231,14 @@ internal sealed class UiFrameBuilder
 			? SynthesizedBoldDilation * font.Data.Metrics.PixelsPerEm / font.Data.Metrics.DistanceRange
 			: 0.0f;
 
+		var visibleCharacters = node.Style.VisibleCharacters;
 		foreach (var placement in text.Glyphs)
 		{
+			if (placement.Character >= visibleCharacters)
+			{
+				continue;
+			}
+
 			var glyph = placement.Glyph;
 			var offset = text.LineOffset(
 				placement.Line,
