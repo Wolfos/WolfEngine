@@ -85,7 +85,9 @@
       "_appFooter": "WolfEngine documentation",
       "_enableSearch": true,
       "_disableContribution": true,
-      "_disableBreadcrumb": false
+      "_disableBreadcrumb": false,
+      "_appLogoPath": "images/logo.svg",
+      "_appFaviconPath": "images/logo.svg"
     },
     "sitemap": {
       "baseUrl": "https://wolfengine.eestudio.nl/docs"
