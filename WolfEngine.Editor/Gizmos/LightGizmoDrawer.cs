@@ -1,5 +1,6 @@
 using System.Numerics;
 using WolfEngine.ECS;
+using WolfEngine.Gizmos;
 using WolfEngine.Editor.UI;
 using WolfEngine.Rendering;
 
@@ -66,7 +67,7 @@ public sealed class LightGizmoDrawer : IOnDrawGizmos
 		var tip = origin + forward * DirectionArrowLength;
 
 		// A disc of parallel rays reads as "light shining this way" better than a single line does.
-		GizmoShapes.DrawCircle(_lineRenderer, origin, right, up, DirectionDiscRadius, LightColor);
+		_lineRenderer.DrawCircle(origin, right, up, DirectionDiscRadius, LightColor);
 		_lineRenderer.DrawLine(origin, tip, LightColor);
 
 		for (var ray = 0; ray < 4; ray++)
@@ -96,8 +97,8 @@ public sealed class LightGizmoDrawer : IOnDrawGizmos
 		var axisX = Vector3.TransformNormal(Vector3.UnitX, localToWorld);
 		var axisY = Vector3.TransformNormal(Vector3.UnitY, localToWorld);
 		var axisZ = Vector3.TransformNormal(Vector3.UnitZ, localToWorld);
-		GizmoShapes.DrawCircle(_lineRenderer, center, axisX, axisY, range, LightColor);
-		GizmoShapes.DrawCircle(_lineRenderer, center, axisX, axisZ, range, LightColor);
-		GizmoShapes.DrawCircle(_lineRenderer, center, axisY, axisZ, range, LightColor);
+		_lineRenderer.DrawCircle(center, axisX, axisY, range, LightColor);
+		_lineRenderer.DrawCircle(center, axisX, axisZ, range, LightColor);
+		_lineRenderer.DrawCircle(center, axisY, axisZ, range, LightColor);
 	}
 }

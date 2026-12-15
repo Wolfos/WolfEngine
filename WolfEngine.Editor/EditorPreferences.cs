@@ -23,6 +23,8 @@ public class EditorPreferences
 	public Dictionary<ImGuiCol, ColorRGBA> EditorColors { get; set; } = new();
 	public float SceneViewportResolutionScale { get; set; } = 1.0f;
 	public bool ShowEntityIconGizmos { get; set; } = true;
+	public bool ShowAllColliderGizmos { get; set; } = false;
+	public bool ShowGameplayGizmos { get; set; } = false;
 	// Limit how often the 3D views are drawn, not the editor as a whole. The names predate that and stay so that
 	// saved preferences keep loading.
 	public bool LimitFPS { get; set; } = false;
@@ -92,6 +94,46 @@ public class EditorPreferences
 		}
 
 		_instance.ShowEntityIconGizmos = show;
+	}
+
+	public static bool GetShowAllColliderGizmos()
+	{
+		if (_instance == null)
+		{
+			_instance = new EditorPreferences();
+		}
+
+		return _instance.ShowAllColliderGizmos;
+	}
+
+	public static void SetShowAllColliderGizmos(bool show)
+	{
+		if (_instance == null)
+		{
+			_instance = new EditorPreferences();
+		}
+
+		_instance.ShowAllColliderGizmos = show;
+	}
+
+	public static bool GetShowGameplayGizmos()
+	{
+		if (_instance == null)
+		{
+			_instance = new EditorPreferences();
+		}
+
+		return _instance.ShowGameplayGizmos;
+	}
+
+	public static void SetShowGameplayGizmos(bool show)
+	{
+		if (_instance == null)
+		{
+			_instance = new EditorPreferences();
+		}
+
+		_instance.ShowGameplayGizmos = show;
 	}
 
 	public static bool GetLimitFPS()

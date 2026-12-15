@@ -1,14 +1,15 @@
 using System.Numerics;
 using ImGuiNET;
+using WolfEngine.Gizmos;
 using WolfEngine.Rendering;
 using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor;
 
-public interface IGizmoLineRenderer
+/// <summary>The editor's <see cref="IGizmoRenderer"/>: draws into the scene view over the current viewport camera.</summary>
+public interface IGizmoLineRenderer : IGizmoRenderer
 {
 	void BeginFrame();
-	void DrawLine(Vector3 startWorld, Vector3 endWorld, ColorRGBA color, float thickness = 2.0f);
 
 	/// <summary>
 	/// Draws a billboarded icon centred on a world position. The icon keeps a constant size on screen
@@ -67,7 +68,10 @@ public sealed class GizmoLineRenderer : IGizmoLineRenderer
 			return;
 		}
 
+		// Clipped to the viewport image, as icons are, so a line leaving the view does not cross the toolbar.
+		_drawList.PushClipRect(_viewportMin, _viewportMax, true);
 		_drawList.AddLine(startScreen, endScreen, ImGui.ColorConvertFloat4ToU32(color), thickness);
+		_drawList.PopClipRect();
 	}
 
 	public void DrawIcon(Vector3 positionWorld, nint textureId, float sizePixels, ColorRGBA tint)

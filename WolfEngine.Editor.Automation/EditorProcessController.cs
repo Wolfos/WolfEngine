@@ -585,6 +585,9 @@ public sealed partial class EditorProcessController : IAsyncDisposable
 	public Task<string> SetShadowCasterCullingAsync(bool enabled, CancellationToken cancellationToken) =>
 		GetRunningEditor().SetShadowCasterCullingAsync(enabled, cancellationToken);
 
+	public Task<string> SetGizmosAsync(bool? entityIcons, bool? allColliders, bool? gameplay, CancellationToken cancellationToken) =>
+		GetRunningEditor().SetGizmosAsync(entityIcons, allColliders, gameplay, cancellationToken);
+
 	public Task<string> SetMeshLodAsync(bool? enabled, float? bias, float? shadowBias, CancellationToken cancellationToken) =>
 		GetRunningEditor().SetMeshLodAsync(enabled, bias, shadowBias, cancellationToken);
 

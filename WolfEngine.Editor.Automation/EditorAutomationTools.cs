@@ -727,6 +727,14 @@ public sealed partial class EditorAutomationTools
 	public Task<string> SetShadowCasterCulling(bool enabled, CancellationToken cancellationToken) =>
 		_controller.SetShadowCasterCullingAsync(enabled, cancellationToken);
 
+	[McpServerTool(Name = "set_gizmos"), Description("Change the scene view's Gizmos menu options and return them, with how many colliders the all-colliders overlay drew in the last frame. Gizmos are drawn over the scene view by the editor UI, so capture them with capture_editor_window, not capture_frame.")]
+	public Task<string> SetGizmos(
+		CancellationToken cancellationToken,
+		[Description("Optional: show entity icons.")] bool? entityIcons = null,
+		[Description("Optional: show every physics collider near the camera, not only the selection, in Edit and Play mode.")] bool? allColliders = null,
+		[Description("Optional: show what gameplay systems draw in OnDrawGizmos, in Play mode.")] bool? gameplay = null) =>
+		_controller.SetGizmosAsync(entityIcons, allColliders, gameplay, cancellationToken);
+
 	[McpServerTool(Name = "set_mesh_lod"), Description("Change mesh level of detail selection in the active scene's render config in memory, without saving the asset. Disabling it draws every mesh at level 0, for identical-scene capture and GPU timing comparisons.")]
 	public Task<string> SetMeshLod(
 		CancellationToken cancellationToken,

@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using WolfEngine.Animation;
 using WolfEngine.AssetPipeline;
 using WolfEngine.Audio;
+using WolfEngine.Gizmos;
 using WolfEngine.ECS;
 using WolfEngine.Gameplay;
 using WolfEngine.Input;
@@ -480,6 +481,7 @@ public sealed class RuntimeHost : IDisposable
 		services.AddSingleton<IUiFrameProvider>(nullUi);
 		services.AddSingleton<IImGuiInputSink>(nullUi);
 		services.AddSingleton<IImGuiRenderer>(NullImGuiRenderer.Instance);
+		services.AddSingleton<IGizmoRenderer>(NullGizmoRenderer.Instance);
 		services.AddSingleton(catalog);
 		services.AddSingleton<IFontContentProvider>(new WolfPackFontContentProvider(catalog));
 		services.AddSingleton<ITextureSourceProvider>(new WolfPackTextureSourceProvider(catalog));

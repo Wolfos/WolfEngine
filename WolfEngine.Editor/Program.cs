@@ -8,6 +8,7 @@ using WolfEngine.Physics;
 using WolfEngine.Editor.Automation;
 using WolfEngine.Audio;
 using WolfEngine.Dialogue;
+using WolfEngine.Gizmos;
 using WolfEngine.Logging;
 
 namespace WolfEngine.Editor;
@@ -165,6 +166,7 @@ public static class Program
 		services.AddSingleton<IAssetThumbnailLoader, AssetThumbnailLoader>();
 		services.AddSingleton<IIconManager, IconManager>();
 		services.AddSingleton<IGizmoLineRenderer, GizmoLineRenderer>();
+		services.AddSingleton<IGizmoRenderer>(provider => provider.GetRequiredService<IGizmoLineRenderer>());
 		services.AddSingleton<TerrainToolSettingsOverlay>();
 		services.AddSingleton<TerrainBrushPreviewDecalController>();
 		services.AddSingleton<ISceneAuthoringService, SceneAuthoringService>();
@@ -181,6 +183,7 @@ public static class Program
 		services.AddSingleton<BoxColliderGizmoDrawer>();
 		services.AddSingleton<SphereColliderGizmoDrawer>();
 		services.AddSingleton<CapsuleColliderGizmoDrawer>();
+		services.AddSingleton<PhysicsColliderGizmoOverlay>();
 		services.AddSingleton<LightGizmoDrawer>();
 		services.AddSingleton<CameraGizmoDrawer>();
 		services.AddSingleton<EntityIconGizmoDrawer>();
