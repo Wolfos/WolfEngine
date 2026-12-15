@@ -1,0 +1,6 @@
+- name: Manual
+  href: ../Manual/
+- name: Gameplay API
+  href: api/gameplay/
+- name: Engine API
+  href: api/internals/
