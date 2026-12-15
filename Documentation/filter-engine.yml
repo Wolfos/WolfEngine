@@ -1,0 +1,9 @@
+# Engine API: engine internals, for people modifying the engine.
+# These exclusions mirror the includes in filter-gameplay.yml; change both files together.
+apiRules:
+- exclude:
+    uidRegex: ^WolfEngine\.(Animation|Audio|ECS|Gameplay|Input|Logging|Mathematics|Physics|Profiling|UI|Vfx)(\.|$)
+- exclude:
+    uidRegex: ^WolfEngine\.(AlphaMode|Camera|ColorLookupTable|DecalChannelMask|DecalProjector|FogVolume|FogVolumeShape|Material|Mesh|MeshRenderer|Prefab|PrefabWorldExtensions|TerrainAsset|TerrainComponent|TerrainLayerDefinition|TerrainRaycastHit|Texture)(\.|$|`)
+- exclude:
+    uidRegex: ^WolfEngine\.Rendering\.(ColorRGBA|DisplayInfo|DisplayResolutions|GraphicsSettings|IGraphicsSettings|Light|LightType|Screen|WindowMode|WorldSettings)(\.|$|`)
