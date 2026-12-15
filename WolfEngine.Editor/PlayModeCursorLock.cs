@@ -40,6 +40,24 @@ public sealed class PlayModeCursorLock
 			OnClick);
 	}
 
+	/// <summary>
+	/// The pointer context gameplay gets this frame. The game view has the pointer while it is focused, hovered or
+	/// holding a press, and also while the game has locked the cursor: then the editor's own pointer position means
+	/// nothing, such as after Play was clicked in the toolbar, and gameplay owns the mouse. Without that, a held button
+	/// was let go every frame while the pointer sat outside the view, so blocking with the right button ended as it began.
+	/// </summary>
+	public PointerInputContext CreatePointerContext(bool gameplayEnabled, in SceneViewportUiState viewport)
+	{
+		var locked = _cursorLock.IsLocked;
+
+		return new PointerInputContext(
+			gameplayEnabled,
+			viewport.Visible && viewport.PointerAvailable,
+			viewport.Visible && (viewport.Focused || viewport.PointerAvailable || viewport.PointerCaptured || locked),
+			viewport.ImageMin,
+			viewport.ImageMax - viewport.ImageMin);
+	}
+
 	/// <summary>Whether the user released the cursor with Escape during this play session and hasn't clicked back in.</summary>
 	public bool ReleasedByUser
 	{
