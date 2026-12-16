@@ -115,7 +115,15 @@ sealed class SurfaceAnalysis
 
 		foreach (var consumer in _config.Consumers)
 		{
-			ReadConsumer(Resolve(consumer.Path), consumer.Category);
+			var path = Resolve(consumer.Path);
+			if (File.Exists(path) == false)
+			{
+				Console.Error.WriteLine($"Skipping missing consumer {path}");
+
+				continue;
+			}
+
+			ReadConsumer(path, consumer.Category);
 		}
 
 		Classify();
