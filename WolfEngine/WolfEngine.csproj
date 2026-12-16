@@ -61,6 +61,9 @@
         <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
             <_Parameter1>WolfEngine.UI</_Parameter1>
         </AssemblyAttribute>
+        <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+            <_Parameter1>WolfEngine.Navigation</_Parameter1>
+        </AssemblyAttribute>
     </ItemGroup>
 
 </Project>

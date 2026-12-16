@@ -126,9 +126,52 @@ Jolt has no per-cell holes: a sample set to its no-collision value removes the s
 holes (`HeightfieldHoles.Cut`) marks every sample whose four cells are all holes, then one end of the diagonal of each
 hole cell still standing, and adds the solid triangles that took with it back as a small mesh beside the heightfield,
 in the same compound. The collider therefore has exactly the cells the renderer cuts. A ray that runs exactly along a
-cell diagonal where heightfield and patch meet can slip between them; a capsule cannot. `TerrainRuntimeData.TrySampleSurface`, `TrySampleHeight`,
-`TrySampleNormal` and `TryRaycast` work across tiles: a point on an edge resolves to either tile, which store the same
-samples, and CPU normals at an edge sample the neighbour.
+cell diagonal where heightfield and patch meet can slip between them; a capsule cannot. Inside the engine,
+`TerrainRuntimeData.TrySampleSurface`, `TrySampleHeight`, `TrySampleNormal` and `TryRaycast` work across tiles: a
+point on an edge resolves to either tile, which store the same samples, and CPU normals at an edge sample the
+neighbour.
+
+### Gameplay queries
+
+Gameplay asks where the ground is through `ITerrainQueries`, an engine service: take it as a constructor parameter of a
+gameplay system or service. `TrySample(world, position, out sample)` returns the surface point, its normal and the
+terrain entity; `TrySampleHeight` returns only the height; `GetVersion(world)` returns a number that changes whenever
+the answers could, so anything built from samples, such as a navigation grid, knows to build again.
+
+```csharp
+public sealed class SpawnSystem(ITerrainQueries terrain) : IUpdate
+{
+	public void Update(float deltaTime, World world)
+	{
+		if (terrain.TrySample(world, new Vector3(120.0f, 0.0f, 40.0f), out var ground) &&
+		    ground.Normal.Y > 0.8f)
+		{
+			// Spawn at ground.Point.
+		}
+	}
+
+	public WorldTag GetTag() => WorldTag.Game;
+}
+```
+
+- **World-wide.** Queries answer for every enabled terrain entity whose heights are loaded, so gameplay need not know
+  which terrain is under a point. Each terrain is sampled straight along its own up axis, so the queried position's
+  height does not matter.
+- **Overlaps.** Where terrains overlap, such as a foreground terrain over a background one, the highest surface is the
+  ground, as for physics.
+- **Holes** have no surface: a query over one answers from another terrain, or returns false.
+- **Version.** `GetVersion` changes when a terrain's heights, holes, height scale or placement change, and when a
+  terrain is added, removed, enabled, disabled or finishes loading. It does not say which area changed.
+- **Cost.** A world's terrains are checked on the first query of each frame: the terrain set, each one's current
+  transform, and each one's heights against its asset (`TerrainRuntimeData.EnsureSampling`). Every other query only
+  samples, so it is cheap enough to call thousands of times a frame. `TerrainQuerySystem` starts each frame, in every
+  world, paused or not; the editor and the runtime register it. In a world it does not run for, such as in a test,
+  every query checks. A terrain changed after the frame's first query is seen from the next frame.
+- **Threads.** Game thread only.
+
+The engine registers `TerrainQueries`, an internal class that samples the shared `TerrainRuntimeData` of each terrain
+entity, the same CPU heights physics and the renderer use. A gameplay module can register its own `ITerrainQueries` to
+replace it for gameplay.
 
 ## Holes
 
@@ -153,6 +196,7 @@ What each consumer makes of a hole:
 - **Detail foliage** generates no candidates over a hole.
 - **Physics:** see [Physics and queries](#physics-and-queries).
 - **CPU sampling:** `TrySampleSurface` and its siblings return false over a hole, and `TryRaycast` passes through it.
+  `ITerrainQueries` answers from another terrain there, or returns false.
 
 The lane has no mirrored counterpart (the GPU-driven passes have 32 lanes, one bit each in the cull participation
 mask), so a terrain with a mirroring transform draws its holed chunks with its normal winding. Holes are imported from
@@ -244,7 +288,7 @@ a 2048² layer map pair is 32 MB per tile before mips. Today every tile of a ter
 | Undo per tile | `TerrainTile.CaptureSnapshot`, `TerrainAsset.CaptureTileSnapshot`, `ApplyTileSnapshots`, `TerrainTileSnapshot.Absent` |
 | Save edited tiles | `ITerrainAssetPersistenceService.RecordPendingTerrainTileStates`, `ApplyTerrainTileStates` |
 | Files | `TerrainAssetSerializer.Write`, `WriteHeader`, `WriteTile`, `Read`, `ReadHeader`, `GetTilePath` |
-| Runtime | `TerrainRuntimeData.Tiles`, `TileLayout`, `MarkHeightmapEdited(tile, region)` |
+| Sample the ground at runtime | `ITerrainQueries.TrySample`, `TrySampleHeight`, `GetVersion`; see [Gameplay queries](#gameplay-queries) |
 | Editor tile and brush edits, with undo | `TerrainTileAuthoringService.AddTile`, `RemoveTile`; `TerrainAuthoringService.BeginStroke`, `AppendStamp`, `EndStroke` |
 | Placed foliage per tile | `TerrainAsset.Foliage`; see foliage.md, [Tiles](foliage.md#tiles) |
 

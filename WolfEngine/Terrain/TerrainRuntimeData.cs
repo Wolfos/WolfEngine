@@ -14,7 +14,7 @@ namespace WolfEngine;
 /// chunk (cx, cy) of tile (x, y) is chunk <c>(x * n + cx, y * n + cy)</c>, with n chunks per tile side. Level-of-detail
 /// stitching therefore treats a tile edge like any other chunk edge.
 /// </remarks>
-public sealed class TerrainRuntimeData
+internal sealed class TerrainRuntimeData
 {
 	private const int MaxChunkCount = 10_000;
 	private readonly Dictionary<TerrainTileCoordinate, TerrainTileRuntime> _tiles = new();

@@ -204,6 +204,8 @@ public class WolfEngineEditor
 		_worldManager.AddSystem(
 			new Gameplay.CellStreamingSystem(_serviceProvider.GetRequiredService<Gameplay.CellStreamingService>()),
 			SystemExecutionGroup.Gameplay);
+		// Before gameplay, so each world's first terrain query of the frame checks its terrains, in Edit mode too.
+		_worldManager.AddSystem(new TerrainQuerySystem(_serviceProvider.GetRequiredService<TerrainQueries>()));
 		_worldManager.AddSystem<CameraResolutionUpdater>();
         _worldManager.AddSystem(new AnimationRenderResourceLifecycle(_serviceProvider.GetRequiredService<RenderGraph>()));
         // Authoring renders skeletons at rest without advancing or compiling animation graphs.
