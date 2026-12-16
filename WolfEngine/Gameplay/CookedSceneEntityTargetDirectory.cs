@@ -7,7 +7,7 @@ namespace WolfEngine.Gameplay;
 /// The standalone runtime's <see cref="ISceneEntityTargetDirectory"/>: it reads the target table the build cooked into
 /// each scene manifest, once per scene.
 /// </summary>
-public sealed class CookedSceneEntityTargetDirectory : ISceneEntityTargetDirectory
+internal sealed class CookedSceneEntityTargetDirectory : ISceneEntityTargetDirectory
 {
 	private readonly Func<Guid, byte[]?> _readSceneManifest;
 	private readonly Dictionary<Guid, SceneTargets> _scenes = new();

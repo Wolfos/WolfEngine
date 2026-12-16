@@ -8,7 +8,7 @@ namespace WolfEngine.Gameplay;
 /// Stops the outgoing world's sounds when it is torn down, normally <c>IAudioRuntime.StopSceneAudio</c>, which leaves
 /// music playing through the scene change.
 /// </param>
-public sealed class GameplayWorldSession(
+internal sealed class GameplayWorldSession(
 	IWorldManager manager,
 	IGameplayModule gameplay,
 	IServiceProvider services,

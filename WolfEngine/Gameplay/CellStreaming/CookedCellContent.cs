@@ -11,7 +11,7 @@ namespace WolfEngine.Gameplay;
 /// Loads the assets a cell uses by the cell's asset id, from any thread, and keeps them loaded until the result is
 /// disposed. Without it, they load when the cell's entities are created.
 /// </param>
-public sealed class CookedCellSource(
+internal sealed class CookedCellSource(
 	Func<Guid, byte[]> read,
 	IEntityReferenceDecoder globalEntities,
 	Func<Guid, IDisposable>? loadAssets = null) : ICellSource

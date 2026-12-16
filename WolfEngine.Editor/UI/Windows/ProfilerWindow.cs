@@ -6,7 +6,7 @@ using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor.UI;
 
-public class ProfilerWindow: EditorWindow
+internal class ProfilerWindow: EditorWindow
 {
 	private readonly GpuProfiler _gpuProfiler;
 	private readonly IGraphicsSettings _graphicsSettings;
