@@ -392,7 +392,7 @@ public sealed class DataAssetEditorArrayTests
 			Substitute.For<IRenderViewHost>(),
 			new EditorRenderViews(),
 			new EditorViewportStateBus(),
-			Substitute.For<IVfxService>(),
+			new VfxService(),
 			Substitute.For<IProjectAssetPipelineService>(),
 			Substitute.For<IEditorProjectService>(),
 			drawers);

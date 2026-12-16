@@ -19,7 +19,7 @@ public sealed partial class VfxAssetEditor : IDisposable
 	private readonly IRenderViewHost _host;
 	private readonly EditorRenderViews _views;
 	private readonly EditorViewportStateBus _viewUi;
-	private readonly IVfxService _vfx;
+	private readonly VfxService _vfx;
 	private readonly IProjectAssetPipelineService _pipeline;
 	private readonly IEditorProjectService _project;
 	private readonly IPropertyDrawerRegistry _propertyDrawers;
@@ -36,7 +36,7 @@ public sealed partial class VfxAssetEditor : IDisposable
 		IRenderViewHost host,
 		EditorRenderViews views,
 		EditorViewportStateBus viewUi,
-		IVfxService vfx,
+		VfxService vfx,
 		IProjectAssetPipelineService pipeline,
 		IEditorProjectService project,
 		IPropertyDrawerRegistry propertyDrawers)
