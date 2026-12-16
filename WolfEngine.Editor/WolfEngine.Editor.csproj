@@ -20,7 +20,6 @@
       <ProjectReference Include="..\WolfEngine\WolfEngine.csproj" />
       <ProjectReference Include="..\WolfEngine.Physics\WolfEngine.Physics.csproj" />
       <ProjectReference Include="..\WolfEngine.Navigation\WolfEngine.Navigation.csproj" />
-      <ProjectReference Include="..\WolfEngine.Build\WolfEngine.Build.csproj" />
 	  <ProjectReference Include="..\WolfEngine.Editor.Tooling\WolfEngine.Editor.Tooling.csproj" />
       <ProjectReference Include="..\WolfEngine.Audio\WolfEngine.Audio.csproj" />
       <ProjectReference Include="..\WolfEngine.UI\WolfEngine.UI.csproj" />

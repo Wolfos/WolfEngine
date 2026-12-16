@@ -501,13 +501,14 @@ public sealed class AssetsWindowTests
 				@"..\WolfEngine\WolfEngine.Editor.Automation\WolfEngine.Editor.Automation.csproj",
 				@"..\WolfEngine\WolfEngine.Runtime\WolfEngine.Runtime.csproj",
 				@"..\WolfEngine\WolfEngine.Runtime.Desktop\WolfEngine.Runtime.Desktop.csproj",
-				@"..\WolfEngine\WolfEngine.Build\WolfEngine.Build.csproj",
 				@"..\WolfEngine\WolfEngine.Audio.Tests\WolfEngine.Audio.Tests.csproj",
 				@"..\WolfEngine\WolfEngine.Audio\WolfEngine.Audio.csproj"
 			})
 			{
 				Assert.That(solutionFileContents, Does.Contain(engineProjectReference));
 			}
+
+			Assert.That(solutionFileContents, Does.Not.Contain("WolfEngine.Build"));
 
 			Assert.That(solutionFileContents, Does.Contain(@"Project(""{2150E333-8FDC-42A3-9474-1A3956D46DE8}"") = ""Engine"", ""Engine"""));
 			Assert.That(solutionFileContents, Does.Contain(@"Project(""{2150E333-8FDC-42A3-9474-1A3956D46DE8}"") = ""Tests"", ""Tests"""));

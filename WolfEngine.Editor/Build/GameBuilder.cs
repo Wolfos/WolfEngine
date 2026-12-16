@@ -13,31 +13,12 @@ using WolfEngine.Editor.Tooling.Splash;
 using WolfEngine.Rendering.Splash;
 using WolfEngine.Serialization;
 
-namespace WolfEngine.Build;
+namespace WolfEngine.Editor.Build;
 
-public sealed class GameBuildContext
-{
-	public required string ProjectRootPath { get; init; }
-	public required string GameplayProjectPath { get; init; }
-	public required AssetDatabase AssetDatabase { get; init; }
-	public IAssetCatalog? AssetCatalog { get; init; }
-}
-
-/// <param name="Target">
-/// The runtime identifier to build for, or null for the machine building. Besides the host's own, a Mac can build
-/// <c>ios-arm64</c>: the cooked content an iOS app bundles, without a desktop executable.
-/// </param>
-public readonly record struct GameBuildOptions(string OutputPath, bool Debug = false, string? Target = null);
-
-/// <summary>What a build produces for one runtime identifier.</summary>
-internal readonly record struct GameBuildTarget(
-	string Rid,
-	GraphicsBackendKind Backend,
-	string TextureTarget,
-	bool PublishesDesktopRuntime);
-
-public readonly record struct GameBuildResult(string OutputPath, int CookedAssetCount);
-
+/// <summary>
+/// Builds a project into a runnable game: compiles its gameplay, cooks the content its scenes reach into packs and,
+/// for a desktop target, publishes the runtime executable beside them.
+/// </summary>
 public static class GameBuilder
 {
 	private static readonly Guid GameplayAssemblyId = new("ca55e2d4-f348-5e92-a173-00f3f1d2bda4");
@@ -45,6 +26,10 @@ public static class GameBuilder
 	private static readonly Guid RuntimeSettingsId = new("e1317bc4-b53c-59ea-982f-3b8170b61f10");
 	private static readonly Guid SplashScreenId = new("5a1a5c4e-0b6f-4e57-9c1d-77f0e3a2b8d1");
 
+	/// <summary>
+	/// Builds the project <paramref name="context"/> describes, as its <c>WolfEngineBuild.json</c> configures, into
+	/// <see cref="GameBuildOptions.OutputPath"/>, replacing what is there.
+	/// </summary>
 	public static GameBuildResult Build(GameBuildContext context, GameBuildOptions options)
 	{
 		ArgumentNullException.ThrowIfNull(context);

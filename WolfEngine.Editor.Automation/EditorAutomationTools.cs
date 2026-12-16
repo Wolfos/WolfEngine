@@ -216,7 +216,7 @@ public sealed partial class EditorAutomationTools
 	}
 
 	[McpServerTool(Name = "build_game"), Description("Build the open project into a runnable game in the output folder, through the same path as the editor's Build menu: compile gameplay, cook content and publish the runtime. Returns the output path and cooked asset count.")]
-	public Task<global::WolfEngine.Build.GameBuildResult> BuildGame(
+	public Task<global::WolfEngine.Editor.Build.GameBuildResult> BuildGame(
 		[Description("Folder to write the game to. Write builds below Artifacts/ and do not commit them.")] string outputPath,
 		CancellationToken cancellationToken,
 		[Description("Keep debug symbols and build gameplay unoptimized.")] bool debug = false,

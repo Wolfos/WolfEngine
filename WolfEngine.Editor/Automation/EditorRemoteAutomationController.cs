@@ -13,7 +13,7 @@ using WolfEngine.Profiling;
 using WolfEngine.Rendering;
 using WolfEngine.Rendering.Passes;
 using WolfEngine.Rendering.UI;
-using WolfEngine.Build;
+using WolfEngine.Editor.Build;
 using WolfEngine.Vfx;
 
 namespace WolfEngine.Editor.Automation;

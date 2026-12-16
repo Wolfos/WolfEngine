@@ -1,4 +1,4 @@
-using WolfEngine.Build;
+using WolfEngine.Editor.Build;
 
 namespace WolfEngine.Editor.Projects;
 

@@ -248,7 +248,7 @@ public sealed partial class EditorProcessController : IAsyncDisposable
 	public Task<string> CreateProjectAsync(string parentFolder, string projectName, CancellationToken cancellationToken) =>
 		GetRunningEditor().CreateProjectAsync(parentFolder, projectName, cancellationToken);
 
-	public Task<global::WolfEngine.Build.GameBuildResult> BuildGameAsync(string outputPath, bool debug, string? target, CancellationToken cancellationToken) =>
+	public Task<global::WolfEngine.Editor.Build.GameBuildResult> BuildGameAsync(string outputPath, bool debug, string? target, CancellationToken cancellationToken) =>
 		GetRunningEditor().BuildGameAsync(outputPath, debug, target, cancellationToken);
 
 	public Task<SceneLoadResult> LoadPlaySceneAsync(string scenePath, CancellationToken cancellationToken) =>
