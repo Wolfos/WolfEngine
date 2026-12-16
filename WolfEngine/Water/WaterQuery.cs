@@ -5,13 +5,13 @@ using WolfEngine.ECS;
 namespace WolfEngine;
 
 /// <summary>
-/// Asks a world where its water is: surface height, current and normal at a point, for swimming, floating props and
-/// anything pushed by a river. Answers come from the world's <see cref="WaterBody"/> components, whether or not they
-/// are drawn, and the ocean's waves at the world's water clock, which <see cref="WaterSystem"/> advances in game time.
-/// Cheap enough to call many times a frame: a few map lookups, plus a short wave search when there is an ocean. Game
-/// thread only; take <see cref="GetSurface"/> to read from other threads. See docs/water.md.
+/// Each world's water state: its water clock and the surface built from its <see cref="WaterBody"/> components,
+/// whether or not they are drawn, with the ocean's waves at that clock, which <see cref="WaterSystem"/> advances in
+/// game time. Gameplay reads it through <see cref="IWaterQueries"/>; the renderer draws from the same map. Cheap enough
+/// to call many times a frame: a few map lookups, plus a short wave search when there is an ocean. Game thread only;
+/// take <see cref="GetSurface"/> to read from other threads. See docs/water.md.
 /// </summary>
-public static class WaterQuery
+internal static class WaterQuery
 {
 	private static readonly ConditionalWeakTable<World, WaterWorldState> States = new();
 

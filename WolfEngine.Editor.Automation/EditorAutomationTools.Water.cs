@@ -30,7 +30,7 @@ public sealed partial class EditorAutomationTools
 			},
 			cancellationToken);
 
-	[McpServerTool(Name = "sample_water"), Description("Ask WaterQuery for the water at a point of the active scene (Play mode's while it runs): surface height, the point's depth below it, normal, river flow and whether it is the ocean, at the world's water clock or a given time. Compare with a capture by holding the clock with set_water_time.")]
+	[McpServerTool(Name = "sample_water"), Description("Ask the engine's IWaterQueries for the water at a point of the active scene (Play mode's while it runs): surface height, the point's depth below it, normal, river flow and whether it is the ocean, at the world's water clock or a given time. Compare with a capture by holding the clock with set_water_time.")]
 	public Task<AutomationWaterSampleResult> SampleWater(
 		[Description("World X.")] float x,
 		[Description("World Y of the point, for its depth below the surface.")] float y,

@@ -3,9 +3,9 @@ using WolfEngine.ECS;
 namespace WolfEngine;
 
 /// <summary>
-/// Advances each world's water clock by the frame's game time, so the ocean's waves move and <see cref="WaterQuery"/>
-/// answers for the waves as drawn, and has the next query pick up water bodies changed since the last frame. A paused
-/// Game world is not updated, so its waves stand still. See docs/water.md.
+/// Advances each world's water clock by the frame's game time, so the ocean's waves move and
+/// <see cref="IWaterQueries"/> answers for the waves as drawn, and has the next query pick up water bodies changed
+/// since the last frame. A paused Game world is not updated, so its waves stand still. See docs/water.md.
 /// </summary>
 public sealed class WaterSystem : IUpdate
 {

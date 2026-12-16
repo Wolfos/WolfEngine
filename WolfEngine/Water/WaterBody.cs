@@ -87,7 +87,7 @@ public struct WaterBodyPoint
 /// A river, lake or ocean. A river's or lake's shape is the <see cref="Spline"/> on the same entity: a river's
 /// centreline, with <see cref="WidthChannel"/>, <see cref="FlowSpeedChannel"/> and <see cref="FoamChannel"/> per point,
 /// or a lake's outline. Its render meshes and its part of the water map are built from the spline when it changes, not
-/// each frame, and the water map is what underwater rendering and <see cref="WaterQuery"/> ask where the surface is. An
+/// each frame, and the water map is what underwater rendering and <see cref="IWaterQueries"/> ask where the surface is. An
 /// ocean needs no spline and is drawn as a grid that follows the camera. See docs/water.md.
 /// </summary>
 public struct WaterBody : IEntityComponent

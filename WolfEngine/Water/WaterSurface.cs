@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace WolfEngine;
 
-/// <summary>The water at one point, as <see cref="WaterQuery"/> and <see cref="WaterSurface"/> find it.</summary>
+/// <summary>The water at one point, as <see cref="IWaterQueries"/> and <see cref="WaterSurface"/> find it.</summary>
 /// <param name="Height">World height of the surface above or below the point.</param>
 /// <param name="Normal">The unit surface normal: up on a lake, tilted down a river's slope, and over a wave.</param>
 /// <param name="Flow">
@@ -32,7 +32,7 @@ public sealed record WaterOcean(float SeaLevel, WaterOceanWaves Waves, int Look 
 /// <summary>
 /// A world's water surface for gameplay: the rivers and lakes of a <see cref="WaterMap"/> and an optional ocean, asked
 /// for height, flow and normal at a point. Immutable, so it can be read from any thread while the game thread builds the
-/// next one. <see cref="WaterQuery"/> keeps one per world. See docs/water.md.
+/// next one. <see cref="IWaterQueries.GetSurface"/> returns a world's. See docs/water.md.
 /// </summary>
 /// <remarks>
 /// Where an ocean and a river or lake overlap, the higher surface wins, as in the water map. Rivers and lakes are read
