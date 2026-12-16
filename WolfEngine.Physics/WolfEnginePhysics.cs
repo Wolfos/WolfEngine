@@ -3,7 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace WolfEngine.Physics;
 
 /// <summary>Adds WolfEngine's physics to a host: its services and its systems.</summary>
-public static class WolfEnginePhysics
+internal static class WolfEnginePhysics
 {
 	/// <summary>
 	/// Registers the physics systems a host runs, <see cref="RigidbodySystem"/> and
@@ -11,23 +11,10 @@ public static class WolfEnginePhysics
 	/// <see cref="IPhysicsSensors"/> and <see cref="ICharacterControllerService"/>, all singletons.
 	/// </summary>
 	/// <remarks>
-	/// The editor and the standalone runtime call this, and gameplay resolves the services through them. A test that
-	/// runs gameplay against real physics can build its own provider from it, resolve <see cref="RigidbodySystem"/> to step
-	/// a world and pass the services to the code under test. Disposing the provider shuts the physics down.
+	/// The editor, the standalone runtime and the gameplay test harness call this, and gameplay resolves the services
+	/// through them. Disposing the provider shuts the physics down.
 	/// </remarks>
-	/// <example>
-	/// <code>
-	/// var services = new ServiceCollection();
-	/// WolfEnginePhysics.ConfigureServices(services);
-	/// using var provider = services.BuildServiceProvider();
-	/// var rigidbodies = provider.GetRequiredService&lt;RigidbodySystem&gt;();
-	/// var projectiles = new ProjectileSystem(provider.GetRequiredService&lt;IPhysicsQueries&gt;());
-	///
-	/// rigidbodies.PhysicsUpdate(1.0f / 60.0f, world);
-	/// projectiles.Update(1.0f / 60.0f, world);
-	/// </code>
-	/// </example>
-	public static void ConfigureServices(IServiceCollection services)
+	internal static void ConfigureServices(IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
 

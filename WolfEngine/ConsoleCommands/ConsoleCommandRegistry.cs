@@ -49,7 +49,7 @@ public sealed class ConsoleCommandRegistry
 	/// </summary>
 	/// <exception cref="ArgumentException">The name is empty or has whitespace or quotes, or the parameters are invalid.</exception>
 	/// <exception cref="InvalidOperationException">A command with that name is already registered.</exception>
-	public IDisposable Register(ConsoleCommand command)
+	internal IDisposable Register(ConsoleCommand command)
 	{
 		ArgumentNullException.ThrowIfNull(command);
 		var name = command.Name;
@@ -87,7 +87,7 @@ public sealed class ConsoleCommandRegistry
 	/// and runs it against <paramref name="target"/>. Never throws for a bad line or a failing command; the result says
 	/// what went wrong.
 	/// </summary>
-	public ConsoleCommandResult Execute(string line, ConsoleCommandTarget target)
+	internal ConsoleCommandResult Execute(string line, ConsoleCommandTarget target)
 	{
 		ArgumentNullException.ThrowIfNull(line);
 		ArgumentNullException.ThrowIfNull(target.Services);

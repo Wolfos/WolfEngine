@@ -16,7 +16,7 @@ public sealed class TerrainToolSettings
 	public int LayerIndex;
 }
 
-public sealed class TerrainToolController
+internal sealed class TerrainToolController
 {
 	private readonly EditorViewportStateBus _viewportStateBus;
 	private readonly EditorCameraContext _cameraContext;

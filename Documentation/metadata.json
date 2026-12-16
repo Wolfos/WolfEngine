@@ -13,7 +13,8 @@
             "WolfEngine.UI/WolfEngine.UI.csproj",
             "WolfEngine.Dialogue/WolfEngine.Dialogue.csproj",
             "WolfEngine.Navigation/WolfEngine.Navigation.csproj",
-            "WolfEngine.Profiling/WolfEngine.Profiling.csproj"
+            "WolfEngine.Profiling/WolfEngine.Profiling.csproj",
+            "WolfEngine.Testing/WolfEngine.Testing.csproj"
           ]
         }
       ],
@@ -36,6 +37,7 @@
             "WolfEngine.Dialogue/WolfEngine.Dialogue.csproj",
             "WolfEngine.Navigation/WolfEngine.Navigation.csproj",
             "WolfEngine.Profiling/WolfEngine.Profiling.csproj",
+            "WolfEngine.Testing/WolfEngine.Testing.csproj",
             "WolfEngine.Runtime/WolfEngine.Runtime.csproj"
           ]
         }

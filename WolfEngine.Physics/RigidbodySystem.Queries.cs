@@ -8,7 +8,7 @@ namespace WolfEngine.Physics;
 // The sphere and box casts, sphere, box and capsule overlaps, and ray casts that return every hit, which
 // IPhysicsQueries exposes to gameplay; its remarks describe how they behave. They reuse cached query shapes, filters and
 // buffers, and take turns on one lock, so several threads may call them.
-public sealed partial class RigidbodySystem
+internal sealed partial class RigidbodySystem
 {
 	/// <summary>Distinct query shapes kept before the cache starts over, so a game that varies sizes freely doesn't grow it without bound.</summary>
 	private const int MaximumCachedQueryShapes = 64;

@@ -64,11 +64,10 @@ internal interface IInputFeed
 }
 
 /// <summary>
-/// The engine's input system: gameplay reads it as <see cref="IInputSystem"/>, and the host feeds it. Tests can
-/// construct one and feed it input through <see cref="SetButton"/>, <see cref="SetAxis2D"/> and
-/// <see cref="ProcessPointerInput"/>.
+/// The engine's input system: gameplay reads it as <see cref="IInputSystem"/>, and the host feeds it through
+/// <see cref="IInputFeed"/>. Gameplay tests feed it through the test harness's <c>TestInput</c>.
 /// </summary>
-public class InputSystem : IInputSystem, IInputFeed
+internal class InputSystem : IInputSystem, IInputFeed
 {
 	private readonly PointerInputQueue? _pointer;
 	private readonly object _mouseViewportSync = new();

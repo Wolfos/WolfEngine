@@ -9,7 +9,7 @@ namespace WolfEngine.Editor;
 /// or stopping Play mode releases the cursor, and so does Escape, the way Unity's editor does, so the editor stays
 /// usable. A left click in the game view takes the cursor back. A new play session starts without a lock request.
 /// </summary>
-public sealed class PlayModeCursorLock
+internal sealed class PlayModeCursorLock
 {
 	private readonly CursorLockState _cursorLock;
 	private readonly IEditorPlaySession _playSession;

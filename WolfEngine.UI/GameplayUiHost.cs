@@ -270,7 +270,7 @@ internal sealed partial class GameplayUiSurface : IGameplayUiSurface
 	}
 }
 
-public sealed class GameplayUiHost : IGameplayUiHost, IGameplayUiFrameProvider, IPointerInputRouter, IDisposable
+internal sealed class GameplayUiHost : IGameplayUiHost, IGameplayUiFrameProvider, IPointerInputRouter, IDisposable
 {
 	private readonly IServiceProvider _services;
 	private readonly object _sync = new();

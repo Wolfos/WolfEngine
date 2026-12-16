@@ -11,8 +11,8 @@ namespace WolfEngine.ECS;
 /// entity or placing a marked prefab therefore gives the copy its own id, and two targets can't collide.
 /// </para>
 /// <para>
-/// Loading a scene registers its targets in <see cref="World.SceneTargets"/>. Entities spawned at runtime have no
-/// scene GUID and can't be targets.
+/// Loading a scene registers its targets with the world, so a <c>SceneEntityRef</c> to one resolves while its cell is
+/// loaded. Entities spawned at runtime have no scene GUID and can't be targets.
 /// </para>
 /// </remarks>
 [DefaultIcon("location")]
@@ -35,7 +35,7 @@ public readonly record struct SceneEntityTargetEntry(Entity Entity, Guid SceneId
 /// still has the component and still has the same id, and drops the entry if not. A target destroyed by gameplay
 /// therefore stops resolving without anyone telling the index.
 /// </remarks>
-public sealed class SceneEntityTargetIndex
+internal sealed class SceneEntityTargetIndex
 {
 	private readonly World _world;
 	private readonly Dictionary<Guid, SceneEntityTargetEntry> _entries = new();

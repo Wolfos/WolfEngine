@@ -10,8 +10,8 @@ constructor parameters:
 | `IPhysicsSensors` | Calls gameplay back for contacts with sensors |
 | `ICharacterControllerService` | Moves characters |
 
-`WolfEnginePhysics.ConfigureServices` registers them, with the two systems, in the editor and in the standalone runtime,
-so they resolve in Play mode and in the game alike. A game can replace one by registering its own in
+`WolfEnginePhysics.ConfigureServices` registers them, with the two systems, in the editor, the standalone runtime and the
+gameplay test harness, so they resolve in Play mode, in the game and in tests alike. A game can replace one by registering its own in
 `IGameplayModule.ConfigureServices`. A service lives for the whole play session and serves every scene, so every call
 takes the `World` it acts on, and the service finds that world's physics state from it.
 
@@ -236,18 +236,16 @@ These run against static geometry: simulated bodies don't move during a walk. Fo
 
 ### Gameplay tests
 
-A gameplay test that needs real physics builds its own provider. It steps the world with the provider's
-`RigidbodySystem` and hands the services to the code under test:
+A gameplay test that needs real physics runs on `GameplayTestHost` from WolfEngine.Testing, which steps the engine's
+physics as Play mode does and hands out its services. `StepPhysics` runs one fixed step on its own, for tests that order
+their own systems around it:
 
 ```csharp
-var services = new ServiceCollection();
-WolfEnginePhysics.ConfigureServices(services);
-using var provider = services.BuildServiceProvider();
-var rigidbodies = provider.GetRequiredService<RigidbodySystem>();
-var projectiles = new ProjectileSystem(provider.GetRequiredService<IPhysicsQueries>());
+using var game = new GameplayTestHost();
+var projectiles = new ProjectileSystem(game.GetService<IPhysicsQueries>());
 
-rigidbodies.PhysicsUpdate(1.0f / 60.0f, world);
-projectiles.Update(1.0f / 60.0f, world);
+game.StepPhysics();
+projectiles.Update(GameplayTestHost.DefaultDeltaTime, game.World);
 ```
 
-Disposing the provider shuts the physics down.
+Disposing the host shuts the physics down. See the Testing page of the manual.

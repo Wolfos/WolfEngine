@@ -2,13 +2,13 @@ using System.Numerics;
 
 namespace WolfEngine.Input;
 
-public readonly record struct PointerInputContext(bool Enabled, bool Available, bool Focused, Vector2 Origin, Vector2 Size);
+internal readonly record struct PointerInputContext(bool Enabled, bool Available, bool Focused, Vector2 Origin, Vector2 Size);
 /// <summary>
 /// One mouse, keyboard or text event, in the order the platform produced it. A keyboard key has a key binding and
 /// <see cref="Pressed"/>; committed text, such as a typed character or an IME composition result, has
 /// <see cref="Text"/> and the <see cref="InputActionBinding.None"/> binding.
 /// </summary>
-public readonly record struct PointerInputEvent(InputActionBinding Binding, Vector2 Value, bool Pressed, Vector2 Position, long Buttons,
+internal readonly record struct PointerInputEvent(InputActionBinding Binding, Vector2 Value, bool Pressed, Vector2 Position, long Buttons,
 	bool ShiftKey = false, bool CtrlKey = false, bool AltKey = false, bool MetaKey = false, bool Cancelled = false, string? Text = null)
 {
 	public bool IsKey => PointerInputQueue.IsKey(Binding);
@@ -19,14 +19,14 @@ public readonly record struct PointerInputEvent(InputActionBinding Binding, Vect
 /// Invoked by the update thread, before forwarding mouse and keyboard bindings to gameplay. A router that consumes a
 /// key press also receives its release, and gameplay sees neither.
 /// </summary>
-public interface IPointerInputRouter
+internal interface IPointerInputRouter
 {
 	void BeginFrame(PointerInputContext context);
 	bool Route(PointerInputEvent input);
 	void EndFrame();
 }
 
-public sealed class NullPointerInputRouter : IPointerInputRouter
+internal sealed class NullPointerInputRouter : IPointerInputRouter
 {
 	public static NullPointerInputRouter Instance { get; } = new();
 	public void BeginFrame(PointerInputContext context) { }
@@ -35,7 +35,7 @@ public sealed class NullPointerInputRouter : IPointerInputRouter
 }
 
 /// <summary>Producer-side raw state and ordered mouse events; ImGui receives its own independent copy.</summary>
-public sealed class PointerInputQueue
+internal sealed class PointerInputQueue
 {
 	private readonly object _sync = new();
 	private List<PointerInputEvent> _pending = [];

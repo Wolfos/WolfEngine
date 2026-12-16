@@ -29,7 +29,7 @@ public interface IWorldManager
 	public void OnCellUnloading(World world, LoadedCell cell);
 }
 
-public class WorldManager: IWorldManager
+internal class WorldManager: IWorldManager
 {
 	private readonly List<World> _worlds = new();
 	private readonly List<SystemRegistration> _systems = new();

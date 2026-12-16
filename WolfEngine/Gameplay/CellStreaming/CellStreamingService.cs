@@ -86,7 +86,7 @@ public sealed class CellStreamingRequest : IDisposable
 }
 
 /// <summary>Holds the <see cref="CellStreamer"/> of every world that has one. Shared by the standalone host and Play mode.</summary>
-public sealed class CellStreamingService : ICellStreamingService, ICellStreamerEvents
+internal sealed class CellStreamingService : ICellStreamingService, ICellStreamerEvents
 {
 	// Weak, so a world that was loaded but never shown doesn't stay behind.
 	private readonly ConditionalWeakTable<World, CellStreamer> _streamers = new();

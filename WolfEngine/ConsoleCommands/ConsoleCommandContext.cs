@@ -46,7 +46,7 @@ public sealed class ConsoleCommandContext
 /// </summary>
 /// <param name="World">The running game's world, or null when the game isn't running.</param>
 /// <param name="Services">Resolves gameplay and engine services.</param>
-public readonly record struct ConsoleCommandTarget(World? World, IServiceProvider Services);
+internal readonly record struct ConsoleCommandTarget(World? World, IServiceProvider Services);
 
 /// <summary>
 /// A failure a command reports by throwing, such as from <see cref="ConsoleCommandContext.RequireWorld"/>. The console

@@ -10,7 +10,7 @@ namespace WolfEngine.Editor.UI;
 /// The terrain tool's tile mode: draws the terrain's tile grid over the scene, with the empty squares next to existing
 /// tiles, and adds the square under the pointer on click or removes the tile under it on Shift-click.
 /// </summary>
-public sealed class TerrainTileToolController
+internal sealed class TerrainTileToolController
 {
 	/// <summary>Line segments drawn along each tile edge, so the grid follows the ground.</summary>
 	private const int SegmentsPerEdge = 32;

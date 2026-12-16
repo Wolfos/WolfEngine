@@ -5,7 +5,7 @@ using WolfEngine.Logging;
 namespace WolfEngine.Audio;
 
 /// <summary>What the layer that is heard is doing.</summary>
-public enum MusicPlaybackPhase
+internal enum MusicPlaybackPhase
 {
 	None,
 
@@ -20,15 +20,15 @@ public enum MusicPlaybackPhase
 
 /// <param name="IsCurrent">Whether it is the layer that is heard.</param>
 /// <param name="IsPaused">Whether a higher layer covers it and it keeps its place to go on from.</param>
-public readonly record struct MusicLayerState(string Name, int Priority, bool IsCurrent, bool IsPaused);
+internal readonly record struct MusicLayerState(string Name, int Priority, bool IsCurrent, bool IsPaused);
 
-/// <summary>A snapshot of the <see cref="IMusicPlayer"/>, for debugging tools.</summary>
+/// <summary>A snapshot of the <see cref="MusicPlayer"/>, for debugging tools such as the <c>music</c> console command.</summary>
 /// <param name="CurrentLayer">The name of the layer that is heard, or null when none is added.</param>
 /// <param name="Clip">The asset of the track it plays, or <see cref="Guid.Empty"/>.</param>
 /// <param name="PhaseRemaining">How long a silence or a wait has left. Zero while a track plays or the silence lasts for good.</param>
 /// <param name="Layers">Every added layer, highest priority first.</param>
 /// <param name="LastProblem">The last selector error or track that didn't play, or null.</param>
-public sealed record MusicPlayerState(
+internal sealed record MusicPlayerState(
 	string? CurrentLayer,
 	MusicPlaybackPhase Phase,
 	Guid Clip,
@@ -68,8 +68,6 @@ public interface IMusicPlayer
 	/// the layer's <see cref="MusicLayer.Enter"/> transition. A layer that isn't heard starts afresh when it is next.
 	/// </summary>
 	void Repick(MusicLayer layer, MusicTransition? transition = null);
-
-	MusicPlayerState GetState();
 }
 
 internal sealed class MusicPlayer : IMusicPlayer
@@ -183,7 +181,8 @@ internal sealed class MusicPlayer : IMusicPlayer
 		_lastProblem = null;
 	}
 
-	public MusicPlayerState GetState()
+	/// <summary>What the player is doing now, for debugging tools.</summary>
+	internal MusicPlayerState GetState()
 	{
 		var layers = _layers
 			.OrderByDescending(playback => playback.Layer.Priority)

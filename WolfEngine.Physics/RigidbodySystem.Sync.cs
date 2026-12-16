@@ -3,7 +3,7 @@ using WolfEngine.Profiling;
 
 namespace WolfEngine.Physics;
 
-public sealed partial class RigidbodySystem
+internal sealed partial class RigidbodySystem
 {
 	/// <summary>
 	/// Brings the physics bodies up to date with their entities: creates bodies for new colliders, removes stale ones, and
