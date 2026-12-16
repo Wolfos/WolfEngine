@@ -105,7 +105,7 @@ with extrapolated coordinates after it leaves the image.
 ray. Constructing a ray with a non-finite origin/direction or zero direction throws `ArgumentOutOfRangeException`;
 the default struct value is invalid, so check `IsValid` before using a default-initialized ray. Ray length belongs
 to the query, not the ray. Pass the normalized ray and an explicit maximum distance to physics; the hit fraction
-is relative to that distance:
+is relative to that distance. Here `physics` is the `IPhysicsQueries` service, taken as a constructor parameter:
 
 ```csharp
 var maxDistance = 100.0f;

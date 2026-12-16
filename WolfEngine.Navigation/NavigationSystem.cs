@@ -14,7 +14,7 @@ namespace WolfEngine.Navigation;
 /// <remarks>
 /// <para>
 /// The crowd plans each agent's velocity along its path and around other agents. The system then moves the entity:
-/// through <see cref="CharacterControllerSystem.Move"/>, with gravity, when it has a <see cref="CharacterController"/>,
+/// as <see cref="ICharacterControllerService.Move"/> does, with gravity, when it has a <see cref="CharacterController"/>,
 /// otherwise by placing it on the navmesh. The crowd picks up wherever the entity actually ended up next frame, so walls,
 /// steps, pushes and teleports all keep the agent and its entity together. On an off-mesh link the entity is moved
 /// along the link directly and <see cref="NavMeshAgent.IsOnOffMeshLink"/> is set.

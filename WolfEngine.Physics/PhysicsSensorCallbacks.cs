@@ -32,24 +32,79 @@ internal sealed class PhysicsSensorCallbackRegistration<TSensor, TOther> : IPhys
 	}
 }
 
+/// <summary>
+/// The sensor callbacks registered for one world through <see cref="IPhysicsSensors"/>, kept in its
+/// <see cref="PhysicsWorldState"/>. Callbacks may register and unregister from any thread, including from a callback.
+/// </summary>
+internal sealed class PhysicsSensorCallbackList
+{
+	private readonly Lock _sync = new();
+	private readonly List<IPhysicsSensorCallbackRegistration> _registrations = new();
+
+	public IDisposable Add(IPhysicsSensorCallbackRegistration registration)
+	{
+		lock (_sync)
+		{
+			_registrations.Add(registration);
+		}
+
+		return new PhysicsSensorCallbackSubscription(this, registration);
+	}
+
+	public void Remove(IPhysicsSensorCallbackRegistration registration)
+	{
+		lock (_sync)
+		{
+			_registrations.Remove(registration);
+		}
+	}
+
+	public void Clear()
+	{
+		lock (_sync)
+		{
+			_registrations.Clear();
+		}
+	}
+
+	/// <summary>Copies the registrations, so a callback can register or unregister while they are dispatched.</summary>
+	/// <returns>False when there are none.</returns>
+	public bool TryCopy(out IPhysicsSensorCallbackRegistration[] registrations)
+	{
+		lock (_sync)
+		{
+			if (_registrations.Count == 0)
+			{
+				registrations = [];
+
+				return false;
+			}
+
+			registrations = _registrations.ToArray();
+
+			return true;
+		}
+	}
+}
+
 internal sealed class PhysicsSensorCallbackSubscription : IDisposable
 {
-	private RigidbodySystem? _system;
+	private PhysicsSensorCallbackList? _callbacks;
 	private IPhysicsSensorCallbackRegistration? _registration;
 
-	public PhysicsSensorCallbackSubscription(RigidbodySystem system, IPhysicsSensorCallbackRegistration registration)
+	public PhysicsSensorCallbackSubscription(PhysicsSensorCallbackList callbacks, IPhysicsSensorCallbackRegistration registration)
 	{
-		_system = system;
+		_callbacks = callbacks;
 		_registration = registration;
 	}
 
 	public void Dispose()
 	{
-		var system = Interlocked.Exchange(ref _system, null);
+		var callbacks = Interlocked.Exchange(ref _callbacks, null);
 		var registration = Interlocked.Exchange(ref _registration, null);
-		if (system is not null && registration is not null)
+		if (callbacks is not null && registration is not null)
 		{
-			system.UnregisterSensorCallback(registration);
+			callbacks.Remove(registration);
 		}
 	}
 }

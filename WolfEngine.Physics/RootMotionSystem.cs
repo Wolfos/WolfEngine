@@ -16,8 +16,9 @@ namespace WolfEngine.Physics;
 /// </para>
 /// <para>
 /// With <see cref="RootMotionMode.Apply"/> an entity turns by the yaw first and then moves by the translation, turned
-/// and scaled by its transform as the frame started: through <see cref="CharacterControllerSystem.Move"/> when it has
-/// a <see cref="CharacterController"/> and the system was given one, otherwise by setting its local position.
+/// and scaled by its transform as the frame started: as <see cref="ICharacterControllerService.Move"/> moves it when it
+/// has a <see cref="CharacterController"/> and the system was given a <see cref="CharacterControllerSystem"/>, otherwise
+/// by setting its local position.
 /// Root motion adds no gravity; gameplay that needs it uses <see cref="RootMotionMode.Manual"/> and adds the delta to its
 /// own motion in a single move.
 /// </para>

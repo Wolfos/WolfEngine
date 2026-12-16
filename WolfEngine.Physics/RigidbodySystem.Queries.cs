@@ -5,28 +5,9 @@ using WolfEngine.Profiling;
 
 namespace WolfEngine.Physics;
 
-/// <summary>
-/// Sphere and box casts, sphere, box and capsule overlaps, and ray casts that return every hit.
-/// </summary>
-/// <remarks>
-/// <para>
-/// Every query takes a layer mask, which keeps colliders whose <see cref="CollisionFilter.Layer"/> bit is set, and an
-/// entity to ignore, such as the character doing the query. Casts take a direction, normalized for you, and a finite
-/// maximum distance in meters, the way Unity's do.
-/// </para>
-/// <para>
-/// The <c>All</c> and plain overlap methods clear and fill the collection they are given. The <c>NonAlloc</c> methods
-/// write into a span and return how many hits they wrote; when there are more hits than room, they keep the closest
-/// casts or the deepest overlaps. Neither allocates once its shapes and buffers have warmed up. A collider made of
-/// several parts, such as a mesh or a terrain, is reported once per query: its closest cast hit or its deepest overlap.
-/// Placed foliage is the exception: its bodies hold many trees, so every part hit is reported, under the terrain's
-/// entity, with a <c>SubShapeId</c> per part. Cast hits come sorted by distance.
-/// </para>
-/// <para>
-/// Queries see bodies that moved since the last physics step, so they can follow animation or gameplay that moved
-/// colliders in the same frame. They may be called from several threads; they take turns.
-/// </para>
-/// </remarks>
+// The sphere and box casts, sphere, box and capsule overlaps, and ray casts that return every hit, which
+// IPhysicsQueries exposes to gameplay; its remarks describe how they behave. They reuse cached query shapes, filters and
+// buffers, and take turns on one lock, so several threads may call them.
 public sealed partial class RigidbodySystem
 {
 	/// <summary>Distinct query shapes kept before the cache starts over, so a game that varies sizes freely doesn't grow it without bound.</summary>
@@ -48,7 +29,7 @@ public sealed partial class RigidbodySystem
 	/// <summary>Sweeps a sphere from <paramref name="origin"/> along <paramref name="direction"/> and returns the first collider it touches.</summary>
 	/// <param name="origin">The sphere's center where the cast starts.</param>
 	/// <returns>False when nothing is hit or the radius, direction or distance is not usable.</returns>
-	public bool TrySphereCast(
+	internal bool TrySphereCast(
 		World world,
 		Vector3 origin,
 		float radius,
@@ -74,7 +55,7 @@ public sealed partial class RigidbodySystem
 
 	/// <summary>Sweeps a sphere and fills <paramref name="hits"/> with every collider it touches, closest first.</summary>
 	/// <returns>The number of hits.</returns>
-	public int SphereCastAll(
+	internal int SphereCastAll(
 		World world,
 		Vector3 origin,
 		float radius,
@@ -101,7 +82,7 @@ public sealed partial class RigidbodySystem
 
 	/// <summary>Sweeps a sphere and writes the colliders it touches into <paramref name="hits"/>, closest first, without allocating.</summary>
 	/// <returns>The number of hits written.</returns>
-	public int SphereCastNonAlloc(
+	internal int SphereCastNonAlloc(
 		World world,
 		Vector3 origin,
 		float radius,
@@ -127,7 +108,7 @@ public sealed partial class RigidbodySystem
 	/// <summary>Sweeps an oriented box from <paramref name="center"/> along <paramref name="direction"/> and returns the first collider it touches.</summary>
 	/// <param name="halfExtents">Half the box's size along each of its axes, in meters.</param>
 	/// <param name="orientation">The box's rotation, which stays the same along the cast.</param>
-	public bool TryBoxCast(
+	internal bool TryBoxCast(
 		World world,
 		Vector3 center,
 		Vector3 halfExtents,
@@ -153,7 +134,7 @@ public sealed partial class RigidbodySystem
 	}
 
 	/// <summary>Sweeps an oriented box and fills <paramref name="hits"/> with every collider it touches, closest first.</summary>
-	public int BoxCastAll(
+	internal int BoxCastAll(
 		World world,
 		Vector3 center,
 		Vector3 halfExtents,
@@ -180,7 +161,7 @@ public sealed partial class RigidbodySystem
 	}
 
 	/// <summary>Sweeps an oriented box and writes the colliders it touches into <paramref name="hits"/>, closest first, without allocating.</summary>
-	public int BoxCastNonAlloc(
+	internal int BoxCastNonAlloc(
 		World world,
 		Vector3 center,
 		Vector3 halfExtents,
@@ -206,7 +187,7 @@ public sealed partial class RigidbodySystem
 
 	/// <summary>Casts a ray and fills <paramref name="hits"/> with every collider it passes through, closest first.</summary>
 	/// <returns>The number of hits.</returns>
-	public int RaycastAll(
+	internal int RaycastAll(
 		World world,
 		Vector3 origin,
 		Vector3 direction,
@@ -224,7 +205,7 @@ public sealed partial class RigidbodySystem
 
 	/// <summary>Casts a ray and writes the colliders it passes through into <paramref name="hits"/>, closest first, without allocating.</summary>
 	/// <returns>The number of hits written.</returns>
-	public int RaycastNonAlloc(
+	internal int RaycastNonAlloc(
 		World world,
 		Vector3 origin,
 		Vector3 direction,
@@ -245,7 +226,7 @@ public sealed partial class RigidbodySystem
 
 	/// <summary>Fills <paramref name="hits"/> with the colliders that overlap a sphere.</summary>
 	/// <returns>The number of colliders.</returns>
-	public int OverlapSphere(
+	internal int OverlapSphere(
 		World world,
 		Vector3 center,
 		float radius,
@@ -270,7 +251,7 @@ public sealed partial class RigidbodySystem
 
 	/// <summary>Writes the colliders that overlap a sphere into <paramref name="hits"/>, deepest first, without allocating.</summary>
 	/// <returns>The number of colliders written.</returns>
-	public int OverlapSphereNonAlloc(
+	internal int OverlapSphereNonAlloc(
 		World world,
 		Vector3 center,
 		float radius,
@@ -293,7 +274,7 @@ public sealed partial class RigidbodySystem
 
 	/// <summary>Fills <paramref name="hits"/> with the colliders that overlap an oriented box.</summary>
 	/// <param name="halfExtents">Half the box's size along each of its axes, in meters.</param>
-	public int OverlapBox(
+	internal int OverlapBox(
 		World world,
 		Vector3 center,
 		Vector3 halfExtents,
@@ -318,7 +299,7 @@ public sealed partial class RigidbodySystem
 	}
 
 	/// <summary>Writes the colliders that overlap an oriented box into <paramref name="hits"/>, deepest first, without allocating.</summary>
-	public int OverlapBoxNonAlloc(
+	internal int OverlapBoxNonAlloc(
 		World world,
 		Vector3 center,
 		Vector3 halfExtents,
@@ -344,7 +325,7 @@ public sealed partial class RigidbodySystem
 	/// Writes the colliders that overlap a capsule into <paramref name="hits"/>, deepest first, without allocating. The
 	/// capsule is placed like <see cref="OverlapCapsule"/> places it.
 	/// </summary>
-	public int OverlapCapsuleNonAlloc(
+	internal int OverlapCapsuleNonAlloc(
 		World world,
 		Vector3 position,
 		Quaternion rotation,

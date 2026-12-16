@@ -42,7 +42,7 @@ public enum CharacterGroundState
 /// </summary>
 /// <remarks>
 /// <para>
-/// Move it with <see cref="CharacterControllerSystem.Move"/> or <see cref="CharacterControllerSystem.SimpleMove"/>. It is
+/// Move it with <see cref="ICharacterControllerService.Move"/> or <see cref="ICharacterControllerService.SimpleMove"/>. It is
 /// not simulated: like Unity's, it applies no gravity of its own, so gameplay adds gravity to the motion it passes to
 /// <c>Move</c>. The results of the last move are on this component: <see cref="IsGrounded"/>,
 /// <see cref="CollisionFlags"/>, <see cref="GroundNormal"/> and <see cref="Velocity"/>.
@@ -62,7 +62,7 @@ public enum CharacterGroundState
 /// </remarks>
 /// <example>
 /// <code>
-/// // In a gameplay system that received CharacterControllerSystem through dependency injection:
+/// // In a gameplay system that received ICharacterControllerService through dependency injection:
 /// ref var controller = ref world.GetComponent&lt;CharacterController&gt;(player);
 /// if (controller.IsGrounded &amp;&amp; _verticalSpeed &lt; 0.0f)
 /// {
@@ -137,7 +137,7 @@ public struct CharacterController : IEntityComponent
 	public Vector3 Velocity { readonly get; internal set; }
 
 	/// <summary>
-	/// The vertical speed <see cref="CharacterControllerSystem.SimpleMove"/> has built up from gravity, in meters per
+	/// The vertical speed <see cref="ICharacterControllerService.SimpleMove"/> has built up from gravity, in meters per
 	/// second. It resets when the character lands.
 	/// </summary>
 	[NotSerialized]

@@ -42,8 +42,8 @@ public readonly record struct RootMotionDelta(Vector3 Translation, float Yaw)
 public enum RootMotionMode
 {
 	/// <summary>
-	/// The root-motion system moves and turns the entity: through <c>CharacterControllerSystem.Move</c> when it has a
-	/// character controller, otherwise by its transform.
+	/// The root-motion system moves and turns the entity: as <c>ICharacterControllerService.Move</c> moves it when it has
+	/// a character controller, otherwise by its transform.
 	/// </summary>
 	Apply = 0,
 
