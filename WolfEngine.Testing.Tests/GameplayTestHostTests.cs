@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using WolfEngine.Animation;
 using WolfEngine.AssetPipeline;
 using WolfEngine.ConsoleCommands;
 using WolfEngine.ECS;
@@ -10,13 +11,41 @@ using WolfEngine.Gameplay;
 using WolfEngine.Input;
 using WolfEngine.Logging;
 using WolfEngine.Mathematics;
+using WolfEngine.Navigation;
 using WolfEngine.Physics;
+using WolfEngine.Profiling;
 using WolfEngine.UI;
+using WolfEngine.Vfx;
 
 namespace WolfEngine.Testing.Tests;
 
 public sealed class GameplayTestHostTests
 {
+	[TestCase(typeof(IInputSystem))]
+	[TestCase(typeof(ILogService))]
+	[TestCase(typeof(IPhysicsQueries))]
+	[TestCase(typeof(IPhysicsSensors))]
+	[TestCase(typeof(ICharacterControllerService))]
+	[TestCase(typeof(ITerrainQueries))]
+	[TestCase(typeof(IWaterQueries))]
+	[TestCase(typeof(INavigationService))]
+	[TestCase(typeof(IPrefabService))]
+	[TestCase(typeof(IAnimationService))]
+	[TestCase(typeof(IVfxService))]
+	[TestCase(typeof(ICoroutineService))]
+	[TestCase(typeof(ISceneLoadService))]
+	[TestCase(typeof(ICellStreamingService))]
+	[TestCase(typeof(IApplicationQuitService))]
+	[TestCase(typeof(ICursorLockService))]
+	[TestCase(typeof(IFrameProfiler))]
+	[TestCase(typeof(IGameplayUiHost))]
+	public void TheEngineServicesGameplayTakesAreConstructed(Type serviceType)
+	{
+		using var game = new GameplayTestHost();
+
+		Assert.That(game.Services.GetService(serviceType), Is.InstanceOf(serviceType));
+	}
+
 	[Test]
 	public void StepRunsAnAddedSystemOncePerFrameWithTheFrameTime()
 	{

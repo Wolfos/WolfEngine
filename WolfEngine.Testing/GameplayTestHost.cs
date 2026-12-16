@@ -111,7 +111,13 @@ public sealed class GameplayTestHost : IDisposable
 		services.AddSingleton<INavigationService, NavigationService>();
 		services.AddWolfEngineGameplayUi();
 		services.AddSingleton<ILogSink>(Log);
-		_engineServices = services.BuildServiceProvider();
+
+		// Dependency injection only uses public constructors. Validating every registration here makes an engine service
+		// that can no longer be constructed fail every test, rather than only the tests that happen to resolve it.
+		_engineServices = services.BuildServiceProvider(new ServiceProviderOptions
+		{
+			ValidateOnBuild = true
+		});
 
 		try
 		{
