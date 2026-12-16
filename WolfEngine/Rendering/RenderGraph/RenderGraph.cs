@@ -89,10 +89,12 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	private FoliageDrawStatsBox _latestFoliageStats = new(default);
 
 	private readonly object _resourceSync = new();
-	private readonly HashSet<Material> _pendingMaterials = new(new ReferenceComparer<Material>());
 	private readonly HashSet<Texture> _pendingTextures = new(new ReferenceComparer<Texture>());
-	// Weak, so that an unloaded material or texture goes.
-	private readonly ConditionalWeakTable<Material, object> _trackedMaterials = new();
+	private readonly MaterialUploadQueue _materialUploads = new();
+	private readonly MaterialUploadTarget _materialUploadTarget;
+	// The materials the last upload built, kept to avoid allocating a list every frame.
+	private readonly List<Material> _uploadedMaterials = new();
+	// Weak, so that an unloaded texture goes.
 	private readonly WeaklyOwnedResources<Texture, ITextureResources> _textureResources = new();
 	private int _lastObservedFullCollection;
 
@@ -174,6 +176,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		_mainThreadDispatcher = mainThreadDispatcher;
 		_compiler = new(resourceRegistry);
 		_gpuHardeningLogInterval = GraphicsConfig.GpuHardeningLogIntervalFrames;
+		_materialUploadTarget = new MaterialUploadTarget(this);
 		shaderSource.Provider.RevisionChanged += revision => Interlocked.Exchange(ref _pendingShaderRevision, revision);
 	}
 
@@ -376,14 +379,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		var device = _renderer.GetGfxDevice();
 		device.WaitForIdle();
 		device.ClearPipelineCache();
-		lock (_resourceSync)
-		{
-			foreach (var (material, _) in _trackedMaterials)
-			{
-				material.MarkGpuResourcesDirty();
-				_pendingMaterials.Add(material);
-			}
-		}
+		_materialUploads.InvalidateAll();
 
 		// Last: kernels, graphics shaders and shader variant sets rebuild from the new shaders on their next use,
 		// which can only be after this point, so none of them can hold a pipeline the cache clear just disposed.
@@ -773,7 +769,6 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	public void OnRender(float deltaTime)
 	{
 		FrameProfiler.Instance.BeginFrame("Render Frame");
-		var changedMaterials = new List<Material>();
 		if (_renderer.GetGfxDevice() is IGpuSubmissionTimeline submissionTimeline)
 		{
 			submissionTimeline.PumpCompleted();
@@ -790,15 +785,17 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 			ProcessPendingTextures(changedTextures);
 			if (changedTextures.Count > 0)
 			{
-				MarkDependentMaterialsPending(changedTextures);
+				_materialUploads.InvalidateDependents(changedTextures);
 			}
 
-			changedMaterials.Clear();
-			ProcessPendingMaterials(changedMaterials);
-			for (var i = 0; i < changedMaterials.Count; i++)
+			_uploadedMaterials.Clear();
+			_materialUploads.Upload(_materialUploadTarget, _uploadedMaterials);
+			for (var i = 0; i < _uploadedMaterials.Count; i++)
 			{
-				_materialsChangedSinceScene.Add(changedMaterials[i]);
+				_materialsChangedSinceScene.Add(_uploadedMaterials[i]);
 			}
+
+			_uploadedMaterials.Clear();
 
 			while (_ensureMeshQueue.TryDequeue(out var mesh))
 			{
@@ -1298,40 +1295,57 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		Volatile.Write(ref _latestRayTracingSceneState, state);
 	}
 
-	public void EnsureMaterialResources(Material material)
+	/// <summary>
+	/// Tracks <paramref name="material"/> and queues its resources to be built at the start of the next frame, along
+	/// with its textures'. A tracked material queues its own changes after this, and a material is tracked anyway the
+	/// first time a draw uses it (<see cref="TrackMaterial"/>), so this only starts an upload earlier, such as for a
+	/// material loaded ahead of its first draw. See docs/material-upload.md.
+	/// </summary>
+	internal void EnsureMaterialResources(Material material)
 	{
-		if (material is null)
-		{
-			throw new ArgumentNullException(nameof(material));
-		}
+		ArgumentNullException.ThrowIfNull(material);
 
-		material.MarkResourceRequested();
-		lock (_resourceSync)
+		_materialUploads.Track(material);
+		for (var slot = 0; slot < Material.TextureSlotCount; slot++)
 		{
-			_trackedMaterials.TryAdd(material, material.GetType());
-			_pendingMaterials.Add(material);
-		}
-
-		var textures = material.GetTrackedTextures();
-		for (var i = 0; i < textures.Length; i++)
-		{
-			if (textures[i] is not null)
+			if (material.GetTexture(slot) is { } texture)
 			{
-				EnsureTextureResources(textures[i]);
+				EnsureTextureResources(texture);
 			}
 		}
 	}
 
-	public void RefreshMaterialResources(Material material)
+	/// <summary>
+	/// Rebuilds <paramref name="material"/>'s resources even if it did not change, for a material whose textures'
+	/// contents were replaced in place. Its draws wait for the rebuild.
+	/// </summary>
+	internal void RefreshMaterialResources(Material material)
 	{
-		if (material is null)
-		{
-			throw new ArgumentNullException(nameof(material));
-		}
+		ArgumentNullException.ThrowIfNull(material);
 
 		material.MarkGpuResourcesDirty();
 		EnsureMaterialResources(material);
 	}
+
+	/// <summary>
+	/// Tracks a material a draw started using, unless this graph already does. This is what uploads a material
+	/// created or assigned in gameplay without anyone asking: draw collection reports each material new to a draw
+	/// database (<see cref="GpuDrawDatabase.NewMaterials"/>) and this queues the ones not yet tracked.
+	/// </summary>
+	internal void TrackMaterial(Material material)
+	{
+		ArgumentNullException.ThrowIfNull(material);
+
+		if (_materialUploads.IsTracking(material))
+		{
+			return;
+		}
+
+		EnsureMaterialResources(material);
+	}
+
+	/// <summary>The materials this graph keeps on the GPU; exposed for tests.</summary>
+	internal MaterialUploadQueue MaterialUploads => _materialUploads;
 
 	public void EnsureTextureResources(Texture texture)
 	{
@@ -1647,76 +1661,6 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 			texture.Name ?? "Replaced texture resources");
 	}
 
-	private void MarkDependentMaterialsPending(IReadOnlyList<Texture> changedTextures)
-	{
-		var trackedMaterials = DrainTrackedMaterialsSnapshot();
-		for (var i = 0; i < trackedMaterials.Count; i++)
-		{
-			var material = trackedMaterials[i];
-			for (var textureIndex = 0; textureIndex < changedTextures.Count; textureIndex++)
-			{
-				if (material.DependsOnTexture(changedTextures[textureIndex]) == false)
-				{
-					continue;
-				}
-
-				material.MarkGpuResourcesDirty();
-				material.MarkResourceRequested();
-				lock (_resourceSync)
-				{
-					_pendingMaterials.Add(material);
-				}
-
-				break;
-			}
-		}
-	}
-
-	private void ProcessPendingMaterials(List<Material> changedMaterials)
-	{
-		ArgumentNullException.ThrowIfNull(changedMaterials);
-
-		var pendingMaterials = DrainPendingMaterials();
-		for (var i = 0; i < pendingMaterials.Count; i++)
-		{
-			var material = pendingMaterials[i];
-			material.ClearResourceRequestPending();
-
-			var textures = material.GetTrackedTextures();
-			for (var textureIndex = 0; textureIndex < textures.Length; textureIndex++)
-			{
-				if (textures[textureIndex] is { IsRenderTarget: true } renderTarget)
-				{
-					_gameplayUiRenderer.EnsureTarget(_renderer.GetGfxDevice(), renderTarget);
-				}
-				else if (textures[textureIndex] is not null)
-				{
-					EnsureTextureResources(textures[textureIndex]);
-				}
-			}
-
-			if (material.AreRequiredTextureResourcesReady() == false)
-			{
-				material.MarkResourceRequested();
-				lock (_resourceSync)
-				{
-					_pendingMaterials.Add(material);
-				}
-
-				continue;
-			}
-
-			if (material.NeedsGpuResourceRebuild() == false)
-			{
-				continue;
-			}
-
-			var resources = _renderer.CreateMaterialResources(material);
-			material.MarkGpuResourcesBuilt(resources);
-			changedMaterials.Add(material);
-		}
-	}
-
 	private List<Texture> DrainPendingTextures()
 	{
 		lock (_resourceSync)
@@ -1732,27 +1676,22 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		}
 	}
 
-	private List<Material> DrainPendingMaterials()
+	/// <summary>The graph's side of material uploads: requesting texture resources and building material resources.</summary>
+	private sealed class MaterialUploadTarget(RenderGraph graph) : IMaterialUploadTarget
 	{
-		lock (_resourceSync)
+		public void RequestTexture(Texture texture)
 		{
-			if (_pendingMaterials.Count == 0)
+			if (texture.IsRenderTarget)
 			{
-				return new List<Material>();
+				graph._gameplayUiRenderer.EnsureTarget(graph._renderer.GetGfxDevice(), texture);
+				return;
 			}
 
-			var result = _pendingMaterials.ToList();
-			_pendingMaterials.Clear();
-			return result;
+			graph.EnsureTextureResources(texture);
 		}
-	}
 
-	private List<Material> DrainTrackedMaterialsSnapshot()
-	{
-		lock (_resourceSync)
-		{
-			return _trackedMaterials.Select(entry => entry.Key).ToList();
-		}
+		public IMaterialResources CreateMaterialResources(Material material) =>
+			graph._renderer.CreateMaterialResources(material);
 	}
 
 	private sealed class ReferenceComparer<T> : IEqualityComparer<T> where T : class

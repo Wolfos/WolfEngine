@@ -227,7 +227,10 @@ public struct SkinnedMeshRenderer : IEntityComponent, IJsonOnDeserialized
 
 	public const float DefaultBoundsExpansion = 1.5f;
 
-	/// <summary>Changes the material. Setting <see cref="MaterialAsset"/> alone keeps drawing the one already resolved.</summary>
+	/// <summary>
+	/// Changes the material. Setting <see cref="MaterialAsset"/> alone keeps drawing the one already resolved. The
+	/// material is uploaded by itself; see <see cref="WolfEngine.Material"/>.
+	/// </summary>
 	public void AssignMaterialAsset(AssetRef<Material> material)
 	{
 		MaterialAsset = material;
@@ -251,19 +254,14 @@ public struct SkinnedMeshRenderer : IEntityComponent, IJsonOnDeserialized
 		return Mesh is not null && Material is not null && Mesh.IsSkinned;
 	}
 
-	public void RefreshResolvedAssets(RenderGraph renderGraph)
+	/// <summary>Resolves the asset references again, after the assets were reloaded, and starts the skinning over.</summary>
+	internal void RefreshResolvedAssets()
 	{
-		ArgumentNullException.ThrowIfNull(renderGraph);
-
 		Mesh = MeshAsset.IsValid ? MeshAsset.Asset : null;
 		Material = MaterialAsset.IsValid ? MaterialAsset.Asset : null;
 		Skeleton = SkeletonAsset.IsValid ? SkeletonAsset.Asset : null;
 		SkinnedInstance = null;
 		ResetSkinningPalette();
-		if (Material is not null)
-		{
-			renderGraph.EnsureMaterialResources(Material);
-		}
 	}
 
 	public void OnDeserialized()
