@@ -103,7 +103,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		IDataAssetStore dataAssetStore,
 		IMaterialAssetStore materialAssetStore,
 		IThreeDFileImporter threeDFileImporter,
-		ITextureGpuCompressionService? textureGpuCompressionService,
+		ITextureGpuCompressionService? textureGpuCompressionService = null,
 		IProjectTypeResolver? typeResolver = null,
 		IEditorNotificationService? notificationService = null,
 		IFontCompiler? fontCompiler = null,
