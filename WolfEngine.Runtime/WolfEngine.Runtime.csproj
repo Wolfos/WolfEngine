@@ -17,6 +17,7 @@
 
 	<ItemGroup>
 		<InternalsVisibleTo Include="WolfEngine.Runtime.Desktop" />
+		<InternalsVisibleTo Include="$(WolfEngineGameName)" Condition="'$(WolfEngineGameName)' != ''" />
 		<InternalsVisibleTo Include="WolfEngine.Runtime.iOS" />
 		<InternalsVisibleTo Include="WolfEngine.Tests" />
 	</ItemGroup>
