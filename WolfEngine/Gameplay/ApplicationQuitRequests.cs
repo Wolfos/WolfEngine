@@ -25,7 +25,7 @@ public interface IApplicationQuitService
 }
 
 /// <summary>Shared by the standalone host and editor Play mode, which each take the request once per frame.</summary>
-public sealed class ApplicationQuitRequests : IApplicationQuitService
+internal sealed class ApplicationQuitRequests : IApplicationQuitService
 {
 	private World? _requestedBy;
 

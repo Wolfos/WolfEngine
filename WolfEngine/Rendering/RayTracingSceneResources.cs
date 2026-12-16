@@ -14,7 +14,7 @@ internal interface IRayTracingSceneResources
 }
 
 [Flags]
-public enum RayTracingSceneRebuildReason
+internal enum RayTracingSceneRebuildReason
 {
 	None = 0,
 	Bootstrap = 1 << 0,
@@ -58,7 +58,7 @@ internal readonly struct RayTracingSceneStats
 }
 
 /// <summary>Renderer-thread snapshot used to diagnose ray-tracing scene transitions.</summary>
-public sealed record RayTracingSceneState(
+internal sealed record RayTracingSceneState(
 	string? TopLevelAccelerationStructureIdentity,
 	long TopLevelAccelerationStructureGeneration,
 	int TopLevelInstanceCount,

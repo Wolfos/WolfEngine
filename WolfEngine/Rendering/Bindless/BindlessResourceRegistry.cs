@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering;
 
-public sealed class BindlessResourceRegistry
+internal sealed class BindlessResourceRegistry
 {
 	private IGfxDevice? _device;
 	private readonly Dictionary<IGfxResource, DescriptorHandle> _srvHandles = new(new ReferenceComparer<IGfxResource>());

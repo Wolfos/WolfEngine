@@ -97,7 +97,7 @@ public class Mesh
     internal bool IsSkinnedInstance => SkinningSource is not null;
 
     /// <summary>Whether the renderer has backed this mesh with GPU geometry. Exposed for diagnostics.</summary>
-    public bool HasGpuVertexRange => VertexBuffer is not null;
+    internal bool HasGpuVertexRange => VertexBuffer is not null;
 
     private IReadOnlyList<Mesh> _lodLevels = Array.Empty<Mesh>();
 
@@ -155,7 +155,7 @@ public class Mesh
     /// Fits authored thresholds to this mesh's levels: extra ones are dropped, and missing ones continue halving from
     /// the last given, so a model's thresholds apply to each of its meshes whatever its level count.
     /// </summary>
-    public static float[] FitLodScreenSizes(IReadOnlyList<float> authored, int coarserLevelCount)
+    internal static float[] FitLodScreenSizes(IReadOnlyList<float> authored, int coarserLevelCount)
     {
         ArgumentNullException.ThrowIfNull(authored);
         var fitted = new float[coarserLevelCount];

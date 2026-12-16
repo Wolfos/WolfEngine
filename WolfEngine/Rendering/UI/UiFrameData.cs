@@ -219,7 +219,7 @@ public readonly struct UiDrawCommand
 	public Texture? Image { get; }
 
 	/// <summary>The texture whose shader resource view this command samples, if any.</summary>
-	public ITextureResources? SampledResources => Atlas?.Resources ?? Image?.Resources;
+	internal ITextureResources? SampledResources => Atlas?.Resources ?? Image?.Resources;
 
 	/// <summary>True when this command draws an image whose GPU resources have not been created yet.</summary>
 	public bool IsWaitingForImage => Image is not null && Image.Resources is null;

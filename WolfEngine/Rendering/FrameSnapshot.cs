@@ -8,7 +8,7 @@ namespace WolfEngine.Rendering;
 /// <summary>
 /// Reusable frame data handed from the game thread to the render thread.
 /// </summary>
-public sealed class RenderViewSnapshot
+internal sealed class RenderViewSnapshot
 {
 	private static readonly Vector3 DefaultSunDirection = Vector3.Normalize(new Vector3(0.2f, 0.9f, 0.3f));
 
@@ -350,7 +350,7 @@ public sealed class RenderViewSnapshot
 /// The parameterless members are a compatibility facade for the primary view. New multi-view code should
 /// enumerate <see cref="Views"/> or address an entry through <see cref="GetOrCreateView"/>.
 /// </remarks>
-public sealed class FrameSnapshot
+internal sealed class FrameSnapshot
 {
 	private readonly GpuDrawTransformHistory _drawTransformHistory;
 	private readonly GpuDrawHandleRegistry _drawHandles;

@@ -2,7 +2,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Profiling;
 
-public sealed class GpuProfiler
+internal sealed class GpuProfiler
 {
 	private const int MaxRetainedCompletedFrames = 256;
 	private sealed record CollectionWaiter(
@@ -254,9 +254,9 @@ public sealed class GpuProfiler
 }
 
 /// <summary>A boundary before which completed GPU frames are excluded from a collection.</summary>
-public readonly record struct GpuProfileCollectionMarker(ulong? ExclusiveFrameIndex);
+internal readonly record struct GpuProfileCollectionMarker(ulong? ExclusiveFrameIndex);
 
-public sealed class GpuProfileFrame
+internal sealed class GpuProfileFrame
 {
 	public GpuProfileFrame(ulong frameIndex, IReadOnlyList<GpuProfilePass> passes)
 	{
@@ -285,7 +285,7 @@ public sealed class GpuProfileFrame
 	}
 }
 
-public sealed class GpuProfilePass
+internal sealed class GpuProfilePass
 {
 	public GpuProfilePass(string name, IReadOnlyList<GpuProfileScope> scopes)
 	{
@@ -314,7 +314,7 @@ public sealed class GpuProfilePass
 	}
 }
 
-public readonly record struct GpuProfileScope(string Name, double DurationMs);
+internal readonly record struct GpuProfileScope(string Name, double DurationMs);
 
 internal sealed class GpuProfileFrameCapture
 {

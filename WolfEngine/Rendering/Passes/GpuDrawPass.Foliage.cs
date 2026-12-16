@@ -1037,7 +1037,7 @@ internal sealed partial class GpuDrawPass
 /// <param name="DetailDistanceScale">
 /// The smallest factor a set's detail distances were shrunk by to stay within its candidate limit; 1 when none was.
 /// </param>
-public readonly record struct FoliageDrawStats(
+internal readonly record struct FoliageDrawStats(
 	int SetCount,
 	int InstanceCount,
 	int RendererInstanceCount,

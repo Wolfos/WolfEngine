@@ -44,7 +44,7 @@ public sealed class ColorLookupTable
 	/// Builds the runtime table from a cooked artifact. The texture goes through the factory so it is cached by
 	/// <paramref name="name"/> (a reimport updates the existing texture in place) and scheduled for GPU upload.
 	/// </summary>
-	public static ColorLookupTable Create(string name, ColorLookupTableArtifact artifact, ITextureFactory textureFactory)
+	internal static ColorLookupTable Create(string name, ColorLookupTableArtifact artifact, ITextureFactory textureFactory)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(name);
 		ArgumentNullException.ThrowIfNull(artifact);

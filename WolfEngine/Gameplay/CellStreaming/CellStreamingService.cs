@@ -205,7 +205,7 @@ public sealed class CellStreamingService : ICellStreamingService, ICellStreamerE
 }
 
 /// <summary>Streams cells every frame, also while the game is paused, so a fade can pause the game and wait for them.</summary>
-public sealed class CellStreamingSystem : IUpdate, IWorldRemovedListener
+internal sealed class CellStreamingSystem : IUpdate, IWorldRemovedListener
 {
 	private readonly CellStreamingService _streaming;
 

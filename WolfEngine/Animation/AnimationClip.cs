@@ -44,7 +44,7 @@ public sealed class PropertyTrack
 
 /// <summary>
 /// A block of animation data. Independent of any particular skeleton instance: binding happens at
-/// runtime through <see cref="BoneRemap"/>.
+/// runtime by remapping bones by name.
 /// </summary>
 [RuntimeAsset(AssetType.AnimationClip, typeof(ImportedAnimationClipAssetFile), typeof(IAnimationClipRuntimeAssetResolver))]
 public sealed class AnimationClip

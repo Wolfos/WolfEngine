@@ -27,10 +27,10 @@ public readonly record struct WaterSample(
 }
 
 /// <summary>An ocean as a world's water holds it: its sea level and waves, and which look under-water fog uses for it.</summary>
-public sealed record WaterOcean(float SeaLevel, WaterOceanWaves Waves, int Look = 0);
+internal sealed record WaterOcean(float SeaLevel, WaterOceanWaves Waves, int Look = 0);
 
 /// <summary>
-/// A world's water surface for gameplay: the rivers and lakes of a <see cref="WaterMap"/> and an optional ocean, asked
+/// A world's water surface for gameplay: the rivers and lakes of the world's water map and an optional ocean, asked
 /// for height, flow and normal at a point. Immutable, so it can be read from any thread while the game thread builds the
 /// next one. <see cref="IWaterQueries.GetSurface"/> returns a world's. See docs/water.md.
 /// </summary>
@@ -44,7 +44,7 @@ public sealed class WaterSurface
 	/// <summary>How far either side of a point a river's slope is measured for its normal.</summary>
 	private const float NormalStepMeters = WaterMap.TexelSizeMeters;
 
-	public WaterSurface(WaterMap map, WaterOcean? ocean)
+	internal WaterSurface(WaterMap map, WaterOcean? ocean)
 	{
 		Map = map ?? throw new ArgumentNullException(nameof(map));
 		Ocean = ocean;
@@ -52,9 +52,9 @@ public sealed class WaterSurface
 
 	public static WaterSurface Empty { get; } = new(WaterMap.Empty, null);
 
-	public WaterMap Map { get; }
+	internal WaterMap Map { get; }
 
-	public WaterOcean? Ocean { get; }
+	internal WaterOcean? Ocean { get; }
 
 	public bool IsEmpty => Map.IsEmpty && Ocean is null;
 

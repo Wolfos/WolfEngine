@@ -66,7 +66,7 @@ public enum HumanoidBone
 }
 
 /// <summary>The fixed structure of a humanoid rig: which roles exist, which are required and how they nest.</summary>
-public static class HumanoidBones
+internal static class HumanoidBones
 {
 	/// <summary>Number of <see cref="HumanoidBone"/> roles.</summary>
 	public const int Count = 55;
@@ -217,12 +217,12 @@ public sealed class HumanoidRigBuildResult
 
 /// <summary>
 /// Which bone of a <see cref="Skeleton"/> plays each <see cref="HumanoidBone"/> role. Two skeletons that both have
-/// one can share clips, clip sets and bone masks through <see cref="HumanoidRetarget"/>, whatever their bone names,
+/// one can share clips, clip sets and bone masks through humanoid retargeting, whatever their bone names,
 /// proportions and bone orientations.
 /// </summary>
 /// <remarks>
 /// <para>
-/// A valid rig maps every role in <see cref="HumanoidBones.Required"/>, uses each bone for at most one role, and nests
+/// A valid rig maps every required role, uses each bone for at most one role, and nests
 /// every mapped role's bone below the bone of its nearest mapped parent role.
 /// </para>
 /// <para>
@@ -263,8 +263,7 @@ public sealed class HumanoidRig
 	/// <summary>
 	/// The pose retargeting measures this rig's animation from, as a local transform per bone of the skeleton, normally a
 	/// T-pose facing +Z; null when the skeleton's bind pose is the reference pose. Only the reference rotations of mapped
-	/// bones and their ancestors, and the reference positions down to the hips and legs, are used: see
-	/// <see cref="HumanoidRetarget"/>.
+	/// bones and their ancestors, and the reference positions down to the hips and legs, are used.
 	/// </summary>
 	public IReadOnlyList<BoneTransform>? ReferencePoseLocal => _referencePoseLocal;
 

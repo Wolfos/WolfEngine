@@ -4,7 +4,7 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine;
 
-public interface IRenderer : IFrameCaptureSource
+internal interface IRenderer : IFrameCaptureSource
 {
 	void SetWindowSize(Int2 size) => throw new PlatformNotSupportedException("Window configuration is not supported by this renderer.");
 

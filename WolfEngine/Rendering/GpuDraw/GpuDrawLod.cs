@@ -15,7 +15,7 @@ namespace WolfEngine.Rendering;
 /// </param>
 /// <param name="FirstLevel">The first group level this renderer draws in.</param>
 /// <param name="LastLevel">The last group level this renderer draws in.</param>
-public readonly record struct GpuDrawLod(
+internal readonly record struct GpuDrawLod(
 	Vector4 WorldSphere,
 	float[]? ScreenSizes,
 	int FirstLevel,

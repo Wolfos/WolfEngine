@@ -14,7 +14,7 @@ public interface IGizmoRenderer
 }
 
 /// <summary>Draws nothing. Used where there is no scene view to draw over, such as a built game.</summary>
-public sealed class NullGizmoRenderer : IGizmoRenderer
+internal sealed class NullGizmoRenderer : IGizmoRenderer
 {
 	public static readonly NullGizmoRenderer Instance = new();
 

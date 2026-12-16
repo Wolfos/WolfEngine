@@ -11,7 +11,7 @@ namespace WolfEngine.Animation;
 /// graph samples the clip on its own skeleton and <see cref="HumanoidRetarget"/> transfers the
 /// evaluated pose, once, onto the skeleton being drawn.
 /// </remarks>
-public sealed class BoneRemap
+internal sealed class BoneRemap
 {
 	private static readonly ConditionalWeakTable<AnimationClip, ConditionalWeakTable<Skeleton, BoneRemap>> Cache = new();
 

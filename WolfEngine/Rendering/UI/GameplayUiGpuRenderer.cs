@@ -13,7 +13,7 @@ internal sealed class GameplayUiTextureRevision
 /// <summary>
 /// Owns the native gameplay UI renderer, its white texture, and upload buffers.
 /// </summary>
-public sealed class GameplayUiGpuRenderer
+internal sealed class GameplayUiGpuRenderer
 {
 	private sealed class RenderTargetResources : ITextureResources
 	{

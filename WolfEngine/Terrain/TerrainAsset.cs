@@ -5,7 +5,7 @@ using WolfEngine.Rendering;
 namespace WolfEngine;
 
 /// <summary>
-/// A terrain: a grid of <see cref="TerrainTile"/>s and the settings every tile shares. One terrain entity draws the
+/// A terrain: a grid of tiles and the settings every tile shares. One terrain entity draws the
 /// whole grid; on disk each tile is its own file next to the terrain, so people editing different tiles do not touch
 /// the same file. See docs/terrain.md.
 /// </summary>
@@ -55,7 +55,7 @@ public sealed class TerrainAsset
 	/// The terrain's placed foliage: its foliage types, and per tile the instances rooted in that tile. Saved as the
 	/// header's type list and a <c>.foliage</c> file per tile. See docs/foliage.md.
 	/// </summary>
-	public TerrainFoliageData Foliage { get; }
+	internal TerrainFoliageData Foliage { get; }
 
 	/// <summary>
 	/// The size of every tile along local X and Z, in metres, or zero when the terrain component's
@@ -111,25 +111,25 @@ public sealed class TerrainAsset
 	/// <summary>Layer-map texels per tile along Z.</summary>
 	public int LayerMapHeight { get; private set; }
 
-	public int TileCount => _tiles.Count;
+	internal int TileCount => _tiles.Count;
 
 	/// <summary>The tiles, row by row: ordered by Y, then X.</summary>
-	public IReadOnlyList<TerrainTile> Tiles => _orderedTiles;
+	internal IReadOnlyList<TerrainTile> Tiles => _orderedTiles;
 
 	/// <summary>
 	/// Changes whenever tiles are added or removed, the resolution changes or a shared setting is set, so a runtime can
 	/// tell its tile layout is stale. Height and layer edits do not change it; they change the tiles' textures.
 	/// </summary>
-	public int Revision { get; private set; }
+	internal int Revision { get; private set; }
 
-	public bool ContainsTile(TerrainTileCoordinate coordinate) => _tiles.ContainsKey(coordinate);
+	internal bool ContainsTile(TerrainTileCoordinate coordinate) => _tiles.ContainsKey(coordinate);
 
-	public bool TryGetTile(TerrainTileCoordinate coordinate, out TerrainTile tile)
+	internal bool TryGetTile(TerrainTileCoordinate coordinate, out TerrainTile tile)
 	{
 		return _tiles.TryGetValue(coordinate, out tile!);
 	}
 
-	public TerrainTile GetTile(TerrainTileCoordinate coordinate)
+	internal TerrainTile GetTile(TerrainTileCoordinate coordinate)
 	{
 		if (_tiles.TryGetValue(coordinate, out var tile) == false)
 		{
@@ -140,7 +140,7 @@ public sealed class TerrainAsset
 	}
 
 	/// <summary>Adds a flat tile: every height zero and layer slot zero at full weight.</summary>
-	public TerrainTile AddTile(TerrainTileCoordinate coordinate)
+	internal TerrainTile AddTile(TerrainTileCoordinate coordinate)
 	{
 		var tile = TerrainTile.CreateFlat(Name, coordinate, HeightmapWidth, HeightmapHeight, LayerMapWidth, LayerMapHeight);
 		InsertTile(tile);
@@ -152,7 +152,7 @@ public sealed class TerrainAsset
 	/// Adds a tile holding copies of the given maps, which must match the terrain's resolutions. A null hole mask gives a
 	/// tile without holes.
 	/// </summary>
-	public TerrainTile AddTile(
+	internal TerrainTile AddTile(
 		TerrainTileCoordinate coordinate,
 		Texture heightmap,
 		Texture layerIndexMap,
@@ -182,7 +182,7 @@ public sealed class TerrainAsset
 	}
 
 	/// <summary>Removes a tile. Its neighbours' shared edges keep their samples.</summary>
-	public bool RemoveTile(TerrainTileCoordinate coordinate)
+	internal bool RemoveTile(TerrainTileCoordinate coordinate)
 	{
 		if (_tiles.Remove(coordinate) == false)
 		{
@@ -196,7 +196,7 @@ public sealed class TerrainAsset
 	}
 
 	/// <summary>The smallest and largest tile coordinates, or false for a terrain without tiles.</summary>
-	public bool TryGetTileBounds(out TerrainTileCoordinate min, out TerrainTileCoordinate max)
+	internal bool TryGetTileBounds(out TerrainTileCoordinate min, out TerrainTileCoordinate max)
 	{
 		min = default;
 		max = default;
@@ -228,7 +228,7 @@ public sealed class TerrainAsset
 	/// The terrain's tile layout, with <paramref name="fallbackTileSizeMeters"/> standing in when
 	/// <see cref="TileSizeMeters"/> is unset. <see cref="TerrainComponent.ResolveTileLayout"/> supplies the component's.
 	/// </summary>
-	public TerrainTileLayout GetLayout(Vector2 fallbackTileSizeMeters)
+	internal TerrainTileLayout GetLayout(Vector2 fallbackTileSizeMeters)
 	{
 		return new TerrainTileLayout(
 			HasTileSize ? _tileSizeMeters : fallbackTileSizeMeters,
@@ -239,7 +239,7 @@ public sealed class TerrainAsset
 	}
 
 	/// <summary>Resamples every tile to new resolutions. Shared edges stay identical, as each tile resamples its own edge samples.</summary>
-	public void ResizeMaps(int heightmapResolution, int layerMapResolution)
+	internal void ResizeMaps(int heightmapResolution, int layerMapResolution)
 	{
 		heightmapResolution = Math.Max(heightmapResolution, 2);
 		layerMapResolution = Math.Max(layerMapResolution, 1);
@@ -267,7 +267,7 @@ public sealed class TerrainAsset
 	}
 
 	/// <summary>A copy of one tile, or a record that it does not exist.</summary>
-	public TerrainTileSnapshot CaptureTileSnapshot(Guid assetId, TerrainTileCoordinate coordinate)
+	internal TerrainTileSnapshot CaptureTileSnapshot(Guid assetId, TerrainTileCoordinate coordinate)
 	{
 		return _tiles.TryGetValue(coordinate, out var tile)
 			? tile.CaptureSnapshot(assetId)
@@ -275,7 +275,7 @@ public sealed class TerrainAsset
 	}
 
 	/// <summary>Copies of every tile, row by row.</summary>
-	public IReadOnlyList<TerrainTileSnapshot> CaptureTileSnapshots(Guid assetId)
+	internal IReadOnlyList<TerrainTileSnapshot> CaptureTileSnapshots(Guid assetId)
 	{
 		var snapshots = new TerrainTileSnapshot[_orderedTiles.Length];
 		for (var i = 0; i < _orderedTiles.Length; i++)
@@ -291,7 +291,7 @@ public sealed class TerrainAsset
 	/// tiles recorded as absent. Snapshots of other assets are ignored. When the snapshots change the resolution, as
 	/// undoing a resize does, the terrain takes the resolution of the tiles they hold.
 	/// </summary>
-	public void ApplyTileSnapshots(IReadOnlyList<TerrainTileSnapshot> snapshots)
+	internal void ApplyTileSnapshots(IReadOnlyList<TerrainTileSnapshot> snapshots)
 	{
 		ArgumentNullException.ThrowIfNull(snapshots);
 
@@ -339,7 +339,7 @@ public sealed class TerrainAsset
 	/// stores get <paramref name="missingValue"/>.
 	/// </summary>
 	/// <returns>How many samples a tile stored.</returns>
-	public int ReadHeightRegion(int globalX, int globalY, int width, int height, Span<ushort> destination, ushort missingValue = 0)
+	internal int ReadHeightRegion(int globalX, int globalY, int width, int height, Span<ushort> destination, ushort missingValue = 0)
 	{
 		if (destination.Length < width * height)
 		{
@@ -388,7 +388,7 @@ public sealed class TerrainAsset
 	/// copies of a shared edge stay identical. Samples no tile stores are dropped.
 	/// </summary>
 	/// <returns>The tiles that changed, row by row.</returns>
-	public IReadOnlyList<TerrainTileCoordinate> WriteHeightRegion(int globalX, int globalY, int width, int height, ReadOnlySpan<ushort> source)
+	internal IReadOnlyList<TerrainTileCoordinate> WriteHeightRegion(int globalX, int globalY, int width, int height, ReadOnlySpan<ushort> source)
 	{
 		if (source.Length < width * height)
 		{
@@ -434,7 +434,7 @@ public sealed class TerrainAsset
 	/// four weight bytes per texel. Texels no tile stores are dropped.
 	/// </summary>
 	/// <returns>The tiles that changed, row by row.</returns>
-	public IReadOnlyList<TerrainTileCoordinate> WriteLayerRegion(
+	internal IReadOnlyList<TerrainTileCoordinate> WriteLayerRegion(
 		int globalX,
 		int globalY,
 		int width,
@@ -510,7 +510,7 @@ public sealed class TerrainAsset
 		return terrain;
 	}
 
-	public static Texture CloneTexture(Texture source)
+	internal static Texture CloneTexture(Texture source)
 	{
 		return new Texture(
 			source.Name,
@@ -521,7 +521,7 @@ public sealed class TerrainAsset
 			CloneMipLevels(source.MipLevels));
 	}
 
-	public static TextureMipData[] CloneMipLevels(TextureMipData[] mipLevels)
+	internal static TextureMipData[] CloneMipLevels(TextureMipData[] mipLevels)
 	{
 		var clone = new TextureMipData[mipLevels.Length];
 		for (var i = 0; i < mipLevels.Length; i++)

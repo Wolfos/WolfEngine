@@ -4,7 +4,7 @@ namespace WolfEngine.Rendering;
 /// Placeholder description for textures requested through the render graph.
 /// Responsible for communicating usage requirements until there is a concrete GPU abstraction.
 /// </summary>
-public readonly struct TextureDescriptor
+internal readonly struct TextureDescriptor
 {
 	public TextureDescriptor(int width, int height, TextureFormat format, TextureUsage usage, ColorRGBA? clearColor = null,
 		float depthClear = 1.0f, int mipLevels = 1, bool isSrgb = false,
@@ -123,7 +123,7 @@ public enum TextureFormat
 }
 
 [Flags]
-public enum TextureUsage
+internal enum TextureUsage
 {
 	None = 0,
 	RenderTarget = 1 << 0,

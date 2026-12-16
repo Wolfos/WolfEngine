@@ -12,7 +12,7 @@ namespace WolfEngine.Editor.UnityImport;
 /// store map rows along +Z, heights at vertices and layer weights at texel centres, so the maps carry over row for row.
 /// Which terrains become tiles of one terrain, and where its entity goes, is <see cref="UnityTerrainGrouping"/>'s.
 /// </remarks>
-public static class UnityTerrainConversion
+internal static class UnityTerrainConversion
 {
 	/// <summary>WolfEngine layer maps hold this many layers per texel.</summary>
 	public const int LayersPerTexel = 4;

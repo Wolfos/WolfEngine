@@ -46,7 +46,7 @@ public interface IVfxService
 
 public readonly record struct VfxStatistics(int ActiveEffects, int ReservedParticles, int ParticleCapacity);
 
-public sealed class VfxService : IVfxService
+internal sealed class VfxService : IVfxService
 {
 	private readonly ConditionalWeakTable<World, VfxWorldRuntime> _runtimes = new();
 	private readonly ILogService? _log;

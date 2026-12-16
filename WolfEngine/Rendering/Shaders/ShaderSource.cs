@@ -13,7 +13,7 @@ namespace WolfEngine.Rendering.Shaders;
 /// the device's pipeline cache has been cleared. Comparing against the provider's own revision instead would let a
 /// pass rebuild a pipeline mid-frame, before the cache clear disposes it.
 /// </remarks>
-public sealed class ShaderSource
+internal sealed class ShaderSource
 {
 	private long _appliedRevision;
 

@@ -28,7 +28,7 @@ namespace WolfEngine.Animation;
 /// values, including named curves, pass through unchanged.
 /// </para>
 /// </remarks>
-public sealed class HumanoidRetarget
+internal sealed class HumanoidRetarget
 {
 	private const float MinimumLength = 1e-4f;
 
@@ -372,7 +372,7 @@ public sealed class HumanoidRetarget
 }
 
 /// <summary>Working memory for <see cref="HumanoidRetarget.Apply"/>, from <see cref="HumanoidRetarget.CreateScratch"/>.</summary>
-public sealed class HumanoidRetargetScratch
+internal sealed class HumanoidRetargetScratch
 {
 	internal HumanoidRetargetScratch(int sourceBoneCount, int targetBoneCount)
 	{

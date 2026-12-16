@@ -4,7 +4,7 @@ using WolfEngine.Importing;
 namespace WolfEngine.Animation;
 
 /// <summary>Bind animation-only source nodes to an explicitly chosen rig, without retargeting.</summary>
-public static class AnimationRigBinding
+internal static class AnimationRigBinding
 {
 	internal static ImportedScene Bind(ImportedScene scene, ImportedSkeleton target, IReadOnlySet<string>? ignoredChannels = null)
 	{

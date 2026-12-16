@@ -2,7 +2,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering;
 
-public enum ShaderConstantFieldValueKind
+internal enum ShaderConstantFieldValueKind
 {
 	Unsupported = 0,
 	UInt,
@@ -14,7 +14,7 @@ public enum ShaderConstantFieldValueKind
 	Matrix4x4
 }
 
-public readonly struct ShaderConstantFieldLayout
+internal readonly struct ShaderConstantFieldLayout
 {
 	public ShaderConstantFieldLayout(string path, int offset, int byteSize, ShaderConstantFieldValueKind valueKind)
 	{
@@ -48,7 +48,7 @@ public readonly struct ShaderConstantFieldLayout
 	public ShaderConstantFieldValueKind ValueKind { get; }
 }
 
-public sealed class ShaderConstantBufferLayout
+internal sealed class ShaderConstantBufferLayout
 {
 	private readonly Dictionary<string, ShaderConstantFieldLayout> _fields;
 

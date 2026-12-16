@@ -308,7 +308,7 @@ internal static class HermiteInterpolation
 	}
 }
 
-public static class QuaternionMath
+internal static class QuaternionMath
 {
 	/// <summary>
 	/// Normalized lerp along the shortest arc. Cheaper than slerp and indistinguishable at the

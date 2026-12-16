@@ -19,7 +19,7 @@ namespace WolfEngine.Rendering;
 /// Entry point for recording and executing passes in the renderer's frame graph.
 /// Responsible for owning pass order, compiling transient resources, and dispatching execution.
 /// </summary>
-public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
+internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 {
 	/// <summary>The game thread's render features; the snapshot carries them to this graph.</summary>
 	internal RenderFeatureRegistry RenderFeatures { get; }

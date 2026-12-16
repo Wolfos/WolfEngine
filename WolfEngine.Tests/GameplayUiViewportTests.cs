@@ -7,7 +7,7 @@ using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Tests;
 
-public sealed class GameplayUiViewportTests
+internal sealed class GameplayUiViewportTests
 {
 	[TestCase(RenderViewOutput.Texture, false)]
 	[TestCase(RenderViewOutput.Backbuffer, true)]

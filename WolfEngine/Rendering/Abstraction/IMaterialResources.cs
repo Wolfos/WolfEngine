@@ -1,6 +1,6 @@
 ﻿namespace WolfEngine.Rendering.Abstraction;
 
-public interface IMaterialResources
+internal interface IMaterialResources
 {
 	IGfxPipeline Pipeline { get; }
 	DescriptorHandle AlbedoTexture { get; }

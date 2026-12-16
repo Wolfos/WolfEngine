@@ -2,7 +2,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering;
 
-public sealed class ShaderReflectionLayout
+internal sealed class ShaderReflectionLayout
 {
 	private readonly Dictionary<string, ShaderConstantBufferLayout> _buffersByName;
 	private readonly Dictionary<uint, ShaderConstantBufferLayout> _buffersByRegister;

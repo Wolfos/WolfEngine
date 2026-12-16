@@ -2,7 +2,7 @@ using WolfEngine.Rendering.Passes;
 
 namespace WolfEngine.Rendering;
 
-public sealed class GpuDrawHardeningStats
+internal sealed class GpuDrawHardeningStats
 {
 	private long _staleHandleRejects;
 	private long _fallbackProxySubstitutions;
@@ -104,7 +104,7 @@ public sealed class GpuDrawHardeningStats
 	}
 }
 
-public readonly record struct GpuDrawHardeningSnapshot(
+internal readonly record struct GpuDrawHardeningSnapshot(
 	long StaleHandleRejects,
 	long FallbackProxySubstitutions,
 	long UpdateOverflowRecoveries,
@@ -115,7 +115,7 @@ public readonly record struct GpuDrawHardeningSnapshot(
 	long IcbSlotStarvationStalls,
 	IReadOnlyList<GpuDrawBucketDiagnosticSnapshot> BucketDiagnostics);
 
-public readonly record struct GpuDrawBucketDiagnosticSnapshot(
+internal readonly record struct GpuDrawBucketDiagnosticSnapshot(
 	GpuDrawBucketId BucketId,
 	string DebugName,
 	int ExecutionIndex,

@@ -42,7 +42,7 @@ public readonly record struct FoliageInstanceId(TerrainTileCoordinate Tile, int 
 /// themselves.
 /// </para>
 /// </remarks>
-public sealed class TerrainFoliageData
+internal sealed class TerrainFoliageData
 {
 	public const float DefaultCellSizeMeters = 64.0f;
 
@@ -696,7 +696,7 @@ public sealed class TerrainFoliageData
 /// The placed foliage of one terrain tile: the populated cells of its grid, ordered by Z, then X. On disk it is the
 /// terrain's <c>&lt;name&gt;.tiles/&lt;coordinate&gt;.foliage</c> file. Edited through <see cref="TerrainFoliageData"/>.
 /// </summary>
-public sealed class TerrainTileFoliage
+internal sealed class TerrainTileFoliage
 {
 	private readonly List<TerrainFoliageCell> _cells = new();
 
@@ -834,7 +834,7 @@ public sealed class TerrainTileFoliage
 /// One tile's placed foliage as it was: its cells, which are immutable, so holding them is a copy. No cells means the
 /// tile had no foliage.
 /// </summary>
-public sealed record TerrainTileFoliageSnapshot(TerrainTileCoordinate Coordinate, IReadOnlyList<TerrainFoliageCell> Cells)
+internal sealed record TerrainTileFoliageSnapshot(TerrainTileCoordinate Coordinate, IReadOnlyList<TerrainFoliageCell> Cells)
 {
 	public int InstanceCount => Cells.Sum(cell => cell.InstanceCount);
 }

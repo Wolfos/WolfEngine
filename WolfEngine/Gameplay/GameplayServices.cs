@@ -9,7 +9,7 @@ namespace WolfEngine.Gameplay;
 /// pass <see cref="Provider"/> to every <see cref="IGameplayModule.CreateSystems"/> of the session, and dispose it when
 /// the session ends, after the gameplay systems are detached.
 /// </summary>
-public sealed class GameplayServices : IDisposable
+internal sealed class GameplayServices : IDisposable
 {
 	private readonly ServiceProvider _moduleServices;
 	private readonly List<IDisposable> _consoleCommandRegistrations = new();

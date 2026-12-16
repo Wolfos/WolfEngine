@@ -1759,13 +1759,13 @@ internal sealed class TerrainRuntimeData
 }
 
 
-public readonly record struct TerrainRaycastHit(Vector3 Point, Vector3 Normal, float Fraction);
+internal readonly record struct TerrainRaycastHit(Vector3 Point, Vector3 Normal, float Fraction);
 
 /// <summary>
 /// One tile of a terrain's runtime: its heights decoded for CPU queries and physics, and their normals, which sample
 /// the neighbouring tiles across shared edges.
 /// </summary>
-public sealed class TerrainTileRuntime
+internal sealed class TerrainTileRuntime
 {
 	private float[] _heights = [];
 	private Vector3[] _normals = [];
@@ -1956,7 +1956,7 @@ public sealed class TerrainTileRuntime
 	}
 }
 
-public sealed class TerrainChunkRuntime
+internal sealed class TerrainChunkRuntime
 {
 	public TerrainChunkRuntime(int chunkX, int chunkY, TerrainTileCoordinate tile, BoundingSphere localBounds, TerrainChunkInstanceData instanceData)
 	{
@@ -2008,7 +2008,7 @@ public sealed class TerrainChunkRuntime
 	}
 }
 
-public sealed class TerrainRayTracingChunkRuntime
+internal sealed class TerrainRayTracingChunkRuntime
 {
 	public TerrainRayTracingChunkRuntime(
 		int chunkX,

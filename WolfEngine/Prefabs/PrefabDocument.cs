@@ -2,8 +2,8 @@ namespace WolfEngine;
 
 /// <summary>
 /// The authored form of a prefab, as the editor saves it in a <c>.prefab.json</c> file. The build cooks it to the
-/// binary format <see cref="Prefab.LoadCooked"/> reads. Authoring-only members of that file (icons, prefab links
-/// and overrides) are not part of this contract and are ignored.
+/// binary format a built game loads. Authoring-only members of that file (icons, prefab links and overrides) are not
+/// part of this contract and are ignored.
 /// </summary>
 public sealed class PrefabDocument
 {

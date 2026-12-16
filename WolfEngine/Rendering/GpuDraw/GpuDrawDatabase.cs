@@ -5,7 +5,7 @@ using WolfEngine.Mathematics;
 
 namespace WolfEngine.Rendering;
 
-public sealed class GpuDrawDatabase
+internal sealed class GpuDrawDatabase
 {
 	/// <summary>
 	/// Pending updates kept across snapshot writes. Past this, replaying them costs more than rebuilding the GPU
@@ -1207,7 +1207,7 @@ public sealed class GpuDrawDatabase
 	}
 }
 
-public readonly struct GpuDrawEntry
+internal readonly struct GpuDrawEntry
 {
 	public GpuDrawEntry(
 		GpuDrawKind drawKind,
@@ -1261,7 +1261,7 @@ public readonly struct GpuDrawEntry
 	public int MaterialIndex => MaterialHandle.Index;
 }
 
-public readonly struct GpuDrawUpdate
+internal readonly struct GpuDrawUpdate
 {
 	private GpuDrawUpdate(
 		GpuDrawUpdateType type,
@@ -1457,7 +1457,7 @@ public readonly struct GpuDrawUpdate
 	}
 }
 
-public enum GpuDrawUpdateType
+internal enum GpuDrawUpdateType
 {
 	Add,
 	Remove,

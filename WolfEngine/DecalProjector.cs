@@ -84,7 +84,7 @@ public struct DecalProjector : IEntityComponent
 		}
 	}
 
-	public readonly void EnsureTextureResources(IRenderResourceScheduler resourceScheduler)
+	internal readonly void EnsureTextureResources(IRenderResourceScheduler resourceScheduler)
 	{
 		ArgumentNullException.ThrowIfNull(resourceScheduler);
 

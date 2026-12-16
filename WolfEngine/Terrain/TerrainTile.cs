@@ -7,7 +7,7 @@ namespace WolfEngine;
 /// and its <see cref="Coordinate"/>; it has no asset id of its own. On disk it is the terrain's
 /// <c>&lt;name&gt;.tiles/&lt;coordinate&gt;.terraintile</c> file. See docs/terrain.md.
 /// </summary>
-public sealed class TerrainTile
+internal sealed class TerrainTile
 {
 	internal TerrainTile(
 		TerrainTileCoordinate coordinate,

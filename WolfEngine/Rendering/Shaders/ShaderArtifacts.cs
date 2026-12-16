@@ -61,7 +61,7 @@ public sealed class CompiledShaderArtifact
 	// 2: reflection no longer records resource bindings as constant fields.
 	public const int CurrentFormatVersion = 2;
 
-	public CompiledShaderArtifact(ShaderRequest request, string contentKey, ShaderBytecodeSet bytecode,
+	internal CompiledShaderArtifact(ShaderRequest request, string contentKey, ShaderBytecodeSet bytecode,
 		ShaderReflectionLayout reflectionLayout, ComputeThreadGroupSize? threadGroupSize = null)
 	{
 		Request = request;
@@ -74,9 +74,9 @@ public sealed class CompiledShaderArtifact
 	public int FormatVersion => CurrentFormatVersion;
 	public ShaderRequest Request { get; }
 	public string ContentKey { get; }
-	public ShaderBytecodeSet Bytecode { get; }
-	public ShaderReflectionLayout ReflectionLayout { get; }
-	public ComputeThreadGroupSize? ThreadGroupSize { get; }
+	internal ShaderBytecodeSet Bytecode { get; }
+	internal ShaderReflectionLayout ReflectionLayout { get; }
+	internal ComputeThreadGroupSize? ThreadGroupSize { get; }
 }
 
 public sealed record ShaderReloadFailure(ShaderRequest Request, string Error);

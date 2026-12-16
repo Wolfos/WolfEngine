@@ -9,7 +9,7 @@ internal enum DrawPassParticipation
 	ShadowCaster = 1 << 2
 }
 
-public enum GpuDrawBucketId
+internal enum GpuDrawBucketId
 {
 	Opaque = 0,
 	AlphaBlend = 1,

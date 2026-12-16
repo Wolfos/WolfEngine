@@ -65,7 +65,7 @@ internal readonly struct GpuSkinnedInstanceData
 }
 
 /// <summary>One skinned instance to deform this frame.</summary>
-public readonly struct SkinningPacket
+internal readonly struct SkinningPacket
 {
 	public SkinningPacket(
 		Mesh sourceMesh,

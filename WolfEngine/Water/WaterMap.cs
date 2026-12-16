@@ -7,7 +7,7 @@ namespace WolfEngine;
 /// Which water the body is, for what reads the map without drawing the body, such as under-water fog: an index the
 /// map's owner gives meaning to. See <see cref="WaterFrame.Looks"/>.
 /// </param>
-public abstract record WaterMapShape(int Look);
+internal abstract record WaterMapShape(int Look);
 
 /// <summary>A river's world-space centreline samples; see <see cref="WaterRiverPath"/>.</summary>
 internal sealed record WaterMapRiver(WaterPathSample[] Samples, int Look = 0) : WaterMapShape(Look);
@@ -20,7 +20,7 @@ internal sealed record WaterMapLake(Vector2[] Outline, float SurfaceHeight, int 
 /// <param name="Flow">How fast the surface moves along X and Z, in metres per second.</param>
 /// <param name="Foam">Foam from the body's points, 0 to 1.</param>
 /// <param name="Look">The <see cref="WaterMapShape.Look"/> of the body whose surface this is.</param>
-public readonly record struct WaterSurfaceSample(float Height, Vector2 Flow, float Foam, int Look = 0);
+internal readonly record struct WaterSurfaceSample(float Height, Vector2 Flow, float Foam, int Look = 0);
 
 /// <summary>
 /// The water surface seen from above: world-space tiles of surface height, flow and foam, rasterised from water bodies
@@ -41,7 +41,7 @@ public readonly record struct WaterSurfaceSample(float Height, Vector2 Flow, flo
 /// takes the segment it is relatively nearest to.
 /// </para>
 /// </remarks>
-public sealed class WaterMap
+internal sealed class WaterMap
 {
 	/// <summary>Texels along each side of a tile.</summary>
 	public const int TileTexels = 128;

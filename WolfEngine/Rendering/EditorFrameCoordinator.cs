@@ -1,6 +1,6 @@
 namespace WolfEngine.Rendering;
 
-public sealed class EditorFrameCoordinator
+internal sealed class EditorFrameCoordinator
 {
     private readonly object _sync = new();
     private long _publishedSequence;

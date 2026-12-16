@@ -3,7 +3,7 @@ namespace WolfEngine.Rendering.Abstraction;
 /// <summary>
 /// Selects the execution queue that a render graph pass should target.
 /// </summary>
-public enum PassKind
+internal enum PassKind
 {
 	Graphics,
 	Compute
@@ -13,7 +13,7 @@ public enum PassKind
 /// Identifies shader stages when declaring resource access or pipeline metadata.
 /// </summary>
 [Flags]
-public enum ShaderStage
+internal enum ShaderStage
 {
 	None = 0,
 	Vertex = 1 << 0,
@@ -26,7 +26,7 @@ public enum ShaderStage
 /// <summary>
 /// Generic viewport definition used when beginning a graphics pass.
 /// </summary>
-public readonly struct Viewport
+internal readonly struct Viewport
 {
 	public Viewport(float x, float y, float width, float height, float minDepth = 0.0f, float maxDepth = 1.0f)
 	{
@@ -54,7 +54,7 @@ public readonly struct Viewport
 /// <summary>
 /// Integer rectangle used for scissor definitions.
 /// </summary>
-public readonly struct RectInt
+internal readonly struct RectInt
 {
 	public RectInt(int x, int y, int width, int height)
 	{
@@ -76,7 +76,7 @@ public readonly struct RectInt
 /// <summary>
 /// Associates a texture with a specific render target slot.
 /// </summary>
-public readonly struct ColorTargetBinding
+internal readonly struct ColorTargetBinding
 {
 	public ColorTargetBinding(IGfxTexture texture, uint mipLevel = 0, uint arraySlice = 0)
 	{
@@ -95,7 +95,7 @@ public readonly struct ColorTargetBinding
 /// <summary>
 /// Binds a depth-stencil texture to the current pass.
 /// </summary>
-public readonly struct DepthTargetBinding
+internal readonly struct DepthTargetBinding
 {
 	public DepthTargetBinding(IGfxTexture texture)
 	{
@@ -108,7 +108,7 @@ public readonly struct DepthTargetBinding
 /// <summary>
 /// Collects the framebuffer attachments for a graphics pass.
 /// </summary>
-public readonly struct PassTargets
+internal readonly struct PassTargets
 {
 	public PassTargets(IReadOnlyList<ColorTargetBinding> colorAttachments, DepthTargetBinding? depthAttachment = null)
 	{
@@ -124,7 +124,7 @@ public readonly struct PassTargets
 /// <summary>
 /// Describes a vertex buffer slot binding for draw calls.
 /// </summary>
-public readonly struct VertexBufferView
+internal readonly struct VertexBufferView
 {
 	public VertexBufferView(IGfxBuffer buffer, uint stride, uint offset = 0)
 	{
@@ -143,7 +143,7 @@ public readonly struct VertexBufferView
 /// <summary>
 /// Describes the index buffer bound to the input assembler.
 /// </summary>
-public readonly struct IndexBufferView
+internal readonly struct IndexBufferView
 {
 	public IndexBufferView(IGfxBuffer buffer, IndexFormat format, uint offset = 0)
 	{
@@ -162,7 +162,7 @@ public readonly struct IndexBufferView
 /// <summary>
 /// Identifies the numeric representation of indices in an index buffer.
 /// </summary>
-public enum IndexFormat
+internal enum IndexFormat
 {
 	UInt16,
 	UInt32
@@ -171,7 +171,7 @@ public enum IndexFormat
 /// <summary>
 /// Standard draw arguments for indexed draws.
 /// </summary>
-public readonly struct DrawArguments
+internal readonly struct DrawArguments
 {
 	public DrawArguments(uint indexCount, uint instanceCount = 1, uint startIndex = 0, int baseVertex = 0, uint startInstance = 0)
 	{
@@ -196,7 +196,7 @@ public readonly struct DrawArguments
 /// <summary>
 /// Describes a backend-agnostic indirect command buffer allocation.
 /// </summary>
-public readonly struct IndirectCommandBufferDescriptor
+internal readonly struct IndirectCommandBufferDescriptor
 {
 	public IndirectCommandBufferDescriptor(
 		PassKind passKind,
@@ -224,7 +224,7 @@ public readonly struct IndirectCommandBufferDescriptor
 /// <summary>
 /// High-level resource state transitions requested by the render graph.
 /// </summary>
-public readonly struct ResourceBarrierDescription
+internal readonly struct ResourceBarrierDescription
 {
 	public ResourceBarrierDescription(IGfxResource resource, ResourceState before, ResourceState after, ShaderStage stages = ShaderStage.All)
 	{
@@ -247,7 +247,7 @@ public readonly struct ResourceBarrierDescription
 /// Generic resource state enumeration used for barriers.
 /// </summary>
 [Flags]
-public enum ResourceState
+internal enum ResourceState
 {
 	None = 0,
 	Common = 1 << 0,
@@ -308,7 +308,7 @@ public enum AddressMode
 /// <summary>
 /// Key used to request or cache pipeline state objects from a backend.
 /// </summary>
-public readonly struct PipelineKey : IEquatable<PipelineKey>
+internal readonly struct PipelineKey : IEquatable<PipelineKey>
 {
 	public PipelineKey(
 		PassKind passKind,
@@ -384,7 +384,7 @@ public readonly struct PipelineKey : IEquatable<PipelineKey>
 /// <summary>
 /// Describes the color target formats a pipeline renders into.
 /// </summary>
-public readonly struct RenderTargetFormats : IEquatable<RenderTargetFormats>
+internal readonly struct RenderTargetFormats : IEquatable<RenderTargetFormats>
 {
 	public RenderTargetFormats(ReadOnlyMemory<TextureFormat> formats)
 	{
@@ -415,7 +415,7 @@ public readonly struct RenderTargetFormats : IEquatable<RenderTargetFormats>
 /// <summary>
 /// Captures depth-stencil format requirements for a pipeline.
 /// </summary>
-public readonly struct DepthStencilFormat : IEquatable<DepthStencilFormat>
+internal readonly struct DepthStencilFormat : IEquatable<DepthStencilFormat>
 {
 	public DepthStencilFormat(TextureFormat format)
 	{
@@ -434,7 +434,7 @@ public readonly struct DepthStencilFormat : IEquatable<DepthStencilFormat>
 /// <summary>
 /// Combined render state configuration included in pipeline keys.
 /// </summary>
-public readonly struct RenderStateDescriptor : IEquatable<RenderStateDescriptor>
+internal readonly struct RenderStateDescriptor : IEquatable<RenderStateDescriptor>
 {
 	public RenderStateDescriptor(
 		FillMode fillMode,
@@ -479,27 +479,27 @@ public readonly struct RenderStateDescriptor : IEquatable<RenderStateDescriptor>
 	public override int GetHashCode() => HashCode.Combine(FillMode, CullMode, DepthTestEnabled, DepthWriteEnabled, BlendMode, ReverseWinding);
 }
 
-public enum FillMode
+internal enum FillMode
 {
 	Solid,
 	Wireframe
 }
 
-public enum CullMode
+internal enum CullMode
 {
 	None,
 	Front,
 	Back
 }
 
-public enum BlendMode
+internal enum BlendMode
 {
 	Opaque,
 	Additive,
 	AlphaBlend
 }
 
-public enum GraphicsLayoutKind
+internal enum GraphicsLayoutKind
 {
 	Default = 0,
 	Material = 1,

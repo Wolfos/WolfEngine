@@ -14,7 +14,7 @@ public sealed class ComputeShader
 {
 	private readonly Dictionary<string, CompiledShaderArtifact> _kernels = new(StringComparer.Ordinal);
 
-	public ComputeShader(string name, IReadOnlyList<CompiledShaderArtifact> kernels)
+	internal ComputeShader(string name, IReadOnlyList<CompiledShaderArtifact> kernels)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(name);
 		ArgumentNullException.ThrowIfNull(kernels);
@@ -48,11 +48,11 @@ public sealed class ComputeShader
 
 	public string Name { get; }
 
-	public GraphicsBackendKind BackendKind { get; }
+	internal GraphicsBackendKind BackendKind { get; }
 
 	public IReadOnlyCollection<string> EntryPoints => _kernels.Keys;
 
-	public CompiledShaderArtifact GetKernel(string entryPoint)
+	internal CompiledShaderArtifact GetKernel(string entryPoint)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(entryPoint);
 		return _kernels.TryGetValue(entryPoint, out var kernel)

@@ -6,7 +6,7 @@ namespace WolfEngine.Rendering;
 /// Central book-keeping for logical render graph resources.
 /// Responsible for allocating transient handles and resolving them to real GPU allocations later.
 /// </summary>
-public sealed class RenderGraphResourceRegistry
+internal sealed class RenderGraphResourceRegistry
 {
 	private readonly struct TexturePoolKey : IEquatable<TexturePoolKey>
 	{
@@ -868,7 +868,7 @@ public sealed class RenderGraphResourceRegistry
 /// Where the render graph's transient textures are as of one frame. Textures that are neither in use by that frame
 /// nor back in the pool are retiring: an earlier frame still in flight on the GPU holds them.
 /// </summary>
-public sealed record TransientTextureMemory(
+internal sealed record TransientTextureMemory(
 	int TransientHandles,
 	int ActiveSlots,
 	long ActiveBytes,

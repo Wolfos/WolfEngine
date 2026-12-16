@@ -91,18 +91,19 @@ public sealed class CompiledAnimationGraph
 	/// The skeleton clips and masks are sampled and blended on: the clip set's skeleton when <see cref="Retarget"/> is set,
 	/// otherwise <see cref="Skeleton"/>.
 	/// </summary>
-	public Skeleton EvaluationSkeleton { get; }
+	internal Skeleton EvaluationSkeleton { get; }
 
 	/// <summary>
 	/// Transfers each evaluated pose from the clip set's humanoid skeleton to <see cref="Skeleton"/>, once per
 	/// evaluation; null when the clips were made for <see cref="Skeleton"/> itself.
 	/// </summary>
-	public HumanoidRetarget? Retarget { get; }
+	internal HumanoidRetarget? Retarget { get; }
 
 	/// <summary>
 	/// What root motion recorded on the clips' skeleton, such as the <c>RootMotion.VelocityX</c>, <c>VelocityY</c> and
-	/// <c>VelocityZ</c> curves, is multiplied by to move this program's skeleton: <see cref="HumanoidRetarget.RootMotionScale"/>
-	/// when retargeting, otherwise 1. Curves are passed through unscaled.
+	/// <c>VelocityZ</c> curves, is multiplied by to move this program's skeleton: when retargeting, the target skeleton's
+	/// size relative to the clips' skeleton, as the ratio of their hips heights in their reference poses, otherwise 1.
+	/// Curves are passed through unscaled.
 	/// </summary>
 	public float RootMotionScale => Retarget?.RootMotionScale ?? 1;
 
@@ -112,7 +113,7 @@ public sealed class CompiledAnimationGraph
 	public int NodeCount => Nodes.Length;
 	public IReadOnlyList<AnimationParameterInfo> ParameterSchema { get; }
 	public IReadOnlyList<AnimationBinding> AnimatedTransforms => Array.AsReadOnly(TransformBindings);
-	public IReadOnlyList<AnimationBinding> AnimatedProperties => Array.AsReadOnly(PropertyBindings);
+	internal IReadOnlyList<AnimationBinding> AnimatedProperties => Array.AsReadOnly(PropertyBindings);
 	public IReadOnlyList<string> Curves => Array.AsReadOnly(CurveNames);
 
 	internal CompiledAnimationGraph(AnimationGraph graph, Skeleton skeleton, AnimationSet? set, Func<Guid, Type, object?> resolve)

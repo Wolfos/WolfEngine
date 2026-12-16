@@ -7,7 +7,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering;
 
-public sealed class GpuDrawResources : IDisposable
+internal sealed class GpuDrawResources : IDisposable
 {
 	public const int IndirectCommandBufferSlotCount = 4;
 	public const int MaxFramesInFlight = 4;

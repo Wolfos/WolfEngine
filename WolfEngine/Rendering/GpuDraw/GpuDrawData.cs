@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace WolfEngine.Rendering;
 
-public enum GpuDrawKind : uint
+internal enum GpuDrawKind : uint
 {
 	Mesh = 0,
 	DebugPrimitive = 1,

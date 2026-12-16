@@ -2,7 +2,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct SharedDrawIndirectEncodeResources
+internal readonly struct SharedDrawIndirectEncodeResources
 {
 	public SharedDrawIndirectEncodeResources(
 		IGfxBuffer? instanceBuffer,

@@ -14,12 +14,9 @@ public interface IRenderFeatureRegistry
 
 	/// <summary>Stops the feature and releases its GPU resources once no frame on the GPU uses them.</summary>
 	bool Unregister(RenderFeature feature);
-
-	/// <summary>Unregisters every feature of <paramref name="world"/>. The engine calls this when gameplay unloads.</summary>
-	void UnregisterWorld(World world);
 }
 
-public sealed class RenderFeatureRegistry : IRenderFeatureRegistry
+internal sealed class RenderFeatureRegistry : IRenderFeatureRegistry
 {
 	private readonly Dictionary<World, List<RenderFeature>> _featuresByWorld = new(ReferenceEqualityComparer.Instance);
 	private readonly HashSet<RenderFeature> _registered = new(ReferenceEqualityComparer.Instance);
@@ -78,6 +75,7 @@ public sealed class RenderFeatureRegistry : IRenderFeatureRegistry
 		return true;
 	}
 
+	/// <summary>Unregisters every feature of <paramref name="world"/>. The engine calls this when gameplay unloads.</summary>
 	public void UnregisterWorld(World world)
 	{
 		ArgumentNullException.ThrowIfNull(world);

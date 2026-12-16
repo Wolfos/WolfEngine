@@ -1,6 +1,6 @@
 namespace WolfEngine.Rendering.Abstraction;
 
-public interface ITextureResources
+internal interface ITextureResources
 {
     IGfxTexture Texture { get; }
     DescriptorHandle ShaderResourceView { get; }

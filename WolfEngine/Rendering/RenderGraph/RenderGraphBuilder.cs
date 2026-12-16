@@ -6,7 +6,7 @@ namespace WolfEngine.Rendering;
 /// Fluent helper exposed when authoring a render pass.
 /// Responsible for declaring resource reads/writes and supplying the execution callback.
 /// </summary>
-public sealed class RenderGraphBuilder
+internal sealed class RenderGraphBuilder
 {
 	private readonly RenderGraphPass _pass;
 	private readonly RenderGraphResourceRegistry _resourceRegistry;

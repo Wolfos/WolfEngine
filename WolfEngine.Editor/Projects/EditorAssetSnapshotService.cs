@@ -17,7 +17,7 @@ public interface IEditorAssetSnapshotService
 	void ApplyDataAssetSnapshot(EditorAssetFileSnapshot snapshot);
 }
 
-public sealed class EditorAssetSnapshotService : IEditorAssetSnapshotService
+internal sealed class EditorAssetSnapshotService : IEditorAssetSnapshotService
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IMaterialAssetStore _materialAssetStore;

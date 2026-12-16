@@ -8,7 +8,7 @@ namespace WolfEngine.Vfx;
 /// Register it after <see cref="TransformSystem"/>, so attached effects follow this frame's transforms; in the editor
 /// it belongs to the gameplay group, so effects pause with Play mode.
 /// </summary>
-public sealed class VfxSystem : IPreRender
+internal sealed class VfxSystem : IPreRender
 {
 	private readonly VfxService _vfx;
 	private readonly WorldTag _tag;

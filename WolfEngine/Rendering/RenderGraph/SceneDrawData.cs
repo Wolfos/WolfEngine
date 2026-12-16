@@ -7,7 +7,7 @@ namespace WolfEngine.Rendering;
 /// <summary>
 /// Holds the scene data (camera and draw commands) needed for rendering a frame.
 /// </summary>
-public sealed class SceneDrawData
+internal sealed class SceneDrawData
 {
 	public SceneDrawData(
 		Matrix4x4 viewMatrix,
@@ -119,7 +119,7 @@ public sealed class SceneDrawData
 	public IReadOnlyList<OutlinePacket> Outlines { get; }
 }
 
-public readonly struct LightPacket
+internal readonly struct LightPacket
 {
 	public LightPacket(Light light, Matrix4x4 transform)
 	{

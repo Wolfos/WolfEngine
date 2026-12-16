@@ -13,7 +13,7 @@ namespace WolfEngine;
 /// <param name="HorizontalAmplitude">How far the wave pushes the surface along its direction, in metres.</param>
 /// <param name="AngularFrequency">Radians per second, from deep-water dispersion.</param>
 /// <param name="PhaseOffset">The wave's phase at time zero, in radians.</param>
-public readonly record struct WaterOceanWave(
+internal readonly record struct WaterOceanWave(
 	Vector2 Direction,
 	float Wavenumber,
 	float Amplitude,
@@ -31,7 +31,7 @@ public readonly record struct WaterOceanWave(
 /// Where on the calm sea, in world X and Z, the surface found at the queried point comes from. The waves push it
 /// sideways as well as up.
 /// </param>
-public readonly record struct WaterOceanSurface(float Height, Vector3 Normal, Vector2 RestPosition);
+internal readonly record struct WaterOceanSurface(float Height, Vector3 Normal, Vector2 RestPosition);
 
 /// <summary>
 /// An ocean's waves: <see cref="WaveCount"/> Gerstner waves built from <see cref="WaterOceanSettings"/>. The vertex
@@ -44,7 +44,7 @@ public readonly record struct WaterOceanSurface(float Height, Vector3 Normal, Ve
 /// the settings' wave height. Directions fan out over the spread in a fixed pattern, and phases are fixed too, so the
 /// same settings always give the same sea.
 /// </remarks>
-public sealed class WaterOceanWaves
+internal sealed class WaterOceanWaves
 {
 	/// <summary>How many waves an ocean has. Mirrors WATER_OCEAN_WAVE_COUNT in water_common.slang.</summary>
 	public const int WaveCount = 8;
