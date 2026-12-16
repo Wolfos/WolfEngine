@@ -23,9 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
-      <_Parameter1>WolfEngine.UI.Tests</_Parameter1>
-    </AssemblyAttribute>
+    <InternalsVisibleTo Include="WolfEngine.UI.Tests" />
   </ItemGroup>
 
 </Project>

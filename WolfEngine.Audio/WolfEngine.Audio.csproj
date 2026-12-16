@@ -17,4 +17,9 @@
       <ProjectReference Include="..\WolfEngine\WolfEngine.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+      <InternalsVisibleTo Include="WolfEngine.Runtime" />
+      <InternalsVisibleTo Include="WolfEngine.Audio.Tests" />
+    </ItemGroup>
+
 </Project>

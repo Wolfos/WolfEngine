@@ -15,4 +15,10 @@
 		<ProjectReference Include="..\WolfEngine.Dialogue\WolfEngine.Dialogue.csproj" />
 	</ItemGroup>
 
+	<ItemGroup>
+		<InternalsVisibleTo Include="WolfEngine.Runtime.Desktop" />
+		<InternalsVisibleTo Include="WolfEngine.Runtime.iOS" />
+		<InternalsVisibleTo Include="WolfEngine.Tests" />
+	</ItemGroup>
+
 </Project>

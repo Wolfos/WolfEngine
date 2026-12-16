@@ -15,4 +15,12 @@
         <ProjectReference Include="..\WolfEngine.Profiling\WolfEngine.Profiling.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <InternalsVisibleTo Include="WolfEngine" />
+        <InternalsVisibleTo Include="WolfEngine.Editor" />
+        <InternalsVisibleTo Include="WolfEngine.Physics" />
+        <InternalsVisibleTo Include="WolfEngine.Runtime" />
+        <InternalsVisibleTo Include="WolfEngine.ECS.Tests" />
+    </ItemGroup>
+
 </Project>

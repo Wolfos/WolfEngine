@@ -132,5 +132,10 @@
       </None>
     </ItemGroup>
 
+    <ItemGroup>
+      <InternalsVisibleTo Include="WolfEngine.Editor.Automation" />
+      <InternalsVisibleTo Include="WolfEngine.Editor.Tests" />
+      <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
+    </ItemGroup>
 
 </Project>

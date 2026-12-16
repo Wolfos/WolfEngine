@@ -21,4 +21,9 @@
         <ProjectReference Include="..\WolfEngine.Physics\WolfEngine.Physics.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <InternalsVisibleTo Include="WolfEngine.Editor" />
+        <InternalsVisibleTo Include="WolfEngine.Navigation.Tests" />
+    </ItemGroup>
+
 </Project>
