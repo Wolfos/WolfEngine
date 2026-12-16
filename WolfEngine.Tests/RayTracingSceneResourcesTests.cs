@@ -11,7 +11,7 @@ using WolfEngine.Rendering.Shaders;
 namespace WolfEngine.Tests;
 
 [TestFixture]
-public sealed class RayTracingSceneResourcesTests
+internal sealed class RayTracingSceneResourcesTests
 {
 	[TestCase(0u)]
 	[TestCase(1u)]

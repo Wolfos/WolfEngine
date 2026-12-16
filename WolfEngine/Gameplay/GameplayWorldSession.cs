@@ -52,7 +52,7 @@ public sealed class GameplayWorldSession(
 		Clean(() => (services.GetService(typeof(CoroutineService)) as CoroutineService)?.Bind(null));
 		Clean(() => gameplay.OnUnloading(old));
 		// Features the module forgot to unregister must not keep running against a world that is gone.
-		Clean(() => (services.GetService(typeof(IRenderFeatureRegistry)) as IRenderFeatureRegistry)?.UnregisterWorld(old));
+		Clean(() => (services.GetService(typeof(RenderFeatureRegistry)) as RenderFeatureRegistry)?.UnregisterWorld(old));
 		Clean(stopSceneAudio);
 		// Removal listeners must run before gameplay systems are detached.
 		Clean(() => manager.RemoveWorld(old));

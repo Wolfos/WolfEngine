@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace WolfEngine.Rendering;
 
-public readonly struct DecalProjectorPacket
+internal readonly struct DecalProjectorPacket
 {
 	public DecalProjectorPacket(DecalProjector projector, Matrix4x4 transform)
 	{

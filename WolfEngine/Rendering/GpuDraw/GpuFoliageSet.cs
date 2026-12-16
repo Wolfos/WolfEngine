@@ -4,7 +4,7 @@ using WolfEngine.ECS;
 namespace WolfEngine.Rendering;
 
 /// <summary>What a draw record contributes to the frame.</summary>
-public enum GpuDrawRole
+internal enum GpuDrawRole
 {
 	/// <summary>Rasterised by the cull, and in the ray-tracing scene when its material allows.</summary>
 	Draw = 0,

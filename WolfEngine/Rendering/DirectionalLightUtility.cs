@@ -44,7 +44,7 @@ internal static class DirectionalLightUtility
 /// the transmittance from the camera toward it, which also covers the planet's shadow; other sky modes fade a
 /// light out at the horizon when the light asks for it.
 /// </summary>
-public readonly struct SunLightAttenuation
+internal readonly struct SunLightAttenuation
 {
 	private readonly AtmosphereModel _atmosphere;
 	private readonly float _cameraAltitudeKm;

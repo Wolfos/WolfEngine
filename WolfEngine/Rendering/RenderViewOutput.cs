@@ -5,7 +5,7 @@ namespace WolfEngine.Rendering;
 /// render into textures the UI samples, while a standalone game is one view that renders straight to the
 /// backbuffer, and both can be described the same way.
 /// </summary>
-public enum RenderViewOutput
+internal enum RenderViewOutput
 {
 	/// <summary>Into the view's own texture, for something else to sample.</summary>
 	Texture,

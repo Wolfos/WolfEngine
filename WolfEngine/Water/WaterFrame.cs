@@ -6,19 +6,19 @@ namespace WolfEngine;
 /// The water seen through a water map's <see cref="WaterMapShape.Look"/>: how it absorbs light and the colour it
 /// scatters back, from the body's material. Under-water fog reads it for wherever the camera is.
 /// </summary>
-public readonly record struct WaterLook(Vector3 AbsorptionPerMeter, Vector3 ScatterColor);
+internal readonly record struct WaterLook(Vector3 AbsorptionPerMeter, Vector3 ScatterColor);
 
 /// <summary>
 /// The ocean a frame draws: its sea level and waves, the look under-water fog uses for it, and each wave's phase at the
 /// world's water clock when the frame was gathered, from <see cref="WaterOceanWaves.GetPhases"/>.
 /// </summary>
-public sealed record WaterFrameOcean(float SeaLevel, WaterOceanWaves Waves, int Look, float[] Phases);
+internal sealed record WaterFrameOcean(float SeaLevel, WaterOceanWaves Waves, int Look, float[] Phases);
 
 /// <summary>
 /// What a published frame carries of its worlds' water to the render thread: their water maps, which are built once
 /// and only read afterwards, the looks their shapes index, and the ocean, if any. Null on a frame without water.
 /// </summary>
-public sealed class WaterFrame
+internal sealed class WaterFrame
 {
 	public WaterFrame(IReadOnlyList<WaterMap> maps, IReadOnlyList<WaterLook> looks, WaterFrameOcean? ocean = null)
 	{

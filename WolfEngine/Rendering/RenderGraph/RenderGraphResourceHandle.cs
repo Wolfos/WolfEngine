@@ -4,7 +4,7 @@ namespace WolfEngine.Rendering;
 /// Lightweight identifier handed out when a pass declares a resource dependency.
 /// Responsible for staying stable across setup/execute phases so the registry can resolve a concrete allocation.
 /// </summary>
-public readonly struct RenderGraphResourceHandle
+internal readonly struct RenderGraphResourceHandle
 {
 	internal RenderGraphResourceHandle(int id)
 	{

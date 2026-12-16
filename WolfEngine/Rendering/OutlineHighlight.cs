@@ -32,7 +32,7 @@ internal struct OutlineHighlight : IEntityComponent
 }
 
 /// <summary>One outlined mesh, resolved on the game thread for the render thread.</summary>
-public readonly struct OutlinePacket
+internal readonly struct OutlinePacket
 {
 	public OutlinePacket(Mesh mesh, System.Numerics.Matrix4x4 transform, ColorRGBA color, float thicknessPixels)
 	{

@@ -60,9 +60,9 @@ internal struct ClusterHeaderGpuData
 	public uint Count;
 }
 
-public readonly record struct ClusteredLightingFrameLayout(
+internal readonly record struct ClusteredLightingFrameLayout(
 	Int3 Grid,
 	int ClusterCount,
 	int LightIndexCapacity);
 
-public readonly record struct Int3(int X, int Y, int Z);
+internal readonly record struct Int3(int X, int Y, int Z);

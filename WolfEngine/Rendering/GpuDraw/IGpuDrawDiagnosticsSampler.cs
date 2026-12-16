@@ -6,7 +6,7 @@ namespace WolfEngine.Rendering;
 /// Reads the GPU-written hardening diagnostics back to the CPU. Only acquiring the values is backend-specific;
 /// <see cref="GpuDrawDiagnosticsSampling"/> interprets them the same way for every backend.
 /// </summary>
-public interface IGpuDrawDiagnosticsSampler
+internal interface IGpuDrawDiagnosticsSampler
 {
 	/// <summary>
 	/// Called once per frame while diagnostics are enabled. Reads the visibility diagnostics and the hardening

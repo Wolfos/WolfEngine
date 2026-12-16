@@ -5,7 +5,7 @@ namespace WolfEngine.Rendering.Abstraction;
 /// <summary>
 /// API-neutral descriptor set used to bind SRVs/UAVs/CBVs and samplers for a shader stage.
 /// </summary>
-public interface IGfxDescriptorSet : IDisposable
+internal interface IGfxDescriptorSet : IDisposable
 {
 	/// <summary>
 	/// Returns the GPU handle for a given slot within the set.
@@ -16,7 +16,7 @@ public interface IGfxDescriptorSet : IDisposable
 /// <summary>
 /// Builds descriptor sets for a specific backend.
 /// </summary>
-public interface IGfxDescriptorSetBuilder
+internal interface IGfxDescriptorSetBuilder
 {
 	/// <summary>
 	/// Adds a shader resource view binding at the given slot.

@@ -25,7 +25,7 @@ internal enum FrameCaptureTarget
 	Window
 }
 
-public interface IFrameCaptureSource
+internal interface IFrameCaptureSource
 {
 	internal Task<FrameCapture> CaptureNextFrameAsync(CancellationToken cancellationToken = default) =>
 		CaptureNextFrameAsync(FrameCaptureTarget.SceneColor, cancellationToken);

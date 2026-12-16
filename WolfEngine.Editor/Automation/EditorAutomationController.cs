@@ -10,7 +10,7 @@ using System.Text.Json;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed class EditorAutomationController
+internal sealed class EditorAutomationController
 {
 	private const float FixedDeltaTime = 1.0f / 60.0f;
 	private readonly EditorAutomationOptions _options;

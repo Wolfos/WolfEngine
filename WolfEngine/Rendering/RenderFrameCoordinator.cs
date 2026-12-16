@@ -10,7 +10,7 @@ namespace WolfEngine.Rendering;
 /// the render graph also advances <see cref="CompletedSceneSequence"/>. They differ when the editor draws its UI
 /// more often than the scene, as when it limits the viewport's frame rate.
 /// </remarks>
-public sealed class RenderFrameCoordinator
+internal sealed class RenderFrameCoordinator
 {
 	private sealed record Waiter(long TargetSequence, bool SceneFrames, TaskCompletionSource<long> Completion);
 

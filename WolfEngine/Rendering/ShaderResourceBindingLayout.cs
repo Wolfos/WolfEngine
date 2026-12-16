@@ -2,7 +2,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering;
 
-public sealed class ShaderResourceBindingLayout
+internal sealed class ShaderResourceBindingLayout
 {
 	public ShaderResourceBindingLayout(string name, uint registerIndex, ShaderStage visibility = ShaderStage.AllGraphics)
 	{

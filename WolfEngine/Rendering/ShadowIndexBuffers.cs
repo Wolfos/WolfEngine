@@ -2,7 +2,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering;
 
-public enum MeshIndexStream
+internal enum MeshIndexStream
 {
     Main,
     ShadowOpaque,

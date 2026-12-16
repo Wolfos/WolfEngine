@@ -11,7 +11,7 @@ namespace WolfEngine.Rendering.Passes;
 /// <param name="AdaptedEv100">The EV100 the view had adapted to, before compensation.</param>
 /// <param name="TargetEv100">The EV100 metered that frame, clamped to the configured range.</param>
 /// <param name="Metered">Whether auto exposure metered the frame; false in manual mode.</param>
-public sealed record ExposureReadback(float Exposure, float AdaptedEv100, float TargetEv100, bool Metered);
+internal sealed record ExposureReadback(float Exposure, float AdaptedEv100, float TargetEv100, bool Metered);
 
 /// <summary>
 /// Writes each view's exposure into a 1x1 texture that tonemapping, the bloom threshold and FSR3 all read, so the

@@ -3,12 +3,12 @@ namespace WolfEngine.Rendering.Abstraction;
 /// <summary>
 /// Shared base type for all GPU resources surfaced through the abstraction layer.
 /// </summary>
-public interface IGfxResource
+internal interface IGfxResource
 {
 	string? Name { get; }
 }
 
-public interface IGfxTexture : IGfxResource
+internal interface IGfxTexture : IGfxResource
 {
 	TextureDescriptor Descriptor { get; }
 	DescriptorHandle ShaderResourceView { get; }
@@ -16,7 +16,7 @@ public interface IGfxTexture : IGfxResource
 	DescriptorHandle UnorderedAccessView { get; }
 }
 
-public interface IGfxBuffer : IGfxResource
+internal interface IGfxBuffer : IGfxResource
 {
 	BufferDescriptor Descriptor { get; }
 }
@@ -31,7 +31,7 @@ internal interface IReadableGpuBuffer : IGfxBuffer
 	void Read(Span<byte> destination, ulong sourceOffset = 0);
 }
 
-public interface IGfxPipeline : IGfxResource
+internal interface IGfxPipeline : IGfxResource
 {
 	PipelineKey Key { get; }
 }
@@ -40,7 +40,7 @@ public interface IGfxPipeline : IGfxResource
 /// How a backend compacts an indirect command buffer down to the draws culling left visible, which
 /// is what lets execution stop scaling with the size of the scene rather than with what survived.
 /// </summary>
-public enum IndirectCompactionKind
+internal enum IndirectCompactionKind
 {
 	/// <summary>The backend cannot compact, so the caller executes the full command range instead.</summary>
 	None,
@@ -71,7 +71,7 @@ internal static class IndirectCompactionExecutionRange
 	public const int LengthOffsetInBytes = sizeof(uint);
 }
 
-public interface IGfxIndirectCommandBuffer : IGfxResource
+internal interface IGfxIndirectCommandBuffer : IGfxResource
 {
 	IndirectCommandBufferDescriptor Descriptor { get; }
 
@@ -112,7 +112,7 @@ public interface IGfxIndirectCommandBuffer : IGfxResource
 /// <summary>
 /// Represents the bindless descriptor table shared across passes.
 /// </summary>
-public interface IGfxDescriptorTable
+internal interface IGfxDescriptorTable
 {
 	DescriptorHandle AllocateShaderResourceView(IGfxResource resource);
 
@@ -136,7 +136,7 @@ public interface IGfxDescriptorTable
 /// <summary>
 /// Fallback descriptors used when a bindless handle is invalid or unavailable.
 /// </summary>
-public readonly struct BindlessFallbackHandles
+internal readonly struct BindlessFallbackHandles
 {
 	public BindlessFallbackHandles(
 		DescriptorHandle shaderResourceView,
@@ -162,7 +162,7 @@ public readonly struct BindlessFallbackHandles
 /// <summary>
 /// Identifier returned when allocating into the descriptor table.
 /// </summary>
-public enum DescriptorKind : uint
+internal enum DescriptorKind : uint
 {
 	ShaderResourceView = 0,
 	UnorderedAccessView = 1,
@@ -173,7 +173,7 @@ public enum DescriptorKind : uint
 /// <summary>
 /// Packed descriptor handle: high 2 bits = kind, low 30 bits = index.
 /// </summary>
-public readonly struct DescriptorHandle : IEquatable<DescriptorHandle>
+internal readonly struct DescriptorHandle : IEquatable<DescriptorHandle>
 {
 	private const uint KindShift = 30;
 	private const uint KindMask = 0b11u;
@@ -220,7 +220,7 @@ public readonly struct DescriptorHandle : IEquatable<DescriptorHandle>
 /// <summary>
 /// Describes a GPU buffer allocation request.
 /// </summary>
-public readonly struct BufferDescriptor
+internal readonly struct BufferDescriptor
 {
 	public BufferDescriptor(ulong sizeInBytes, BufferUsage usage, BufferFlags flags = BufferFlags.None, string? name = null)
 	{
@@ -249,7 +249,7 @@ public readonly struct BufferDescriptor
 }
 
 [Flags]
-public enum BufferUsage
+internal enum BufferUsage
 {
 	Vertex = 1 << 0,
 	Index = 1 << 1,
@@ -260,7 +260,7 @@ public enum BufferUsage
 }
 
 [Flags]
-public enum BufferFlags
+internal enum BufferFlags
 {
 	None = 0,
 	AllowUnorderedAccess = 1 << 0,
@@ -270,7 +270,7 @@ public enum BufferFlags
 /// <summary>
 /// Aggregates shader bytecode per stage when requesting a pipeline.
 /// </summary>
-public readonly struct ShaderBytecodeSet
+internal readonly struct ShaderBytecodeSet
 {
 	public ShaderBytecodeSet(
 		ReadOnlyMemory<byte>? vertex = null,

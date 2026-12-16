@@ -3,7 +3,7 @@ namespace WolfEngine.Rendering.Abstraction;
 /// <summary>
 /// API-agnostic device interface used by the render graph to allocate resources and create command lists.
 /// </summary>
-public interface IGfxDevice
+internal interface IGfxDevice
 {
 	GraphicsBackendKind BackendKind { get; }
 
@@ -102,13 +102,13 @@ public interface IGfxDevice
 	IGfxDescriptorSetBuilder CreateDescriptorSetBuilder();
 }
 
-public enum GpuSubmissionKind
+internal enum GpuSubmissionKind
 {
 	Auxiliary,
 	PrimaryFrame
 }
 
-public readonly struct GpuSubmissionToken : IEquatable<GpuSubmissionToken>
+internal readonly struct GpuSubmissionToken : IEquatable<GpuSubmissionToken>
 {
 	private readonly object? _owner;
 

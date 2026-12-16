@@ -3,7 +3,7 @@ namespace WolfEngine.Rendering.Abstraction;
 /// <summary>
 /// Defines the primitive topology for rendering.
 /// </summary>
-public enum PrimitiveTopology
+internal enum PrimitiveTopology
 {
 	TriangleList,
 	TriangleStrip,
@@ -33,7 +33,7 @@ public enum PrimitiveTopology
 /// Execution lane that owns this page's draws. Every lane allocates a page over the same draw id
 /// range, so a draw is emitted only by the lane its batch names.
 /// </param>
-public readonly record struct NativeIndirectCompactionRequest(
+internal readonly record struct NativeIndirectCompactionRequest(
 	IGfxIndirectCommandBuffer CommandBuffer,
 	IGfxBuffer ExecutionRangeBuffer,
 	uint ExecutionRangeIndex,
@@ -48,7 +48,7 @@ public readonly record struct NativeIndirectCompactionRequest(
 /// <summary>
 /// API-neutral command list used by the render graph to encode graphics or compute work.
 /// </summary>
-public interface IGfxCommandList
+internal interface IGfxCommandList
 {
 	/// <summary>
 	/// Begins a named command scope. Backends may use this boundary to finish encoding work from the previous scope.

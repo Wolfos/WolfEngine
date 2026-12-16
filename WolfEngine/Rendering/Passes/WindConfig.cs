@@ -54,7 +54,7 @@ public struct WindConfig
 /// <summary>
 /// One frame's wind as the shaders read it: two float4 values per frame, mirrored by MakeWindFrame in wind.slang.
 /// </summary>
-public readonly record struct WindFrameState(Vector4 DirectionStrength, Vector4 GustParams)
+internal readonly record struct WindFrameState(Vector4 DirectionStrength, Vector4 GustParams)
 {
 	/// <summary>No wind: every material stays at rest.</summary>
 	public static WindFrameState Calm => new(new Vector4(0.0f, 1.0f, 0.0f, 0.0f), new Vector4(0.0f, 0.0f, 0.0f, 0.0f));

@@ -1,6 +1,6 @@
 namespace WolfEngine.Rendering.Abstraction;
 
-public readonly record struct GpuRetirementStats(
+internal readonly record struct GpuRetirementStats(
 	int UnsealedCount,
 	int PendingCount,
 	ulong ReleasedCount);

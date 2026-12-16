@@ -2,17 +2,17 @@ using System.Numerics;
 
 namespace WolfEngine.Rendering.Abstraction;
 
-public interface IGfxBottomLevelAccelerationStructure : IGfxResource
+internal interface IGfxBottomLevelAccelerationStructure : IGfxResource
 {
 	BottomLevelAccelerationStructureDescriptor Descriptor { get; }
 }
 
-public interface IGfxTopLevelAccelerationStructure : IGfxResource
+internal interface IGfxTopLevelAccelerationStructure : IGfxResource
 {
 	TopLevelAccelerationStructureDescriptor Descriptor { get; }
 }
 
-public readonly struct BottomLevelAccelerationStructureDescriptor
+internal readonly struct BottomLevelAccelerationStructureDescriptor
 {
 	public BottomLevelAccelerationStructureDescriptor(
 		IGfxBuffer vertexBuffer,
@@ -42,7 +42,7 @@ public readonly struct BottomLevelAccelerationStructureDescriptor
 	public uint TriangleCount => IndexCount / 3;
 }
 
-public readonly struct TopLevelAccelerationStructureDescriptor
+internal readonly struct TopLevelAccelerationStructureDescriptor
 {
 	public TopLevelAccelerationStructureDescriptor(uint maxInstanceCount)
 	{
@@ -57,7 +57,7 @@ public readonly struct TopLevelAccelerationStructureDescriptor
 	public uint MaxInstanceCount { get; }
 }
 
-public readonly struct RayTracingInstanceDescription
+internal readonly struct RayTracingInstanceDescription
 {
 	public RayTracingInstanceDescription(
 		uint instanceIndex,

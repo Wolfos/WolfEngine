@@ -6,7 +6,7 @@ namespace WolfEngine.Rendering;
 /// Runtime data handed to a pass while it is executing. Do not keep it: the graph hands the same object to the next pass.
 /// Responsible for exposing resolved GPU resources and frame-level services.
 /// </summary>
-public sealed class RenderGraphContext
+internal sealed class RenderGraphContext
 {
 	// Assigned by the render graph once per pass, after the context is constructed.
 	private IGfxCommandList? _commandList;

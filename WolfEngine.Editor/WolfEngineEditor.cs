@@ -61,7 +61,7 @@ internal class WolfEngineEditor
 	private readonly List<ISystem> _registeredGameplaySystems = new();
 	private readonly FixedStepAccumulator _physicsAccumulator = new(PhysicsFixedDeltaTime, PhysicsMaxStepsPerFrame);
 	private readonly IServiceProvider _serviceProvider;
-	private readonly IRenderFeatureRegistry? _renderFeatures;
+	private readonly RenderFeatureRegistry? _renderFeatures;
 	private readonly RigidbodySystem _rigidbodySystem;
 	private readonly IAudioRuntime _audioRuntime;
 	private readonly GameplayExceptionReporter _gameplayExceptionReporter;
@@ -152,7 +152,7 @@ internal class WolfEngineEditor
 		_worldManager.SetCoroutineExceptionHandler(_gameplayExceptionReporter.ReportCoroutine);
 		ArgumentNullException.ThrowIfNull(serviceProvider);
 		_editorRenderViews = serviceProvider.GetService(typeof(EditorRenderViews)) as EditorRenderViews;
-		_renderFeatures = serviceProvider.GetService(typeof(IRenderFeatureRegistry)) as IRenderFeatureRegistry;
+		_renderFeatures = serviceProvider.GetService(typeof(RenderFeatureRegistry)) as RenderFeatureRegistry;
 		_serviceProvider = serviceProvider;
 		_rigidbodySystem = serviceProvider.GetRequiredService<RigidbodySystem>();
 		_gameplayServices = serviceProvider.GetRequiredService<EditorGameplayServices>();

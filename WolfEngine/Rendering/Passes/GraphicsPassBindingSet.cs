@@ -3,13 +3,13 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public enum GraphicsPassBindingKind
+internal enum GraphicsPassBindingKind
 {
 	ConstantBuffer,
 	StructuredBuffer
 }
 
-public enum GraphicsPassBindingVisibility
+internal enum GraphicsPassBindingVisibility
 {
 	Vertex,
 	Fragment,
@@ -17,7 +17,7 @@ public enum GraphicsPassBindingVisibility
 }
 
 /// <summary>A reflected, pass-scoped graphics buffer binding.</summary>
-public readonly struct GraphicsPassBinding
+internal readonly struct GraphicsPassBinding
 {
 	public GraphicsPassBinding(uint registerIndex, GraphicsPassBindingKind kind, IGfxBuffer resource,
 		GraphicsPassBindingVisibility visibility = GraphicsPassBindingVisibility.All, string? debugName = null)
@@ -40,7 +40,7 @@ public readonly struct GraphicsPassBinding
 /// Immutable collection of pass-scoped buffers derived from graphics-shader reflection.
 /// Per-draw tables are deliberately excluded and encoded with each indirect command.
 /// </summary>
-public sealed class GraphicsPassBindingSet
+internal sealed class GraphicsPassBindingSet
 {
 	private readonly GraphicsPassBinding[] _bindings;
 

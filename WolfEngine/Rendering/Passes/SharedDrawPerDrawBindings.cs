@@ -1,7 +1,7 @@
 namespace WolfEngine.Rendering.Passes;
 
 /// <summary>Reflected bindings which vary for every encoded indirect draw.</summary>
-public readonly struct SharedDrawPerDrawBindings
+internal readonly struct SharedDrawPerDrawBindings
 {
 	public static readonly IReadOnlySet<string> ResourceNames = new HashSet<string>(StringComparer.Ordinal)
 	{
