@@ -13,7 +13,7 @@ namespace WolfEngine.Physics;
 /// until the first physics step or query after a hitbox appears; until then, that step creates them at the bone's pose.
 /// The bodies are placed rather than swept, so a fast swing doesn't drag them through what lies between two frames.
 /// </remarks>
-public sealed class BoneHitboxSystem : IUpdate
+internal sealed class BoneHitboxSystem : IUpdate
 {
 	private readonly List<Entity> _hitboxesWithoutBody = new();
 

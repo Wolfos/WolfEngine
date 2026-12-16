@@ -9,8 +9,8 @@ namespace WolfEngine.Physics;
 /// </summary>
 /// <remarks>
 /// Anything that moves through foliage and must collide with it needs an observer on itself or close by. Queries far
-/// from every observer do not see foliage; use <see cref="FoliageCollision.GetShapesInRegion(World, System.Numerics.Vector3, System.Numerics.Vector3, List{FoliageCollisionShape})"/>
-/// for offline work such as building a navmesh.
+/// from every observer do not see foliage. Navmesh bakes read foliage collision without observers, so baked navmeshes
+/// avoid trees anywhere.
 /// </remarks>
 public struct PhysicsObserver : IEntityComponent
 {

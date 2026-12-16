@@ -383,8 +383,8 @@ public sealed class RigidbodySystemTests
 
 		Assert.That(system.GetTrackedBodyCount(world), Is.EqualTo(0));
 		Assert.That(system.TryGetTrackedBodyId(world, entity, out _), Is.False);
-		Assert.That(system.TrySampleTerrainSurface(world, Vector3.Zero, out var sample), Is.True);
-		Assert.That(sample.Entity, Is.EqualTo(entity));
+		Assert.That(new TerrainQueries().TrySample(world, Vector3.Zero, out var sample), Is.True);
+		Assert.That(sample.Terrain, Is.EqualTo(entity));
 		Assert.That(system.TryRaycast(world, new Vector3(0.0f, 2.0f, 0.0f), new Vector3(0.0f, -4.0f, 0.0f), out _), Is.False);
 	}
 
@@ -417,7 +417,7 @@ public sealed class RigidbodySystemTests
 		Assert.That(raisedHit.Entity, Is.EqualTo(entity));
 		Assert.That(raisedHit.Point.Y, Is.EqualTo(2.0f).Within(0.05f));
 		Assert.That(system.TryRaycast(world, new Vector3(4.0f, 3.0f, 0.0f), new Vector3(0.0f, -6.0f, 0.0f), out _), Is.False, "The gap between the tiles is open.");
-		Assert.That(system.TrySampleTerrainHeight(world, new Vector3(8.0f, 10.0f, -4.0f), out var height, out _), Is.True);
+		Assert.That(new TerrainQueries().TrySampleHeight(world, new Vector3(8.0f, 10.0f, -4.0f), out var height), Is.True);
 		Assert.That(height, Is.EqualTo(2.0f).Within(0.01f));
 	}
 
@@ -531,30 +531,6 @@ public sealed class RigidbodySystemTests
 		Assert.That(hit.Entity, Is.EqualTo(entity));
 		Assert.That(hit.Point.Y, Is.EqualTo(0.0f).Within(0.05f));
 		Assert.That(hit.Normal.Y, Is.GreaterThan(0.9f));
-	}
-
-	[Test]
-	public void TrySampleTerrainSurface_ReturnsHighestTerrain()
-	{
-		using var registry = new TestAssetRegistry();
-		var lowerHeightmapId = Guid.NewGuid();
-		var upperHeightmapId = Guid.NewGuid();
-		registry.Register(lowerHeightmapId, CreateHeightTexture("terrain-low", 5, 5, 0));
-		registry.Register(upperHeightmapId, CreateHeightTexture("terrain-high", 5, 5, 0));
-
-		var world = new World(WorldTag.Game);
-		var lower = world.CreateEntity("Lower Terrain", Matrix4x4.Identity);
-		world.AddComponent(lower, CreateTerrainComponent(lowerHeightmapId));
-		var upper = world.CreateEntity("Upper Terrain", Matrix4x4.CreateTranslation(0.0f, 2.0f, 0.0f));
-		world.AddComponent(upper, CreateTerrainComponent(upperHeightmapId));
-		using var system = new RigidbodySystem();
-
-		var sampled = system.TrySampleTerrainSurface(world, Vector3.Zero, out var sample);
-
-		Assert.That(sampled, Is.True);
-		Assert.That(sample.Entity, Is.EqualTo(upper));
-		Assert.That(sample.Point.Y, Is.EqualTo(2.0f).Within(0.05f));
-		Assert.That(sample.Normal.Y, Is.GreaterThan(0.9f));
 	}
 
 	[Test]

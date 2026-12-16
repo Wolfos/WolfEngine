@@ -4,7 +4,7 @@ using WolfEngine.ECS;
 
 namespace WolfEngine.Physics;
 
-public sealed class VehicleSystem : IPhysicsUpdate, IWorldRemovedListener, IDisposable
+internal sealed class VehicleSystem : IPhysicsUpdate, IWorldRemovedListener, IDisposable
 {
 	private bool _disposed;
 

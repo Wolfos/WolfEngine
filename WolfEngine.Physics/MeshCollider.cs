@@ -54,7 +54,7 @@ public struct MeshCollider : IEntityComponent, IJsonOnDeserialized, IPhysicsSync
 		Mesh = meshRenderer.Mesh ?? (meshRenderer.MeshAsset.IsValid ? meshRenderer.MeshAsset.Asset : null);
 	}
 
-	public bool TryValidate()
+	internal bool TryValidate()
 	{
 		if (Mesh == null && MeshAsset.IsValid)
 		{

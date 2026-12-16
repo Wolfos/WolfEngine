@@ -23,7 +23,7 @@ namespace WolfEngine.Physics;
 /// <see cref="CharacterController.PushStrength"/>, and is pushed by them. Characters ignore sensors.
 /// </para>
 /// </remarks>
-public sealed class CharacterControllerSystem : IPhysicsUpdate, IWorldRemovedListener, IDisposable
+internal sealed class CharacterControllerSystem : IPhysicsUpdate, IWorldRemovedListener, IDisposable
 {
 	private const float FallbackDeltaTime = 1.0f / 60.0f;
 	private const float MinimumDimension = 0.001f;
