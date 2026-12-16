@@ -35,8 +35,6 @@ internal static class WolfEngine
 		services.AddSingleton<IImageLoader, StbImageLoader>();
 		services.AddSingleton<ITextureFactory, TextureFactory>();
 		services.AddSingleton<IMaterialFactory, MaterialFactory>();
-		services.AddSingleton<IAssetPipelineIndex, AssetPipelineIndex>();
-		services.AddSingleton<IAssetMetadataStore, AssetMetadataStore>();
 		services.AddSingleton<IRuntimeArtifactTargetProvider, RuntimeArtifactTargetProvider>();
 		services.AddSingleton<IArenaAllocator, ArenaAllocator>();
 		services.AddSingleton<PointerInputQueue>();

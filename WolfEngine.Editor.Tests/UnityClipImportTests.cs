@@ -490,7 +490,7 @@ public sealed class UnityClipImportTests
 				HeroSkeleton.BindPoseLocal,
 				HeroSkeleton.InverseBindMatrices);
 			ModelImporter
-				.Import(Arg.Is<string>(path => path.EndsWith("Hero.fbx")), Arg.Any<ModelImportSettings>())
+				.Import(Arg.Is<string>(path => path.EndsWith("Hero.fbx")), Arg.Any<float>())
 				.Returns(new ImportedScene("Hero", [], [], [new ImportedNode("root", Matrix4x4.Identity, [], -1)], [rig], []));
 
 			File.WriteAllText(Service.GetAbsolutePath("Assets/Hero.fbx"), "model");

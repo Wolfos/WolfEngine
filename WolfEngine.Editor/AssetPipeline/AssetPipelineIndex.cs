@@ -2,7 +2,7 @@ using Microsoft.Data.Sqlite;
 
 namespace WolfEngine.AssetPipeline;
 
-public interface IAssetPipelineIndex
+internal interface IAssetPipelineIndex
 {
 	void Initialize(string projectRootPath);
 	void DeleteSource(string projectRootPath, Guid sourceId);
@@ -32,7 +32,7 @@ public interface IAssetPipelineIndex
 	internal IReadOnlyList<AssetDependencyRecord> GetDependenciesFrom(string projectRootPath, Guid nodeId);
 }
 
-public sealed class AssetPipelineIndex : IAssetPipelineIndex
+internal sealed class AssetPipelineIndex : IAssetPipelineIndex
 {
 	public void Initialize(string projectRootPath)
 	{

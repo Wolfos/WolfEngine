@@ -1,5 +1,3 @@
-using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using NUnit.Framework;
 using WolfEngine.AssetPipeline;
 
@@ -82,39 +80,6 @@ public sealed class AssetMountTests
 		var catalog = new AssetCatalog([mount]);
 
 		Assert.That(entries.All(entry => catalog.GetAsset(entry.Id).Asset.Type == entry.Type), Is.True);
-	}
-
-	[Test]
-	public void ReadOnlyLoaderOpensExistingIndexWithoutChangingIt()
-	{
-		var root = Path.Combine(Path.GetTempPath(), $"wolf-mount-{Guid.NewGuid():N}");
-		try
-		{
-			Directory.CreateDirectory(root);
-			new AssetPipelineIndex().Initialize(root);
-			var databasePath = AssetPipelinePaths.GetSqlitePath(root);
-			var timestamp = File.GetLastWriteTimeUtc(databasePath);
-			File.WriteAllBytes(Path.Combine(root, ReadOnlyAssetMountLoader.ManifestFileName),
-				JsonSerializer.SerializeToUtf8Bytes(new AssetMountManifest
-				{
-					Id = "engine",
-					DisplayName = "Engine"
-				}, AssetJson.SerializerOptions));
-
-			var mount = ReadOnlyAssetMountLoader.Load(root);
-
-			Assert.Multiple(() =>
-			{
-				Assert.That(mount.IsReadOnly, Is.True);
-				Assert.That(mount.Database.Assets, Is.Empty);
-				Assert.That(File.GetLastWriteTimeUtc(databasePath), Is.EqualTo(timestamp));
-			});
-		}
-		finally
-		{
-			SqliteConnection.ClearAllPools();
-			if (Directory.Exists(root)) Directory.Delete(root, true);
-		}
 	}
 
 	private static DirectoryAssetMount CreateMount(

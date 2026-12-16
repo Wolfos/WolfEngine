@@ -1,7 +1,7 @@
 using System.Numerics;
 using WolfEngine.Animation;
 
-namespace WolfEngine.Tests;
+namespace WolfEngine.Editor.Tests;
 
 [TestFixture]
 public sealed class AuthoredClipConversionTests

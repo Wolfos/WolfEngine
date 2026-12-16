@@ -1393,7 +1393,7 @@ internal sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 	{
 		var importSettings = metadata.GetImportSettingsOrDefault(() => new ModelImportSettings());
 		LogLibraryBuildStage($"Parsing 3D source '{relativeSourcePath}' (scale {importSettings.GetEffectiveScaleFactor()}).");
-		var importedScene = _threeDFileImporter.Import(absoluteSourcePath, importSettings);
+		var importedScene = _threeDFileImporter.Import(absoluteSourcePath, importSettings.GetEffectiveScaleFactor());
         if (importSettings.AnimationSkeletonId != Guid.Empty)
         {
             if (!TryGetAsset(projectRootPath, importSettings.AnimationSkeletonId, out var rigEntry))
