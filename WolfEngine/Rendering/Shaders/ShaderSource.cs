@@ -17,7 +17,7 @@ internal sealed class ShaderSource
 {
 	private long _appliedRevision;
 
-	internal ShaderSource(IShaderProvider provider)
+	public ShaderSource(IShaderProvider provider)
 	{
 		Provider = provider ?? throw new ArgumentNullException(nameof(provider));
 		_appliedRevision = provider.Revision;
