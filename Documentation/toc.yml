@@ -1,8 +1,16 @@
+# A namespace split across API sections has the same uid in each of them, and DocFX resolves a duplicate uid to the page
+# whose path sorts first. api/gameplay sorts before the other sections' folders, so a link to a shared namespace opens
+# its Gameplay API page.
 - name: Manual
   href: ../Manual/
 - name: Gameplay API
   href: api/gameplay/
-  topicHref: api/gameplay/WolfEngine.Gameplay.yml
+  topicHref: api/gameplay/index.md
+- name: Editor API
+  href: api/tooling/
+  topicHref: api/tooling/index.md
 - name: Engine API
   href: api/internals/
-  topicHref: api/internals/WolfEngine.AssetPipeline.yml
+  topicHref: api/internals/index.md
+- name: Releases
+  href: releases/

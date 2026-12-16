@@ -1,9 +1,14 @@
 # Engine API: engine internals, for people modifying the engine.
 # These exclusions mirror the includes in filter-gameplay.yml; change both files together.
+# They match types only: a namespace shared with the Gameplay API still appears here for its internal types,
+# which GenerateApiMetadata.cs includes whatever their namespace.
 apiRules:
 - exclude:
-    uidRegex: ^WolfEngine\.(Animation|Audio|ECS|Gameplay|Input|Logging|Mathematics|Physics|Profiling|UI|Vfx)(\.|$)
+    uidRegex: ^WolfEngine\.(Animation|Audio|Dialogue|ECS|Gameplay|Input|Logging|Mathematics|Navigation|Physics|Profiling|UI|Vfx)(\.|$)
+    type: Type
 - exclude:
-    uidRegex: ^WolfEngine\.(AlphaMode|Camera|ColorLookupTable|DecalChannelMask|DecalProjector|FogVolume|FogVolumeShape|Material|Mesh|MeshRenderer|IPrefabService|Prefab|TerrainAsset|TerrainComponent|TerrainLayerDefinition|TerrainRaycastHit|Texture)(\.|$|`)
+    uidRegex: ^WolfEngine\.(AlphaMode|Camera|ColorLookupTable|DecalChannelMask|DecalProjector|FogVolume|FogVolumeShape|IPrefabService|ITerrainQueries|IWaterQueries|Material|Mesh|MeshRenderer|Prefab|TerrainAsset|TerrainComponent|TerrainLayerDefinition|TerrainRaycastHit|TerrainSample|Texture|WaterSample|WaterSurface)(\.|$|`)
+    type: Type
 - exclude:
     uidRegex: ^WolfEngine\.Rendering\.(ColorRGBA|DisplayInfo|DisplayResolutions|GraphicsSettings|IGraphicsSettings|Light|LightType|WindowMode|WorldSettings)(\.|$|`)
+    type: Type
