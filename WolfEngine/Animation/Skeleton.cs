@@ -82,7 +82,7 @@ public sealed class Skeleton
 
 	/// <summary>
 	/// Which bone plays each humanoid role, or null when the skeleton is not described as a humanoid. Clips, clip sets
-	/// and bone masks of one humanoid skeleton play on another through <see cref="HumanoidRetarget"/>.
+	/// and bone masks of one humanoid skeleton play on another through humanoid retargeting.
 	/// </summary>
 	public HumanoidRig? Humanoid { get; }
 	public string[] BoneNames { get; }

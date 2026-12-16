@@ -101,8 +101,9 @@ public sealed class CompiledAnimationGraph
 
 	/// <summary>
 	/// What root motion recorded on the clips' skeleton, such as the <c>RootMotion.VelocityX</c>, <c>VelocityY</c> and
-	/// <c>VelocityZ</c> curves, is multiplied by to move this program's skeleton: <see cref="HumanoidRetarget.RootMotionScale"/>
-	/// when retargeting, otherwise 1. Curves are passed through unscaled.
+	/// <c>VelocityZ</c> curves, is multiplied by to move this program's skeleton: when retargeting, the target skeleton's
+	/// size relative to the clips' skeleton, as the ratio of their hips heights in their reference poses, otherwise 1.
+	/// Curves are passed through unscaled.
 	/// </summary>
 	public float RootMotionScale => Retarget?.RootMotionScale ?? 1;
 

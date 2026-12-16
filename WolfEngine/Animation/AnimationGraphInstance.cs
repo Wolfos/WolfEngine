@@ -78,9 +78,10 @@ public sealed class AnimationGraphInstance
 	public float Time { get; private set; }
 
 	/// <summary>
-	/// How far the clips moved and turned the character over the last <see cref="EvaluatePose"/>, blended by the weight
-	/// each clip has in the output and scaled by <see cref="CompiledAnimationGraph.RootMotionScale"/>. Read it after
-	/// evaluation; <see cref="AdvanceClock"/> clears it, and a <see cref="Seek"/> moves nothing.
+	/// How far the clips moved and turned the character over the last evaluation, blended by the weight each clip has in
+	/// the output and scaled by <see cref="CompiledAnimationGraph.RootMotionScale"/>. Read it after evaluation; a frame
+	/// that only advances the clock, as <see cref="AnimatorCullingMode.AdvanceClock"/> does off screen, clears it, and a
+	/// <see cref="Seek"/> moves nothing.
 	/// </summary>
 	/// <remarks>
 	/// Each clip contributes the motion of its <see cref="RootMotionCurves"/> between the clip times it played this

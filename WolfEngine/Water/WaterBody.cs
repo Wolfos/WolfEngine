@@ -26,7 +26,7 @@ public enum WaterBodyKind
 
 /// <summary>
 /// The waves of an ocean <see cref="WaterBody"/>: a fixed set of Gerstner waves built from these settings, so the CPU
-/// computes exactly what is drawn. See <see cref="WaterOceanWaves"/> and docs/water.md.
+/// computes exactly what is drawn. See docs/water.md.
 /// </summary>
 public struct WaterOceanSettings
 {
@@ -57,8 +57,8 @@ public struct WaterOceanSettings
 }
 
 /// <summary>
-/// One point of a river or lake with its water channels, for building a <see cref="WaterBody"/>'s spline with
-/// <see cref="WaterBody.CreateSpline"/>. Bodies keep their points on the <see cref="Spline"/>, not in this form.
+/// One point of a river or lake with its water channels, from which the engine's importers build a
+/// <see cref="WaterBody"/>'s spline. Bodies keep their points on the <see cref="Spline"/>, not in this form.
 /// </summary>
 public struct WaterBodyPoint
 {

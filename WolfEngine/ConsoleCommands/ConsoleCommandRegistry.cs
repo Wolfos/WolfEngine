@@ -9,7 +9,7 @@ namespace WolfEngine.ConsoleCommands;
 /// </summary>
 /// <remarks>
 /// Registering returns a handle that removes exactly that command, so whoever registered a command also removes it.
-/// A gameplay module's commands are registered and removed by <see cref="Gameplay.GameplayServices"/>, so a reloaded
+/// A gameplay module's commands are registered and removed by the engine with the module's services, so a reloaded
 /// gameplay assembly leaves no command of the old one behind. Registration is thread-safe; commands run on the thread
 /// that calls <see cref="Execute"/>, which is the main thread in the editor.
 /// </remarks>

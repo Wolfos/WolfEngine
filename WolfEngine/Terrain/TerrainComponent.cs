@@ -14,13 +14,12 @@ public struct TerrainComponent : IEntityComponent
 	public AssetRef<TerrainAsset> TerrainAsset;
 	/// <summary>
 	/// The layers of a terrain whose asset sets none. A terrain asset's own <see cref="WolfEngine.TerrainAsset.LayerSet"/>
-	/// wins; see <see cref="ResolveLayerSet"/>.
+	/// wins.
 	/// </summary>
 	public AssetRef<TerrainLayerSet> LayerSetAsset;
 	/// <summary>
 	/// The foliage asset terrains referenced before foliage moved into the terrain asset's tiles. Only read to migrate it
-	/// into <see cref="WolfEngine.TerrainAsset.Foliage"/> (see <see cref="TerrainFoliageMigration"/>); the editor clears
-	/// it when it saves the scene. See docs/foliage.md.
+	/// into the terrain asset; the editor clears it when it saves the scene. See docs/foliage.md.
 	/// </summary>
 	[HideFromEditor]
 	public AssetRef<TerrainFoliage> Foliage;
@@ -29,12 +28,12 @@ public struct TerrainComponent : IEntityComponent
 	internal Material? Material;
 	/// <summary>
 	/// The size of the terrain's tile for a terrain asset that sets no <see cref="WolfEngine.TerrainAsset.TileSizeMeters"/>,
-	/// which is every terrain migrated from the one-heightmap format. See <see cref="GetResolvedTileSize"/>.
+	/// which is every terrain migrated from the one-heightmap format. When neither sets one, a tile is 512 m on a side.
 	/// </summary>
 	public Vector2 WorldSizeMeters;
 	/// <summary>
-	/// The height scale for a terrain asset that sets no <see cref="WolfEngine.TerrainAsset.HeightScaleMeters"/>. See
-	/// <see cref="GetResolvedHeightScale"/>.
+	/// The height scale for a terrain asset that sets no <see cref="WolfEngine.TerrainAsset.HeightScaleMeters"/>. When
+	/// neither sets one, it is 64 m.
 	/// </summary>
 	public float HeightScaleMeters;
 	public float ChunkSizeMeters;
@@ -46,7 +45,7 @@ public struct TerrainComponent : IEntityComponent
 	/// to level i + 1. The distance is to the nearest point of the box round the chunk's ground, so it is zero to the
 	/// chunk the camera stands on. Only the first <see cref="LodCount"/> - 1 entries are used, with defaults for
 	/// missing ones. The first is at least <see cref="MinimumLodDistanceMeters"/>, and one no larger than the entry
-	/// before it counts as that entry plus 1 m. See <see cref="GetResolvedLodDistancesMeters"/>.
+	/// before it counts as that entry plus 1 m.
 	/// </summary>
 	public float[] LodDistancesMeters;
 	[HideFromEditor]

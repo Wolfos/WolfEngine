@@ -16,7 +16,7 @@ public enum AnimatorCullingMode
 
 	/// <summary>
 	/// Keep what gameplay reads up to date: transitions run, and curves, markers and root motion are evaluated every
-	/// frame, but no bone is sampled or skinned (see <see cref="AnimationGraphInstance.EvaluateGameplay"/>). For characters
+	/// frame, but no bone is sampled or skinned. For characters
 	/// whose curves and markers drive gameplay, such as an enemy attacking from behind the camera.
 	/// </summary>
 	UpdateGameplay,

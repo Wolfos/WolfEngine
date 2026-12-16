@@ -5,7 +5,7 @@ using WolfEngine.Rendering;
 namespace WolfEngine;
 
 /// <summary>
-/// A terrain: a grid of <see cref="TerrainTile"/>s and the settings every tile shares. One terrain entity draws the
+/// A terrain: a grid of tiles and the settings every tile shares. One terrain entity draws the
 /// whole grid; on disk each tile is its own file next to the terrain, so people editing different tiles do not touch
 /// the same file. See docs/terrain.md.
 /// </summary>

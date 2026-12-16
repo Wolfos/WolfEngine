@@ -30,7 +30,7 @@ public readonly record struct WaterSample(
 internal sealed record WaterOcean(float SeaLevel, WaterOceanWaves Waves, int Look = 0);
 
 /// <summary>
-/// A world's water surface for gameplay: the rivers and lakes of a <see cref="WaterMap"/> and an optional ocean, asked
+/// A world's water surface for gameplay: the rivers and lakes of the world's water map and an optional ocean, asked
 /// for height, flow and normal at a point. Immutable, so it can be read from any thread while the game thread builds the
 /// next one. <see cref="IWaterQueries.GetSurface"/> returns a world's. See docs/water.md.
 /// </summary>
