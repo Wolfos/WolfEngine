@@ -6,7 +6,7 @@ using WolfEngine.ECS;
 namespace WolfEngine.Navigation;
 
 /// <summary>
-/// A baked navmesh: the compressed tile-cache layers of every tile, built by <see cref="NavMeshBuilder"/> and referenced
+/// A baked navmesh: the compressed tile-cache layers of every tile, built by the editor's navmesh bake and referenced
 /// by a scene's <see cref="NavMeshSurface"/>. At run time the layers become a Detour navmesh, rebuilt per tile around
 /// <see cref="NavMeshObstacle"/>s and <see cref="NavMeshOffMeshLink"/>s.
 /// </summary>
