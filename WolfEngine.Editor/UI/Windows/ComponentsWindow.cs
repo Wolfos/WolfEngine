@@ -18,7 +18,7 @@ public interface IComponentEditor
     void DrawAddComponentControls(EditorScene scene, Entity entity);
 }
 
-public class ComponentsWindow : EditorWindow, IComponentEditor
+internal class ComponentsWindow : EditorWindow, IComponentEditor
 {
     private const string AddComponentPopupId = "AddComponentPopup";
     private static readonly Vector2 AddComponentPopupSize = new(420.0f, 320.0f);

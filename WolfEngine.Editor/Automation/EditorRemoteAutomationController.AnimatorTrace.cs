@@ -35,7 +35,7 @@ public sealed record AutomationAnimatorTraceResult(
 	IReadOnlyList<AutomationAnimatorTraceFrame> Frames);
 
 /// <summary>Follows a Play-mode animator's curves and markers over real time, for validating gameplay-facing animation.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	/// <summary>
 	/// Sets parameters on the animator on or below a Play-mode entity, then samples it after every evaluation for

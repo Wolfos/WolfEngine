@@ -56,7 +56,7 @@ public sealed record AutomationNavAgentResult(
 	IReadOnlyList<AutomationNavAgentSample> Samples);
 
 /// <summary>Navmesh baking, path queries and a navmesh agent, for validating navigation.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private const string AutomationNavAgentName = "Automation Nav Agent";
 

@@ -36,7 +36,7 @@ public sealed record AutomationRootMotionResult(
 	IReadOnlyList<AutomationRootMotionSample> Samples);
 
 /// <summary>Plays one clip of a Play-mode character with root motion, for validating root-motion application.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	/// <summary>
 	/// Makes the animator on or below a Play-mode entity play one slot of its clip set once, gives the entity a

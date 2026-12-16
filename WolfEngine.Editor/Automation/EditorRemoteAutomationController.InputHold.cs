@@ -48,7 +48,7 @@ public sealed record AutomationInputHoldResult(
 	IReadOnlyList<AutomationEntityMotionSample> Samples);
 
 /// <summary>Holds gameplay input for a time in real time and follows an entity meanwhile, for validating player movement.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private const float MaxInputHoldSeconds = 120.0f;
 

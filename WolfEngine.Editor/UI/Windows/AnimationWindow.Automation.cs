@@ -26,7 +26,7 @@ public sealed record AnimationGraphEditorState(
 	AnimationGraphEditorRect Canvas,
 	IReadOnlyDictionary<string, AnimationGraphEditorRect> Toolbar,
 	IReadOnlyList<AnimationGraphEditorNode> Nodes);
-public sealed partial class AnimationWindow
+internal sealed partial class AnimationWindow
 {
 	public AnimationGraphEditorState GetEditorState()
 	{

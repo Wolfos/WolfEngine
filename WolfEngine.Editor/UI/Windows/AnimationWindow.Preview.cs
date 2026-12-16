@@ -10,7 +10,7 @@ using WolfEngine.Mathematics;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed partial class AnimationWindow
+internal sealed partial class AnimationWindow
 {
 	private void DrawPreview()
 	{

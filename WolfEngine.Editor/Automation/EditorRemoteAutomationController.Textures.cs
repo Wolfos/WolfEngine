@@ -24,7 +24,7 @@ public sealed record TextureSampleResult(
 /// it in a compute shader through GetTexture or GetTextureCube, so a check sees what shaders see: the hardware's
 /// decode of block compression, the cube face layout, and the bindless view for the texture's dimension.
 /// </summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private const string TextureSampleProbeEntryPoint = "SampleTextureCS";
 	private const int MaxTextureSampleCount = 4096;

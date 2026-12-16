@@ -11,7 +11,7 @@ namespace WolfEngine.Editor.UI;
 /// The scene view's transform gizmo: binds a <see cref="TransformGizmo"/> to the primary render
 /// view, the editor camera and the selected entities or foliage instance.
 /// </summary>
-public sealed class TransformGizmoController
+internal sealed class TransformGizmoController
 {
 	private readonly EditorViewportStateBus _viewportStateBus;
 	private readonly EditorCameraContext _cameraContext;

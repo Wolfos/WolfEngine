@@ -4,7 +4,7 @@ using WolfEngine.AssetPipeline;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed partial class AssetsWindow
+internal sealed partial class AssetsWindow
 {
 	private float _folderTreeWidth = 240.0f;
 	private float _subAssetPaneHeight = 320.0f;

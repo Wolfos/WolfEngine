@@ -31,7 +31,7 @@ public sealed record AutomationWaterSampleResult(
 	bool PlayMode);
 
 /// <summary>Water automation: oceans, the world water clock and CPU queries of the active scene.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private bool _waterClockHeld;
 

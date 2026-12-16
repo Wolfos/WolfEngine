@@ -10,7 +10,7 @@ using WolfEngine.Rendering;
 namespace WolfEngine.Editor;
 
 /// <summary>Private preview world, advanced exclusively by its transport, never by scene Play mode.</summary>
-public sealed class AnimationPreviewScene : IEditorRenderViewSource, IDisposable
+internal sealed class AnimationPreviewScene : IEditorRenderViewSource, IDisposable
 {
 	private readonly IRenderViewHost _host;
 	private readonly EditorRenderViews _views;

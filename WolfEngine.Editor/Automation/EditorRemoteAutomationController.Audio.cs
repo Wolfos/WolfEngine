@@ -40,7 +40,7 @@ public sealed record AutomationAudioStateResult(
 	IReadOnlyList<AutomationAudioSourceResult> Sources);
 
 /// <summary>Spatial audio automation: positional sources and the listener in the Play-mode scene, and their reported mix.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private const string AutomationAudioListenerName = "Automation Audio Listener";
 

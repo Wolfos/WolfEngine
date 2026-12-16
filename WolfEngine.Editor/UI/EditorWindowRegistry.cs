@@ -28,7 +28,7 @@ public sealed record EditorWindowUiState(
 	float Width,
 	float Height);
 
-public sealed class EditorWindowRegistry
+internal sealed class EditorWindowRegistry
 {
 	private const int TabRestoreFrames = 3;
 

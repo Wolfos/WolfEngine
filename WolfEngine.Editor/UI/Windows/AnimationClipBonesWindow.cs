@@ -5,7 +5,7 @@ using WolfEngine.Rendering;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>The clip's skeleton as a tree. Selecting a bone here selects it everywhere in the clip editor.</summary>
-public sealed class AnimationClipBonesWindow : EditorWindow
+internal sealed class AnimationClipBonesWindow : EditorWindow
 {
 	private readonly AnimationClipEditorSession _session;
 	private readonly HashSet<string> _keyedBones = new(StringComparer.Ordinal);

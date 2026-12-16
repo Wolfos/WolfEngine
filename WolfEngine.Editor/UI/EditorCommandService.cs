@@ -91,7 +91,7 @@ internal readonly record struct PendingSceneReplacement(
 	Guid AssetId,
 	EditorProjectOpener? ProjectOpener = null);
 
-public sealed class EditorCommandService : IEditorCommandService
+internal sealed class EditorCommandService : IEditorCommandService
 {
 	private const string UnsavedScenePopupId = "UnsavedSceneChanges";
 

@@ -40,7 +40,7 @@ public sealed record AutomationCharacterWalkResult(
 	IReadOnlyList<AutomationCharacterSample> Samples);
 
 /// <summary>A character controller in the Play-mode scene, walked the way gameplay walks one, for validating character movement.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private const string AutomationCharacterName = "Automation Character";
 	private const float AutomationCharacterStep = 1.0f / 60.0f;

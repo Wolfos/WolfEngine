@@ -1,6 +1,6 @@
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private readonly PhysicsColliderGizmoOverlay _colliderGizmoOverlay;
 

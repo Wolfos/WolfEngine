@@ -9,7 +9,7 @@ using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed partial class AnimationWindow : EditorWindow, IEditorReopenableDocument, IDisposable
+internal sealed partial class AnimationWindow : EditorWindow, IEditorReopenableDocument, IDisposable
 {
 	private readonly IEditorProjectService _project;
 	private readonly IProjectAssetPipelineService _pipeline;

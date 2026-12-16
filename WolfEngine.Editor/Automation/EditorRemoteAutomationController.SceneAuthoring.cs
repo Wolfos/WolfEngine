@@ -29,7 +29,7 @@ public sealed record SceneSaveResult(
 /// Scene building through the same scene-authoring paths as the editor's hierarchy, inspector and File menu: place
 /// prefabs, move entities, switch them on and off, add components and save the scene.
 /// </summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	/// <summary>
 	/// Places a prefab from the project's asset catalog, mounted assets included, through scene authoring, the way

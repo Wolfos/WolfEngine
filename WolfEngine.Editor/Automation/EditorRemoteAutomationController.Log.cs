@@ -7,7 +7,7 @@ namespace WolfEngine.Editor.Automation;
 public sealed record AutomationLogEntry(long Sequence, string Kind, string Message, string? Details);
 
 /// <summary>Log automation: read what the Log window shows, including the details of gameplay exceptions.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private readonly UI.IEditorLogStore? _logStore;
 

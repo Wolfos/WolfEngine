@@ -9,7 +9,7 @@ public interface IAudioAssetImporter
 	TextureImportOperationResult ImportAudio();
 }
 
-public sealed class AudioAssetImporter : IAudioAssetImporter
+internal sealed class AudioAssetImporter : IAudioAssetImporter
 {
 	private readonly IFileDialogService _dialogs;
 	private readonly IEditorProjectService _project;

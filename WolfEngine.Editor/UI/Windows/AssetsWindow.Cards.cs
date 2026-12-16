@@ -5,7 +5,7 @@ using WolfEngine.Editor.Projects;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed partial class AssetsWindow
+internal sealed partial class AssetsWindow
 {
 	private const float CardHeight = 160.0f;
 	private const float CardHeaderHeight = 132.0f;

@@ -33,7 +33,7 @@ public sealed record FoliageCollisionStateResult(
 	IReadOnlyList<string> ActiveCells);
 
 /// <summary>Physics observers, capsule sweeps and the foliage bodies around observers, for validating foliage collision.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private const string AutomationObserverName = "Automation Physics Observer";
 

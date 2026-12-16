@@ -9,7 +9,7 @@ using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class MaterialAssetEditor
+internal sealed class MaterialAssetEditor
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IMaterialAssetStore _materialAssetStore;

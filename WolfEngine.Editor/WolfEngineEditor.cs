@@ -21,7 +21,7 @@ using WolfEngine.Vfx;
 
 namespace WolfEngine.Editor;
 
-public class WolfEngineEditor
+internal class WolfEngineEditor
 {
 	private const float EditorCameraFov = 70.0f;
 	private const float PhysicsFixedDeltaTime = 1.0f / 60.0f;

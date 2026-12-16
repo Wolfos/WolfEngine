@@ -59,7 +59,7 @@ public sealed record RenderVolumeCreationResult(
 	float[] Position);
 
 /// <summary>Auto exposure settings, render volumes and the exposure the renderer applied, for validating them.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private readonly Projects.IDataAssetCreator _dataAssetCreator;
 

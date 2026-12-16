@@ -4,7 +4,7 @@ using WolfEngine.Animation;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed partial class AnimationWindow
+internal sealed partial class AnimationWindow
 {
 	private GraphRect _canvasRect;
 	private Dictionary<Guid, Vector2> _canvasPositions = new();

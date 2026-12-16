@@ -25,7 +25,7 @@ public sealed record CellStreamingTeleportResult(
 	double LoadMilliseconds);
 
 /// <summary>Streamed cells of the Play-mode scene, and travelling between them.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private readonly CellStreamingService _cellStreaming;
 

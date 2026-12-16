@@ -1,6 +1,6 @@
 namespace WolfEngine.Editor.UI;
 
-public class FramerateTool
+internal class FramerateTool
 {
 	private readonly EditorWindowRegistry _windows;
 	private const int SampleCount = 120;

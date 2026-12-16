@@ -5,7 +5,7 @@ using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed partial class AssetsWindow
+internal sealed partial class AssetsWindow
 {
 	private Guid? _subAssetViewSource;
 	private string _subAssetSearch = string.Empty;

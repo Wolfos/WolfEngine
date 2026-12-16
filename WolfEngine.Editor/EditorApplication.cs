@@ -14,7 +14,7 @@ using WolfEngine.UI;
 namespace WolfEngine.Editor;
 
 /// <summary>Reusable host for the editor's service graph, update thread, and render loop.</summary>
-public sealed class EditorApplication : IDisposable
+internal sealed class EditorApplication : IDisposable
 {
 	private readonly ServiceProvider _services;
 	private bool _disposed;

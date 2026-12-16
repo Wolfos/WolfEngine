@@ -6,7 +6,7 @@ using WolfEngine.Rendering;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>Transport and dopesheet for the open clip.</summary>
-public sealed class AnimationClipTimelineWindow : EditorWindow
+internal sealed class AnimationClipTimelineWindow : EditorWindow
 {
 	private const float NameColumnWidth = 200.0f;
 	private const float IndentWidth = 12.0f;

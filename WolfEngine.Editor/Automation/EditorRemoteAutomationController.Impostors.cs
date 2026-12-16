@@ -5,7 +5,7 @@ using WolfEngine.Editor.Projects;
 namespace WolfEngine.Editor.Automation;
 
 /// <summary>Impostor automation: baking a prefab's impostor level.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	/// <summary>
 	/// Bakes a prefab's impostor through <see cref="ImpostorBakeService"/>, on the editor thread, and saves the prefab.

@@ -27,7 +27,7 @@ public sealed record AutomationSplineState(
 	AutomationSplinePoint[] Points);
 
 /// <summary>Spline automation: reads every spline of the active scene and makes the spline tool's undoable edits.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	/// <summary>Every spline of the active scene, or the one on <paramref name="entityId"/>.</summary>
 	public Task<AutomationSplineState[]> GetSplinesAsync(Guid? entityId, CancellationToken cancellationToken) =>

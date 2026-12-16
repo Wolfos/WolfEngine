@@ -47,7 +47,7 @@ public sealed record TerrainStrokeResult(
 	IReadOnlyList<string> ChangedTiles,
 	TerrainTilesStateResult State);
 
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	/// <summary>The terrain's tiles, their checksums and a check of every shared edge.</summary>
 	public Task<TerrainTilesStateResult> GetTerrainTilesAsync(string? terrainEntityId, CancellationToken cancellationToken) =>

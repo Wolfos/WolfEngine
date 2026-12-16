@@ -7,7 +7,7 @@ using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor.UI;
 
-public class SceneWindow: EditorWindow
+internal class SceneWindow: EditorWindow
 {
     private static readonly SceneDebugViewOption[] FallbackDebugViews =
     [

@@ -14,7 +14,7 @@ public interface ITextureAssetImporter
 	TextureImportOperationResult ImportTexture();
 }
 
-public sealed class TextureAssetImporter : ITextureAssetImporter
+internal sealed class TextureAssetImporter : ITextureAssetImporter
 {
 	private static readonly string[] SupportedExtensions =
 	[

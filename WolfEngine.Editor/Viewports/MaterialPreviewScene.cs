@@ -10,7 +10,7 @@ namespace WolfEngine.Editor;
 /// A material editor's ordinary render view. Its world contains only a lit mesh sphere and a camera;
 /// the standard sky, GPU draw, G-buffer, lighting and transparent passes render it.
 /// </summary>
-public sealed class MaterialPreviewScene : IEditorRenderViewSource, IDisposable
+internal sealed class MaterialPreviewScene : IEditorRenderViewSource, IDisposable
 {
 	private static readonly Vector3 CameraPosition = new(1.4f, 1.0f, -2.7f);
 	private readonly IRenderViewHost _viewHost;

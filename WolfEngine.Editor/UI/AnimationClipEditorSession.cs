@@ -20,7 +20,7 @@ namespace WolfEngine.Editor.UI;
 /// the clip until keyed, and moving the playhead or starting playback discards it.
 /// </para>
 /// </summary>
-public sealed class AnimationClipEditorSession : IEditorReopenableDocument, IEditorDocumentEditor, IBoneEditSink, IDisposable
+internal sealed class AnimationClipEditorSession : IEditorReopenableDocument, IEditorDocumentEditor, IBoneEditSink, IDisposable
 {
 	private readonly IEditorProjectService _project;
 	private readonly IProjectAssetPipelineService _pipeline;

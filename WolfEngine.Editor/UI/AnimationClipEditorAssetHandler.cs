@@ -6,7 +6,7 @@ using WolfEngine.Editor.Projects;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>Creates animation clips and opens them, authored or imported, in the Animate workspace.</summary>
-public sealed class AnimationClipEditorAssetHandler : IEditorAssetHandler
+internal sealed class AnimationClipEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly AnimationClipEditorSession _session;
 	private readonly IEditorProjectService _project;

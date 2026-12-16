@@ -7,7 +7,7 @@ using WolfEngine.Profiling;
 
 namespace WolfEngine.Editor.UI;
 
-public class EditorGui
+internal class EditorGui
 {
 	// TODO: Maybe not public?
 	public static readonly List<Type> SelectedComponentTypes = new();

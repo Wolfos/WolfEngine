@@ -24,7 +24,7 @@ public sealed record SceneComponentCountsResult(
 	IReadOnlyDictionary<string, int> ComponentCounts);
 
 /// <summary>Physics queries and component counts, for checking what an imported scene holds.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	/// <summary>
 	/// Casts a ray against the colliders of the Play-mode scene, or the authoring scene outside Play mode, the way

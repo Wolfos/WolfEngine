@@ -61,7 +61,7 @@ public sealed record AutomationFollowSceneEntityRefResult(
 /// Cross-scene entity references: list targets, set a reference, validate references, and follow one in Play mode
 /// through the gameplay scene-load path, the way a door leads to a target in another scene.
 /// </summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private EditorSceneEntityTargetDirectory? _sceneEntityTargets;
 

@@ -19,7 +19,7 @@ public enum ScenePickSelectionMode
 /// <summary>
 /// Turns a left click on the scene viewport into a selection: an entity, or one placed foliage instance.
 /// </summary>
-public sealed class SceneSelectionController
+internal sealed class SceneSelectionController
 {
 	/// <summary>
 	/// How far the cursor may travel between press and release and still count as a click. Selecting

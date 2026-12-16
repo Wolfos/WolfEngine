@@ -14,7 +14,7 @@ public sealed record AutomationConsoleCommandResult(
 	IReadOnlyList<string> Commands);
 
 /// <summary>Console automation: run a command as if it were typed into the Console window.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private readonly EditorConsole _console;
 

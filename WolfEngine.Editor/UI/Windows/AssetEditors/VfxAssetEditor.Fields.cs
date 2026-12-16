@@ -7,7 +7,7 @@ using WolfEngine.Vfx;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>The selected emitter's properties, grouped the way an artist thinks about an effect.</summary>
-public sealed partial class VfxAssetEditor
+internal sealed partial class VfxAssetEditor
 {
 	private const float CurveHeight = 64.0f;
 

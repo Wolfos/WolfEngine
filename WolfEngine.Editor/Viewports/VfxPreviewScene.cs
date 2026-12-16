@@ -27,7 +27,7 @@ public enum VfxPreviewMotion
 /// advanced only by its own transport, never by scene Play mode, and renders through the normal frame graph, so
 /// what it shows is what the game shows.
 /// </summary>
-public sealed class VfxPreviewScene : IEditorRenderViewSource, IDisposable
+internal sealed class VfxPreviewScene : IEditorRenderViewSource, IDisposable
 {
 	private const float CircleRadius = 2.0f;
 	private const float CircleSpeed = 2.5f;

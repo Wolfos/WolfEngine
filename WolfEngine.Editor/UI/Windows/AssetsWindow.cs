@@ -6,7 +6,7 @@ using WolfEngine.Utility;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed partial class AssetsWindow : EditorWindow, IEditorAssetDeletionHandler
+internal sealed partial class AssetsWindow : EditorWindow, IEditorAssetDeletionHandler
 {
 	private const float FolderTreeIconSize = 15.5f;
 	private const float PaneSeparatorThickness = 2.0f;

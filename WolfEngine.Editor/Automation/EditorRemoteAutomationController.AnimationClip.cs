@@ -7,7 +7,7 @@ using WolfEngine.Editor.UI;
 namespace WolfEngine.Editor.Automation;
 
 /// <summary>Clip editor automation. Every call runs on the editor thread and returns the editor's state afterwards.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	public Task<AnimationClipEditorStateResult> OpenClipEditorAsync(Guid assetId, bool discardUnsavedChanges, CancellationToken token) =>
 		Enqueue(() =>

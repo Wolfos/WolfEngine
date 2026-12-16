@@ -5,7 +5,7 @@ using WolfEngine.Rendering.Passes;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	/// <summary>
 	/// Switches the active scene's sky in memory, without saving its render config. Settings left null keep their

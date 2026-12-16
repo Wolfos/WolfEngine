@@ -1,6 +1,6 @@
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	/// <summary>
 	/// Types committed text into the running game, the way the platform's text input does: it reaches a focused

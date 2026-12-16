@@ -4,7 +4,7 @@ using WolfEngine.Animation;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed partial class AnimationWindow
+internal sealed partial class AnimationWindow
 {
 	private bool _boxSelecting;
 	private bool _boxMoved;

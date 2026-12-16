@@ -19,7 +19,7 @@ using WolfEngine.Vfx;
 namespace WolfEngine.Editor.Automation;
 
 /// <summary>Direct in-process automation API. Mutations are dispatched onto the editor thread.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private readonly string _projectPath;
 	private readonly EditorCameraSystem _cameraSystem;

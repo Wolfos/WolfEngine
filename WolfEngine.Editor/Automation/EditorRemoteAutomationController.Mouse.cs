@@ -40,7 +40,7 @@ public sealed record AutomationGameplayCameraResult(
 	bool CursorLocked);
 
 /// <summary>Mouse input for Play mode, and the gameplay camera and cursor lock it drives.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private const float MouseMoveStepSeconds = 1.0f / 60.0f;
 

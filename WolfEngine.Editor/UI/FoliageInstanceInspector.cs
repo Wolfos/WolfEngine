@@ -8,7 +8,7 @@ namespace WolfEngine.Editor.UI;
 /// What the Components window shows for a selected placed foliage instance: its transform, which can be edited, and the
 /// assets it is drawn from, which belong to its type and are only named. A drag or typed value is one undo step.
 /// </summary>
-public sealed class FoliageInstanceInspector
+internal sealed class FoliageInstanceInspector
 {
 	private readonly FoliageAuthoringService _authoring;
 	private readonly FoliageTypeRuntimeCache _types;

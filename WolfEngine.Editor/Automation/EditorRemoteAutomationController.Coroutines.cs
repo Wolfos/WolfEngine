@@ -40,7 +40,7 @@ public sealed record AutomationCoroutineStateResult(
 	IReadOnlyList<AutomationCoroutineProbeResult> Probes);
 
 /// <summary>Coroutine automation: probe coroutines on the Play-mode world, and the world's running coroutines.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private readonly List<CoroutineProbe> _coroutineProbes = new();
 

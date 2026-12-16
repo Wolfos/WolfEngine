@@ -24,7 +24,7 @@ public sealed record VfxStateResult(
 	long RenderFrameSequence);
 
 /// <summary>Effect automation. Effects advance with the gameplay world, so they play in Play mode.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	public Task<VfxPlayResult> PlayVfxAsync(
 		string assetPath,

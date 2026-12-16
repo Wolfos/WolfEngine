@@ -13,7 +13,7 @@ public interface IMenuBar
 	public void Draw(EditorScene scene);
 }
 
-public sealed class MenuBar : IMenuBar
+internal sealed class MenuBar : IMenuBar
 {
 	private const string NewProjectPopupId = "New Project";
 	private const string NotificationPopupId = "Editor Notification";

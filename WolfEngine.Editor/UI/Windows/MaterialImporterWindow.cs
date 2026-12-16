@@ -7,7 +7,7 @@ using WolfEngine.Utility;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class MaterialImporterWindow : EditorWindow
+internal sealed class MaterialImporterWindow : EditorWindow
 {
 	private static readonly string[] SupportedTextureExtensions =
 	[

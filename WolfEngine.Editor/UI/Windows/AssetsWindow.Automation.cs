@@ -30,7 +30,7 @@ public sealed record AssetBrowserState(
 	IReadOnlyList<AssetBrowserSourceState> Sources,
 	IReadOnlyList<AssetBrowserItemState> Items,
 	IReadOnlyDictionary<string, AssetBrowserRect> Controls);
-public sealed partial class AssetsWindow
+internal sealed partial class AssetsWindow
 {
 	private readonly List<AssetBrowserItemState> _browserItems = new();
 	private readonly Dictionary<string, AssetBrowserRect> _browserControls = new();

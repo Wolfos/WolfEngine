@@ -149,7 +149,7 @@ public sealed class ComputeShaderEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class MaterialEditorAssetHandler : IEditorAssetHandler
+internal sealed class MaterialEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly MaterialAssetEditor _editor;
 	private readonly IMaterialAssetCreator _materialAssetCreator;
@@ -189,7 +189,7 @@ public sealed class MaterialEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class DataEditorAssetHandler : IEditorAssetHandler
+internal sealed class DataEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly DataAssetEditor _editor;
 	private readonly IDataAssetCreator _dataAssetCreator;

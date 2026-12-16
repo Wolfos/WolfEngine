@@ -9,7 +9,7 @@ using WolfEngine.Vfx;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class DataAssetEditor
+internal sealed class DataAssetEditor
 {
 	private static readonly PropertyInfo AnimationSetClipsProperty = typeof(AnimationSet).GetProperty(nameof(AnimationSet.Clips))!;
 
