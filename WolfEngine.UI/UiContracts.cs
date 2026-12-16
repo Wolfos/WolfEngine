@@ -38,7 +38,8 @@ public sealed record UiSurfaceOptions
 	public ColorRGBA ClearColor { get; init; } = new(0, 0, 0, 0);
 }
 
-public readonly record struct UiPerformanceSnapshot(
+/// <summary>What a surface rendered in its last rebuild, and what the rebuild cost.</summary>
+internal readonly record struct UiPerformanceSnapshot(
 	long Revision,
 	int NodeCount,
 	int VertexCount,
@@ -52,7 +53,6 @@ public interface IGameplayUiSurface : IDisposable
 {
 	long Id { get; }
 	Texture? Texture { get; }
-	UiPerformanceSnapshot Performance { get; }
 	void SetParameters(IReadOnlyDictionary<string, object?> parameters);
 	void Invalidate();
 
@@ -92,8 +92,6 @@ public interface IGameplayUiHost
 	IGameplayUiSurface Create<TComponent>(UiSurfaceOptions options, string? cssResourceName = null,
 		IReadOnlyDictionary<string, object?>? initialParameters = null)
 		where TComponent : IComponent;
-
-	UiPerformanceSnapshot AggregatePerformance { get; }
 
 	/// <summary>
 	/// Sets the camera world-anchored elements project through and repaints them. Call it once per frame after the

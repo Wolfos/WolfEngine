@@ -54,7 +54,7 @@ public sealed class GameplayUiTests
 		}
 		resize.GetAwaiter().GetResult();
 		host.BeginFrame(default);
-		Assert.That(surface.Performance.Revision, Is.GreaterThanOrEqualTo(22));
+		Assert.That(((GameplayUiSurface)surface).Performance.Revision, Is.GreaterThanOrEqualTo(22));
 	}
 
 	[Test]
