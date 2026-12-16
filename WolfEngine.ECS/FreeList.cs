@@ -1,6 +1,6 @@
 ﻿namespace WolfEngine.ECS;
 
-public class FreeList
+internal class FreeList
 {
 	private struct Slot
 	{

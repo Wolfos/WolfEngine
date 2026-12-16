@@ -35,24 +35,24 @@ public static class SerializedTypeRegistry
 	/// Runs the registration code of an assembly that was loaded by path or from bytes. An assembly's module
 	/// initializer only runs once something in it is used, and a loader may need its types before that.
 	/// </summary>
-	public static void EnsureRegistered(Assembly assembly)
+	internal static void EnsureRegistered(Assembly assembly)
 	{
 		ArgumentNullException.ThrowIfNull(assembly);
 
 		System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);
 	}
 
-	public static bool TryGet(string key, out SerializedType type)
+	internal static bool TryGet(string key, out SerializedType type)
 	{
 		return TypesByKey.TryGetValue(key, out type!);
 	}
 
-	public static bool TryGet(Type runtimeType, out SerializedType type)
+	internal static bool TryGet(Type runtimeType, out SerializedType type)
 	{
 		return TypesByType.TryGetValue(runtimeType, out type!);
 	}
 
-	public static SerializedComponentType GetComponent(string key)
+	internal static SerializedComponentType GetComponent(string key)
 	{
 		if (TryGet(key, out var type) && type is SerializedComponentType component)
 		{
@@ -63,7 +63,7 @@ public static class SerializedTypeRegistry
 			$"Cooked data refers to component '{key}', which is not a registered entity component in this build.");
 	}
 
-	public static SerializedComponentType GetComponent(Type runtimeType)
+	internal static SerializedComponentType GetComponent(Type runtimeType)
 	{
 		if (TryGet(runtimeType, out var type) && type is SerializedComponentType component)
 		{
@@ -75,7 +75,7 @@ public static class SerializedTypeRegistry
 			"IEntityComponent in an assembly that references the WolfEngine source generator.");
 	}
 
-	public static SerializedType GetDataAsset(string key)
+	internal static SerializedType GetDataAsset(string key)
 	{
 		if (TryGet(key, out var type) && type is not SerializedComponentType)
 		{
@@ -86,7 +86,7 @@ public static class SerializedTypeRegistry
 			$"Cooked data refers to data asset type '{key}', which is not registered in this build.");
 	}
 
-	public static SerializedType GetDataAsset(Type runtimeType)
+	internal static SerializedType GetDataAsset(Type runtimeType)
 	{
 		if (TryGet(runtimeType, out var type) && type is not SerializedComponentType)
 		{

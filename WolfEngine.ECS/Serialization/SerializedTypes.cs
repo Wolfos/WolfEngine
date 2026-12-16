@@ -12,28 +12,28 @@ public delegate T BinaryReadFunc<T>(ref BinaryAssetReader reader);
 /// </summary>
 public abstract class SerializedType
 {
-	protected SerializedType(string key, ulong layoutHash)
+	private protected SerializedType(string key, ulong layoutHash)
 	{
 		Key = key;
 		LayoutHash = layoutHash;
 	}
 
 	/// <summary>The type's assembly and full name, which is what cooked data refers to it by.</summary>
-	public string Key { get; }
+	internal string Key { get; }
 
 	/// <summary>A hash of the serialized members and their types, recursively.</summary>
-	public ulong LayoutHash { get; }
+	internal ulong LayoutHash { get; }
 
-	public abstract Type Type { get; }
+	internal abstract Type Type { get; }
 
 	/// <summary>Writes a value of <see cref="Type"/>.</summary>
-	public abstract void WriteBoxed(BinaryAssetWriter writer, object value);
+	internal abstract void WriteBoxed(BinaryAssetWriter writer, object value);
 
 	/// <summary>Reads a value of <see cref="Type"/>.</summary>
-	public abstract object ReadBoxed(ref BinaryAssetReader reader);
+	internal abstract object ReadBoxed(ref BinaryAssetReader reader);
 
 	/// <summary>Throws when data cooked with <paramref name="cookedLayoutHash"/> does not match this build's layout.</summary>
-	public void EnsureLayout(ulong cookedLayoutHash)
+	internal void EnsureLayout(ulong cookedLayoutHash)
 	{
 		if (cookedLayoutHash == LayoutHash)
 		{
@@ -49,13 +49,13 @@ public abstract class SerializedType
 /// <summary>An entity component that can be read straight into a world without reflection.</summary>
 public abstract class SerializedComponentType : SerializedType
 {
-	protected SerializedComponentType(string key, ulong layoutHash)
+	private protected SerializedComponentType(string key, ulong layoutHash)
 		: base(key, layoutHash)
 	{
 	}
 
 	/// <summary>Reads one value and adds it to <paramref name="entity"/>.</summary>
-	public abstract void ReadAndAdd(ref BinaryAssetReader reader, World world, Entity entity);
+	internal abstract void ReadAndAdd(ref BinaryAssetReader reader, World world, Entity entity);
 }
 
 public sealed class SerializedComponentType<T> : SerializedComponentType
@@ -71,30 +71,30 @@ public sealed class SerializedComponentType<T> : SerializedComponentType
 		_read = read;
 	}
 
-	public override Type Type => typeof(T);
+	internal override Type Type => typeof(T);
 
-	public void Write(BinaryAssetWriter writer, in T value)
+	internal void Write(BinaryAssetWriter writer, in T value)
 	{
 		_write(writer, in value);
 	}
 
-	public T Read(ref BinaryAssetReader reader)
+	internal T Read(ref BinaryAssetReader reader)
 	{
 		return _read(ref reader);
 	}
 
-	public override void WriteBoxed(BinaryAssetWriter writer, object value)
+	internal override void WriteBoxed(BinaryAssetWriter writer, object value)
 	{
 		var typed = (T)value;
 		_write(writer, in typed);
 	}
 
-	public override object ReadBoxed(ref BinaryAssetReader reader)
+	internal override object ReadBoxed(ref BinaryAssetReader reader)
 	{
 		return _read(ref reader);
 	}
 
-	public override void ReadAndAdd(ref BinaryAssetReader reader, World world, Entity entity)
+	internal override void ReadAndAdd(ref BinaryAssetReader reader, World world, Entity entity)
 	{
 		var value = _read(ref reader);
 		world.AddComponent(entity, in value);
@@ -115,15 +115,15 @@ public sealed class SerializedDataAssetType<T> : SerializedType
 		_read = read;
 	}
 
-	public override Type Type => typeof(T);
+	internal override Type Type => typeof(T);
 
-	public override void WriteBoxed(BinaryAssetWriter writer, object value)
+	internal override void WriteBoxed(BinaryAssetWriter writer, object value)
 	{
 		var typed = (T)value;
 		_write(writer, in typed);
 	}
 
-	public override object ReadBoxed(ref BinaryAssetReader reader)
+	internal override object ReadBoxed(ref BinaryAssetReader reader)
 	{
 		return _read(ref reader);
 	}

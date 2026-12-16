@@ -132,7 +132,7 @@ public sealed class CoroutineScheduler
 	}
 
 	/// <summary>Lists the running coroutines into <paramref name="coroutines"/>, replacing its contents.</summary>
-	public void GetRunning(List<CoroutineInfo> coroutines)
+	internal void GetRunning(List<CoroutineInfo> coroutines)
 	{
 		ArgumentNullException.ThrowIfNull(coroutines);
 

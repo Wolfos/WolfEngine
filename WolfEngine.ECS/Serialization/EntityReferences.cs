@@ -3,7 +3,7 @@ using WolfEngine.ECS;
 namespace WolfEngine.Serialization;
 
 /// <summary>Gives an entity reference the stable id it is cooked as.</summary>
-public interface IEntityReferenceEncoder
+internal interface IEntityReferenceEncoder
 {
 	/// <summary>Returns the id for <paramref name="entity"/>, or <see cref="Guid.Empty"/> when it has none.</summary>
 	Guid Encode(Entity entity);

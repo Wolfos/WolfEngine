@@ -11,7 +11,7 @@ public struct LocalTransform : IEntityComponent
 	public Quaternion LocalRotation { get; internal set; }
 	public Vector3 LocalScale { get; internal set; }
 
-	[JsonIgnore] public bool IsDirty { get; internal set; }
+	[JsonIgnore] internal bool IsDirty { get; set; }
 
 	internal LocalTransform(Vector3 localPosition, Quaternion localRotation, Vector3 localScale)
 	{
@@ -72,7 +72,7 @@ public struct WorldTransform : IEntityComponent
 
 	// Incremented by every change that reaches World.MarkWorldTransformChanged. Each consumer keeps the last version it
 	// saw, so one consumer catching up never hides a change from another, unlike LocalTransform.IsDirty.
-	public uint Version;
+	internal uint Version;
 }
 
 [ExcludeFromEditor]
@@ -95,20 +95,20 @@ public struct Sibling : IEntityComponent
 
 [ExcludeFromEditor]
 [NotSerialized]
-public struct DirtyTransformRoot : IEntityComponent
+internal struct DirtyTransformRoot : IEntityComponent
 {
     // Pending subtree update; this entity may have a parent or another dirty ancestor.
 }
 
 [ExcludeFromEditor]
 [NotSerialized]
-public struct DirtyWorldTransform : IEntityComponent
+internal struct DirtyWorldTransform : IEntityComponent
 {
 	// Render snapshots increment this after consuming the transform. Transform writers reset it to zero.
 	public int Consumed;
 }
 
-public struct WorldTransformRemoval
+internal struct WorldTransformRemoval
 {
 	// An entity that had a WorldTransform and was destroyed or lost a tracked component.
 	public Entity Entity;
