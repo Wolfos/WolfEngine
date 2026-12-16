@@ -25,7 +25,7 @@ public class World
 	internal CoroutineScheduler? CoroutinesIfCreated => _coroutines;
 
 	/// <summary>The loaded <see cref="SceneEntityTarget"/> entities by scene GUID. See <see cref="SceneEntityTargetIndex"/>.</summary>
-	public SceneEntityTargetIndex SceneTargets => _sceneTargets ??= new SceneEntityTargetIndex(this);
+	internal SceneEntityTargetIndex SceneTargets => _sceneTargets ??= new SceneEntityTargetIndex(this);
 
 	/// <summary>
 	/// The asset id of the scene loaded into this world, such as one gameplay loaded with <c>ISceneLoadService</c>, or
@@ -54,7 +54,7 @@ public class World
 	/// The tag systems are matched against this frame. It is <see cref="Tag"/>, except that a Game world swaps
 	/// <see cref="WorldTag.Game"/> for <see cref="WorldTag.GamePaused"/> while it <see cref="IsPaused"/>.
 	/// </summary>
-	public WorldTag ExecutionTag
+	internal WorldTag ExecutionTag
 	{
 		get
 		{
@@ -105,7 +105,7 @@ public class World
 	/// Releases every reason. Hosts call this when the code that held them is gone, such as on a gameplay assembly
 	/// reload, so the world can't be left paused with nothing able to resume it.
 	/// </summary>
-	public void ClearPauseReasons()
+	internal void ClearPauseReasons()
 	{
 		PauseReasons = 0;
 	}

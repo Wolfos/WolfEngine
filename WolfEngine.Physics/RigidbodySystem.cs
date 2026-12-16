@@ -10,7 +10,7 @@ namespace WolfEngine.Physics;
 /// step, writes dynamic bodies back to the world and calls the world's <see cref="IPhysicsSensors"/> callbacks. Gameplay
 /// reads the result through <see cref="IPhysicsQueries"/>.
 /// </summary>
-public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedListener, IDisposable
+internal sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedListener, IDisposable
 {
 	private const int CollisionSteps = 1;
 	private static readonly Vector3 QueryShapeScale = Vector3.One;

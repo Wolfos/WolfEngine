@@ -21,7 +21,11 @@
         <InternalsVisibleTo Include="WolfEngine.Physics" />
         <InternalsVisibleTo Include="WolfEngine.Runtime" />
         <InternalsVisibleTo Include="WolfEngine.Testing" />
+        <InternalsVisibleTo Include="WolfEngine.Audio.Tests" />
         <InternalsVisibleTo Include="WolfEngine.ECS.Tests" />
+        <InternalsVisibleTo Include="WolfEngine.Editor.Tests" />
+        <InternalsVisibleTo Include="WolfEngine.Physics.Tests" />
+        <InternalsVisibleTo Include="WolfEngine.Tests" />
     </ItemGroup>
 
 </Project>

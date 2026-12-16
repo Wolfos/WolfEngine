@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace WolfEngine.ECS;
 
-public class TransformSystem : IPreRender
+internal class TransformSystem : IPreRender
 {
     private readonly List<Entity> _dirtyRoots = new();
     private (Entity entity, Matrix4x4 parentWorld)[] _stack = new (Entity, Matrix4x4)[256];

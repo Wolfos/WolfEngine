@@ -54,7 +54,7 @@ public interface IEditorSceneReloadService
 	void RestoreGameplayComponents(EditorScene scene, EditorSceneGameplayReloadSnapshot snapshot);
 }
 
-	public sealed class EditorSceneReloadService : IEditorSceneReloadService
+	internal sealed class EditorSceneReloadService : IEditorSceneReloadService
 	{
 		/// <summary>
 		/// Whether each component type is saved with a scene, asked for every component of every entity a capture writes.

@@ -19,8 +19,10 @@
     <ItemGroup>
       <InternalsVisibleTo Include="WolfEngine.Navigation" />
       <InternalsVisibleTo Include="WolfEngine.Editor" />
+      <InternalsVisibleTo Include="WolfEngine.Runtime" />
       <InternalsVisibleTo Include="WolfEngine.Testing" />
       <InternalsVisibleTo Include="WolfEngine.Editor.Tests" />
+      <InternalsVisibleTo Include="WolfEngine.Navigation.Tests" />
       <InternalsVisibleTo Include="WolfEngine.Physics.Tests" />
     </ItemGroup>
 

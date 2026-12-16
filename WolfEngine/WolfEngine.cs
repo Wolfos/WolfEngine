@@ -18,27 +18,18 @@ using WolfEngine.Utility;
 namespace WolfEngine;
 
 /// <summary>Adds WolfEngine's core services to a host.</summary>
-public static class WolfEngine
+internal static class WolfEngine
 {
 	/// <summary>
 	/// Registers the engine's core services, including the gameplay services such as <see cref="ITerrainQueries"/>,
 	/// <see cref="IWaterQueries"/> and <see cref="IPrefabService"/>, all singletons.
 	/// </summary>
 	/// <remarks>
-	/// The editor and the standalone runtime call this, and gameplay resolves the services through them. A test that
-	/// runs gameplay against the engine's own implementation of a service can build its own provider from it and pass
-	/// the service to the code under test. Physics is registered separately, by
+	/// The editor and the standalone runtime call this, and gameplay resolves the services through them. Gameplay tests
+	/// get the same services from the test harness in WolfEngine.Testing. Physics is registered separately, by
 	/// <c>WolfEnginePhysics.ConfigureServices</c> in WolfEngine.Physics.
 	/// </remarks>
-	/// <example>
-	/// <code>
-	/// var services = new ServiceCollection();
-	/// global::WolfEngine.WolfEngine.ConfigureServices(services);
-	/// using var provider = services.BuildServiceProvider();
-	/// var footsteps = new FootstepSystem(provider.GetRequiredService&lt;ITerrainQueries&gt;());
-	/// </code>
-	/// </example>
-	public static void ConfigureServices(IServiceCollection services)
+	internal static void ConfigureServices(IServiceCollection services)
 	{
 		AddGameplayServices(services);
 		services.AddSingleton<EngineShaderCatalog>();
@@ -126,7 +117,7 @@ public static class WolfEngine
 	internal static void AddGameplayServices(IServiceCollection services)
 	{
 		services.AddSingleton<ILogService, LogService>();
-		services.AddSingleton<ConsoleCommands.ConsoleCommandRegistry>();
+		services.AddSingleton(_ => new ConsoleCommands.ConsoleCommandRegistry());
 		services.AddSingleton<Gameplay.SceneLoadRequests>();
 		services.AddSingleton<Gameplay.ISceneLoadService>(sp => sp.GetRequiredService<Gameplay.SceneLoadRequests>());
 		services.AddSingleton<Gameplay.CellStreamingService>();

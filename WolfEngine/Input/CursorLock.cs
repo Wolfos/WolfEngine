@@ -28,7 +28,7 @@ public interface ICursorLockService
 /// The shared cursor lock state: what gameplay asked for, what the host allows, and so what the platform applies. The
 /// platform input handler reads <see cref="IsLocked"/> on its own thread each time it processes window events.
 /// </summary>
-public sealed class CursorLockState : ICursorLockService
+internal sealed class CursorLockState : ICursorLockService
 {
 	private volatile bool _lockRequested;
 	private volatile bool _hostAllowsLock = true;
