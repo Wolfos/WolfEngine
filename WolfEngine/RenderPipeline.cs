@@ -687,6 +687,20 @@ public class RenderPipeline : IRenderPipeline
 			_foliageDrawGather.EndSync(gpuDrawDatabase);
 			snapshot.SetWater(_waterRuntimeCache.EndSync(worlds));
 			gpuDrawDatabase.EndSync();
+			TrackNewMaterials(gpuDrawDatabase);
+	}
+
+	/// <summary>
+	/// Hands the render graph the materials draws started using this sync, before the snapshot is published, so a
+	/// material created or assigned in gameplay is built at the start of the frame that first draws it.
+	/// </summary>
+	private void TrackNewMaterials(GpuDrawDatabase gpuDrawDatabase)
+	{
+		var materials = gpuDrawDatabase.NewMaterials;
+		for (var i = 0; i < materials.Count; i++)
+		{
+			_renderGraph.TrackMaterial(materials[i]);
+		}
 	}
 
 	/// <summary>

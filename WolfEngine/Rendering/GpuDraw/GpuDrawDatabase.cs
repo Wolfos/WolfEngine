@@ -17,6 +17,7 @@ public sealed class GpuDrawDatabase
 	private readonly Dictionary<DrawRecordKey, DrawRecord> _records = new();
 	private readonly Dictionary<Mesh, ResourceId> _meshHandles = new(new ReferenceComparer<Mesh>());
 	private readonly Dictionary<Material, ResourceId> _materialHandles = new(new ReferenceComparer<Material>());
+	private readonly List<Material> _newMaterials = new();
 	private readonly List<GpuDrawUpdate> _updates = new();
 	private readonly List<GpuFoliageSet> _foliageSets = new();
 	private readonly List<GpuDetailFoliageSet> _detailFoliageSets = new();
@@ -52,6 +53,7 @@ public sealed class GpuDrawDatabase
 	{
 		_foliageSets.Clear();
 		_detailFoliageSets.Clear();
+		_newMaterials.Clear();
 		_syncStamp++;
 		_currentWorldId = 0;
 		_reconcilePersistentMeshes = reconcilePersistentMeshes;
@@ -171,6 +173,14 @@ public sealed class GpuDrawDatabase
 
 	/// <summary>The world scope that draws touched now belong to.</summary>
 	internal int CurrentWorldId => _currentWorldId;
+
+	/// <summary>
+	/// The materials that mesh draws touched since <see cref="BeginSync"/> started using and that no other draw in this
+	/// database used. The render pipeline hands them to the render graph, which tracks the ones it does not track yet,
+	/// so a material is uploaded once a draw uses it. Only the first draw to use a material reports it, so steady
+	/// frames report nothing. See docs/material-upload.md.
+	/// </summary>
+	internal IReadOnlyList<Material> NewMaterials => _newMaterials;
 
 	/// <summary>Raised at the start of every sync.</summary>
 	internal int SyncStamp => _syncStamp;
@@ -658,7 +668,7 @@ public sealed class GpuDrawDatabase
 		{
 			ReleaseMaterial(record.MaterialHandle, record.Material);
 			record.Material = material;
-			record.MaterialHandle = AcquireMaterialHandle(material);
+			record.MaterialHandle = AcquireMaterialHandle(material, drawKind);
 			record.MaterialResourceRevision = material.ResourceRevision;
 		}
 		else if (materialResourceChanged)
@@ -847,7 +857,7 @@ public sealed class GpuDrawDatabase
 		{
 			ReleaseMaterial(record.MaterialHandle, record.Material);
 			record.Material = material;
-			record.MaterialHandle = AcquireMaterialHandle(material);
+			record.MaterialHandle = AcquireMaterialHandle(material, GpuDrawKind.Terrain);
 			record.MaterialResourceRevision = material.ResourceRevision;
 		}
 		else if (materialResourceChanged)
@@ -952,7 +962,7 @@ public sealed class GpuDrawDatabase
 			Mesh = mesh,
 			Material = material,
 			MeshHandle = AcquireMeshHandle(mesh),
-			MaterialHandle = AcquireMaterialHandle(material),
+			MaterialHandle = AcquireMaterialHandle(material, drawKind),
 			MaterialResourceRevision = material.ResourceRevision,
 			World = worldTransform,
 			// A draw the other snapshot buffer already tracks keeps moving through the frame it first
@@ -1015,13 +1025,20 @@ public sealed class GpuDrawDatabase
 		_handles.ReleaseMesh(mesh);
 	}
 
-	private GpuDrawHandle AcquireMaterialHandle(Material material)
+	private GpuDrawHandle AcquireMaterialHandle(Material material, GpuDrawKind drawKind)
 	{
 		if (_materialHandles.TryGetValue(material, out var entry))
 		{
 			entry.RefCount++;
 			_materialHandles[material] = entry;
 			return entry.Handle;
+		}
+
+		// Only mesh draws wait for their material's GPU resources. Debug primitives and terrain draw from the
+		// material's factors alone, and terrain ensures its material itself.
+		if (drawKind == GpuDrawKind.Mesh)
+		{
+			_newMaterials.Add(material);
 		}
 
 		var handle = _handles.AcquireMaterial(material);
