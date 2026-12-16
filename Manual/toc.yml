@@ -10,5 +10,7 @@
   href: ScreenToRay.md
 - name: Spawning prefabs at runtime
   href: Prefabs.md
+- name: Testing gameplay
+  href: Testing.md
 - name: Visual effects
   href: Vfx.md

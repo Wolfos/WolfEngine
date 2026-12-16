@@ -3,9 +3,9 @@
 # This split covers public types that are not meant for gameplay; it can go once those are internal.
 apiRules:
 - include:
-    uidRegex: ^WolfEngine\.(Animation|Audio|Dialogue|ECS|Gameplay|Input|Logging|Mathematics|Navigation|Physics|Profiling|UI|Vfx)(\.|$)
+    uidRegex: ^WolfEngine\.(Animation|Audio|Dialogue|ECS|Gameplay|Input|Logging|Mathematics|Navigation|Physics|Profiling|Testing|UI|Vfx)(\.|$)
 - include:
-    uidRegex: ^WolfEngine\.(AlphaMode|Camera|ColorLookupTable|DecalChannelMask|DecalProjector|FogVolume|FogVolumeShape|IPrefabService|ITerrainQueries|IWaterQueries|Material|Mesh|MeshRenderer|Prefab|TerrainAsset|TerrainComponent|TerrainLayerDefinition|TerrainRaycastHit|TerrainSample|Texture|WaterSample|WaterSurface|WolfEngine)(\.|$|`)
+    uidRegex: ^WolfEngine\.(AlphaMode|Camera|ColorLookupTable|DecalChannelMask|DecalProjector|FogVolume|FogVolumeShape|IPrefabService|ITerrainQueries|IWaterQueries|Material|Mesh|MeshRenderer|Prefab|TerrainAsset|TerrainComponent|TerrainLayerDefinition|TerrainRaycastHit|TerrainSample|Texture|WaterSample|WaterSurface)(\.|$|`)
 - include:
     uidRegex: ^WolfEngine\.Rendering\.(ColorRGBA|DisplayInfo|DisplayResolutions|GraphicsSettings|IGraphicsSettings|Light|LightType|WindowMode|WorldSettings)(\.|$|`)
 - include:

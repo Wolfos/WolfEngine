@@ -152,7 +152,7 @@ public sealed class GameplayTestHostTests
 	}
 
 	[Test]
-	public void APhysicsStepMakesCollidersVisibleToQueries()
+	public void PhysicsQueriesHitTheWorldsColliders()
 	{
 		using var game = new GameplayTestHost();
 		var floor = game.World.CreateEntity("Floor", Matrix4x4.CreateTranslation(0.0f, -0.5f, 0.0f));
