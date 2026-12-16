@@ -26,7 +26,7 @@ namespace WolfEngine.Navigation;
 /// <see cref="CharacterControllerSystem"/>; the editor and <c>RuntimeHost</c> do.
 /// </para>
 /// </remarks>
-public sealed class NavigationSystem : IUpdate, IWorldRemovedListener
+internal sealed class NavigationSystem : IUpdate, IWorldRemovedListener
 {
 	/// <summary>The most navmesh tiles rebuilt for obstacle changes in one frame.</summary>
 	public const int MaxTileRebuildsPerFrame = 8;

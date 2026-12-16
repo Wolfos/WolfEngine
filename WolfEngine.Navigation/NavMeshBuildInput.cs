@@ -15,7 +15,7 @@ namespace WolfEngine.Navigation;
 /// <see cref="NavMeshBuildSettings.CollisionLayers"/> are left out. Triangles are walkable from either side when they are
 /// flatter than <see cref="NavMeshBuildSettings.AgentMaxSlope"/>, so a mesh's winding doesn't matter.
 /// </remarks>
-public sealed class NavMeshBuildInput
+internal sealed class NavMeshBuildInput
 {
 	private const int CylinderSegments = 8;
 
