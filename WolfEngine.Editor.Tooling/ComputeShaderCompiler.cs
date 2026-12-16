@@ -11,7 +11,7 @@ namespace WolfEngine.Editor.Tooling;
 /// Compiles a game's <c>.compute.slang</c> file. Kernels are the functions marked <c>[shader("compute")]</c>, and
 /// the source can <c>import wolf;</c>, the engine's public shader module.
 /// </summary>
-public sealed partial class ComputeShaderCompiler : IComputeShaderCompiler
+internal sealed partial class ComputeShaderCompiler : IComputeShaderCompiler
 {
 	/// <summary>
 	/// Constant-buffer registers a game kernel may declare. The D3D12 compute root signature binds only these; b12

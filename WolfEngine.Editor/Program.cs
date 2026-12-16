@@ -6,6 +6,7 @@ using WolfEngine.Editor.Projects;
 using WolfEngine.Editor.UI;
 using WolfEngine.Physics;
 using WolfEngine.Editor.Automation;
+using WolfEngine.Editor.Build;
 using WolfEngine.Audio;
 using WolfEngine.Dialogue;
 using WolfEngine.Gizmos;
@@ -24,6 +25,13 @@ public static class Program
             Console.WriteLine($"Upgraded {AnimationAssetRefMigration.UpgradeProject(projectRoot)} animation assets to asset references.");
             return;
         }
+
+		if (HeadlessBuildCommand.IsRequested(args))
+		{
+			Environment.ExitCode = HeadlessBuildCommand.Run(args, Console.Out, Console.Error);
+			return;
+		}
+
         using var application = EditorApplication.Create();
 
 		if (EditorAutomationOptions.TryParse(args, out var automationOptions, out var parseError) == false)
@@ -80,6 +88,8 @@ public static class Program
 		services.AddSingleton<IProjectTypeResolver>(provider => (IProjectTypeResolver)provider.GetRequiredService<IProjectTypeCatalog>());
 		services.AddSingleton<IDataAssetTypeRegistry, DataAssetTypeRegistry>();
 		services.AddSingleton<ITextureGpuCompressionService, TextureGpuCompressionService>();
+		services.AddSingleton<IAssetPipelineIndex, AssetPipelineIndex>();
+		services.AddSingleton<IAssetMetadataStore, AssetMetadataStore>();
 		services.AddSingleton<IProjectAssetPipelineService, ProjectAssetPipelineService>();
 		services.AddSingleton<IProjectSceneImporter, ProjectSceneImporter>();
 		services.AddSingleton<IEditorSceneFactory, EditorSceneFactory>();

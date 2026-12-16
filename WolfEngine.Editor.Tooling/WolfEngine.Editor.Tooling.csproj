@@ -10,6 +10,7 @@
     <InternalsVisibleTo Include="WolfEngine.Editor.Tests" />
     <InternalsVisibleTo Include="WolfEngine.Tests" />
     <InternalsVisibleTo Include="WolfEngine.UI.Tests" />
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
     <ProjectReference Include="..\WolfEngine\WolfEngine.csproj" />
   </ItemGroup>
   <ItemGroup>

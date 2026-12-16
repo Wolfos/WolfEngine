@@ -10,7 +10,7 @@ using Buffer = HarfBuzzSharp.Buffer;
 namespace WolfEngine.Editor.Tooling.Fonts;
 
 /// <summary>Compiles the default font instance into a linear MTSDF atlas and diagnostic preview.</summary>
-public sealed class FontCompiler : IFontCompiler
+internal sealed class FontCompiler : IFontCompiler
 {
 	public const string PreviewText = "WolfEngine Gameplay UI\nThe quick brown fox jumps over the lazy dog.\nABCDEFGHIJKLMNOPQRSTUVWXYZ\nabcdefghijklmnopqrstuvwxyz\n0123456789  Health: 100%  Score: 12345\nAVATAR office affinity ffi fl fi";
 

@@ -2,7 +2,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Shaders;
 
-public interface IShaderProvider
+internal interface IShaderProvider
 {
 	long Revision { get; }
 	event Action<long>? RevisionChanged;

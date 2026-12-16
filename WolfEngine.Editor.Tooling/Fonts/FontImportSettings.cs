@@ -16,9 +16,10 @@ internal sealed record FontImportSettings
 	public string ExtraCharacters { get; init; } = "";
 }
 
-public interface IFontCompiler
+/// <summary>Bakes a font source into the signed-distance-field atlas and glyph table the runtime draws text with.</summary>
+internal interface IFontCompiler
 {
-	internal FontCompilationResult Compile(string sourcePath, string outputDirectory, FontImportSettings settings);
+	FontCompilationResult Compile(string sourcePath, string outputDirectory, FontImportSettings settings);
 }
 
 internal sealed record FontCompilationResult(string ArtifactPath, string AtlasPath, string PreviewPath,

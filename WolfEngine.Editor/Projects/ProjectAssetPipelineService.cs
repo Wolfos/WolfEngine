@@ -75,7 +75,7 @@ public readonly record struct AssetPipelineRefreshResult(
 	AssetDatabase Database,
 	IReadOnlyCollection<Guid> ReimportedNodeIds);
 
-public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
+internal sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 {
 	private readonly IAssetPipelineIndex _index;
 	private readonly IAssetMetadataStore _metadataStore;
@@ -103,7 +103,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		IDataAssetStore dataAssetStore,
 		IMaterialAssetStore materialAssetStore,
 		IThreeDFileImporter threeDFileImporter,
-		ITextureGpuCompressionService? textureGpuCompressionService,
+		ITextureGpuCompressionService? textureGpuCompressionService = null,
 		IProjectTypeResolver? typeResolver = null,
 		IEditorNotificationService? notificationService = null,
 		IFontCompiler? fontCompiler = null,
@@ -1393,7 +1393,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 	{
 		var importSettings = metadata.GetImportSettingsOrDefault(() => new ModelImportSettings());
 		LogLibraryBuildStage($"Parsing 3D source '{relativeSourcePath}' (scale {importSettings.GetEffectiveScaleFactor()}).");
-		var importedScene = _threeDFileImporter.Import(absoluteSourcePath, importSettings);
+		var importedScene = _threeDFileImporter.Import(absoluteSourcePath, importSettings.GetEffectiveScaleFactor());
         if (importSettings.AnimationSkeletonId != Guid.Empty)
         {
             if (!TryGetAsset(projectRootPath, importSettings.AnimationSkeletonId, out var rigEntry))

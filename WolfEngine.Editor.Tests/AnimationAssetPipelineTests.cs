@@ -31,9 +31,9 @@ public sealed class AnimationAssetPipelineTests
 	{
 		var importer = Substitute.For<IThreeDFileImporter>();
 		var rig = new ImportedSkeleton("rig", ["root"], [-1], [BoneTransform.Identity], [Matrix4x4.Identity]);
-		importer.Import(Arg.Is<string>(path => path.EndsWith("Rig.FBX")), Arg.Any<ModelImportSettings>())
+		importer.Import(Arg.Is<string>(path => path.EndsWith("Rig.FBX")), Arg.Any<float>())
 			.Returns(new ImportedScene("rig", [], [], [new("root", Matrix4x4.Identity, [], -1)], [rig], []));
-		importer.Import(Arg.Is<string>(path => path.EndsWith("Take.FBX")), Arg.Any<ModelImportSettings>())
+		importer.Import(Arg.Is<string>(path => path.EndsWith("Take.FBX")), Arg.Any<float>())
 			.Returns(new ImportedScene("take", [], [], [new("root", Matrix4x4.Identity, [], -1)], [],
 				[new("take", 1, 30, -1, [new(AnimationBinding.ForProperty("root", ""), Vector3Curve.Empty, QuaternionCurve.Empty, Vector3Curve.Empty)], [])]));
 
@@ -90,7 +90,7 @@ public sealed class AnimationAssetPipelineTests
 
 		pipeline.ReimportSource(_root, "Assets/Rig.FBX");
 
-		importer.Received().Import(Arg.Is<string>(path => path.EndsWith("Take.FBX")), Arg.Any<ModelImportSettings>());
+		importer.Received().Import(Arg.Is<string>(path => path.EndsWith("Take.FBX")), Arg.Any<float>());
 		Assert.That(pipeline.TryGetAsset(_root, clipId, out var clipEntry), Is.True);
 		var clip = AnimationClipSerializer.Read(Path.Combine(_root, clipEntry.RelativeAssetPath)).ToClip();
 		Assert.That(pipeline.TryGetAsset(_root, idleId, out var idleEntry), Is.True);

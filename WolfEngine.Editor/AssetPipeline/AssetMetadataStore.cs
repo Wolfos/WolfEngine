@@ -1,8 +1,8 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace WolfEngine.AssetPipeline;
 
+/// <summary>Where an asset source's <c>.meta</c> file is: beside the source, with <c>.meta</c> appended to its name.</summary>
 public static class AssetFileExtensions
 {
 	public static string GetMetaPath(string absoluteSourcePath) => absoluteSourcePath + ".meta";
@@ -10,12 +10,17 @@ public static class AssetFileExtensions
 	public static string GetRelativeMetaPath(string relativeSourcePath) => relativeSourcePath + ".meta";
 }
 
+/// <summary>Reads and writes the <c>.meta</c> files that give asset sources their ids, importer and import settings.</summary>
 public interface IAssetMetadataStore
 {
 	AssetSourceMetaFile Load(string absoluteMetaPath);
 	void Save(string absoluteMetaPath, AssetSourceMetaFile metadata);
 }
 
+/// <summary>
+/// Reads and writes <c>.meta</c> files as JSON. A save writes through a temporary file, so a crash never leaves a
+/// truncated <c>.meta</c>.
+/// </summary>
 public sealed class AssetMetadataStore : IAssetMetadataStore
 {
 	public AssetSourceMetaFile Load(string absoluteMetaPath)
@@ -82,16 +87,5 @@ public sealed class AssetMetadataStore : IAssetMetadataStore
 		var json = JsonSerializer.Serialize(value, AssetJson.SerializerOptions);
 		File.WriteAllText(tempPath, json);
 		File.Move(tempPath, path, true);
-	}
-}
-
-internal static class AssetHashing
-{
-	public static string ComputeFileHash(string absolutePath)
-	{
-		using var stream = File.OpenRead(absolutePath);
-		using var sha256 = SHA256.Create();
-		var hash = sha256.ComputeHash(stream);
-		return Convert.ToHexString(hash);
 	}
 }

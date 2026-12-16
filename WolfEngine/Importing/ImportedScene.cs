@@ -50,7 +50,7 @@ internal record struct ImportedMaterial(
 /// </param>
 /// <param name="AlphaCoverageCutoff">
 /// When above zero, the alpha cutoff whose coverage generated mips preserve; see
-/// <see cref="WolfEngine.AssetPipeline.TextureImportSettings.PreserveAlphaCoverage"/>.
+/// <c>TextureImportSettings.PreserveAlphaCoverage</c>.
 /// </param>
 /// <param name="Dimension">
 /// <see cref="TextureDimension.Cube"/> once a source has been converted to six faces; <see cref="Width"/> and

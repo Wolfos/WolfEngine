@@ -338,7 +338,7 @@ internal static class ProjectTypeResolverUtility
 {
 	private static readonly ConcurrentDictionary<Type, string> TypeNames = new();
 	private static readonly ConcurrentDictionary<Type, string> StableTypeIds = new();
-	private const string GameplayTypeIdPrefix = "gameplay:";
+	public const string GameplayTypeIdPrefix = "gameplay:";
 
 	public static string GetTypeName(Type type)
 	{

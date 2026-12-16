@@ -244,7 +244,7 @@ public sealed class ModelLodImportTests
 
 	private void Import(ImportedScene scene)
 	{
-		_importer.Import(Arg.Any<string>(), Arg.Any<ModelImportSettings>()).Returns(scene);
+		_importer.Import(Arg.Any<string>(), Arg.Any<float>()).Returns(scene);
 		File.WriteAllText(Path.Combine(_root, "Assets/Tree.fbx"), "model");
 		_pipeline.ReimportSource(_root, "Assets/Tree.fbx");
 	}

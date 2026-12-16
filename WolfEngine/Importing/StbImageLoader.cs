@@ -3,7 +3,7 @@ using File = System.IO.File;
 
 namespace WolfEngine.Importing;
 
-public sealed class StbImageLoader : IImageLoader
+internal sealed class StbImageLoader : IImageLoader
 {
 	public ImportedTexture Load(string path, TextureSemantic semantic)
 	{
