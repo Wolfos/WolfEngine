@@ -41,8 +41,7 @@ public static class Program
 	public static void ConfigureServices(IServiceCollection services)
 	{
 		services.AddSingleton<WolfEngineEditor>();
-		services.AddSingleton<RigidbodySystem>();
-		services.AddSingleton<CharacterControllerSystem>();
+		WolfEnginePhysics.ConfigureServices(services);
 		services.AddSingleton<Navigation.NavigationSystem>();
 		services.AddSingleton<NavMeshBakeService>();
 		services.AddSingleton<NavMeshGizmoDrawer>();

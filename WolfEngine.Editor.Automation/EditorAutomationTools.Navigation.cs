@@ -57,7 +57,7 @@ public sealed partial class EditorAutomationTools
 		float y,
 		float z,
 		[Description("Persistent id of a Play-mode entity to make the agent; omit to make a new entity.")] string? entityId = null,
-		[Description("Give the agent a character controller (and a physics observer) when it has none, so it walks through CharacterControllerSystem.Move.")] bool withCharacterController = true,
+		[Description("Give the agent a character controller (and a physics observer) when it has none, so it walks the way ICharacterControllerService.Move moves a character.")] bool withCharacterController = true,
 		[Description("Top speed in metres per second.")] float speed = 3.5f,
 		[Description("Turn speed in degrees per second; 0 leaves its rotation alone.")] float angularSpeed = 0.0f,
 		CancellationToken cancellationToken = default) =>

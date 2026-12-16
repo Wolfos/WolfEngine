@@ -25,7 +25,7 @@ public sealed partial class EditorAutomationTools
 			slopeLimit,
 			cancellationToken);
 
-	[McpServerTool(Name = "walk_character"), Description("Walk the character from place_character at a horizontal velocity for a time, one CharacterControllerSystem.Move per 1/60 s step with gravity, the way gameplay drives a character. The moves run at once against the scene as it stands. Returns start and end, horizontal distance against the unobstructed distance, the height range, how many moves hit something with the capsule's side, the share of moves on walkable ground, and samples along the way.")]
+	[McpServerTool(Name = "walk_character"), Description("Walk the character from place_character at a horizontal velocity for a time, one ICharacterControllerService.Move per 1/60 s step with gravity, the way gameplay drives a character. The moves run at once against the scene as it stands. Returns start and end, horizontal distance against the unobstructed distance, the height range, how many moves hit something with the capsule's side, the share of moves on walkable ground, and samples along the way.")]
 	public Task<AutomationCharacterWalkResult> WalkCharacter(
 		[Description("Velocity X in metres per second.")] float velocityX,
 		[Description("Velocity Z in metres per second.")] float velocityZ,

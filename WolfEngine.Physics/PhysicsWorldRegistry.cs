@@ -206,6 +206,10 @@ internal sealed class PhysicsWorldState : IDisposable
 	/// <summary>Jolt virtual characters for <see cref="CharacterController"/> components, owned by <see cref="CharacterControllerSystem"/>.</summary>
 	public Dictionary<Entity, PhysicsCharacterState> CharactersByEntity { get; } = new();
 	public List<PhysicsContactEvent> ContactEvents { get; } = new();
+
+	/// <summary>The callbacks registered for this world through <see cref="IPhysicsSensors"/>, dispatched by <see cref="RigidbodySystem"/> after each step.</summary>
+	public PhysicsSensorCallbackList SensorCallbacks { get; } = new();
+
 	public PhysicsInterpolationClock InterpolationClock { get; } = new();
 
 	/// <summary>Placed-foliage bodies around physics observers, owned by <see cref="FoliageCollisionStreaming"/>.</summary>
@@ -293,6 +297,7 @@ internal sealed class PhysicsWorldState : IDisposable
 		NonStaticBodies.Clear();
 		EntitiesWithoutBody.Clear();
 		ContactEvents.Clear();
+		SensorCallbacks.Clear();
 		PhysicsSystem.Dispose();
 		JobSystem.Dispose();
 		ObjectVsBroadPhaseLayerFilter.Dispose();

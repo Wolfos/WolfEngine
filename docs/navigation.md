@@ -107,8 +107,8 @@ can be switched off per agent with `AvoidOtherAgents`.
 
 How the system then moves the entity:
 
-- **With a `CharacterController`:** through `CharacterControllerSystem.Move`, with gravity, so the agent collides,
-  climbs steps and falls like any character.
+- **With a `CharacterController`:** the way `ICharacterControllerService.Move` moves a character, with gravity, so the
+  agent collides, climbs steps and falls like any character.
 - **Without one:** it places the entity on the navmesh.
 
 Next frame the crowd picks up wherever the entity actually is. An agent pushed more than 1 m away, or teleported, is

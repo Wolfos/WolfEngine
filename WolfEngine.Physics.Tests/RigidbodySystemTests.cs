@@ -1473,8 +1473,9 @@ public sealed class RigidbodySystemTests
 		world.AddComponent(car, carBody);
 
 		using var system = new RigidbodySystem();
+		using var sensors = new PhysicsSensorService();
 		var callbacks = new List<PhysicsContactEvent>();
-		using var subscription = system.RegisterSensorCallback<Boosterpad, Car>((_, sensor, other, contactEvent) =>
+		using var subscription = sensors.RegisterSensorCallback<Boosterpad, Car>(world, (_, sensor, other, contactEvent) =>
 		{
 			Assert.That(sensor, Is.EqualTo(booster));
 			Assert.That(other, Is.EqualTo(car));
@@ -1511,8 +1512,9 @@ public sealed class RigidbodySystemTests
 		world.AddComponent(car, carBody);
 
 		using var system = new RigidbodySystem();
+		using var sensors = new PhysicsSensorService();
 		var callbackCount = 0;
-		var subscription = system.RegisterSensorCallback<Boosterpad, Car>((_, _, _, _) => callbackCount++);
+		var subscription = sensors.RegisterSensorCallback<Boosterpad, Car>(world, (_, _, _, _) => callbackCount++);
 		system.PhysicsUpdate(1.0f / 60.0f, world);
 		Assert.That(callbackCount, Is.GreaterThan(0));
 

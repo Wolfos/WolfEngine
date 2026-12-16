@@ -144,7 +144,7 @@ A `Seek` moves nothing, and `AdvanceClock` clears the delta. Retargeted programs
 Add a `RootMotion` component to the entity that should move, normally the character's root with its `CharacterController`. It reads the `Animator` on the same entity, or else the first one below it. Root motion is in that entity's frame, so it moves the way the entity faces and is scaled by the entity's scale. `RootMotionSystem` runs right after `AnimationSystem` in the editor's Play mode and in `RuntimeHost`. Each frame it:
 
 - stores the delta it took in `RootMotion.Delta`, once per evaluation;
-- with `Mode` `Apply` (the default), turns the entity by the yaw and then moves it by the translation, through `CharacterControllerSystem.Move` when the entity has a character controller, otherwise by its local position;
+- with `Mode` `Apply` (the default), turns the entity by the yaw and then moves it by the translation, the way `ICharacterControllerService.Move` does when the entity has a character controller, otherwise by its local position;
 - with `Mode` `Manual`, moves nothing, leaving it to gameplay.
 
 An animator a `RootMotion` reads keeps evaluating while it is off screen, so a character mid-attack behind the camera still moves. Root motion adds no gravity.

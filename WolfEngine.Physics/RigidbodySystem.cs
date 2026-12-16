@@ -5,14 +5,17 @@ using WolfEngine.Profiling;
 
 namespace WolfEngine.Physics;
 
+/// <summary>
+/// Steps each world's physics: it keeps Jolt bodies in step with the world's colliders and rigidbodies, runs the fixed
+/// step, writes dynamic bodies back to the world and calls the world's <see cref="IPhysicsSensors"/> callbacks. Gameplay
+/// reads the result through <see cref="IPhysicsQueries"/>.
+/// </summary>
 public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedListener, IDisposable
 {
 	private const int CollisionSteps = 1;
 	private static readonly Vector3 QueryShapeScale = Vector3.One;
 	private readonly PhysicsQueryBroadPhaseLayerFilter _broadPhaseLayerFilter = new();
 	private readonly PhysicsQueryShapeFilter _shapeFilter = new();
-	private readonly object _sensorCallbacksLock = new();
-	private readonly List<IPhysicsSensorCallbackRegistration> _sensorCallbacks = new();
 	private bool _disposed;
 
 	public RigidbodySystem()
@@ -86,30 +89,6 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		}
 	}
 
-	/// <summary>
-	/// Registers a callback for contacts where an entity with <typeparamref name="TSensor"/> is a sensor
-	/// and the other entity has <typeparamref name="TOther"/>. The callback receives the sensor entity first.
-	/// </summary>
-	/// <remarks>
-	/// Callbacks are dispatched after Jolt has completed its simulation step and dynamic bodies have been
-	/// synchronized back to the world. Dispose the returned subscription to stop receiving contacts.
-	/// </remarks>
-	public IDisposable RegisterSensorCallback<TSensor, TOther>(Action<World, Entity, Entity, PhysicsContactEvent> callback)
-		where TSensor : struct, IEntityComponent
-		where TOther : struct, IEntityComponent
-	{
-		ArgumentNullException.ThrowIfNull(callback);
-
-		var registration = new PhysicsSensorCallbackRegistration<TSensor, TOther>(callback);
-		lock (_sensorCallbacksLock)
-		{
-			ObjectDisposedException.ThrowIf(_disposed, this);
-			_sensorCallbacks.Add(registration);
-		}
-
-		return new PhysicsSensorCallbackSubscription(this, registration);
-	}
-
 	public void OnWorldRemoved(World world)
 	{
 		if (world is null)
@@ -151,9 +130,9 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		return true;
 	}
 
-	/// <summary>Casts a valid world ray up to a maximum distance.</summary>
+	/// <summary>Casts a valid world ray up to a maximum distance, for <see cref="IPhysicsQueries"/>.</summary>
 	/// <remarks>The hit fraction is relative to <paramref name="maxDistance"/>. Invalid rays or distances return false.</remarks>
-	public bool TryRaycast(
+	internal bool TryRaycast(
 		World world,
 		in global::WolfEngine.Mathematics.Ray ray,
 		float maxDistance,
@@ -175,7 +154,7 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 	/// Casts a ray using a direction displacement. The displacement length determines the maximum query distance.
 	/// </summary>
 	/// <remarks>Prefer the overload accepting <see cref="global::WolfEngine.Mathematics.Ray"/> and a max distance when available.</remarks>
-	public bool TryRaycast(
+	internal bool TryRaycast(
 		World world,
 		Vector3 origin,
 		Vector3 direction,
@@ -221,7 +200,8 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		}
 	}
 
-	public bool TryCastCapsule(
+	/// <summary>Sweeps a capsule along a displacement, for <see cref="IPhysicsQueries.TryCastCapsule"/>.</summary>
+	internal bool TryCastCapsule(
 		World world,
 		Vector3 position,
 		Quaternion rotation,
@@ -299,7 +279,8 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		}
 	}
 
-	public int OverlapCapsule(
+	/// <summary>Collects the colliders that overlap a capsule, for <see cref="IPhysicsQueries.OverlapCapsule"/>.</summary>
+	internal int OverlapCapsule(
 		World world,
 		Vector3 position,
 		Quaternion rotation,
@@ -453,28 +434,20 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 			return;
 		}
 
+		_disposed = true;
 		DisposeQueries();
 		_broadPhaseLayerFilter.Dispose();
 		_shapeFilter.Dispose();
-		lock (_sensorCallbacksLock)
-		{
-			_disposed = true;
-			_sensorCallbacks.Clear();
-		}
 		PhysicsWorldRegistry.ReleaseOwner();
 	}
 
-	private void DispatchSensorCallbacks(World world, PhysicsWorldState state)
+	/// <summary>Calls the world's <see cref="IPhysicsSensors"/> callbacks for this step's contacts with sensors.</summary>
+	private static void DispatchSensorCallbacks(World world, PhysicsWorldState state)
 	{
-		IPhysicsSensorCallbackRegistration[] registrations;
-		lock (_sensorCallbacksLock)
+		if (state.ContactEvents.Count == 0 ||
+		    state.SensorCallbacks.TryCopy(out var registrations) == false)
 		{
-			if (_sensorCallbacks.Count == 0 || state.ContactEvents.Count == 0)
-			{
-				return;
-			}
-
-			registrations = _sensorCallbacks.ToArray();
+			return;
 		}
 
 		foreach (var contactEvent in state.ContactEvents)
@@ -498,14 +471,6 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 					registration.TryDispatch(world, contactEvent.EntityB, contactEvent.EntityA, contactEvent);
 				}
 			}
-		}
-	}
-
-	internal void UnregisterSensorCallback(IPhysicsSensorCallbackRegistration registration)
-	{
-		lock (_sensorCallbacksLock)
-		{
-			_sensorCallbacks.Remove(registration);
 		}
 	}
 

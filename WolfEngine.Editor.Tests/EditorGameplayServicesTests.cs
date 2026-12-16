@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using WolfEngine.ECS;
 using WolfEngine.Gameplay;
+using WolfEngine.Physics;
 
 namespace WolfEngine.Editor.Tests;
 
@@ -57,6 +58,29 @@ public sealed class EditorGameplayServicesTests
 		Assert.That(newState.IsDisposed, Is.False);
 		services.Release();
 		Assert.That(newState.IsDisposed, Is.True);
+	}
+
+	[Test]
+	public void Gameplay_ResolvesTheEditorsPhysicsServices()
+	{
+		var engineServices = new ServiceCollection();
+		Program.ConfigureServices(engineServices);
+		using var engine = engineServices.BuildServiceProvider();
+
+		using var gameplay = GameplayServices.Create(new Module(), engine);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(
+				gameplay.Provider.GetRequiredService<IPhysicsQueries>(),
+				Is.SameAs(engine.GetRequiredService<IPhysicsQueries>()));
+			Assert.That(
+				gameplay.Provider.GetRequiredService<IPhysicsSensors>(),
+				Is.SameAs(engine.GetRequiredService<IPhysicsSensors>()));
+			Assert.That(
+				gameplay.Provider.GetRequiredService<ICharacterControllerService>(),
+				Is.SameAs(engine.GetRequiredService<ICharacterControllerService>()));
+		});
 	}
 
 	private sealed class SessionState : IDisposable

@@ -500,8 +500,7 @@ public sealed class RuntimeHost : IDisposable
 		services.AddSingleton<IAssetInstanceRegistry>(provider => provider.GetRequiredService<RuntimeAssetStore>());
 		services.AddSingleton<IRuntimeSceneLoader, RuntimeSceneLoader>();
 		services.AddSingleton<ISceneEntityTargetDirectory>(new CookedSceneEntityTargetDirectory(catalog));
-		services.AddSingleton<RigidbodySystem>();
-		services.AddSingleton<CharacterControllerSystem>();
+		WolfEnginePhysics.ConfigureServices(services);
 	}
 
 	private void ProcessSceneLoadRequest()

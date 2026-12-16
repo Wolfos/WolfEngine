@@ -6,15 +6,10 @@ using WolfEngine.Profiling;
 namespace WolfEngine.Physics;
 
 /// <summary>
-/// Moves <see cref="CharacterController"/> entities through the physics world, using Jolt's virtual character.
+/// Keeps <see cref="CharacterController"/> entities in the physics world, using Jolt's virtual character. Gameplay moves
+/// them through <see cref="ICharacterControllerService"/>.
 /// </summary>
 /// <remarks>
-/// <para>
-/// <see cref="Move"/> and <see cref="SimpleMove"/> act at once, like Unity's: the entity is at its new position and the
-/// controller's <see cref="CharacterController.IsGrounded"/>, <see cref="CharacterController.CollisionFlags"/> and
-/// <see cref="CharacterController.Velocity"/> are up to date when they return. Call them from gameplay updates or physics
-/// updates, on the thread that runs the world's systems, and not while a physics step runs.
-/// </para>
 /// <para>
 /// Each physics step, after the simulation, this system creates characters for new controllers, removes those whose
 /// component or entity went away or was disabled, and updates every character that was not moved since the previous step
@@ -94,7 +89,7 @@ public sealed class CharacterControllerSystem : IPhysicsUpdate, IWorldRemovedLis
 	/// bodies with and moves at for <see cref="CharacterController.Velocity"/>; a value that is not positive uses 1/60.
 	/// </param>
 	/// <returns>Which parts of the capsule touched something, or <see cref="CharacterCollisionFlags.None"/> when the entity has no enabled controller.</returns>
-	public CharacterCollisionFlags Move(World world, Entity entity, Vector3 motion, float deltaTime)
+	internal CharacterCollisionFlags Move(World world, Entity entity, Vector3 motion, float deltaTime)
 	{
 		ArgumentNullException.ThrowIfNull(world);
 
@@ -127,7 +122,7 @@ public sealed class CharacterControllerSystem : IPhysicsUpdate, IWorldRemovedLis
 	/// <paramref name="speed"/> is ignored.
 	/// </summary>
 	/// <returns>Whether the character stands on the ground afterwards.</returns>
-	public bool SimpleMove(World world, Entity entity, Vector3 speed, float deltaTime)
+	internal bool SimpleMove(World world, Entity entity, Vector3 speed, float deltaTime)
 	{
 		ArgumentNullException.ThrowIfNull(world);
 

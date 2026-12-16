@@ -1,11 +1,26 @@
 # Physics: character controllers, queries and hitboxes
 
-WolfEngine's physics runs on Jolt through JoltPhysicsSharp 2.20.1. `RigidbodySystem` owns the simulation step and the
-queries. This page covers the parts gameplay builds characters from:
+WolfEngine's physics runs on Jolt through JoltPhysicsSharp 2.20.1. `RigidbodySystem` runs the simulation step and
+`CharacterControllerSystem` keeps the characters. Gameplay doesn't call those systems. It takes three services as
+constructor parameters:
+
+| Service | What it does |
+| --- | --- |
+| `IPhysicsQueries` | Ray casts, shape casts and overlaps |
+| `IPhysicsSensors` | Calls gameplay back for contacts with sensors |
+| `ICharacterControllerService` | Moves characters |
+
+`WolfEnginePhysics.ConfigureServices` registers them, with the two systems, in the editor and in the standalone runtime,
+so they resolve in Play mode and in the game alike. A game can replace one by registering its own in
+`IGameplayModule.ConfigureServices`. A service lives for the whole play session and serves every scene, so every call
+takes the `World` it acts on, and the service finds that world's physics state from it.
+
+This page covers the parts gameplay builds characters from:
 
 - physics layers
 - the character controller
 - the scene queries
+- sensors
 - bone hitboxes
 
 ## Physics layers
@@ -25,7 +40,8 @@ public static class Layers
 }
 ```
 
-Masks are built from them rather than from bits. `PhysicsLayerMask` converts to the `uint` the queries take:
+Masks are built from them rather than from bits. `PhysicsLayerMask` converts to the `uint` the queries take. Here
+`physics` is the `IPhysicsQueries` a system took in its constructor:
 
 ```csharp
 world.AddComponent(player, CollisionFilter.On(Layers.Player, PhysicsLayerMask.Everything));
@@ -46,8 +62,8 @@ The XML comments on each type have the API details. Placed-foliage collision is 
 
 ## Character controller
 
-`CharacterController` is a component and `CharacterControllerSystem` moves it. Together they wrap Jolt's
-`CharacterVirtual` with an API shaped like Unity's `CharacterController`, so By Coin and Blade's player and NPC movement
+`CharacterController` is a component and `ICharacterControllerService` moves it. Together they wrap Jolt's
+`CharacterVirtual` with an API shaped like Unity's `CharacterController`, so player and NPC movement written for Unity
 ports line for line.
 
 ```csharp
@@ -110,7 +126,7 @@ Foliage has collision only near a `PhysicsObserver`. Give the player and active 
 
 ## Queries
 
-`RigidbodySystem` has these queries:
+`IPhysicsQueries` has these queries:
 
 | Shape | One hit | Every hit, into a collection | Every hit, into a span |
 | --- | --- | --- | --- |
@@ -138,9 +154,9 @@ Each hit reports:
 
 The `NonAlloc` variants write into a span. When it's full they keep the closest hits, or the deepest overlaps.
 
-The newer queries reuse cached shapes, filters and buffers. They serialize on a lock, so several threads can call
-them, but only one runs at a time. Once warm, each call allocates about 100 bytes inside JoltPhysicsSharp's
-collectors, however many hits it finds.
+All but the single-hit `TryRaycast`, `TryCastCapsule` and `OverlapCapsule` reuse cached shapes, filters and buffers.
+They serialize on a lock, so several threads can call them, but only one runs at a time. Once warm, each call
+allocates about 100 bytes inside JoltPhysicsSharp's collectors, however many hits it finds.
 
 ### One hit per collider
 
@@ -149,8 +165,35 @@ A collider made of parts, such as a mesh or a terrain, is reported once, by its 
 Placed foliage is the exception. One foliage body holds a whole cell of trees, so each part hit is reported under
 the terrain's entity, with its `SubShapeId`.
 
+`OverlapCapsule` is older and doesn't merge parts: it reports each part it overlaps. `OverlapCapsuleNonAlloc` follows
+the rules above.
+
 JoltPhysicsSharp 2.20.1 doesn't expose a compound's sub-shape user data, which is where the foliage instance index
 is stored. Turning a `SubShapeId` into a tree needs either a native call or foliage bodies whose child order is known.
+
+## Sensors
+
+A collider whose `Rigidbody.IsSensor` is set reports contacts without colliding, for trigger zones, pickups and pads.
+`IPhysicsSensors.RegisterSensorCallback<TSensor, TOther>` calls gameplay back for contacts between a sensor on an
+entity with `TSensor` and a collider on an entity with `TOther`, with the sensor entity first:
+
+```csharp
+public void OnLoaded(World world)
+{
+	_boosters = _sensors.RegisterSensorCallback<BoosterPad, Vehicle>(world, OnVehicleHitBooster);
+}
+
+public void OnUnloading(World world)
+{
+	_boosters?.Dispose();
+}
+```
+
+- **When.** Callbacks run after the simulation step, once dynamic bodies are written back to the world, for each
+  contact that started, persisted or ended in it. Both entities are alive and have the components.
+- **Per world.** A registration belongs to the world it was made for and lives in that world's physics state, so
+  whichever `RigidbodySystem` steps the world dispatches it. It ends when the subscription is disposed or the world is
+  removed. Register again for the next scene; `OnLoaded` is the natural place.
 
 ## Bone hitboxes
 
@@ -180,3 +223,21 @@ The editor automation host has two tools for walking a character in Play mode:
   distance, the height range, side hits, the share of moves on the ground, and samples along the way.
 
 These run against static geometry: simulated bodies don't move during a walk. For a capsule sweep, use `cast_capsule`.
+
+### Gameplay tests
+
+A gameplay test that needs real physics builds its own provider. It steps the world with the provider's
+`RigidbodySystem` and hands the services to the code under test:
+
+```csharp
+var services = new ServiceCollection();
+WolfEnginePhysics.ConfigureServices(services);
+using var provider = services.BuildServiceProvider();
+var rigidbodies = provider.GetRequiredService<RigidbodySystem>();
+var projectiles = new ProjectileSystem(provider.GetRequiredService<IPhysicsQueries>());
+
+rigidbodies.PhysicsUpdate(1.0f / 60.0f, world);
+projectiles.Update(1.0f / 60.0f, world);
+```
+
+Disposing the provider shuts the physics down.

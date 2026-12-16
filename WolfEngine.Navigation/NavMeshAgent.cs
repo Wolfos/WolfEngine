@@ -31,7 +31,7 @@ public enum NavMeshAgentStatus
 /// <summary>
 /// Walks an entity along navmesh paths to a destination, avoiding other agents (DetourCrowd's RVO-like avoidance). With
 /// a <see cref="Physics.CharacterController"/> on the entity, <see cref="NavigationSystem"/> moves it through
-/// <see cref="Physics.CharacterControllerSystem.Move"/> with gravity, so it collides like any character; without one it
+/// <see cref="Physics.ICharacterControllerService.Move"/> with gravity, so it collides like any character; without one it
 /// places the entity on the navmesh.
 /// </summary>
 /// <example>
