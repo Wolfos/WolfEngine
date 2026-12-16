@@ -151,7 +151,9 @@ public sealed class GameplayTestHost : IDisposable
 		}
 		catch
 		{
+			_vehicles?.Dispose();
 			_engineServices.Dispose();
+			Screen.CurrentResolution = _previousScreenResolution;
 			throw;
 		}
 	}

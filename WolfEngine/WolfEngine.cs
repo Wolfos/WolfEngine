@@ -117,7 +117,7 @@ internal static class WolfEngine
 	internal static void AddGameplayServices(IServiceCollection services)
 	{
 		services.AddSingleton<ILogService, LogService>();
-		services.AddSingleton(_ => new ConsoleCommands.ConsoleCommandRegistry());
+		services.AddSingleton<ConsoleCommands.ConsoleCommandRegistry>();
 		services.AddSingleton<Gameplay.SceneLoadRequests>();
 		services.AddSingleton<Gameplay.ISceneLoadService>(sp => sp.GetRequiredService<Gameplay.SceneLoadRequests>());
 		services.AddSingleton<Gameplay.CellStreamingService>();

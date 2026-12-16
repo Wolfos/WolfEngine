@@ -19,7 +19,7 @@ public sealed class ConsoleCommandRegistry
 	private readonly Dictionary<string, ConsoleCommand> _commands = new(StringComparer.OrdinalIgnoreCase);
 	private ConsoleCommand[]? _sorted;
 
-	internal ConsoleCommandRegistry()
+	public ConsoleCommandRegistry()
 	{
 		Register(new HelpCommand());
 	}
