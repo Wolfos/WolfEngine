@@ -7,7 +7,7 @@ apiRules:
 - include:
     uidRegex: ^WolfEngine\.(AlphaMode|Camera|ColorLookupTable|DecalChannelMask|DecalProjector|FogVolume|FogVolumeShape|Material|Mesh|MeshRenderer|IPrefabService|Prefab|TerrainAsset|TerrainComponent|TerrainLayerDefinition|TerrainRaycastHit|Texture)(\.|$|`)
 - include:
-    uidRegex: ^WolfEngine\.Rendering\.(ColorRGBA|DisplayInfo|DisplayResolutions|GraphicsSettings|IGraphicsSettings|Light|LightType|Screen|WindowMode|WorldSettings)(\.|$|`)
+    uidRegex: ^WolfEngine\.Rendering\.(ColorRGBA|DisplayInfo|DisplayResolutions|GraphicsSettings|IGraphicsSettings|Light|LightType|WindowMode|WorldSettings)(\.|$|`)
 - include:
     uidRegex: ^WolfEngine(\.Rendering)?$
     type: Namespace
