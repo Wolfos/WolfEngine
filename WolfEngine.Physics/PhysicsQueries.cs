@@ -76,7 +76,7 @@ public readonly record struct PhysicsOverlapHit(
 	uint Layer,
 	uint SubShapeId);
 
-public readonly record struct TerrainSurfaceSample(
+internal readonly record struct TerrainSurfaceSample(
 	Entity Entity,
 	Vector3 Point,
 	Vector3 Normal);

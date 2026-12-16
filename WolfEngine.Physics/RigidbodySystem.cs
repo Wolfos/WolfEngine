@@ -357,7 +357,7 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		return PhysicsWorldRegistry.TryGetWorldState(world, out var state) ? state.ContactEvents : Array.Empty<PhysicsContactEvent>();
 	}
 
-	public bool TrySampleTerrainHeight(World world, Vector3 worldPosition, out float height, out Entity terrainEntity)
+	internal bool TrySampleTerrainHeight(World world, Vector3 worldPosition, out float height, out Entity terrainEntity)
 	{
 		if (TrySampleTerrainSurface(world, worldPosition, out var sample))
 		{
@@ -371,7 +371,7 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		return false;
 	}
 
-	public bool TrySampleTerrainNormal(World world, Vector3 worldPosition, out Vector3 normal, out Entity terrainEntity)
+	internal bool TrySampleTerrainNormal(World world, Vector3 worldPosition, out Vector3 normal, out Entity terrainEntity)
 	{
 		if (TrySampleTerrainSurface(world, worldPosition, out var sample))
 		{
@@ -385,7 +385,7 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		return false;
 	}
 
-	public bool TrySampleTerrainSurface(World world, Vector3 worldPosition, out TerrainSurfaceSample sample)
+	internal bool TrySampleTerrainSurface(World world, Vector3 worldPosition, out TerrainSurfaceSample sample)
 	{
 		ArgumentNullException.ThrowIfNull(world);
 		sample = default;
