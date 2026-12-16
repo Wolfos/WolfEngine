@@ -23,7 +23,8 @@ public struct MeshRenderer: IEntityComponent, IJsonOnDeserialized
 
 	/// <summary>
 	/// Draws with the material asset <paramref name="materialAsset"/> refers to, resolving it now. An invalid reference
-	/// keeps the material already resolved. The material is uploaded by itself; see <see cref="WolfEngine.Material"/>.
+	/// keeps the material already resolved. The material is uploaded by itself; see
+	/// <see cref="global::WolfEngine.Material"/>.
 	/// </summary>
 	/// <remarks>
 	/// The renderer re-reads a mesh renderer on frames its transform changed, so call
@@ -42,7 +43,7 @@ public struct MeshRenderer: IEntityComponent, IJsonOnDeserialized
 
 	/// <summary>
 	/// Draws with <paramref name="material"/>, such as one created in code, and clears <see cref="MaterialAsset"/>. The
-	/// material is uploaded by itself the first time it is drawn; see <see cref="WolfEngine.Material"/>.
+	/// material is uploaded by itself the first time it is drawn; see <see cref="global::WolfEngine.Material"/>.
 	/// </summary>
 	/// <remarks>
 	/// The renderer re-reads a mesh renderer on frames its transform changed, so call

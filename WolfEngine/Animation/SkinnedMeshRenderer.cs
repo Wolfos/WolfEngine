@@ -229,7 +229,7 @@ public struct SkinnedMeshRenderer : IEntityComponent, IJsonOnDeserialized
 
 	/// <summary>
 	/// Changes the material. Setting <see cref="MaterialAsset"/> alone keeps drawing the one already resolved. The
-	/// material is uploaded by itself; see <see cref="WolfEngine.Material"/>.
+	/// material is uploaded by itself; see <see cref="global::WolfEngine.Material"/>.
 	/// </summary>
 	public void AssignMaterialAsset(AssetRef<Material> material)
 	{
