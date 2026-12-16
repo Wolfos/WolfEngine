@@ -99,7 +99,7 @@ public sealed class RuntimeHost : IDisposable
 	private readonly EditorFrameCoordinator _frameCoordinator;
 	private readonly IAudioRuntime _audio;
 	private readonly RigidbodySystem? _rigidbodySystem;
-	private readonly IInputSystem _input;
+	private readonly IInputFeed _input;
 	private readonly IPointerInputRouter _pointerRouter;
 	private readonly SceneLoadRequests _sceneRequests;
 	private readonly ApplicationQuitRequests _quitRequests;
@@ -127,7 +127,7 @@ public sealed class RuntimeHost : IDisposable
 		_frameCoordinator = services.GetRequiredService<EditorFrameCoordinator>();
 		_audio = services.GetRequiredService<IAudioRuntime>();
 		_rigidbodySystem = options.EnablePhysics ? services.GetRequiredService<RigidbodySystem>() : null;
-		_input = services.GetRequiredService<IInputSystem>();
+		_input = services.GetRequiredService<IInputFeed>();
 		_pointerRouter = services.GetRequiredService<IPointerInputRouter>();
 		_sceneRequests = services.GetRequiredService<SceneLoadRequests>();
 		_quitRequests = services.GetRequiredService<ApplicationQuitRequests>();

@@ -1,6 +1,7 @@
 using WolfEngine.Editor.UnityImport;
 using System.Collections.Concurrent;
 using System.Numerics;
+using Microsoft.Extensions.DependencyInjection;
 using WolfEngine.Editor.Tooling.Imaging;
 using WolfEngine.Animation;
 using WolfEngine.AssetPipeline;
@@ -31,7 +32,7 @@ public sealed partial class EditorRemoteAutomationController
 	private readonly IEditorPlaySession _playSession;
 	private readonly SceneLoadRequests _sceneLoadRequests;
 	private readonly IApplicationQuitService _quitService;
-	private readonly IInputSystem _inputSystem;
+	private readonly IInputFeed _inputFeed;
 	private readonly IImGuiInputSink _imguiInput;
 	private readonly IEditorInteractionState _interactionState;
 	private readonly IEditorCommandService _commandService;
@@ -77,7 +78,7 @@ public sealed partial class EditorRemoteAutomationController
 		IAssetSelectionService assetSelectionService,
 		IEditorSceneSnapshotService sceneSnapshotService,
 		IEditorPlaySession playSession,
-		IInputSystem inputSystem,
+		IServiceProvider services,
 		IEditorInteractionState interactionState,
 		IEditorCommandService commandService,
 		ISceneAuthoringService sceneAuthoring,
@@ -150,7 +151,8 @@ public sealed partial class EditorRemoteAutomationController
 		_assetSelectionService = assetSelectionService;
 		_sceneSnapshotService = sceneSnapshotService;
 		_playSession = playSession;
-		_inputSystem = inputSystem;
+		// The input feed is internal to the engine, so this public constructor resolves it instead of taking it.
+		_inputFeed = services.GetRequiredService<IInputFeed>();
 		_imguiInput = imguiInput;
 		_interactionState = interactionState;
 		_commandService = commandService;
@@ -1267,19 +1269,19 @@ public sealed partial class EditorRemoteAutomationController
 		{
 			var viewport = _viewportStateBus.GetUiState(RenderViewId.Primary);
 			if (!viewport.Visible) throw new InvalidOperationException("The Scene viewport is not visible.");
-			if (focused.HasValue) _inputSystem.SetPointerFocus(focused.Value);
+			if (focused.HasValue) _inputFeed.SetPointerFocus(focused.Value);
 			var windowPosition = viewport.ImageMin + position;
-			_inputSystem.SetAxis2D(InputActionBinding.MousePosition, windowPosition);
+			_inputFeed.SetAxis2D(InputActionBinding.MousePosition, windowPosition);
 			_imguiInput.SetMousePosition(windowPosition);
 			if (pressed.HasValue) _imguiInput.SetMouseButton(0, pressed.Value);
-			if (pressed.HasValue) _inputSystem.SetButton(InputActionBinding.MouseButtonLeft, pressed.Value);
+			if (pressed.HasValue) _inputFeed.SetButton(InputActionBinding.MouseButtonLeft, pressed.Value);
 		}, cancellationToken);
 
 	public Task<string> GetScenePointerStateAsync(CancellationToken cancellationToken) => Enqueue(() =>
 	{
 		var state = _viewportStateBus.GetUiState(RenderViewId.Primary);
 		return System.Text.Json.JsonSerializer.Serialize(new { state.Visible, state.Focused, state.PointerAvailable, state.PointerCaptured,
-			NativeFocused = _inputSystem.PointerFocused, Origin = new[] { state.ImageMin.X, state.ImageMin.Y }, Size = new[] { state.ImageMax.X - state.ImageMin.X, state.ImageMax.Y - state.ImageMin.Y } });
+			NativeFocused = _inputFeed.PointerFocused, Origin = new[] { state.ImageMin.X, state.ImageMin.Y }, Size = new[] { state.ImageMax.X - state.ImageMin.X, state.ImageMax.Y - state.ImageMin.Y } });
 	}, cancellationToken);
 
 	public Task SetEditorPointerAsync(
@@ -1378,7 +1380,7 @@ public sealed partial class EditorRemoteAutomationController
 				throw new InvalidOperationException($"Unknown input button binding '{binding}'.");
 			}
 
-			_inputSystem.SetButton(parsed, pressed);
+			_inputFeed.SetButton(parsed, pressed);
 		}, cancellationToken);
 
 	/// <summary>Injects a two-dimensional axis binding through the gameplay input system.</summary>
@@ -1398,7 +1400,7 @@ public sealed partial class EditorRemoteAutomationController
 				throw new InvalidOperationException($"Unknown input axis binding '{binding}'.");
 			}
 
-			_inputSystem.SetAxis2D(parsed, value);
+			_inputFeed.SetAxis2D(parsed, value);
 		}, cancellationToken);
 
 	public Task<RenderFrameWaitResult> WaitForRenderFramesAsync(int frameCount, CancellationToken cancellationToken) =>

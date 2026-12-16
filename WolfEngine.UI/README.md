@@ -50,10 +50,10 @@ cancel captures without clicking. Editor ImGui receives input independently.
 Creation, parameter updates, events, and async Razor continuations belong to the
 gameplay thread. Async callbacks can await without blocking updates; their renders
 publish automatically. Viewport resize requests are deferred to the UI pump.
-Custom hosts must call `IInputSystem.ProcessPointerInput` with the registered
-`IPointerInputRouter` every update, even when interaction is disabled, and supply
-viewport origin/size in window logical points. The editor and standalone runtime
-already do this, including DPI conversion.
+The editor and standalone runtime pass the registered `IPointerInputRouter` to the
+engine's input feed (`IInputFeed.ProcessPointerInput`) every update, even when
+interaction is disabled, with the viewport origin/size in window logical points,
+after DPI conversion.
 
 Double-click, context menus, clipboard and world-space picking remain deferred.
 

@@ -43,11 +43,11 @@ public sealed class CameraPickSystem : IUpdate
 This chooses the first enabled camera as the canonical gameplay camera. If the world has multiple gameplay
 cameras, select the intended camera explicitly.
 
-No mouse callback registration is needed. The standalone runtime and editor update loops already call
-`ProcessPointerInput`, which supplies the pointer viewport's origin and size. The standalone runtime uses the
-window rectangle; the editor passes the displayed game/scene image rectangle. The input system maps raw mouse
-coordinates to that rectangle each update, even if the pointer did not move. `Available` controls UI/input
-ownership, not coordinate conversion, so the normalized point can fall outside 0..1 during a captured drag.
+No mouse callback registration is needed. The standalone runtime and editor update loops already give the input
+system the pointer viewport's origin and size. The standalone runtime uses the window rectangle; the editor passes
+the displayed game/scene image rectangle. The input system maps raw mouse coordinates to that rectangle each update,
+even if the pointer did not move. Whether the UI or gameplay owns the pointer does not change the conversion, so the
+normalized point can fall outside 0..1 during a captured drag.
 
 `GetMouseViewportPosition` returns `(NaN, NaN)` if no mouse position or valid pointer viewport is known, gameplay
 input is disabled, or the pointer/window is unfocused. `TryGetMouseViewportPosition` provides the same result as a

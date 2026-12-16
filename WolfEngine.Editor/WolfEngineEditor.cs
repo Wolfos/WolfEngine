@@ -21,7 +21,7 @@ using WolfEngine.Vfx;
 
 namespace WolfEngine.Editor;
 
-public class WolfEngineEditor
+internal class WolfEngineEditor
 {
 	private const float EditorCameraFov = 70.0f;
 	private const float PhysicsFixedDeltaTime = 1.0f / 60.0f;
@@ -33,7 +33,7 @@ public class WolfEngineEditor
 	private readonly IUiFrameProvider _uiFrameProvider;
 	private readonly IRenderer _renderer;
 	private readonly RenderGraph _renderGraph;
-	private readonly IInputSystem _inputSystem;
+	private readonly IInputFeed _inputFeed;
 	private readonly EditorViewportStateBus _viewportStateBus;
 	private readonly EditorFrameCoordinator _editorFrameCoordinator;
 	private readonly EditorCameraContext _cameraContext;
@@ -92,7 +92,7 @@ public class WolfEngineEditor
 		IUiFrameProvider uiFrameProvider,
 		IRenderer renderer,
 		RenderGraph renderGraph,
-		IInputSystem inputSystem,
+		IInputFeed inputFeed,
 		EditorViewportStateBus viewportStateBus,
 		EditorFrameCoordinator editorFrameCoordinator,
 		EditorCameraContext cameraContext,
@@ -120,7 +120,7 @@ public class WolfEngineEditor
 		_uiFrameProvider = uiFrameProvider ?? throw new ArgumentNullException(nameof(uiFrameProvider));
 		_renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
 		_renderGraph = renderGraph ?? throw new ArgumentNullException(nameof(renderGraph));
-		_inputSystem = inputSystem ?? throw new ArgumentNullException(nameof(inputSystem));
+		_inputFeed = inputFeed ?? throw new ArgumentNullException(nameof(inputFeed));
 		_viewportStateBus = viewportStateBus ?? throw new ArgumentNullException(nameof(viewportStateBus));
 		_editorFrameCoordinator = editorFrameCoordinator ?? throw new ArgumentNullException(nameof(editorFrameCoordinator));
 		_cameraContext = cameraContext ?? throw new ArgumentNullException(nameof(cameraContext));
@@ -286,7 +286,7 @@ public class WolfEngineEditor
 			last = frameStart;
 			var pointerViewport = _viewportStateBus.GetUiState(RenderViewId.Primary);
 			var pointerRouter = _serviceProvider.GetService(typeof(IPointerInputRouter)) as IPointerInputRouter ?? NullPointerInputRouter.Instance;
-			_inputSystem.ProcessPointerInput(
+			_inputFeed.ProcessPointerInput(
 				pointerRouter,
 				_playModeCursorLock.CreatePointerContext(
 					_playSession.State == EditorPlayState.Playing && !_operationService.Current.IsActive,

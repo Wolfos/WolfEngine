@@ -25,7 +25,7 @@ using Range = Silk.NET.Direct3D12.Range;
 
 namespace WolfEngine;
 
-public unsafe class WolfRendererD3D : IRenderer
+internal unsafe class WolfRendererD3D : IRenderer
 {
 // Triple buffering gives the CPU enough slack to record frame N while the GPU drains N-1.
 private const int FrameCount = 3;
@@ -68,7 +68,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 	private string _windowTitle = "WolfEngine";
 	private readonly GraphicsShader _materialShader;
 	private readonly IArenaAllocator _arenaAllocator;
-	private readonly IInputSystem _inputSystem;
+	private readonly IInputFeed _inputFeed;
 	private readonly WindowChromeController _windowChromeController;
 	private IWindow _window = null!;
 	private IInputContext _inputContext = null!;
@@ -152,7 +152,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 	public WolfRendererD3D(
 		ShaderSource shaderSource,
 		IArenaAllocator arenaAllocator,
-		IInputSystem inputSystem,
+		IInputFeed inputFeed,
 		IImGuiInputSink imguiSystem,
 		WindowChromeController windowChromeController,
 		BindlessResourceRegistry bindlessRegistry,
@@ -166,7 +166,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 
 		_materialShader = new GraphicsShader(shaderSource, EngineShaderPrograms.GBuffer, "vertexShader", "fragmentShader");
 		_arenaAllocator = arenaAllocator ?? throw new ArgumentNullException(nameof(arenaAllocator));
-		_inputSystem = inputSystem ?? throw new ArgumentNullException(nameof(inputSystem));
+		_inputFeed = inputFeed ?? throw new ArgumentNullException(nameof(inputFeed));
 		_imguiInputSink = imguiSystem ?? throw new ArgumentNullException(nameof(imguiSystem));
 		_windowChromeController = windowChromeController ?? throw new ArgumentNullException(nameof(windowChromeController));
 		_bindlessRegistry = bindlessRegistry ?? throw new ArgumentNullException(nameof(bindlessRegistry));
@@ -436,7 +436,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 	{
 		if (_hasMouseInput == false)
 		{
-			_inputSystem.SetAxis2D(InputActionBinding.MouseDelta, Vector2.Zero);
+			_inputFeed.SetAxis2D(InputActionBinding.MouseDelta, Vector2.Zero);
 		}
 
 		_hasMouseInput = false;
@@ -500,7 +500,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		_isInitialized = false;
 	}
 
-	private void OnWindowFocusChanged(bool focused) => _inputSystem.SetPointerFocus(focused);
+	private void OnWindowFocusChanged(bool focused) => _inputFeed.SetPointerFocus(focused);
 
 	private void HookKeyboards()
 	{
@@ -570,7 +570,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 	{
 		if (TryMapKey(key, out var binding))
 		{
-			_inputSystem.SetButton(binding, true);
+			_inputFeed.SetButton(binding, true);
 		}
 		if (TryConvertKey(key, out var imguiKey))
 		{
@@ -582,7 +582,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 	{
 		if (TryMapKey(key, out var binding))
 		{
-			_inputSystem.SetButton(binding, false);
+			_inputFeed.SetButton(binding, false);
 		}
 		if (TryConvertKey(key, out var imguiKey))
 		{
@@ -592,19 +592,19 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 
 	private void HandleKeyChar(IKeyboard keyboard, char keyChar)
 	{
-		_inputSystem.AddTextInput(keyChar.ToString());
+		_inputFeed.AddTextInput(keyChar.ToString());
 		_imguiInputSink.AddChar(keyChar);
 	}
 
 	private void HandleMouseMove(IMouse mouse, Vector2 position)
 	{
 		var current = position;
-		_inputSystem.SetAxis2D(InputActionBinding.MousePosition, current);
+		_inputFeed.SetAxis2D(InputActionBinding.MousePosition, current);
 		_imguiMousePosition = current;
 		_imguiInputSink.SetMousePosition(current);
 		
 		var delta = current - _lastMousePosition;
-		_inputSystem.SetAxis2D(InputActionBinding.MouseDelta, delta);
+		_inputFeed.SetAxis2D(InputActionBinding.MouseDelta, delta);
 		_hasMouseInput = true;
 
 		_lastMousePosition = current;
@@ -613,18 +613,18 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 	private void HandleMouseScroll(IMouse mouse, ScrollWheel scrollWheel)
 	{
 		var scroll = new Vector2((float) scrollWheel.X, (float) scrollWheel.Y);
-		_inputSystem.SetAxis2D(InputActionBinding.MouseScroll, scroll);
+		_inputFeed.SetAxis2D(InputActionBinding.MouseScroll, scroll);
 		_imguiMouseWheel += scroll;
 		_imguiInputSink.AddMouseScroll(scroll);
 	}
 
 	private void HandleMouseDown(IMouse mouse, MouseButton button)
 	{
-		_inputSystem.SetAxis2D(InputActionBinding.MousePosition, new(mouse.Position.X, mouse.Position.Y));
+		_inputFeed.SetAxis2D(InputActionBinding.MousePosition, new(mouse.Position.X, mouse.Position.Y));
 		_imguiInputSink.SetMousePosition(new(mouse.Position.X, mouse.Position.Y));
 		if (TryMapMouseButton(button, out var binding))
 		{
-			_inputSystem.SetButton(binding, true);
+			_inputFeed.SetButton(binding, true);
 		}
 
 		if (button == MouseButton.Left) _imguiMouseButtons[0] = true;
@@ -635,11 +635,11 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 
 	private void HandleMouseUp(IMouse mouse, MouseButton button)
 	{
-		_inputSystem.SetAxis2D(InputActionBinding.MousePosition, new(mouse.Position.X, mouse.Position.Y));
+		_inputFeed.SetAxis2D(InputActionBinding.MousePosition, new(mouse.Position.X, mouse.Position.Y));
 		_imguiInputSink.SetMousePosition(new(mouse.Position.X, mouse.Position.Y));
 		if (TryMapMouseButton(button, out var binding))
 		{
-			_inputSystem.SetButton(binding, false);
+			_inputFeed.SetButton(binding, false);
 		}
 
 		if (button == MouseButton.Left) _imguiMouseButtons[0] = false;
@@ -925,7 +925,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			{
 				if (TryMapGamepadButton(button.Name, out var binding))
 				{
-					_inputSystem.SetButton(binding, button.Pressed);
+					_inputFeed.SetButton(binding, button.Pressed);
 				}
 			}
 
@@ -933,24 +933,24 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			{
 				var leftThumb = gamepad.Thumbsticks[0];
 				var leftStick = new Vector2((float) leftThumb.X, (float) leftThumb.Y);
-				_inputSystem.SetAxis2D(InputActionBinding.GamepadLeftStick, leftStick);
+				_inputFeed.SetAxis2D(InputActionBinding.GamepadLeftStick, leftStick);
 			}
 
 			if (gamepad.Thumbsticks.Count > 1)
 			{
 				var rightThumb = gamepad.Thumbsticks[1];
 				var rightStick = new Vector2((float) rightThumb.X, (float) rightThumb.Y);
-				_inputSystem.SetAxis2D(InputActionBinding.GamepadRightStick, rightStick);
+				_inputFeed.SetAxis2D(InputActionBinding.GamepadRightStick, rightStick);
 			}
 
 			if (gamepad.Triggers.Count > 0)
 			{
-				_inputSystem.SetAxis1D(InputActionBinding.GamepadLeftTrigger, gamepad.Triggers[0].Position);
+				_inputFeed.SetAxis1D(InputActionBinding.GamepadLeftTrigger, gamepad.Triggers[0].Position);
 			}
 
 			if (gamepad.Triggers.Count > 1)
 			{
-				_inputSystem.SetAxis1D(InputActionBinding.GamepadRightTrigger, gamepad.Triggers[1].Position);
+				_inputFeed.SetAxis1D(InputActionBinding.GamepadRightTrigger, gamepad.Triggers[1].Position);
 			}
 		}
 	}

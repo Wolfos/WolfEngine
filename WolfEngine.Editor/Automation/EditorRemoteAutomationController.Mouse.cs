@@ -171,7 +171,7 @@ public sealed partial class EditorRemoteAutomationController
 					throw new InvalidOperationException("Mouse input reaches gameplay only while Play mode is running.");
 				}
 
-				_inputSystem.SetAxis2D(binding, share);
+				_inputFeed.SetAxis2D(binding, share);
 				return true;
 			}, cancellationToken).ConfigureAwait(false);
 		}

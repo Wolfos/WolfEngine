@@ -2,24 +2,16 @@
 
 namespace WolfEngine.Input;
 
+/// <summary>
+/// How gameplay reads input: register callbacks for <see cref="InputAction"/>s, and read the mouse position in the
+/// gameplay viewport. Get it from the service provider. The engine feeds it from the platform every frame.
+/// </summary>
 public interface IInputSystem
 {
 	void RegisterButton(InputAction action, Action<InputActionCallback<bool>> callback);
 	void RegisterAxis1D(InputAction action, Action<InputActionCallback<float>> callback);
 	void RegisterAxis2D(InputAction action, Action<InputActionCallback<Vector2>> callback);
 
-	void SetButton(InputActionBinding binding, bool isPressed);
-	void SetAxis1D(InputActionBinding binding, float value);
-	void SetAxis2D(InputActionBinding binding, Vector2 value);
-	void ProcessPointerInput(IPointerInputRouter router, PointerInputContext context) { }
-	void SetPointerFocus(bool focused) { }
-
-	/// <summary>
-	/// Adds committed text, such as a typed character or the result of an IME composition, for gameplay UI text
-	/// fields. Platform hosts call this alongside the key bindings.
-	/// </summary>
-	void AddTextInput(string text) { }
-	bool PointerFocused => true;
 	/// <summary>Gets the mouse position normalized to the current pointer viewport.</summary>
 	/// <remarks>Returns false until a position/context is known or while gameplay input is disabled or unfocused.</remarks>
 	bool TryGetMouseViewportPosition(out Vector2 position)
@@ -32,7 +24,51 @@ public interface IInputSystem
 		TryGetMouseViewportPosition(out var position) ? position : new Vector2(float.NaN);
 }
 
-public class InputSystem : IInputSystem
+/// <summary>
+/// The host side of the input system. Platform hosts, the editor and editor automation feed device state, text and
+/// pointer frames through it; gameplay reads the result through <see cref="IInputSystem"/>. Both resolve to the same
+/// <see cref="InputSystem"/>.
+/// </summary>
+internal interface IInputFeed
+{
+	/// <summary>Sets a button binding, such as a key or a mouse button, down or up.</summary>
+	void SetButton(InputActionBinding binding, bool isPressed);
+
+	/// <summary>Sets a one-dimensional binding, such as a gamepad trigger.</summary>
+	void SetAxis1D(InputActionBinding binding, float value);
+
+	/// <summary>Sets a two-dimensional binding, such as the mouse position, mouse motion, the scroll wheel or a stick.</summary>
+	void SetAxis2D(InputActionBinding binding, Vector2 value);
+
+	/// <summary>
+	/// Routes the pointer, key and text events queued since the last call through <paramref name="router"/>, such as
+	/// the gameplay UI, and passes the ones it does not consume on to gameplay. Hosts call it once per update with the
+	/// viewport the game is shown in.
+	/// </summary>
+	void ProcessPointerInput(IPointerInputRouter router, PointerInputContext context);
+
+	/// <summary>
+	/// Tells the input system whether the window has focus. Losing it releases the buttons and keys held at the time,
+	/// and gameplay reads no mouse position until it returns.
+	/// </summary>
+	void SetPointerFocus(bool focused);
+
+	/// <summary>
+	/// Adds committed text, such as a typed character or the result of an IME composition, for gameplay UI text
+	/// fields. Platform hosts call this alongside the key bindings.
+	/// </summary>
+	void AddTextInput(string text);
+
+	/// <summary>Whether the window has focus, as last set with <see cref="SetPointerFocus"/>.</summary>
+	bool PointerFocused { get; }
+}
+
+/// <summary>
+/// The engine's input system: gameplay reads it as <see cref="IInputSystem"/>, and the host feeds it. Tests can
+/// construct one and feed it input through <see cref="SetButton"/>, <see cref="SetAxis2D"/> and
+/// <see cref="ProcessPointerInput"/>.
+/// </summary>
+public class InputSystem : IInputSystem, IInputFeed
 {
 	private readonly PointerInputQueue? _pointer;
 	private readonly object _mouseViewportSync = new();
