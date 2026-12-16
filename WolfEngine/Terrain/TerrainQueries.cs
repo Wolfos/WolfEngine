@@ -71,6 +71,17 @@ internal sealed class TerrainQueries : ITerrainQueries
 		GetState(world).Frame++;
 	}
 
+	/// <summary>
+	/// Forgets what <paramref name="world"/>'s queries found, so they no longer hold its terrains' runtimes, such as
+	/// when the world is removed.
+	/// </summary>
+	internal void RemoveWorld(World world)
+	{
+		ArgumentNullException.ThrowIfNull(world);
+
+		_states.Remove(world);
+	}
+
 	private TerrainWorldState GetState(World world)
 	{
 		ArgumentNullException.ThrowIfNull(world);

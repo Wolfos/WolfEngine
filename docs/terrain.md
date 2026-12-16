@@ -173,6 +173,10 @@ The engine registers `TerrainQueries`, an internal class that samples the shared
 entity, the same CPU heights physics and the renderer use. A gameplay module can register its own `ITerrainQueries` to
 replace it for gameplay.
 
+`TerrainRuntimeRegistry` keeps those runtimes per world and terrain entity. When a world is removed,
+`TerrainQuerySystem` releases its runtimes and their render resources, so a world without physics does not keep them;
+`RigidbodySystem` releases them too, for hosts that run physics without it, and a second release finds nothing.
+
 ## Holes
 
 A tile can cut holes in its ground, cell by cell, for cave mouths and the like: cell (x, y) is the quad between height

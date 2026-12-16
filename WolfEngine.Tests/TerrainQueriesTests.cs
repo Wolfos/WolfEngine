@@ -173,6 +173,26 @@ public sealed class TerrainQueriesTests
 	}
 
 	[Test]
+	public void WithItsSystem_RemovingAWorldReleasesItsTerrainRuntimesWithoutPhysics()
+	{
+		var worlds = new WorldManager();
+		var queries = new TerrainQueries();
+		worlds.AddSystem(new TerrainQuerySystem(queries));
+		var world = worlds.CreateWorld(WorldTag.Game);
+		_worlds.Add(world);
+		var terrain = AddTerrain(world, Vector3.Zero, (_, _) => 0.5f);
+		Assert.That(queries.TrySampleHeight(world, Vector3.Zero, out _), Is.True);
+		var runtime = TerrainRuntimeRegistry.GetOrCreateRuntime(world, terrain);
+
+		Assert.That(worlds.RemoveWorld(world), Is.True);
+
+		Assert.That(
+			TerrainRuntimeRegistry.GetOrCreateRuntime(world, terrain),
+			Is.Not.SameAs(runtime),
+			"The registry no longer holds the removed world's terrain runtime.");
+	}
+
+	[Test]
 	public void EngineServices_RegisterTheQueriesForGameplay()
 	{
 		var services = new ServiceCollection();
