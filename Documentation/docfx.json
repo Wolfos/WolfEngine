@@ -1,61 +1,23 @@
 {
   "$schema": "https://raw.githubusercontent.com/dotnet/docfx/main/schemas/docfx.schema.json",
-  "metadata": [
-    {
-      "src": [
-        {
-          "src": "..",
-          "files": [
-            "WolfEngine/WolfEngine.csproj",
-            "WolfEngine.ECS/WolfEngine.ECS.csproj",
-            "WolfEngine.Physics/WolfEngine.Physics.csproj",
-            "WolfEngine.Audio/WolfEngine.Audio.csproj",
-            "WolfEngine.UI/WolfEngine.UI.csproj",
-            "WolfEngine.Runtime/WolfEngine.Runtime.csproj",
-            "WolfEngine.Profiling/WolfEngine.Profiling.csproj"
-          ]
-        }
-      ],
-      "dest": "api/gameplay",
-      "includeExplicitInterfaceImplementations": true,
-      "memberLayout": "separatePages",
-      "namespaceLayout": "flattened",
-      "filter": "filter-gameplay.yml"
-    },
-    {
-      "src": [
-        {
-          "src": "..",
-          "files": [
-            "WolfEngine/WolfEngine.csproj",
-            "WolfEngine.ECS/WolfEngine.ECS.csproj",
-            "WolfEngine.Physics/WolfEngine.Physics.csproj",
-            "WolfEngine.Audio/WolfEngine.Audio.csproj",
-            "WolfEngine.UI/WolfEngine.UI.csproj",
-            "WolfEngine.Runtime/WolfEngine.Runtime.csproj",
-            "WolfEngine.Profiling/WolfEngine.Profiling.csproj"
-          ]
-        }
-      ],
-      "dest": "api/internals",
-      "includeExplicitInterfaceImplementations": true,
-      "memberLayout": "separatePages",
-      "namespaceLayout": "flattened",
-      "filter": "filter-engine.yml"
-    }
-  ],
   "build": {
     "content": [
       {
         "files": [
           "index.md",
           "toc.yml",
+          "api/*/index.md",
           "api/gameplay/**.yml"
         ]
       },
       {
         "files": [
           "api/internals/**.yml"
+        ]
+      },
+      {
+        "files": [
+          "api/tooling/**.yml"
         ]
       },
       {

@@ -37,8 +37,12 @@ jobs:
     - name: Build source generators
       run: dotnet build WolfEngine.SourceGenerators/WolfEngine.SourceGenerators.csproj -c Release
 
+    # The Engine API needs DocFX's code filter, so the API metadata comes from this script instead of docfx.json.
+    - name: Generate API metadata
+      run: dotnet run Documentation/GenerateApiMetadata.cs
+
     - name: Build site
-      run: dotnet docfx Documentation/docfx.json
+      run: dotnet docfx build Documentation/docfx.json
 
     - name: Publish site
       env:

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dotnet/docfx/main/schemas/docfx.schema.json",
+  "metadata": [
+    {
+      "src": [
+        {
+          "src": "..",
+          "files": [
+            "WolfEngine/WolfEngine.csproj",
+            "WolfEngine.ECS/WolfEngine.ECS.csproj",
+            "WolfEngine.Physics/WolfEngine.Physics.csproj",
+            "WolfEngine.Audio/WolfEngine.Audio.csproj",
+            "WolfEngine.UI/WolfEngine.UI.csproj",
+            "WolfEngine.Dialogue/WolfEngine.Dialogue.csproj",
+            "WolfEngine.Navigation/WolfEngine.Navigation.csproj",
+            "WolfEngine.Profiling/WolfEngine.Profiling.csproj"
+          ]
+        }
+      ],
+      "dest": "api/gameplay",
+      "includeExplicitInterfaceImplementations": true,
+      "memberLayout": "separatePages",
+      "namespaceLayout": "flattened",
+      "filter": "filter-gameplay.yml"
+    },
+    {
+      "src": [
+        {
+          "src": "..",
+          "files": [
+            "WolfEngine/WolfEngine.csproj",
+            "WolfEngine.ECS/WolfEngine.ECS.csproj",
+            "WolfEngine.Physics/WolfEngine.Physics.csproj",
+            "WolfEngine.Audio/WolfEngine.Audio.csproj",
+            "WolfEngine.UI/WolfEngine.UI.csproj",
+            "WolfEngine.Dialogue/WolfEngine.Dialogue.csproj",
+            "WolfEngine.Navigation/WolfEngine.Navigation.csproj",
+            "WolfEngine.Profiling/WolfEngine.Profiling.csproj",
+            "WolfEngine.Runtime/WolfEngine.Runtime.csproj"
+          ]
+        }
+      ],
+      "dest": "api/internals",
+      "includePrivateMembers": true,
+      "includeExplicitInterfaceImplementations": true,
+      "memberLayout": "separatePages",
+      "namespaceLayout": "flattened",
+      "filter": "filter-engine.yml"
+    },
+    {
+      "src": [
+        {
+          "src": "..",
+          "files": [
+            "WolfEngine.Editor/WolfEngine.Editor.csproj",
+            "WolfEngine.Editor.Tooling/WolfEngine.Editor.Tooling.csproj"
+          ]
+        }
+      ],
+      "dest": "api/tooling",
+      "includeExplicitInterfaceImplementations": true,
+      "memberLayout": "separatePages",
+      "namespaceLayout": "flattened"
+    }
+  ]
+}
