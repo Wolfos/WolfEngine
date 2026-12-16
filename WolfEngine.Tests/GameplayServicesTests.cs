@@ -138,12 +138,52 @@ public sealed class GameplayServicesTests
 		Assert.That(shop.Clock, Is.SameAs(engine.GetRequiredService<EngineClock>()));
 	}
 
+	[Test]
+	public void EngineGameplayServices_ReachGameplayAndAModuleCanReplaceThem()
+	{
+		var engineServices = new ServiceCollection();
+		global::WolfEngine.WolfEngine.ConfigureServices(engineServices);
+		using var engine = engineServices.BuildServiceProvider();
+		using var defaults = GameplayServices.Create(new EmptyModule(), engine);
+		var replacing = new ConfiguredModule(services =>
+		{
+			services.AddSingleton<IPrefabService, PoolingPrefabs>();
+		});
+		using var replaced = GameplayServices.Create(replacing, engine);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(defaults.Provider.GetRequiredService<IPrefabService>(), Is.TypeOf<PrefabService>());
+			Assert.That(defaults.Provider.GetRequiredService<Animation.IAnimationService>(), Is.TypeOf<Animation.AnimationService>());
+			Assert.That(defaults.Provider.GetService<Profiling.IFrameProfiler>(), Is.Not.Null);
+			Assert.That(replaced.Provider.GetRequiredService<IPrefabService>(), Is.TypeOf<PoolingPrefabs>());
+		});
+	}
+
 	private static ServiceProvider CreateEngineServices()
 	{
 		var services = new ServiceCollection();
 		services.AddSingleton<EngineClock>();
 
 		return services.BuildServiceProvider();
+	}
+
+	private sealed class PoolingPrefabs : IPrefabService
+	{
+		public Entity Instantiate(World world, AssetPipeline.AssetRef<Prefab> prefab)
+		{
+			throw new NotSupportedException();
+		}
+
+		public Entity Instantiate(
+			World world,
+			AssetPipeline.AssetRef<Prefab> prefab,
+			System.Numerics.Vector3 position,
+			System.Numerics.Quaternion rotation,
+			Entity parent = default)
+		{
+			throw new NotSupportedException();
+		}
 	}
 
 	private sealed class EngineClock : IDisposable

@@ -62,6 +62,7 @@ internal sealed partial class EditorRemoteAutomationController
 
 	private readonly NavMeshBakeService _navMeshBake;
 	private readonly NavMeshGizmoDrawer _navMeshGizmos;
+	private readonly INavigationService _navigation;
 	private World? _navAgentWorld;
 	private Entity _navAgent;
 
@@ -150,7 +151,7 @@ internal sealed partial class EditorRemoteAutomationController
 		Enqueue(() =>
 		{
 			var path = new NavMeshPath();
-			var status = Navigation.Navigation.FindPath(GetNavigationWorld(), start, end, path);
+			var status = _navigation.FindPath(GetNavigationWorld(), start, end, path);
 
 			return new AutomationNavPathResult(
 				status.ToString(),
@@ -320,7 +321,7 @@ internal sealed partial class EditorRemoteAutomationController
 
 	private AutomationNavMeshState DescribeNavMesh()
 	{
-		var state = Navigation.Navigation.GetState(GetNavigationWorld());
+		var state = _navigation.GetState(GetNavigationWorld());
 
 		return new AutomationNavMeshState(
 			_playSession.RuntimeScene is null ? "authoring" : "play",

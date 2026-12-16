@@ -43,6 +43,7 @@ public static class Program
 		services.AddSingleton<WolfEngineEditor>();
 		WolfEnginePhysics.ConfigureServices(services);
 		services.AddSingleton<Navigation.NavigationSystem>();
+		services.AddSingleton<Navigation.INavigationService, Navigation.NavigationService>();
 		services.AddSingleton<NavMeshBakeService>();
 		services.AddSingleton<NavMeshGizmoDrawer>();
 		services.AddSingleton<IEditorPlaySession, EditorPlaySession>();

@@ -192,7 +192,7 @@ public sealed class NavMeshBakeService
 		});
 		edit.Commit();
 
-		Navigation.Navigation.Unload(scene.World);
+		NavigationWorldRegistry.Remove(scene.World);
 		var entityId = scene.EntityIds.TryGetValue(surfaceEntity, out var id) ? id : Guid.Empty;
 		LastResult = new NavMeshBakeResult(
 			assetId,

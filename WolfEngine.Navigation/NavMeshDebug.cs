@@ -4,7 +4,7 @@ using WolfEngine.ECS;
 
 namespace WolfEngine.Navigation;
 
-public enum NavMeshDebugLineKind
+internal enum NavMeshDebugLineKind
 {
 	/// <summary>An edge between two polygons.</summary>
 	PolygonEdge,
@@ -22,10 +22,10 @@ public enum NavMeshDebugLineKind
 	AgentPath
 }
 
-public readonly record struct NavMeshDebugLine(Vector3 Start, Vector3 End, NavMeshDebugLineKind Kind);
+internal readonly record struct NavMeshDebugLine(Vector3 Start, Vector3 End, NavMeshDebugLineKind Kind);
 
 /// <summary>Lines to draw a world's loaded navmesh with, for the editor's debug view and tests.</summary>
-public static class NavMeshDebug
+internal static class NavMeshDebug
 {
 	private const float LiftMeters = 0.05f;
 

@@ -23,6 +23,7 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="WolfEngine.Editor" />
+        <InternalsVisibleTo Include="WolfEngine.Runtime" />
         <InternalsVisibleTo Include="WolfEngine.Navigation.Tests" />
     </ItemGroup>
 

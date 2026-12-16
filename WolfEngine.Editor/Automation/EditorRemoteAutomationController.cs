@@ -113,6 +113,7 @@ internal sealed partial class EditorRemoteAutomationController
 		Audio.IAudioService audio,
 		NavMeshBakeService navMeshBake,
 		NavMeshGizmoDrawer navMeshGizmos,
+		Navigation.INavigationService navigation,
 		PhysicsColliderGizmoOverlay colliderGizmoOverlay,
 		Projects.IDataAssetCreator dataAssetCreator,
 		CursorLockState cursorLock,
@@ -127,6 +128,7 @@ internal sealed partial class EditorRemoteAutomationController
 		_dataAssetCreator = dataAssetCreator ?? throw new ArgumentNullException(nameof(dataAssetCreator));
 		_navMeshBake = navMeshBake ?? throw new ArgumentNullException(nameof(navMeshBake));
 		_navMeshGizmos = navMeshGizmos ?? throw new ArgumentNullException(nameof(navMeshGizmos));
+		_navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
 		_colliderGizmoOverlay = colliderGizmoOverlay ?? throw new ArgumentNullException(nameof(colliderGizmoOverlay));
 		_rigidbodySystem = rigidbodySystem ?? throw new ArgumentNullException(nameof(rigidbodySystem));
 		_characterControllers = characterControllers ?? throw new ArgumentNullException(nameof(characterControllers));

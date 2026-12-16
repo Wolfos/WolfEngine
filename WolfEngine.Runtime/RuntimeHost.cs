@@ -503,6 +503,7 @@ public sealed class RuntimeHost : IDisposable
 		services.AddSingleton<IRuntimeSceneLoader, RuntimeSceneLoader>();
 		services.AddSingleton<ISceneEntityTargetDirectory>(new CookedSceneEntityTargetDirectory(catalog));
 		WolfEnginePhysics.ConfigureServices(services);
+		services.AddSingleton<Navigation.INavigationService, Navigation.NavigationService>();
 	}
 
 	private void ProcessSceneLoadRequest()

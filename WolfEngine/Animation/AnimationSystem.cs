@@ -16,7 +16,7 @@ namespace WolfEngine.Animation;
 public sealed class AnimationSystem : IUpdate, IWorldRemovedListener
 {
 	/// <summary>Reference path for profiling and image comparisons.</summary>
-	public static bool ForceFullEvaluation { get; set; } = Environment.GetEnvironmentVariable("WOLF_FORCE_ANIMATION_UPDATES") == "1";
+	internal static bool ForceFullEvaluation { get; set; } = Environment.GetEnvironmentVariable("WOLF_FORCE_ANIMATION_UPDATES") == "1";
 	private readonly WorldTag _tag;
 	private readonly ILogService? _log;
 	private readonly AnimationVisibility _visibility = new();
@@ -192,12 +192,9 @@ public sealed class AnimationSystem : IUpdate, IWorldRemovedListener
 		_log.Warning($"Animator on '{name}' cannot play: {diagnostic}");
 	}
 
-	/// <summary>
-	/// Places one socket at its bone right away. Sockets otherwise follow when the animator is next evaluated, so one
-	/// gameplay adds after that would be at its parent for a frame, along with whatever it holds.
-	/// </summary>
+	/// <summary>Places one socket at its bone right away, for <see cref="AnimationService.PlaceSocket"/>.</summary>
 	/// <returns>False when the entity has no <see cref="ExposedBone"/>, or its animator can't play or lacks the bone.</returns>
-	public static bool PlaceSocket(World world, Entity socket)
+	internal static bool PlaceSocket(World world, Entity socket)
 	{
 		ArgumentNullException.ThrowIfNull(world);
 

@@ -2,7 +2,11 @@ using System.Diagnostics;
 
 namespace WolfEngine.Profiling;
 
-public sealed class FrameProfiler
+/// <summary>
+/// The engine's CPU frame profiler and its <see cref="IFrameProfiler"/>. Engine code measures through
+/// <see cref="Instance"/>; gameplay gets the same instance as its <see cref="IFrameProfiler"/> service.
+/// </summary>
+internal sealed class FrameProfiler : IFrameProfiler
 {
 	private static readonly double TickToMs = 1000.0 / Stopwatch.Frequency;
 
@@ -13,8 +17,13 @@ public sealed class FrameProfiler
 	private int _enabled = 1;
 	private int _collectionGeneration;
 	private long _pausedTimestamp;
+	private readonly Action _endSample;
 
-	public FrameProfiler(TimeProvider? clock = null) => _clock = clock ?? TimeProvider.System;
+	public FrameProfiler(TimeProvider? clock = null)
+	{
+		_clock = clock ?? TimeProvider.System;
+		_endSample = EndSample;
+	}
 
 	public bool Enabled
 	{
@@ -90,7 +99,7 @@ public sealed class FrameProfiler
 		}
 	}
 
-	public Scope Measure(string name)
+	public ProfilerScope Measure(string name)
 	{
 		var state = _state.Value!;
 		if (!Enabled || state.CollectionGeneration != Volatile.Read(ref _collectionGeneration) || !state.FrameActive)
@@ -105,7 +114,7 @@ public sealed class FrameProfiler
 		};
 		state.Stack.Peek().Children.Add(node);
 		state.Stack.Push(node);
-		return new Scope(this);
+		return new ProfilerScope(_endSample);
 	}
 
     /// <summary>
@@ -200,21 +209,6 @@ public sealed class FrameProfiler
 		public List<ProfileNode> Children { get; }
 		public double DurationMs => (EndTicks - StartTicks) * TickToMs;
 		public long AllocatedBytes => Math.Max(0, EndAllocatedBytes - StartAllocatedBytes);
-	}
-
-	public readonly struct Scope : IDisposable
-	{
-		private readonly FrameProfiler? _profiler;
-
-		public Scope(FrameProfiler profiler)
-		{
-			_profiler = profiler;
-		}
-
-		public void Dispose()
-		{
-			_profiler?.EndSample();
-		}
 	}
 
 	public readonly struct ThreadFrame

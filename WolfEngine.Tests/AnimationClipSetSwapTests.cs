@@ -137,8 +137,9 @@ public sealed class AnimationClipSetSwapTests
 		var socket = world.CreateEntity("socket", Matrix4x4.Identity);
 		world.SetParent(socket, character);
 		world.AddComponent(socket, new ExposedBone(character, "hand"));
+		IAnimationService animation = new AnimationService();
 
-		Assert.That(AnimationSystem.PlaceSocket(world, socket), Is.True);
+		Assert.That(animation.PlaceSocket(world, socket), Is.True);
 		Assert.That(world.GetComponent<LocalTransform>(socket).LocalPosition, Is.EqualTo(new Vector3(1.0f, 1.0f, 0.0f)));
 	}
 

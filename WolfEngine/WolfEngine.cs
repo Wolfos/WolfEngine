@@ -35,6 +35,9 @@ internal static class WolfEngine
 		services.AddSingleton<ITerrainQueries>(sp => sp.GetRequiredService<TerrainQueries>());
 		services.AddSingleton<WaterQueries>();
 		services.AddSingleton<IWaterQueries>(sp => sp.GetRequiredService<WaterQueries>());
+		services.AddSingleton<IPrefabService, PrefabService>();
+		services.AddSingleton<IAnimationService, AnimationService>();
+		services.AddSingleton<IFrameProfiler>(FrameProfiler.Instance);
 		services.AddSingleton<EngineShaderCatalog>();
 		services.AddSingleton<IImageLoader, StbImageLoader>();
 		services.AddSingleton<ITextureFactory, TextureFactory>();
