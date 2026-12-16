@@ -21,13 +21,9 @@ internal sealed class EditorApplication : IDisposable
 
 	private EditorApplication(ServiceProvider services) => _services = services;
 
-	public static EditorApplication Create(string? engineContentRoot = null)
+	/// <summary>Registers every service the editor runs with, as <see cref="Create"/> does.</summary>
+	internal static void AddEditorServices(IServiceCollection services, string engineContentRoot)
 	{
-		var services = new ServiceCollection();
-		engineContentRoot ??= Directory.Exists(Path.Combine(AppContext.BaseDirectory, "BuiltInContent", "Assets")) &&
-		                      File.Exists(Path.Combine(AppContext.BaseDirectory, "Shaders", "Geometry", "gbuffer.slang"))
-			? AppContext.BaseDirectory
-			: Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "WolfEngine"));
 		WolfEngine.ConfigureServices(services);
 		services.AddWolfEngineGameplayUi();
 		services.AddEditorToolingShaders(new EngineShaderOptions { EngineContentRoot = engineContentRoot });
@@ -37,6 +33,16 @@ internal sealed class EditorApplication : IDisposable
 			engineContentRoot,
 			provider.GetRequiredService<IProjectAssetPipelineService>(),
 			provider.GetRequiredService<IRuntimeArtifactTargetProvider>()));
+	}
+
+	public static EditorApplication Create(string? engineContentRoot = null)
+	{
+		var services = new ServiceCollection();
+		engineContentRoot ??= Directory.Exists(Path.Combine(AppContext.BaseDirectory, "BuiltInContent", "Assets")) &&
+		                      File.Exists(Path.Combine(AppContext.BaseDirectory, "Shaders", "Geometry", "gbuffer.slang"))
+			? AppContext.BaseDirectory
+			: Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "WolfEngine"));
+		AddEditorServices(services, engineContentRoot);
 		var provider = services.BuildServiceProvider();
 		provider.GetRequiredService<IUiFrameProvider>().DisableAutomaticIniPersistence();
 		EditorPreferences.Load();
