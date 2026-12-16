@@ -31,6 +31,10 @@ internal static class WolfEngine
 		services.AddSingleton<Gameplay.IApplicationQuitService>(sp => sp.GetRequiredService<Gameplay.ApplicationQuitRequests>());
 		services.AddSingleton<Gameplay.CoroutineService>();
 		services.AddSingleton<Gameplay.ICoroutineService>(sp => sp.GetRequiredService<Gameplay.CoroutineService>());
+		services.AddSingleton<TerrainQueries>();
+		services.AddSingleton<ITerrainQueries>(sp => sp.GetRequiredService<TerrainQueries>());
+		services.AddSingleton<WaterQueries>();
+		services.AddSingleton<IWaterQueries>(sp => sp.GetRequiredService<WaterQueries>());
 		services.AddSingleton<EngineShaderCatalog>();
 		services.AddSingleton<IImageLoader, StbImageLoader>();
 		services.AddSingleton<ITextureFactory, TextureFactory>();

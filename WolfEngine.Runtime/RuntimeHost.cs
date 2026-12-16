@@ -155,6 +155,8 @@ public sealed class RuntimeHost : IDisposable
 		_worldManager.AddSystem(
 			new CellStreamingSystem(services.GetRequiredService<CellStreamingService>()),
 			SystemExecutionGroup.Gameplay);
+		// Before gameplay, so each world's first terrain query of the frame checks its terrains, paused or not.
+		_worldManager.AddSystem(new TerrainQuerySystem(services.GetRequiredService<TerrainQueries>()));
 		_worldManager.AddSystem<CameraResolutionUpdater>();
 		_worldManager.AddSystem(new AnimationRenderResourceLifecycle(services.GetRequiredService<RenderGraph>()));
 		// Before TransformSystem, so exposed bone sockets propagate in the frame they are posed.

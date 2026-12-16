@@ -4,7 +4,7 @@ Rivers, lakes and the ocean are **water bodies**: a component with a Water mater
 
 - **Render meshes.** Each river or lake gets meshes split into chunks, each with a coarser level of detail, drawn and culled through the GPU-driven pipeline like any mesh. The ocean is drawn with a grid that follows the camera.
 - **The water map.** World-space tiles store surface height, flow, foam and which water it is. Under-water fog and the water shader read it.
-- **Queries.** `WaterQuery` tells gameplay the surface height, current and normal at a point, from the same map and the ocean's waves.
+- **Queries.** `IWaterQueries` tells gameplay the surface height, current and normal at a point, from the same map and the ocean's waves.
 
 A ripple simulation and boat exclusion masks are not built yet; see the end.
 
@@ -37,7 +37,7 @@ A ripple simulation and boat exclusion masks are not built yet; see the end.
 
 `WaterRuntimeCache` keeps each body's meshes and draws each world's map:
 - **Rebuilds:** it rebuilds a body's meshes when its spline changes.
-- **One map per world:** the map is the one `WaterQuery` builds for gameplay, so the rivers and lakes are rasterised once for both. That map stores each body's slot as its texels' look; the renderer turns slots into its looks with `WaterMap.WithLooks`, which shares the tiles. A body without a Water material reads as the first look.
+- **One map per world:** the map is the one the engine builds for gameplay's queries (the per-world state in `WaterQuery`), so the rivers and lakes are rasterised once for both. That map stores each body's slot as its texels' look; the renderer turns slots into its looks with `WaterMap.WithLooks`, which shares the tiles. A body without a Water material reads as the first look.
 - **Every frame:** it touches each chunk's draw and hands the frame a `WaterFrame` with the maps and the **looks**.
 - **Looks:** a look is each Water material's absorption and colour. Under-water fog uses the look of the water the camera is in.
 
@@ -51,7 +51,7 @@ A ripple simulation and boat exclusion masks are not built yet; see the end.
 
 Directions and phases are fixed, so the same settings always make the same sea. Each wave moves at its deep-water speed. Their phases are worked out in double precision on the CPU and handed to the shader each frame, so the waves move as smoothly after hours as after seconds.
 
-**The water clock.** The waves move with the world's water clock, `WaterQuery.GetTimeSeconds`. `WaterSystem` advances it by each frame's game time: the editor registers one for the authoring scene and one for Play mode, and the runtime one for the game. A paused game stops it. `WaterQuery.SetTimeSeconds` sets it, such as when loading a save, and with `hold` keeps it there for captures and tests.
+**The water clock.** The waves move with the world's water clock, `IWaterQueries.GetTimeSeconds`. `WaterSystem` advances it by each frame's game time: the editor registers one for the authoring scene and one for Play mode, and the runtime one for the game. A paused game stops it. `IWaterQueries.SetTimeSeconds` sets it, such as when loading a save, and with `hold` keeps it there for captures and tests.
 
 **The grid.** `WaterOceanGrid` is a square grid around the camera, out to 16 km:
 - **Rings.** The centre is 32 m across with vertices every 0.5 m. Each of the ten rings around it is twice as wide and twice as coarse.
@@ -72,7 +72,27 @@ Directions and phases are fixed, so the same settings always make the same sea. 
 
 ## Queries
 
-`WaterQuery.TrySample(world, position, out sample)` answers for a world's water at a point:
+Gameplay asks through `IWaterQueries`, an engine service: take it as a constructor parameter of a gameplay system or service.
+
+```csharp
+public sealed class SwimSystem(IWaterQueries water) : IUpdate
+{
+	public void Update(float deltaTime, World world)
+	{
+		foreach (var entry in world.View<Swimmer, WorldTransform>())
+		{
+			if (water.TrySample(world, entry.Second.Position, out var sample) && sample.IsSubmerged)
+			{
+				// Float, drift with sample.Flow, and so on.
+			}
+		}
+	}
+
+	public WorldTag GetTag() => WorldTag.Game;
+}
+```
+
+`IWaterQueries.TrySample(world, position, out sample)` answers for a world's water at a point:
 - **Height:** the surface height.
 - **Depth:** how far the point is below the surface, negative above it. This is not how deep the water is.
 - **Normal:** the surface normal.
@@ -93,7 +113,9 @@ Where there is no water at all, it returns false. An overload takes a time on th
 - The renderer draws from the same map, so it is built once per world. Gameplay reads it with every look as 0.
 - Like the map, they leave out river stretches steeper than 45°, so a waterfall's face is not water to swim in.
 
-**Threads.** `WaterQuery` is for the game thread. `WaterQuery.GetSurface(world)` returns an immutable `WaterSurface` that any thread can sample.
+**Threads.** `IWaterQueries` is for the game thread. `IWaterQueries.GetSurface(world)` returns an immutable `WaterSurface` that any thread can sample.
+
+**Implementation.** The engine registers `WaterQueries`, an internal class that answers from the per-world state in the internal `WaterQuery`: the same state `WaterSystem` advances and the renderer draws from. A gameplay module can register its own `IWaterQueries` to replace it for gameplay; the renderer keeps drawing the engine's water.
 
 Swimming, buoyancy and drifting with the current belong to the game, built on these queries.
 
@@ -164,7 +186,7 @@ The report lists what it skipped and approximated: local wave shapes on rivers a
 ## Automation
 
 - **`set_water_ocean`** makes an entity of the active scene an ocean, in memory, with a Water material and waves.
-- **`sample_water`** returns what `WaterQuery` answers at a point.
+- **`sample_water`** returns what `IWaterQueries` answers at a point.
 - **`set_water_time`** sets the water clock, and with `hold` keeps it there.
 
 To check that queries match the drawn surface:

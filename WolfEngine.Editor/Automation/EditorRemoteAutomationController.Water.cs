@@ -14,7 +14,7 @@ public sealed record AutomationWaterOceanResult(
 	float MaxHorizontalDisplacement,
 	float[] Wavelengths);
 
-/// <summary>What <see cref="WaterQuery"/> answers at a point, for comparing with what is drawn there.</summary>
+/// <summary>What the engine's <see cref="IWaterQueries"/> answers at a point, for comparing with what is drawn there.</summary>
 /// <param name="InWater">False when the point has no water above or below it; the other values are then zero.</param>
 /// <param name="TimeSeconds">The world water clock the answer is for.</param>
 /// <param name="ClockHeld">True while <c>set_water_time</c> holds the clock.</param>
@@ -91,8 +91,8 @@ internal sealed partial class EditorRemoteAutomationController
 		}, cancellationToken);
 
 	/// <summary>
-	/// Asks <see cref="WaterQuery"/> for the water at a point of the active scene, at the world's water clock or at
-	/// <paramref name="timeSeconds"/>.
+	/// Asks the engine's <see cref="IWaterQueries"/> for the water at a point of the active scene, at the world's water
+	/// clock or at <paramref name="timeSeconds"/>.
 	/// </summary>
 	public Task<AutomationWaterSampleResult> SampleWaterAsync(
 		Vector3 position,

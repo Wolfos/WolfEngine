@@ -308,6 +308,33 @@ public sealed class WaterQueryTests
 	}
 
 	[Test]
+	public void Service_AnswersFromTheWorldsWaterAndItsClock()
+	{
+		IWaterQueries water = new WaterQueries();
+		var world = new World(WorldTag.Game);
+		var lakeEntity = world.CreateEntity("Lake", Matrix4x4.CreateTranslation(0.0f, 30.0f, 0.0f));
+		AddBody(world, lakeEntity, Lake(Square(0.0f, 0.0f, 10.0f)));
+		var oceanEntity = world.CreateEntity("Sea", Matrix4x4.CreateTranslation(0.0f, SeaLevel, 0.0f));
+		world.AddComponent(oceanEntity, new WaterBody { Kind = WaterBodyKind.Ocean, Ocean = RoughSea() });
+		new TransformSystem().PreRender(0.0f, world);
+		var atSea = new Vector3(500.0f, 0.0f, 5.0f);
+
+		water.SetTimeSeconds(world, 12.5, hold: true);
+		new WaterSystem(WorldTag.Game).Update(0.5f, world);
+
+		Assert.That(water.GetTimeSeconds(world), Is.EqualTo(12.5), "Held, the clock stands still.");
+		Assert.That(water.TrySample(world, new Vector3(5.0f, 29.0f, 5.0f), out var inLake), Is.True);
+		Assert.That(inLake.Height, Is.EqualTo(30.0f).Within(1e-4f));
+		Assert.That(inLake.IsSubmerged, Is.True);
+		Assert.That(water.TrySample(world, atSea, out var now), Is.True);
+		Assert.That(water.TrySample(world, atSea, 12.5, out var atTime), Is.True);
+		Assert.That(now, Is.EqualTo(atTime));
+		Assert.That(water.GetSurface(world).TrySample(atSea, 12.5, out var fromSurface), Is.True);
+		Assert.That(fromSurface, Is.EqualTo(now), "The surface answers as the queries do, from any thread.");
+		Assert.Throws<ArgumentOutOfRangeException>(() => water.SetTimeSeconds(world, double.NaN));
+	}
+
+	[Test]
 	public void OceanGrid_RingsMeetWithoutGapsAndFaceUp()
 	{
 		var pieces = WaterOceanGrid.Build(1.5f);
