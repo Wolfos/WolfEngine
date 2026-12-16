@@ -46,9 +46,9 @@ editor, so the output is the same.
 
 Texture compression runs on the GPU, which the command line does not use. Textures the editor imported earlier are
 reused as they are. A texture that compresses to a block format and was never imported, or changed since, is not
-imported: the build lists these deferred sources on standard error before building, and fails if the game uses one.
-Open the project in the editor once to import them, then build again. On a build machine, that means keeping the
-project's `Library` from a run of the editor.
+imported: before building, the build reports on standard error how many sources it deferred, naming the first, and it
+fails if the game uses one. Open the project in the editor once to import them, then build again. On a build machine,
+that means keeping the project's `Library` from a run of the editor.
 
 ## Game tools
 
