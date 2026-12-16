@@ -13,7 +13,7 @@ public sealed class EngineShaderOptions
 	public required string EngineContentRoot { get; init; }
 }
 
-public sealed class DevelopmentShaderProvider : IShaderProvider
+internal sealed class DevelopmentShaderProvider : IShaderProvider
 {
 	private const string CompilerIdentity = "Slangc.NET/2026.7.0";
 	private readonly object _sync = new();
@@ -25,7 +25,7 @@ public sealed class DevelopmentShaderProvider : IShaderProvider
 	private ShaderSourceIndex? _sourceIndex;
 	private long _revision;
 
-	internal DevelopmentShaderProvider(EngineShaderOptions options, EngineShaderCatalog catalog)
+	public DevelopmentShaderProvider(EngineShaderOptions options, EngineShaderCatalog catalog)
 	{
 		ArgumentNullException.ThrowIfNull(options);
 		_catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
