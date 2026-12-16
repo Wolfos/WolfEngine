@@ -496,7 +496,7 @@ public sealed class FoliageMaterialSettings
 	public ColorRGBA HealthyTint { get; set; } = ColorRGBA.White;
 	public ColorRGBA DryTint { get; set; } = new(1.0f, 0.8f, 0.45f, 1.0f);
 
-	public FoliageShading ToShading()
+	internal FoliageShading ToShading()
 	{
 		return new FoliageShading(
 			Math.Clamp(Translucency, 0.0f, 1.0f),
@@ -519,7 +519,7 @@ public sealed class WaterMaterialSettings
 	public float ShoreFadeMeters { get; set; } = 0.3f;
 	public float FlowNormalStrength { get; set; } = 0.5f;
 
-	public WaterShading ToShading()
+	internal WaterShading ToShading()
 	{
 		return new WaterShading(
 			Vector3.Max(AbsorptionPerMeter, Vector3.Zero),
@@ -540,7 +540,7 @@ public sealed class ImpostorMaterialSettings
 	/// <summary>See <see cref="ImpostorShading.AtlasCoverage"/>.</summary>
 	public float AtlasCoverage { get; set; } = 1.0f;
 
-	public ImpostorShading ToShading()
+	internal ImpostorShading ToShading()
 	{
 		return new ImpostorShading(FramesPerSide, Projection, AtlasCoverage);
 	}
