@@ -716,7 +716,7 @@ public class WolfEngineEditor
 		foreach (var entry in scene.World.ViewIncludingDisabled<MeshRenderer>())
 		{
 			ref var meshRenderer = ref entry.First;
-			meshRenderer.RefreshResolvedAssets(_renderGraph);
+			meshRenderer.RefreshResolvedAssets();
 			scene.World.MarkWorldTransformChanged(entry.Entity);
 		}
 	}

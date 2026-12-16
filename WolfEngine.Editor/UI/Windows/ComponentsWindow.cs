@@ -31,7 +31,6 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
     private readonly IAssetSelectionService _assetSelectionService;
     private readonly IEditorProjectService _projectService;
     private readonly IProjectTypeCatalog _projectTypeCatalog;
-    private readonly RenderGraph _renderGraph;
     private readonly IEditorInteractionState _interactionState;
     private readonly ISceneAuthoringService _sceneAuthoring;
     private readonly IEditorAssetRefreshService _assetRefreshService;
@@ -57,7 +56,6 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         IAssetSelectionService assetSelectionService,
         IEditorProjectService projectService,
         IProjectTypeCatalog projectTypeCatalog,
-        RenderGraph renderGraph,
         IEditorInteractionState interactionState,
         ISceneAuthoringService sceneAuthoring,
         IEditorAssetRefreshService assetRefreshService,
@@ -68,7 +66,6 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         _assetSelectionService = assetSelectionService ?? throw new ArgumentNullException(nameof(assetSelectionService));
         _projectService = projectService ?? throw new ArgumentNullException(nameof(projectService));
         _projectTypeCatalog = projectTypeCatalog;
-        _renderGraph = renderGraph;
         _interactionState = interactionState;
         _sceneAuthoring = sceneAuthoring ?? throw new ArgumentNullException(nameof(sceneAuthoring));
         _assetRefreshService = assetRefreshService ?? throw new ArgumentNullException(nameof(assetRefreshService));
@@ -208,7 +205,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
 
 		if (componentType == typeof(NameComponent))
 		{
-			DrawComponentEditorGeneric<NameComponent>(scene, entity, _icons, _propertyDrawerRegistry, _renderGraph, _interactionState);
+			DrawComponentEditorGeneric<NameComponent>(scene, entity, _icons, _propertyDrawerRegistry, _interactionState);
 			return;
 		}
 
@@ -225,7 +222,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
             componentType == typeof(Light))
         {
             DrawComponentEditorGenericMethod.MakeGenericMethod(componentType)
-                .Invoke(this, new object[] { scene, entity, _icons, _propertyDrawerRegistry, _renderGraph, _interactionState });
+                .Invoke(this, new object[] { scene, entity, _icons, _propertyDrawerRegistry, _interactionState });
             return;
         }
 
@@ -314,7 +311,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
         ImGui.EndPopup();
     }
 
-    private void DrawComponentEditorGeneric<T>(EditorScene scene, Entity entity, IIconManager icons, IPropertyDrawerRegistry propertyDrawerRegistry, RenderGraph renderGraph, IEditorInteractionState interactionState)
+    private void DrawComponentEditorGeneric<T>(EditorScene scene, Entity entity, IIconManager icons, IPropertyDrawerRegistry propertyDrawerRegistry, IEditorInteractionState interactionState)
         where T : struct, IEntityComponent
     {
         var world = scene.World;
@@ -456,7 +453,7 @@ public class ComponentsWindow : EditorWindow, IComponentEditor
                 ApplyMeshRendererEdit(scene, target =>
                 {
                     ref var targetRenderer = ref world.GetComponent<MeshRenderer>(target);
-                    targetRenderer.AssignMaterialAsset(materialAsset, renderGraph);
+                    targetRenderer.AssignMaterialAsset(materialAsset);
                 });
             }
 

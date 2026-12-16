@@ -1,6 +1,5 @@
 ﻿using WolfEngine.AssetPipeline;
 using WolfEngine.ECS;
-using WolfEngine.Rendering;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
@@ -22,7 +21,15 @@ public struct MeshRenderer: IEntityComponent, IJsonOnDeserialized
 		Mesh = meshAsset.IsValid ? meshAsset.Asset : null;
 	}
 
-	public void AssignMaterialAsset(AssetRef<Material> materialAsset, RenderGraph renderGraph)
+	/// <summary>
+	/// Draws with the material asset <paramref name="materialAsset"/> refers to, resolving it now. An invalid reference
+	/// keeps the material already resolved. The material is uploaded by itself; see <see cref="WolfEngine.Material"/>.
+	/// </summary>
+	/// <remarks>
+	/// The renderer re-reads a mesh renderer on frames its transform changed, so call
+	/// <see cref="World.MarkWorldTransformChanged"/> after swapping the material of one that stands still.
+	/// </remarks>
+	public void AssignMaterialAsset(AssetRef<Material> materialAsset)
 	{
 		MaterialAsset = materialAsset;
 		if (materialAsset.IsValid == false)
@@ -31,20 +38,20 @@ public struct MeshRenderer: IEntityComponent, IJsonOnDeserialized
 		}
 
 		Material = materialAsset.Asset;
-		if (Material is not null)
-		{
-			renderGraph.EnsureMaterialResources(Material);
-		}
 	}
 
-	public void AssignRuntimeMaterial(Material material, RenderGraph renderGraph)
+	/// <summary>
+	/// Draws with <paramref name="material"/>, such as one created in code, and clears <see cref="MaterialAsset"/>. The
+	/// material is uploaded by itself the first time it is drawn; see <see cref="WolfEngine.Material"/>.
+	/// </summary>
+	/// <remarks>
+	/// The renderer re-reads a mesh renderer on frames its transform changed, so call
+	/// <see cref="World.MarkWorldTransformChanged"/> after swapping the material of one that stands still.
+	/// </remarks>
+	public void AssignRuntimeMaterial(Material material)
 	{
 		MaterialAsset = default;
 		Material = material;
-		if (material is not null)
-		{
-			renderGraph.EnsureMaterialResources(material);
-		}
 	}
 
 	[MemberNotNullWhen(true, nameof(Mesh), nameof(Material))]
@@ -68,16 +75,11 @@ public struct MeshRenderer: IEntityComponent, IJsonOnDeserialized
 		return IsValid;
 	}
 
-	public void RefreshResolvedAssets(RenderGraph renderGraph)
+	/// <summary>Resolves <see cref="MeshAsset"/> and <see cref="MaterialAsset"/> again, after the assets were reloaded.</summary>
+	internal void RefreshResolvedAssets()
 	{
-		ArgumentNullException.ThrowIfNull(renderGraph);
-
 		Mesh = MeshAsset.IsValid ? MeshAsset.Asset : null;
 		Material = MaterialAsset.IsValid ? MaterialAsset.Asset : null;
-		if (Material is not null)
-		{
-			renderGraph.EnsureMaterialResources(Material);
-		}
 	}
 
 	[MemberNotNullWhen(true, nameof(Material), nameof(Mesh))]

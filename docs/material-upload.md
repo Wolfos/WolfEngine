@@ -8,8 +8,10 @@ properties, and the next frame draws it; nothing calls the renderer. This docume
 - A material created with `new Material(shader)` is uploaded the first time a renderer draws with it. All four textures
   (albedo, ORM, normal, emissive) must be set before it can draw. `IMaterialFactory.GetMaterial` fills in neutral ones.
 - Setting a property of a material in use updates every draw that uses it from the next frame on.
-- The renderer re-reads a skinned mesh renderer every frame, but a mesh renderer only on frames its transform changed,
-  so swapping the material of a mesh renderer that stands still also needs `World.MarkWorldTransformChanged`.
+- `MeshRenderer.AssignMaterialAsset` and `AssignRuntimeMaterial`, and `SkinnedMeshRenderer.AssignMaterialAsset`, only
+  change the component. The renderer re-reads a skinned mesh renderer every frame, but a mesh renderer only on frames its
+  transform changed, so swapping the material of a mesh renderer that stands still also needs
+  `World.MarkWorldTransformChanged`.
 
 ## Tracking
 
@@ -20,7 +22,7 @@ whose resources it has yet to build. A material joins the queue (`MaterialUpload
   uses, the database lists it in `NewMaterials`. At the end of each draw sync, before the snapshot is published,
   `RenderPipeline` hands that list to `RenderGraph.TrackMaterial`, which tracks the materials the graph does not track
   yet. Only the first draw to use a material reports it, so a steady frame reports nothing.
-- **Something asks for it early.** `RenderGraph.EnsureMaterialResources` tracks a material straight away.
+- **Something asks for it early.** `RenderGraph.EnsureMaterialResources` (internal) tracks a material straight away.
   `MaterialFactory` calls it for every material it creates, so asset materials start uploading when they load rather
   than on their first draw. Terrain, water and foliage call it for the materials they draw, and the material editor for
   the material it previews.

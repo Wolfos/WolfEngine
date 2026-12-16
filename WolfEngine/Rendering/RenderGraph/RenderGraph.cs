@@ -1301,7 +1301,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	/// first time a draw uses it (<see cref="TrackMaterial"/>), so this only starts an upload earlier, such as for a
 	/// material loaded ahead of its first draw. See docs/material-upload.md.
 	/// </summary>
-	public void EnsureMaterialResources(Material material)
+	internal void EnsureMaterialResources(Material material)
 	{
 		ArgumentNullException.ThrowIfNull(material);
 
@@ -1319,7 +1319,7 @@ public sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	/// Rebuilds <paramref name="material"/>'s resources even if it did not change, for a material whose textures'
 	/// contents were replaced in place. Its draws wait for the rebuild.
 	/// </summary>
-	public void RefreshMaterialResources(Material material)
+	internal void RefreshMaterialResources(Material material)
 	{
 		ArgumentNullException.ThrowIfNull(material);
 
