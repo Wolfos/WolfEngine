@@ -7,7 +7,7 @@ apiRules:
     uidRegex: ^WolfEngine\.(Animation|Audio|Dialogue|ECS|Gameplay|Input|Logging|Mathematics|Navigation|Physics|Profiling|UI|Vfx)(\.|$)
     type: Type
 - exclude:
-    uidRegex: ^WolfEngine\.(AlphaMode|Camera|ColorLookupTable|DecalChannelMask|DecalProjector|FogVolume|FogVolumeShape|IPrefabService|ITerrainQueries|IWaterQueries|Material|Mesh|MeshRenderer|Prefab|TerrainAsset|TerrainComponent|TerrainLayerDefinition|TerrainRaycastHit|TerrainSample|Texture|WaterSample|WaterSurface)(\.|$|`)
+    uidRegex: ^WolfEngine\.(AlphaMode|Camera|ColorLookupTable|DecalChannelMask|DecalProjector|FogVolume|FogVolumeShape|IPrefabService|ITerrainQueries|IWaterQueries|Material|Mesh|MeshRenderer|Prefab|TerrainAsset|TerrainComponent|TerrainLayerDefinition|TerrainRaycastHit|TerrainSample|Texture|WaterSample|WaterSurface|WolfEngine)(\.|$|`)
     type: Type
 - exclude:
     uidRegex: ^WolfEngine\.Rendering\.(ColorRGBA|DisplayInfo|DisplayResolutions|GraphicsSettings|IGraphicsSettings|Light|LightType|WindowMode|WorldSettings)(\.|$|`)

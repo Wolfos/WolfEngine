@@ -17,8 +17,27 @@ using WolfEngine.Utility;
 
 namespace WolfEngine;
 
-internal static class WolfEngine
+/// <summary>Adds WolfEngine's core services to a host.</summary>
+public static class WolfEngine
 {
+	/// <summary>
+	/// Registers the engine's core services, including the gameplay services such as <see cref="ITerrainQueries"/>,
+	/// <see cref="IWaterQueries"/> and <see cref="IPrefabService"/>, all singletons.
+	/// </summary>
+	/// <remarks>
+	/// The editor and the standalone runtime call this, and gameplay resolves the services through them. A test that
+	/// runs gameplay against the engine's own implementation of a service can build its own provider from it and pass
+	/// the service to the code under test. Physics is registered separately, by
+	/// <c>WolfEnginePhysics.ConfigureServices</c> in WolfEngine.Physics.
+	/// </remarks>
+	/// <example>
+	/// <code>
+	/// var services = new ServiceCollection();
+	/// global::WolfEngine.WolfEngine.ConfigureServices(services);
+	/// using var provider = services.BuildServiceProvider();
+	/// var footsteps = new FootstepSystem(provider.GetRequiredService&lt;ITerrainQueries&gt;());
+	/// </code>
+	/// </example>
 	public static void ConfigureServices(IServiceCollection services)
 	{
 		services.AddSingleton<ILogService, LogService>();
@@ -125,7 +144,7 @@ internal static class WolfEngine
 	}
 
 	/// <param name="log">Where systems report problems with the content they run, such as an Animator that cannot play.</param>
-	public static void AddDefaultSystems(IWorldManager worldManager, ILogService? log = null)
+	internal static void AddDefaultSystems(IWorldManager worldManager, ILogService? log = null)
 	{
 		worldManager.AddSystem<CameraResolutionUpdater>();
 		// Before TransformSystem, so exposed bone sockets propagate in the frame they are posed.
