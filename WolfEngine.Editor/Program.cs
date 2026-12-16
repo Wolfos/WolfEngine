@@ -44,6 +44,7 @@ public static class Program
 		services.AddSingleton<RigidbodySystem>();
 		services.AddSingleton<CharacterControllerSystem>();
 		services.AddSingleton<Navigation.NavigationSystem>();
+		services.AddSingleton<Navigation.INavigationService, Navigation.NavigationService>();
 		services.AddSingleton<NavMeshBakeService>();
 		services.AddSingleton<NavMeshGizmoDrawer>();
 		services.AddSingleton<IEditorPlaySession, EditorPlaySession>();

@@ -15,6 +15,10 @@
     </ItemGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="WolfEngine.Runtime" />
+    </ItemGroup>
+
+    <ItemGroup>
         <ProjectReference Include="..\WolfEngine.SourceGenerators\WolfEngine.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
         <ProjectReference Include="..\WolfEngine.ECS\WolfEngine.ECS.csproj" />
         <ProjectReference Include="..\WolfEngine\WolfEngine.csproj" />

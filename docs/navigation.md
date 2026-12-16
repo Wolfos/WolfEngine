@@ -8,9 +8,9 @@ The XML comments on each type have the API details.
 | Need | Use |
 | --- | --- |
 | A scene's navmesh and its bake settings | `NavMeshSurface` component, holding a `NavMeshData` asset |
-| A path between two points | `Navigation.FindPath` |
-| The nearest navmesh point, like `AstarPath.GetNearest` | `Navigation.TryGetNearest` |
-| A straight walk along the navmesh to the first wall | `Navigation.Raycast` |
+| A path between two points | `INavigationService.FindPath` |
+| The nearest navmesh point, like `AstarPath.GetNearest` | `INavigationService.TryGetNearest` |
+| A straight walk along the navmesh to the first wall | `INavigationService.Raycast` |
 | An entity that walks to a destination | `NavMeshAgent` component |
 | A door or cart that cuts the navmesh, like `NavmeshCut` | `NavMeshObstacle` component |
 | A jump or ladder between two navmesh points, like `NodeLink2` | `NavMeshOffMeshLink` component |
@@ -75,8 +75,19 @@ four things:
 3. Queues obstacle cuts. At most 8 tiles are rebuilt a frame.
 4. Updates the crowd and moves the agents.
 
-The queries in `Navigation` load the navmesh on first use, so they also work in the authoring scene and in tests.
-`Navigation.Synchronize` cuts pending obstacles at once.
+The queries on `INavigationService` load the navmesh on first use, so they also work in the authoring scene and in tests.
+`INavigationService.Synchronize` cuts pending obstacles at once. Gameplay systems take `INavigationService` as a
+constructor parameter; every query takes the `World` it searches:
+
+```csharp
+if (_navigation.TryGetNearest(world, clickPoint, 5.0f, out var hit))
+{
+	_navigation.FindPath(world, npcPosition, hit.Position, _path);
+}
+```
+
+The editor and `RuntimeHost` register the engine's implementation. A gameplay module can register its own in its place,
+and a test can pass a fake.
 
 ### Large navmeshes
 

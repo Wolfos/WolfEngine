@@ -14,17 +14,20 @@ public sealed class NavigationWindow : EditorWindow
 	private readonly NavMeshGizmoDrawer _gizmos;
 	private readonly IEditorOperationService _operations;
 	private readonly IEditorPlaySession _playSession;
+	private readonly INavigationService _navigation;
 
 	public NavigationWindow(
 		NavMeshBakeService bake,
 		NavMeshGizmoDrawer gizmos,
 		IEditorOperationService operations,
-		IEditorPlaySession playSession)
+		IEditorPlaySession playSession,
+		INavigationService navigation)
 	{
 		_bake = bake ?? throw new ArgumentNullException(nameof(bake));
 		_gizmos = gizmos ?? throw new ArgumentNullException(nameof(gizmos));
 		_operations = operations ?? throw new ArgumentNullException(nameof(operations));
 		_playSession = playSession ?? throw new ArgumentNullException(nameof(playSession));
+		_navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
 	}
 
 	public override string Name => "Navigation";
@@ -80,9 +83,9 @@ public sealed class NavigationWindow : EditorWindow
 		ImGui.End();
 	}
 
-	private static void DrawState(ECS.World world)
+	private void DrawState(ECS.World world)
 	{
-		var state = Navigation.Navigation.GetState(world);
+		var state = _navigation.GetState(world);
 		if (state.IsLoaded == false)
 		{
 			return;

@@ -408,7 +408,7 @@ public sealed class NavigationSystem : IUpdate, IWorldRemovedListener
 	{
 		var range = float.IsFinite(agent.PlacementRange) && agent.PlacementRange > 0.0f ? agent.PlacementRange : 2.0f;
 
-		return new Vector3(range, MathF.Max(range, Navigation.DefaultVerticalSearch), range);
+		return new Vector3(range, MathF.Max(range, NavigationService.DefaultVerticalSearch), range);
 	}
 
 	private static bool ParamsChanged(in NavMeshAgent previous, in NavMeshAgent current)

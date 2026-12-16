@@ -11,6 +11,7 @@ public sealed class NavigationTests
 {
 	private const float FrameTime = 1.0f / 60.0f;
 
+	private readonly INavigationService _navigation = new NavigationService();
 	private NavigationTestAssetRegistry _registry = null!;
 	private World _world = null!;
 
@@ -24,7 +25,7 @@ public sealed class NavigationTests
 	[TearDown]
 	public void TearDown()
 	{
-		Navigation.Unload(_world);
+		NavigationWorldRegistry.Remove(_world);
 		_registry.Dispose();
 	}
 
@@ -34,7 +35,7 @@ public sealed class NavigationTests
 		CreateFloor(_world);
 
 		var data = BakeInto(_world, _registry);
-		var state = Navigation.GetState(_world);
+		var state = _navigation.GetState(_world);
 
 		Assert.Multiple(() =>
 		{
@@ -82,13 +83,13 @@ public sealed class NavigationTests
 		CreateFloor(_world);
 		BakeInto(_world, _registry);
 
-		Assert.That(Navigation.TryGetNearest(_world, new Vector3(3.0f, 1.5f, -2.0f), 2.0f, out var hit), Is.True);
+		Assert.That(_navigation.TryGetNearest(_world, new Vector3(3.0f, 1.5f, -2.0f), 2.0f, out var hit), Is.True);
 		Assert.Multiple(() =>
 		{
 			Assert.That(hit.Position.X, Is.EqualTo(3.0f).Within(0.01f));
 			Assert.That(hit.Position.Z, Is.EqualTo(-2.0f).Within(0.01f));
 			Assert.That(hit.Position.Y, Is.EqualTo(0.0f).Within(0.3f));
-			Assert.That(Navigation.TryGetNearest(_world, new Vector3(100.0f, 0.0f, 100.0f), 2.0f, out _), Is.False);
+			Assert.That(_navigation.TryGetNearest(_world, new Vector3(100.0f, 0.0f, 100.0f), 2.0f, out _), Is.False);
 		});
 	}
 
@@ -98,7 +99,7 @@ public sealed class NavigationTests
 		CreateFloor(_world);
 		BakeInto(_world, _registry);
 
-		Assert.That(Navigation.TryGetNearest(_world, new Vector3(25.0f, 0.0f, 0.0f), 10.0f, out var hit), Is.True);
+		Assert.That(_navigation.TryGetNearest(_world, new Vector3(25.0f, 0.0f, 0.0f), 10.0f, out var hit), Is.True);
 		Assert.That(hit.Position.X, Is.EqualTo(19.5f).Within(0.35f), "The edge is eroded by the agent's radius.");
 	}
 
@@ -110,7 +111,7 @@ public sealed class NavigationTests
 		BakeInto(_world, _registry);
 		var path = new NavMeshPath();
 
-		var status = Navigation.FindPath(_world, new Vector3(-5.0f, 0.0f, 0.0f), new Vector3(5.0f, 0.0f, 0.0f), path);
+		var status = _navigation.FindPath(_world, new Vector3(-5.0f, 0.0f, 0.0f), new Vector3(5.0f, 0.0f, 0.0f), path);
 
 		Assert.Multiple(() =>
 		{
@@ -135,7 +136,7 @@ public sealed class NavigationTests
 		BakeInto(_world, _registry);
 		var path = new NavMeshPath();
 
-		var status = Navigation.FindPath(_world, new Vector3(-5.0f, 0.0f, 0.0f), new Vector3(5.0f, 0.0f, 0.0f), path);
+		var status = _navigation.FindPath(_world, new Vector3(-5.0f, 0.0f, 0.0f), new Vector3(5.0f, 0.0f, 0.0f), path);
 
 		Assert.That(status, Is.EqualTo(NavMeshPathStatus.Partial));
 		Assert.That(path.Corners[^1].X, Is.LessThan(0.0f), "It ends on the start's side of the wall.");
@@ -150,7 +151,7 @@ public sealed class NavigationTests
 		var path = new NavMeshPath();
 
 		Assert.That(
-			Navigation.FindPath(_world, new Vector3(-8.0f, 0.0f, 0.0f), new Vector3(8.0f, 0.0f, 0.0f), path),
+			_navigation.FindPath(_world, new Vector3(-8.0f, 0.0f, 0.0f), new Vector3(8.0f, 0.0f, 0.0f), path),
 			Is.EqualTo(NavMeshPathStatus.Partial),
 			"The gap between the platforms can't be walked.");
 
@@ -158,18 +159,18 @@ public sealed class NavigationTests
 		var component = NavMeshOffMeshLink.CreateDefault();
 		component.EndOffset = new Vector3(4.0f, 0.0f, 0.0f);
 		_world.AddComponent(link, component);
-		Navigation.Synchronize(_world);
+		_navigation.Synchronize(_world);
 
 		Assert.That(
-			Navigation.FindPath(_world, new Vector3(-8.0f, 0.0f, 0.0f), new Vector3(8.0f, 0.0f, 0.0f), path),
+			_navigation.FindPath(_world, new Vector3(-8.0f, 0.0f, 0.0f), new Vector3(8.0f, 0.0f, 0.0f), path),
 			Is.EqualTo(NavMeshPathStatus.Complete));
-		Assert.That(Navigation.GetState(_world).LinkCount, Is.EqualTo(1));
+		Assert.That(_navigation.GetState(_world).LinkCount, Is.EqualTo(1));
 
 		_world.DestroyEntity(link);
-		Navigation.Synchronize(_world);
+		_navigation.Synchronize(_world);
 
 		Assert.That(
-			Navigation.FindPath(_world, new Vector3(-8.0f, 0.0f, 0.0f), new Vector3(8.0f, 0.0f, 0.0f), path),
+			_navigation.FindPath(_world, new Vector3(-8.0f, 0.0f, 0.0f), new Vector3(8.0f, 0.0f, 0.0f), path),
 			Is.EqualTo(NavMeshPathStatus.Partial),
 			"Removing the link removes the shortcut.");
 	}
@@ -185,13 +186,13 @@ public sealed class NavigationTests
 		_world.AddComponent(door, obstacle);
 		var path = new NavMeshPath();
 
-		Navigation.Synchronize(_world);
-		Navigation.FindPath(_world, new Vector3(-4.0f, 0.0f, 0.0f), new Vector3(4.0f, 0.0f, 0.0f), path);
+		_navigation.Synchronize(_world);
+		_navigation.FindPath(_world, new Vector3(-4.0f, 0.0f, 0.0f), new Vector3(4.0f, 0.0f, 0.0f), path);
 		Assert.That(path.Status, Is.EqualTo(NavMeshPathStatus.Partial));
 
 		_world.SetEnabled<NavMeshObstacle>(door, false);
-		Navigation.Synchronize(_world);
-		Navigation.FindPath(_world, new Vector3(-4.0f, 0.0f, 0.0f), new Vector3(4.0f, 0.0f, 0.0f), path);
+		_navigation.Synchronize(_world);
+		_navigation.FindPath(_world, new Vector3(-4.0f, 0.0f, 0.0f), new Vector3(4.0f, 0.0f, 0.0f), path);
 		Assert.That(path.Status, Is.EqualTo(NavMeshPathStatus.Complete));
 	}
 
@@ -257,7 +258,7 @@ public sealed class NavigationTests
 		var path = new NavMeshPath();
 		var start = new Vector3(-6.0f, 0.0f, 0.0f);
 		var end = new Vector3(6.0f, 0.0f, 0.0f);
-		Navigation.FindPath(_world, start, end, path);
+		_navigation.FindPath(_world, start, end, path);
 		Assert.That(path.Corners, Has.Count.EqualTo(2), "Straight across the open floor.");
 
 		var door = _world.CreateEntity("Door", Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f), Vector3.One);
@@ -265,19 +266,19 @@ public sealed class NavigationTests
 		obstacle.Center = new Vector3(0.0f, 1.0f, 0.0f);
 		obstacle.Size = new Vector3(1.0f, 2.0f, 8.0f);
 		_world.AddComponent(door, obstacle);
-		Navigation.Synchronize(_world);
-		Navigation.FindPath(_world, start, end, path);
+		_navigation.Synchronize(_world);
+		_navigation.FindPath(_world, start, end, path);
 
 		Assert.Multiple(() =>
 		{
 			Assert.That(path.Corners.Count, Is.GreaterThan(2), "The path bends around the obstacle.");
-			Assert.That(Navigation.TryGetNearest(_world, Vector3.Zero, 0.2f, out _), Is.False, "The obstacle's middle is cut out.");
-			Assert.That(Navigation.GetState(_world).ObstacleCount, Is.EqualTo(1));
+			Assert.That(_navigation.TryGetNearest(_world, Vector3.Zero, 0.2f, out _), Is.False, "The obstacle's middle is cut out.");
+			Assert.That(_navigation.GetState(_world).ObstacleCount, Is.EqualTo(1));
 		});
 
 		_world.RemoveComponent<NavMeshObstacle>(door);
-		Navigation.Synchronize(_world);
-		Navigation.FindPath(_world, start, end, path);
+		_navigation.Synchronize(_world);
+		_navigation.FindPath(_world, start, end, path);
 
 		Assert.That(path.Corners, Has.Count.EqualTo(2), "Straight again once the obstacle is gone.");
 	}
@@ -293,15 +294,15 @@ public sealed class NavigationTests
 		obstacle.Center = new Vector3(0.0f, 1.0f, 0.0f);
 		obstacle.Size = new Vector3(0.6f, 2.0f, 10.0f);
 		_world.AddComponent(door, obstacle);
-		Navigation.Synchronize(_world);
+		_navigation.Synchronize(_world);
 
 		// Points along the turned slab's long axis are cut out; the same distance along the unturned axis is not.
 		var along = Vector3.Transform(new Vector3(0.0f, 0.0f, 4.0f), Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw));
 
 		Assert.Multiple(() =>
 		{
-			Assert.That(Navigation.TryGetNearest(_world, along, 0.1f, out _), Is.False, "Cut along the turned slab.");
-			Assert.That(Navigation.TryGetNearest(_world, new Vector3(0.0f, 0.0f, 4.0f), 0.1f, out _), Is.True, "Not cut along the unturned axis.");
+			Assert.That(_navigation.TryGetNearest(_world, along, 0.1f, out _), Is.False, "Cut along the turned slab.");
+			Assert.That(_navigation.TryGetNearest(_world, new Vector3(0.0f, 0.0f, 4.0f), 0.1f, out _), Is.True, "Not cut along the unturned axis.");
 		});
 	}
 
@@ -311,8 +312,8 @@ public sealed class NavigationTests
 		CreateTerrain(_world, _registry, (x, z) => 2.0f + x * 0.1f);
 		BakeInto(_world, _registry);
 
-		Assert.That(Navigation.TryGetNearest(_world, new Vector3(5.0f, 10.0f, 3.0f), 2.0f, out var hit), Is.False, "Too far above.");
-		Assert.That(Navigation.TryGetNearest(_world, new Vector3(5.0f, 3.0f, 3.0f), 2.0f, out hit), Is.True);
+		Assert.That(_navigation.TryGetNearest(_world, new Vector3(5.0f, 10.0f, 3.0f), 2.0f, out var hit), Is.False, "Too far above.");
+		Assert.That(_navigation.TryGetNearest(_world, new Vector3(5.0f, 3.0f, 3.0f), 2.0f, out hit), Is.True);
 		Assert.That(hit.Position.Y, Is.EqualTo(2.5f).Within(0.3f));
 	}
 
@@ -477,7 +478,7 @@ public sealed class NavigationTests
 			}
 
 			var position = GetWorldPosition(_world, hare);
-			Navigation.TryGetNearest(_world, position, 2.0f, out var nearest);
+			_navigation.TryGetNearest(_world, position, 2.0f, out var nearest);
 
 			Assert.That(nearest.Position.Y - position.Y, Is.GreaterThan(agent.Height), "The navmesh floats above the dip.");
 			Assert.That(_world.GetComponent<NavMeshAgent>(hare).Status, Is.EqualTo(NavMeshAgentStatus.Arrived));
@@ -513,7 +514,7 @@ public sealed class NavigationTests
 			Assert.That(closest, Is.GreaterThan(0.8f), "Two agents of radius 0.5 kept apart.");
 			Assert.That(_world.GetComponent<NavMeshAgent>(west).Status, Is.EqualTo(NavMeshAgentStatus.Arrived));
 			Assert.That(_world.GetComponent<NavMeshAgent>(east).Status, Is.EqualTo(NavMeshAgentStatus.Arrived));
-			Assert.That(Navigation.GetState(_world).AgentCount, Is.EqualTo(2));
+			Assert.That(_navigation.GetState(_world).AgentCount, Is.EqualTo(2));
 		});
 	}
 
@@ -553,11 +554,11 @@ public sealed class NavigationTests
 	{
 		BakeLargeFloor();
 
-		Assert.That(Navigation.GetState(_world).TileLayerCount, Is.GreaterThan(1024));
-		Assert.That(Navigation.GetState(_world).TileCount, Is.Zero);
+		Assert.That(_navigation.GetState(_world).TileLayerCount, Is.GreaterThan(1024));
+		Assert.That(_navigation.GetState(_world).TileCount, Is.Zero);
 
-		Assert.That(Navigation.TryGetNearest(_world, new Vector3(50.0f, 0.5f, 50.0f), 1.0f, out _), Is.True);
-		Assert.That(Navigation.GetState(_world).TileCount, Is.InRange(1, 4));
+		Assert.That(_navigation.TryGetNearest(_world, new Vector3(50.0f, 0.5f, 50.0f), 1.0f, out _), Is.True);
+		Assert.That(_navigation.GetState(_world).TileCount, Is.InRange(1, 4));
 	}
 
 	[Test]
@@ -568,11 +569,11 @@ public sealed class NavigationTests
 		BakeLargeFloor();
 		var path = new NavMeshPath();
 
-		var status = Navigation.FindPath(_world, new Vector3(-4.0f, 0.0f, 0.0f), new Vector3(4.0f, 0.0f, 0.0f), path);
+		var status = _navigation.FindPath(_world, new Vector3(-4.0f, 0.0f, 0.0f), new Vector3(4.0f, 0.0f, 0.0f), path);
 
 		Assert.That(status, Is.EqualTo(NavMeshPathStatus.Complete));
 		Assert.That(path.Length, Is.GreaterThan(58.0f));
-		Assert.That(Navigation.GetState(_world).TileCount, Is.LessThan(Navigation.GetState(_world).TileLayerCount));
+		Assert.That(_navigation.GetState(_world).TileCount, Is.LessThan(_navigation.GetState(_world).TileLayerCount));
 	}
 
 	[Test]
@@ -605,7 +606,7 @@ public sealed class NavigationTests
 		_world.AddComponent(crate, obstacle);
 		system.Update(FrameTime, _world);
 
-		Navigation.TryGetNearest(_world, new Vector3(30.0f, 0.0f, 30.0f), 5.0f, out var hit);
+		_navigation.TryGetNearest(_world, new Vector3(30.0f, 0.0f, 30.0f), 5.0f, out var hit);
 
 		Assert.That(hit.Distance, Is.GreaterThan(1.8f), "The crate's middle is off the navmesh.");
 	}
@@ -638,7 +639,7 @@ public sealed class NavigationTests
 	{
 		CreateFloor(_world);
 		var first = BakeInto(_world, _registry);
-		Assert.That(Navigation.GetState(_world).BuildId, Is.EqualTo(first.BuildId));
+		Assert.That(_navigation.GetState(_world).BuildId, Is.EqualTo(first.BuildId));
 
 		var second = NavMeshBuilder.Build(_world, NavMeshBuildSettings.CreateDefault());
 		foreach (var entry in _world.View<NavMeshSurface>())
@@ -646,7 +647,7 @@ public sealed class NavigationTests
 			_registry.Register(entry.First.NavMesh.NodeId, second);
 		}
 
-		Assert.That(Navigation.GetState(_world).BuildId, Is.EqualTo(second.BuildId));
+		Assert.That(_navigation.GetState(_world).BuildId, Is.EqualTo(second.BuildId));
 	}
 
 	[Test]

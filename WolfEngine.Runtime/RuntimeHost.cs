@@ -500,6 +500,7 @@ public sealed class RuntimeHost : IDisposable
 		services.AddSingleton<ISceneEntityTargetDirectory>(new CookedSceneEntityTargetDirectory(catalog));
 		services.AddSingleton<RigidbodySystem>();
 		services.AddSingleton<CharacterControllerSystem>();
+		services.AddSingleton<Navigation.INavigationService, Navigation.NavigationService>();
 	}
 
 	private void ProcessSceneLoadRequest()
