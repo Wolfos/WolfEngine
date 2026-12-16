@@ -155,6 +155,7 @@ public sealed class GameplayServicesTests
 		{
 			Assert.That(defaults.Provider.GetRequiredService<IPrefabService>(), Is.TypeOf<PrefabService>());
 			Assert.That(defaults.Provider.GetRequiredService<Animation.IAnimationService>(), Is.TypeOf<Animation.AnimationService>());
+			Assert.That(defaults.Provider.GetService<Profiling.IFrameProfiler>(), Is.Not.Null);
 			Assert.That(replaced.Provider.GetRequiredService<IPrefabService>(), Is.TypeOf<PoolingPrefabs>());
 		});
 	}

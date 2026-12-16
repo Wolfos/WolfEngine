@@ -33,6 +33,7 @@ public static class WolfEngine
 		services.AddSingleton<Gameplay.ICoroutineService>(sp => sp.GetRequiredService<Gameplay.CoroutineService>());
 		services.AddSingleton<IPrefabService, PrefabService>();
 		services.AddSingleton<IAnimationService, AnimationService>();
+		services.AddSingleton<IFrameProfiler>(FrameProfiler.Instance);
 		services.AddSingleton<EngineShaderCatalog>();
 		services.AddSingleton<IImageLoader, StbImageLoader>();
 		services.AddSingleton<ITextureFactory, TextureFactory>();

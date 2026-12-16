@@ -8,6 +8,13 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="WolfEngine" />
+        <InternalsVisibleTo Include="WolfEngine.ECS" />
+        <InternalsVisibleTo Include="WolfEngine.Physics" />
+        <InternalsVisibleTo Include="WolfEngine.Audio" />
+        <InternalsVisibleTo Include="WolfEngine.UI" />
+        <InternalsVisibleTo Include="WolfEngine.Navigation" />
+        <InternalsVisibleTo Include="WolfEngine.Editor" />
+        <InternalsVisibleTo Include="WolfEngine.Runtime" />
         <InternalsVisibleTo Include="WolfEngine.Editor.Tests" />
     </ItemGroup>
 
