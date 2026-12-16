@@ -10,7 +10,7 @@ namespace WolfEngine.AssetPipeline;
 /// Version 3 adds the dimension and each mip's slice count, for cube textures. Version 2 files, which are
 /// always 2D, are still read so existing libraries and cooked packs load without a reimport.
 /// </remarks>
-public static class TextureArtifactSerializer
+internal static class TextureArtifactSerializer
 {
 	private static ReadOnlySpan<byte> Magic => "WETX"u8;
 	public const int CurrentVersion = 3;

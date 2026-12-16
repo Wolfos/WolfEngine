@@ -59,7 +59,7 @@ public interface IRuntimeAssetStore
 	T? Load<T>(Guid id) where T : class;
 }
 
-public sealed class RuntimeAssetStore : IRuntimeAssetStore, IAssetInstanceRegistry
+internal sealed class RuntimeAssetStore : IRuntimeAssetStore, IAssetInstanceRegistry
 {
 	private readonly WolfPackCatalog _catalog;
 	private readonly ITextureFactory _textures;
@@ -379,7 +379,7 @@ public interface IRuntimeSceneLoader
 	World Load(Guid sceneId);
 }
 
-public sealed class RuntimeSceneLoader : IRuntimeSceneLoader
+internal sealed class RuntimeSceneLoader : IRuntimeSceneLoader
 {
 	private readonly WolfPackCatalog _catalog;
 	private readonly global::WolfEngine.Gameplay.CellStreamingService? _streaming;

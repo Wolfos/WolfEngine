@@ -4,5 +4,5 @@ namespace WolfEngine.Importing;
 
 public interface IThreeDFileImporter
 {
-    ImportedScene Import(string filename, ModelImportSettings settings);
+    internal ImportedScene Import(string filename, ModelImportSettings settings);
 }

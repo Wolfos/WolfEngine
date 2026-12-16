@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace WolfEngine.AssetPipeline;
 
-public static class AssetPipelinePaths
+internal static class AssetPipelinePaths
 {
 	public const string AssetsFolderName = "Assets";
 	public const string LibraryFolderName = "Library";
@@ -41,7 +41,7 @@ public static class AssetImporterIds
 /// Versions of importers whose output other code writes metadata for. Raising one re-imports every source of that
 /// importer the next time a project's library is refreshed.
 /// </summary>
-public static class AssetImporterVersions
+internal static class AssetImporterVersions
 {
 	/// <summary>
 	/// Version 2 imports <see cref="WolfEngine.Importing.TextureSemantic.BaseColorTransparent"/> as sRGB, like opaque
@@ -111,7 +111,7 @@ public sealed class AssetSubAssetManifestEntry
 	public string Name { get; set; } = string.Empty;
 }
 
-public sealed class AssetSourceRecord
+internal sealed class AssetSourceRecord
 {
 	public Guid SourceId { get; set; }
 	public string RelativeSourcePath { get; set; } = string.Empty;
@@ -124,7 +124,7 @@ public sealed class AssetSourceRecord
 	public string ImportSettingsJson { get; set; } = "{}";
 }
 
-public sealed class AssetNodeRecord
+internal sealed class AssetNodeRecord
 {
 	public Guid NodeId { get; set; }
 	public Guid SourceId { get; set; }
@@ -138,7 +138,7 @@ public sealed class AssetNodeRecord
 	public string SummaryJson { get; set; } = "{}";
 }
 
-public sealed class AssetArtifactRecord
+internal sealed class AssetArtifactRecord
 {
 	public Guid NodeId { get; set; }
 	public string ArtifactKey { get; set; } = string.Empty;
@@ -153,7 +153,7 @@ public sealed class AssetArtifactRecord
 	public string MetadataJson { get; set; } = "{}";
 }
 
-public sealed class AssetDependencyRecord
+internal sealed class AssetDependencyRecord
 {
 	public Guid FromNodeId { get; set; }
 	public Guid ToNodeId { get; set; }
@@ -161,13 +161,13 @@ public sealed class AssetDependencyRecord
 	public bool IsHard { get; set; } = true;
 }
 
-public sealed class AssetImportResult
+internal sealed class AssetImportResult
 {
 	public Guid? PrimaryNodeId { get; init; }
 	public Guid? PrimarySourceId { get; init; }
 }
 
-public static class AssetPipelineSerialization
+internal static class AssetPipelineSerialization
 {
 	public static string Serialize<T>(T value)
 	{

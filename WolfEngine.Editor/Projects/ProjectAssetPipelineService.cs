@@ -43,7 +43,7 @@ public interface IProjectAssetPipelineService
 	IReadOnlyList<DeferredAssetSource> GetDeferredSources(string projectRootPath) => [];
 
 	AssetDatabase LoadDatabase(string projectRootPath);
-	IReadOnlyList<AssetDependencyRecord> GetDependencies(string projectRootPath) => [];
+	internal IReadOnlyList<AssetDependencyRecord> GetDependencies(string projectRootPath) => [];
 	string ImporterVersionFingerprint => string.Empty;
 	bool TryGetAsset(string projectRootPath, Guid nodeId, out AssetDatabaseEntry asset);
 	bool TryGetPrimaryNodeIdForRelativeSourcePath(string projectRootPath, string relativeSourcePath, out Guid nodeId);
@@ -53,7 +53,7 @@ public interface IProjectAssetPipelineService
 		EditorSceneAssetFile sceneAsset,
 		string globalCellPath,
 		IReadOnlyDictionary<Int2, string> spatialCellPaths);
-	AssetImportResult ImportExternalSource(string projectRootPath, string absoluteSourcePath);
+	internal AssetImportResult ImportExternalSource(string projectRootPath, string absoluteSourcePath);
 	void InstantiateImportedModel(string projectRootPath, Guid modelNodeId, World world, Vector3? spawnPosition = null);
 
 	/// <summary>Places a linked instance of a prefab in the scene.</summary>
@@ -327,7 +327,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		};
 	}
 
-	public IReadOnlyList<AssetDependencyRecord> GetDependencies(string projectRootPath)
+	IReadOnlyList<AssetDependencyRecord> IProjectAssetPipelineService.GetDependencies(string projectRootPath)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(projectRootPath);
 		return _index.GetDependencies(projectRootPath);
@@ -427,7 +427,7 @@ public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		return nodeId;
 	}
 
-	public AssetImportResult ImportExternalSource(string projectRootPath, string absoluteSourcePath)
+	AssetImportResult IProjectAssetPipelineService.ImportExternalSource(string projectRootPath, string absoluteSourcePath)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(projectRootPath);
 		ArgumentException.ThrowIfNullOrWhiteSpace(absoluteSourcePath);

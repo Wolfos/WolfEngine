@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace WolfEngine.AssetPipeline;
 
 /// <summary>MTSDF RGBA8 pixels are linear data, with rows stored top-down; glyph plane bounds are Y-up em units.</summary>
-public sealed record FontArtifact
+internal sealed record FontArtifact
 {
 	public const int CurrentVersion = 1;
 	public FontAssetSummary Metrics { get; init; } = new();
@@ -15,7 +15,7 @@ public sealed record FontArtifact
 	public byte[] FontData { get; init; } = [];
 }
 
-public sealed record FontAssetSummary
+internal sealed record FontAssetSummary
 {
 	public string Name { get; init; } = "";
 	public string SourceHash { get; init; } = "";
@@ -32,10 +32,10 @@ public sealed record FontAssetSummary
 	public string Coverage { get; init; } = "Basic Latin (U+0020–U+007E), .notdef, and preview shaping glyphs";
 }
 
-public sealed record FontGlyph(uint Id, float Advance, float Left, float Bottom, float Right, float Top,
+internal sealed record FontGlyph(uint Id, float Advance, float Left, float Bottom, float Right, float Top,
 	int AtlasX, int AtlasY, int AtlasWidth, int AtlasHeight);
 
-public static partial class FontArtifactSerializer
+internal static partial class FontArtifactSerializer
 {
 	/// <summary>Source-generated, so a NativeAOT game can read fonts. The options match how artifacts have always been written.</summary>
 	[JsonSourceGenerationOptions(WriteIndented = true)]

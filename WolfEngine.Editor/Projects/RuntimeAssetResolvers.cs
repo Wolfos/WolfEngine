@@ -14,7 +14,7 @@ public sealed class DataAssetRuntimeResolver : IDataAssetRuntimeResolver
 		_dataAssetStore = dataAssetStore ?? throw new ArgumentNullException(nameof(dataAssetStore));
 	}
 
-	public object? Resolve(RuntimeAssetResolveContext context)
+	object? IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
 		var loadedAsset = _dataAssetStore.LoadAsset(context.GetAbsolutePath(context.Asset.RelativeAssetPath)).Asset;
 		if (context.RuntimeType.IsInstanceOfType(loadedAsset) == false)
@@ -29,7 +29,7 @@ public sealed class DataAssetRuntimeResolver : IDataAssetRuntimeResolver
 
 public sealed class TerrainAssetRuntimeResolver : ITerrainAssetRuntimeResolver
 {
-	public object Resolve(RuntimeAssetResolveContext context)
+	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
 		var terrainAsset = TerrainAssetSerializer.Read(
 			context.GetAbsolutePath(context.Asset.RelativeAssetPath),
@@ -38,7 +38,7 @@ public sealed class TerrainAssetRuntimeResolver : ITerrainAssetRuntimeResolver
 	}
 }
 
-public sealed class MaterialRuntimeAssetResolver : IMaterialRuntimeAssetResolver
+internal sealed class MaterialRuntimeAssetResolver : IMaterialRuntimeAssetResolver
 {
 	private readonly IMaterialAssetStore _materialAssetStore;
 	private readonly IMaterialTypeRegistry _materialTypeRegistry;
@@ -89,7 +89,7 @@ public sealed class MaterialRuntimeAssetResolver : IMaterialRuntimeAssetResolver
 	}
 }
 
-public sealed class TextureRuntimeAssetResolver : ITextureRuntimeAssetResolver
+internal sealed class TextureRuntimeAssetResolver : ITextureRuntimeAssetResolver
 {
 	private readonly ITextureFactory _textureFactory;
 	private readonly IRuntimeArtifactTargetProvider _targetProvider;
@@ -162,7 +162,7 @@ public sealed class ColorLookupTableRuntimeAssetResolver : IColorLookupTableRunt
 		_textureFactory = textureFactory ?? throw new ArgumentNullException(nameof(textureFactory));
 	}
 
-	public object Resolve(RuntimeAssetResolveContext context)
+	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
 		var artifact = context.Asset.Artifacts.FirstOrDefault(artifact =>
 			               string.Equals(artifact.Kind, ColorLookupTableArtifactSerializer.ArtifactKind, StringComparison.Ordinal))
@@ -179,7 +179,7 @@ public sealed class ColorLookupTableRuntimeAssetResolver : IColorLookupTableRunt
 	internal static string GetRuntimeName(Guid assetId) => $"lut:{assetId:D}";
 }
 
-public sealed class ComputeShaderRuntimeAssetResolver : IComputeShaderRuntimeResolver
+internal sealed class ComputeShaderRuntimeAssetResolver : IComputeShaderRuntimeResolver
 {
 	private readonly IRuntimeArtifactTargetProvider _targetProvider;
 
@@ -203,7 +203,7 @@ public sealed class ComputeShaderRuntimeAssetResolver : IComputeShaderRuntimeRes
 
 public sealed class MeshRuntimeAssetResolver : IMeshRuntimeAssetResolver
 {
-	public object Resolve(RuntimeAssetResolveContext context)
+	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
 		var summary = context.Asset.GetRequiredSummary<MeshAssetSummary>();
 		if (summary.CanonicalMeshNodeId != Guid.Empty)
@@ -248,7 +248,7 @@ public sealed class MeshRuntimeAssetResolver : IMeshRuntimeAssetResolver
 
 public sealed class SkeletonRuntimeAssetResolver : ISkeletonRuntimeAssetResolver
 {
-	public object Resolve(RuntimeAssetResolveContext context)
+	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
 		var summary = context.Asset.GetRequiredSummary<SkeletonAssetSummary>();
 		var absolutePath = context.GetAbsolutePath(summary.RelativeImportedSkeletonPath);
@@ -258,7 +258,7 @@ public sealed class SkeletonRuntimeAssetResolver : ISkeletonRuntimeAssetResolver
 
 public sealed class AnimationClipRuntimeAssetResolver : IAnimationClipRuntimeAssetResolver
 {
-	public object Resolve(RuntimeAssetResolveContext context)
+	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
 		var summary = context.Asset.GetRequiredSummary<AnimationClipAssetSummary>();
 		var absolutePath = context.GetAbsolutePath(summary.RelativeImportedClipPath);
@@ -268,7 +268,7 @@ public sealed class AnimationClipRuntimeAssetResolver : IAnimationClipRuntimeAss
 
 public sealed class AnimationAssetRuntimeResolver : IAnimationAssetRuntimeResolver
 {
-    public object Resolve(RuntimeAssetResolveContext context) => global::WolfEngine.Animation.AnimationAssetJson.Read(
+    object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context) => global::WolfEngine.Animation.AnimationAssetJson.Read(
         context.GetAbsolutePath(context.Asset.RelativeAssetPath), context.RuntimeType);
 }
 
@@ -292,7 +292,7 @@ public sealed class PrefabRuntimeAssetResolver : IPrefabRuntimeAssetResolver
 		_notificationService = notificationService;
 	}
 
-	public object Resolve(RuntimeAssetResolveContext context)
+	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
 		var prefabFile = PrefabAssetFile.Load(context.GetAbsolutePath(context.Asset.RelativeAssetPath));
 		var document = new PrefabDocument

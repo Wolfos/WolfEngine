@@ -107,7 +107,7 @@ public sealed class AssetDatabaseEntry
 	public string RelativeAssetPath { get; set; } = string.Empty;
 	public string RelativeStatePath { get; set; } = string.Empty;
 	public string RelativeMetaPath { get; set; } = string.Empty;
-	public List<AssetArtifactRecord> Artifacts { get; set; } = new();
+	internal List<AssetArtifactRecord> Artifacts { get; set; } = new();
 	public string SummaryJson { get; set; } = "{}";
 
 	public string GetEffectiveRelativeStatePath()
@@ -152,7 +152,7 @@ public sealed class AssetDatabaseEntry
 	}
 }
 
-public sealed class TextureAssetSummary
+internal sealed class TextureAssetSummary
 {
 	public string RelativeSourceAssetPath { get; set; } = string.Empty;
 	public string RelativeImportedPath { get; set; } = string.Empty;
@@ -170,31 +170,31 @@ public sealed class TextureAssetSummary
 	public bool IsHdr { get; set; }
 }
 
-public sealed class ComputeShaderAssetSummary
+internal sealed class ComputeShaderAssetSummary
 {
 	/// <summary>The functions marked <c>[shader("compute")]</c>, in source order.</summary>
 	public string[] EntryPoints { get; set; } = [];
 }
 
-public sealed class ColorLookupTableAssetSummary
+internal sealed class ColorLookupTableAssetSummary
 {
 	public string Title { get; set; } = string.Empty;
 	public int Size { get; set; }
 }
 
-public sealed class MaterialAssetSummary
+internal sealed class MaterialAssetSummary
 {
 	public MaterialAssetType MaterialType { get; set; }
 }
 
-public sealed class DataAssetSummary
+internal sealed class DataAssetSummary
 {
 	public string DataAssetType { get; set; } = string.Empty;
 	public string DataAssetTypeId { get; set; } = string.Empty;
 	public string DisplayName { get; set; } = string.Empty;
 }
 
-public sealed class TerrainAssetSummary
+internal sealed class TerrainAssetSummary
 {
 	/// <summary>Height samples per tile along X.</summary>
 	public int HeightmapWidth { get; set; }
@@ -213,7 +213,7 @@ public sealed class TerrainAssetSummary
 	public float TileSizeZ { get; set; }
 }
 
-public sealed class MeshAssetSummary
+internal sealed class MeshAssetSummary
 {
 	/// <summary>Legacy instance GUIDs resolve through this mesh; empty for the canonical asset.</summary>
 	public Guid CanonicalMeshNodeId { get; set; }
@@ -239,7 +239,7 @@ public sealed class SkeletonAssetSummary
 	public string[] HumanoidErrors { get; set; } = [];
 }
 
-public sealed class AnimationClipAssetSummary
+internal sealed class AnimationClipAssetSummary
 {
 	public string RelativeImportedClipPath { get; set; } = string.Empty;
 	public float Duration { get; set; }
@@ -256,13 +256,13 @@ public sealed class Model3DAssetSummary
 	public int AnimationCount { get; set; }
 }
 
-public sealed class SceneAssetSummary
+internal sealed class SceneAssetSummary
 {
 	public Guid GlobalCellId { get; set; }
 	public int SpatialCellCount { get; set; }
 }
 
-public sealed class SceneCellAssetSummary
+internal sealed class SceneCellAssetSummary
 {
 	public string RelativeCellPath { get; set; } = string.Empty;
 	public bool IsGlobal { get; set; }
@@ -270,13 +270,13 @@ public sealed class SceneCellAssetSummary
 	public int Y { get; set; }
 }
 
-public sealed class PrefabAssetSummary
+internal sealed class PrefabAssetSummary
 {
 	public Guid RootEntityId { get; set; }
 	public int EntityCount { get; set; }
 }
 
-public sealed class TextureAsset
+internal sealed class TextureAsset
 {
 	public TextureImportSettings ImportSettings { get; set; } = new();
 }

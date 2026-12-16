@@ -13,7 +13,7 @@ namespace WolfEngine.AssetPipeline;
 /// the terrain's tile folder. Also reads the one-heightmap format terrains were saved in before tiles, as a single
 /// tile at <see cref="TerrainTileCoordinate.Origin"/>. See docs/terrain.md for the formats.
 /// </summary>
-public static class TerrainAssetSerializer
+internal static class TerrainAssetSerializer
 {
 	/// <summary>The <c>Format</c> value of a terrain header.</summary>
 	public const string HeaderFormat = "WolfEngine.Terrain";
@@ -629,14 +629,14 @@ public static class TerrainAssetSerializer
 }
 
 /// <summary>One tile file's top mips, and its packed hole mask or null when it has no holes.</summary>
-public readonly record struct TerrainTileMaps(
+internal readonly record struct TerrainTileMaps(
 	TextureMipData Heights,
 	TextureMipData LayerIndices,
 	TextureMipData LayerWeights,
 	TextureMipData? Holes);
 
 /// <summary>A terrain file's shared settings and tile list. Zero sizes and an empty layer set id mean unset.</summary>
-public sealed record TerrainHeader(
+internal sealed record TerrainHeader(
 	int Version,
 	Vector2 TileSizeMeters,
 	float HeightScaleMeters,

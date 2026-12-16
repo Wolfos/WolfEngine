@@ -17,7 +17,7 @@ public sealed class ModelLodImportTests
 	private string _root = "";
 	private IThreeDFileImporter _importer = null!;
 	private AssetMetadataStore _metadataStore = null!;
-	private ProjectAssetPipelineService _pipeline = null!;
+	private IProjectAssetPipelineService _pipeline = null!;
 
 	[SetUp]
 	public void Setup()

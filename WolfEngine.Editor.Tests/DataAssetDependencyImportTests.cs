@@ -11,7 +11,7 @@ namespace WolfEngine.Editor.Tests;
 public sealed class DataAssetDependencyImportTests
 {
 	private string _root = string.Empty;
-	private ProjectAssetPipelineService _pipeline = null!;
+	private IProjectAssetPipelineService _pipeline = null!;
 	private AssetMetadataStore _metadata = null!;
 	private DataAssetStore _store = null!;
 

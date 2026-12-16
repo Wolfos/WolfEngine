@@ -22,7 +22,7 @@ public struct AssetRef<T>
 }
 
 /// <summary>The text form of an <see cref="AssetRef{T}"/>: <c>asset:</c> followed by the node id.</summary>
-public static class AssetReferenceText
+internal static class AssetReferenceText
 {
 	public const string Prefix = "asset:";
 

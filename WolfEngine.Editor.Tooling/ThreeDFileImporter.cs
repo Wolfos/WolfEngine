@@ -34,7 +34,7 @@ public class ThreeDFileImporter : IThreeDFileImporter
         _imageLoader = imageLoader ?? throw new ArgumentNullException(nameof(imageLoader));
     }
 
-    public unsafe ImportedScene Import(string filename, ModelImportSettings settings)
+    unsafe ImportedScene IThreeDFileImporter.Import(string filename, ModelImportSettings settings)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filename);
         ArgumentNullException.ThrowIfNull(settings);

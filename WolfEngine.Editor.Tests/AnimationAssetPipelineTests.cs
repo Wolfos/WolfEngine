@@ -37,7 +37,7 @@ public sealed class AnimationAssetPipelineTests
 			.Returns(new ImportedScene("take", [], [], [new("root", Matrix4x4.Identity, [], -1)], [],
 				[new("take", 1, 30, -1, [new(AnimationBinding.ForProperty("root", ""), Vector3Curve.Empty, QuaternionCurve.Empty, Vector3Curve.Empty)], [])]));
 
-		var index = new AssetPipelineIndex();
+		IAssetPipelineIndex index = new AssetPipelineIndex();
 		var metadataStore = new AssetMetadataStore();
 		var pipeline = new ProjectAssetPipelineService(index, metadataStore, Substitute.For<IImageLoader>(),
 			new DataAssetStore(), new MaterialAssetStore(), importer, null!);

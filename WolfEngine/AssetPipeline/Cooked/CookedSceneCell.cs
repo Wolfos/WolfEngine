@@ -4,7 +4,7 @@ using WolfEngine.Serialization;
 namespace WolfEngine.AssetPipeline;
 
 /// <summary>A scene cell cooked to binary: the entities of one cell and their components.</summary>
-public sealed class CookedSceneCell
+internal sealed class CookedSceneCell
 {
 	public const int CurrentVersion = 1;
 

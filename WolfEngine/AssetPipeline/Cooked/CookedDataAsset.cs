@@ -3,7 +3,7 @@ using WolfEngine.Serialization;
 namespace WolfEngine.AssetPipeline;
 
 /// <summary>A data asset cooked to binary: the asset's type key, its layout hash, then its value.</summary>
-public static class CookedDataAsset
+internal static class CookedDataAsset
 {
 	public const int CurrentVersion = 1;
 

@@ -8,7 +8,7 @@ namespace WolfEngine.AssetPipeline;
 /// tile's <c>.terraintile</c>. The terrain header holds the foliage types and cell size the tiles share. A tile without
 /// placed foliage has no file. See docs/foliage.md for the format.
 /// </summary>
-public static class TerrainFoliageSerializer
+internal static class TerrainFoliageSerializer
 {
 	/// <summary>The extension of a tile's foliage file inside the terrain's tile folder.</summary>
 	public const string FileExtension = ".foliage";

@@ -12,7 +12,7 @@ public sealed class DelegateAudioContentProvider : IAudioContentProvider
 public sealed class WolfPackAudioContentProvider : IAudioContentProvider
 {
 	private readonly WolfPackCatalog _catalog;
-	public WolfPackAudioContentProvider(WolfPackCatalog catalog) => _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+	internal WolfPackAudioContentProvider(WolfPackCatalog catalog) => _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
 	public AudioContentStream Open(Guid assetId)
 	{
 		var entry = _catalog.GetEntry(assetId);
@@ -24,6 +24,6 @@ public sealed class WolfPackAudioContentProvider : IAudioContentProvider
 
 public sealed class AudioClipRuntimeResolver : IAudioClipRuntimeResolver
 {
-	public object Resolve(RuntimeAssetResolveContext context)
+	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 		=> new AudioClip(context.AssetId, context.Asset.GetRequiredSummary<AudioClipSummary>());
 }

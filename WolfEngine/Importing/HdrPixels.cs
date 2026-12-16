@@ -6,7 +6,7 @@ namespace WolfEngine.Importing;
 /// Conversions for HDR texture content, which the import pipeline keeps as linear RGBA half floats
 /// (<see cref="Rendering.TextureFormat.Rgba16Float"/>, eight bytes per pixel).
 /// </summary>
-public static class HdrPixels
+internal static class HdrPixels
 {
 	public const int BytesPerPixel = 8;
 

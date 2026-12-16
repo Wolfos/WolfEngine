@@ -10,7 +10,7 @@ namespace WolfEngine.AssetPipeline;
 /// Version 1 held 8-bit RGBA 2D textures only. Version 2 adds the pixel format (8-bit or half-float HDR), the
 /// dimension and each mip's slice count, so cube textures keep their six faces. Version 1 files are still read.
 /// </remarks>
-public static class ImportedTextureSerializer
+internal static class ImportedTextureSerializer
 {
 	private static ReadOnlySpan<byte> Magic => "WEIT"u8;
 	public const int CurrentVersion = 2;
@@ -240,7 +240,7 @@ public static class ImportedTextureSerializer
 		int Length);
 }
 
-public readonly record struct ImportedTextureMipPreview(
+internal readonly record struct ImportedTextureMipPreview(
 	int Width,
 	int Height,
 	bool IsSrgb,

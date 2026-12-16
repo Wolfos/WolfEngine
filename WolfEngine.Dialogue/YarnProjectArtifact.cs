@@ -111,7 +111,7 @@ public static class YarnProjectArtifact
 /// <summary>Loads a Yarn project from its imported artifact, for the editor and for games run from it.</summary>
 public sealed class YarnProjectRuntimeResolver : IYarnProjectRuntimeResolver
 {
-	public object Resolve(RuntimeAssetResolveContext context)
+	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
 		var artifact = context.Asset.Artifacts.FirstOrDefault(item =>
 			               string.Equals(item.Kind, YarnProjectConstants.RuntimeArtifactKind, StringComparison.Ordinal))

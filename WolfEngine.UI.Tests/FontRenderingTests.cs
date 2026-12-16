@@ -27,7 +27,8 @@ public sealed class FontRenderingTests
 	public void BakeFixture()
 	{
 		_directory = Path.Combine(Path.GetTempPath(), "WolfUiFonts-" + Guid.NewGuid().ToString("N"));
-		var result = new FontCompiler().Compile(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures/Inter.ttf"), _directory, new FontImportSettings());
+		IFontCompiler compiler = new FontCompiler();
+		var result = compiler.Compile(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures/Inter.ttf"), _directory, new FontImportSettings());
 		_cooked = File.ReadAllBytes(result.ArtifactPath);
 		_catalog = new UiFontCatalog(new Provider(_cooked));
 		_text = new UiTextService(_catalog);
@@ -246,8 +247,9 @@ public sealed class FontRenderingTests
 		try
 		{
 			var source = Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures/Inter.ttf");
-			var plain = new FontCompiler().Compile(source, Path.Combine(directory, "plain"), new FontImportSettings());
-			var extra = new FontCompiler().Compile(source, Path.Combine(directory, "extra"), new FontImportSettings { ExtraCharacters = "é→" });
+			IFontCompiler compiler = new FontCompiler();
+			var plain = compiler.Compile(source, Path.Combine(directory, "plain"), new FontImportSettings());
+			var extra = compiler.Compile(source, Path.Combine(directory, "extra"), new FontImportSettings { ExtraCharacters = "é→" });
 			using var plainStream = File.OpenRead(plain.ArtifactPath);
 			using var extraStream = File.OpenRead(extra.ArtifactPath);
 			var plainMap = FontArtifactSerializer.Read(plainStream).CharacterMap;

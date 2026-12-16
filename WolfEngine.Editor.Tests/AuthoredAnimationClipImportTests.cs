@@ -12,7 +12,7 @@ namespace WolfEngine.Editor.Tests;
 public sealed class AuthoredAnimationClipImportTests
 {
 	private string _root = string.Empty;
-	private AssetPipelineIndex _index = null!;
+	private IAssetPipelineIndex _index = null!;
 	private AssetMetadataStore _metadata = null!;
 	private IThreeDFileImporter _modelImporter = null!;
 	private ProjectAssetPipelineService _pipeline = null!;

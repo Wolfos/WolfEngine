@@ -7,7 +7,7 @@ namespace WolfEngine.AssetPipeline;
 /// <summary>
 /// A component cooked to binary: its serializer, the bytes that serializer reads, and its own enabled setting.
 /// </summary>
-public readonly record struct CookedComponent(SerializedComponentType Type, ReadOnlyMemory<byte> Data, bool Enabled = true)
+internal readonly record struct CookedComponent(SerializedComponentType Type, ReadOnlyMemory<byte> Data, bool Enabled = true)
 {
 	/// <summary>Reads the component, adds it to <paramref name="entity"/> and applies its enabled setting.</summary>
 	public void ReadAndAdd(ref BinaryAssetReader reader, World world, Entity entity)
@@ -21,7 +21,7 @@ public readonly record struct CookedComponent(SerializedComponentType Type, Read
 }
 
 /// <summary>An entity as cooked scene cells and prefabs store it.</summary>
-public sealed class CookedEntity
+internal sealed class CookedEntity
 {
 	public Guid EntityId { get; init; }
 	public Guid? ParentEntityId { get; init; }

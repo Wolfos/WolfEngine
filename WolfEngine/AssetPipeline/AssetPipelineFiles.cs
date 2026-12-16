@@ -85,7 +85,7 @@ public sealed class AssetMetadataStore : IAssetMetadataStore
 	}
 }
 
-public static class AssetHashing
+internal static class AssetHashing
 {
 	public static string ComputeFileHash(string absolutePath)
 	{

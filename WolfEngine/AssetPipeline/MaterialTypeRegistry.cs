@@ -1,6 +1,6 @@
 namespace WolfEngine.AssetPipeline;
 
-public enum MaterialPropertyKind
+internal enum MaterialPropertyKind
 {
 	BaseColor,
 	MetallicFactor,
@@ -30,13 +30,13 @@ public enum MaterialPropertyKind
 	ImpostorFrames
 }
 
-public sealed class MaterialPropertyDefinition
+internal sealed class MaterialPropertyDefinition
 {
 	public required MaterialPropertyKind Kind { get; init; }
 	public required string DisplayName { get; init; }
 }
 
-public sealed class MaterialTypeDescriptor
+internal sealed class MaterialTypeDescriptor
 {
 	public required MaterialAssetType Type { get; init; }
 	public required string DisplayName { get; init; }
@@ -47,9 +47,9 @@ public sealed class MaterialTypeDescriptor
 
 public interface IMaterialTypeRegistry
 {
-	IReadOnlyList<MaterialTypeDescriptor> GetAll();
-	MaterialTypeDescriptor GetDescriptor(MaterialAssetType type);
-	IReadOnlyList<MaterialPropertyDefinition> GetPropertiesForMaterialType(MaterialAssetType type);
+	internal IReadOnlyList<MaterialTypeDescriptor> GetAll();
+	internal MaterialTypeDescriptor GetDescriptor(MaterialAssetType type);
+	internal IReadOnlyList<MaterialPropertyDefinition> GetPropertiesForMaterialType(MaterialAssetType type);
 }
 
 public sealed class MaterialTypeRegistry : IMaterialTypeRegistry
@@ -206,9 +206,9 @@ public sealed class MaterialTypeRegistry : IMaterialTypeRegistry
 		}
 	];
 
-	public IReadOnlyList<MaterialTypeDescriptor> GetAll() => _descriptors;
+	IReadOnlyList<MaterialTypeDescriptor> IMaterialTypeRegistry.GetAll() => _descriptors;
 
-	public MaterialTypeDescriptor GetDescriptor(MaterialAssetType type)
+	MaterialTypeDescriptor IMaterialTypeRegistry.GetDescriptor(MaterialAssetType type)
 	{
 		for (var i = 0; i < _descriptors.Count; i++)
 		{
@@ -221,8 +221,10 @@ public sealed class MaterialTypeRegistry : IMaterialTypeRegistry
 		throw new InvalidOperationException($"Unsupported material asset type '{type}'.");
 	}
 
-	public IReadOnlyList<MaterialPropertyDefinition> GetPropertiesForMaterialType(MaterialAssetType type)
+	IReadOnlyList<MaterialPropertyDefinition> IMaterialTypeRegistry.GetPropertiesForMaterialType(MaterialAssetType type)
 	{
-		return GetDescriptor(type).Properties;
+		IMaterialTypeRegistry registry = this;
+
+		return registry.GetDescriptor(type).Properties;
 	}
 }

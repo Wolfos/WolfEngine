@@ -6,7 +6,7 @@ namespace WolfEngine.Animation;
 /// <summary>Bind animation-only source nodes to an explicitly chosen rig, without retargeting.</summary>
 public static class AnimationRigBinding
 {
-	public static ImportedScene Bind(ImportedScene scene, ImportedSkeleton target, IReadOnlySet<string>? ignoredChannels = null)
+	internal static ImportedScene Bind(ImportedScene scene, ImportedSkeleton target, IReadOnlySet<string>? ignoredChannels = null)
 	{
 		var nodes = new Dictionary<string, ImportedNode>(StringComparer.Ordinal);
 		foreach (var node in scene.Nodes)

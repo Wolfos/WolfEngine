@@ -14,7 +14,7 @@ namespace WolfEngine.AssetPipeline;
 /// are vertex-centred: level k keeps every 2^k-th sample, so a tile of 1025 samples has levels of 1025, 513, 257 and
 /// so on, and the samples of an edge shared with a neighbour stay identical at every level.
 /// </remarks>
-public static class TerrainCookedSerializer
+internal static class TerrainCookedSerializer
 {
 	/// <summary>Version 2 added the placed foliage section, version 3 each tile's hole mask.</summary>
 	public const int CurrentVersion = 3;

@@ -5,14 +5,14 @@ using WolfEngine.ECS;
 namespace WolfEngine.AssetPipeline;
 
 /// <summary>One cell of a scene as saved: its asset id and its entities.</summary>
-public readonly record struct SceneCellEntities(Guid CellId, IReadOnlyList<EntityDocument> Entities);
+internal readonly record struct SceneCellEntities(Guid CellId, IReadOnlyList<EntityDocument> Entities);
 
 /// <summary>
 /// Builds a scene's target table from its saved cells: one row per <see cref="SceneEntityTarget"/> entity with its
 /// cell, world pose and name. The build cooks it into the scene manifest, and the editor builds the same table from
 /// authored scenes, so a picker, Play mode and a shipped game agree on every target.
 /// </summary>
-public static class SceneEntityTargetTable
+internal static class SceneEntityTargetTable
 {
 	private static readonly string TargetTypeName = typeof(SceneEntityTarget).FullName!;
 	private static readonly byte[] TargetTypeNameUtf8 = Encoding.UTF8.GetBytes(TargetTypeName);

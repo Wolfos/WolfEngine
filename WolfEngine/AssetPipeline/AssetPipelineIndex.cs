@@ -16,20 +16,20 @@ public interface IAssetPipelineIndex
 		long sourceFileSize,
 		long sourceLastWriteTimeUtcTicks,
 		string importSettingsJson);
-	void UpsertSourceGraph(
+	internal void UpsertSourceGraph(
 		string projectRootPath,
 		AssetSourceRecord source,
 		IReadOnlyList<AssetNodeRecord> nodes,
 		IReadOnlyList<AssetArtifactRecord> artifacts,
 		IReadOnlyList<AssetDependencyRecord> dependencies);
-	IReadOnlyList<AssetSourceRecord> GetSources(string projectRootPath);
-	IReadOnlyList<AssetNodeRecord> GetNodes(string projectRootPath);
-	IReadOnlyList<AssetArtifactRecord> GetArtifacts(string projectRootPath);
-	IReadOnlyList<AssetDependencyRecord> GetDependencies(string projectRootPath);
-	bool TryGetNode(string projectRootPath, Guid nodeId, out AssetNodeRecord node);
-	bool TryGetSourceByRelativePath(string projectRootPath, string relativeSourcePath, out AssetSourceRecord source);
-	IReadOnlyList<AssetArtifactRecord> GetArtifactsForNode(string projectRootPath, Guid nodeId);
-	IReadOnlyList<AssetDependencyRecord> GetDependenciesFrom(string projectRootPath, Guid nodeId);
+	internal IReadOnlyList<AssetSourceRecord> GetSources(string projectRootPath);
+	internal IReadOnlyList<AssetNodeRecord> GetNodes(string projectRootPath);
+	internal IReadOnlyList<AssetArtifactRecord> GetArtifacts(string projectRootPath);
+	internal IReadOnlyList<AssetDependencyRecord> GetDependencies(string projectRootPath);
+	internal bool TryGetNode(string projectRootPath, Guid nodeId, out AssetNodeRecord node);
+	internal bool TryGetSourceByRelativePath(string projectRootPath, string relativeSourcePath, out AssetSourceRecord source);
+	internal IReadOnlyList<AssetArtifactRecord> GetArtifactsForNode(string projectRootPath, Guid nodeId);
+	internal IReadOnlyList<AssetDependencyRecord> GetDependenciesFrom(string projectRootPath, Guid nodeId);
 }
 
 public sealed class AssetPipelineIndex : IAssetPipelineIndex
@@ -157,7 +157,7 @@ public sealed class AssetPipelineIndex : IAssetPipelineIndex
 		command.ExecuteNonQuery();
 	}
 
-	public void UpsertSourceGraph(
+	void IAssetPipelineIndex.UpsertSourceGraph(
 		string projectRootPath,
 		AssetSourceRecord source,
 		IReadOnlyList<AssetNodeRecord> nodes,
@@ -334,7 +334,7 @@ public sealed class AssetPipelineIndex : IAssetPipelineIndex
 		transaction.Commit();
 	}
 
-	public IReadOnlyList<AssetSourceRecord> GetSources(string projectRootPath)
+	IReadOnlyList<AssetSourceRecord> IAssetPipelineIndex.GetSources(string projectRootPath)
 	{
 		using var connection = OpenConnection(projectRootPath);
 		using var command = connection.CreateCommand();
@@ -373,7 +373,7 @@ public sealed class AssetPipelineIndex : IAssetPipelineIndex
 		return results;
 	}
 
-	public IReadOnlyList<AssetNodeRecord> GetNodes(string projectRootPath)
+	IReadOnlyList<AssetNodeRecord> IAssetPipelineIndex.GetNodes(string projectRootPath)
 	{
 		using var connection = OpenConnection(projectRootPath);
 		using var command = connection.CreateCommand();
@@ -395,7 +395,7 @@ public sealed class AssetPipelineIndex : IAssetPipelineIndex
 		return ReadNodes(command);
 	}
 
-	public IReadOnlyList<AssetArtifactRecord> GetArtifacts(string projectRootPath)
+	IReadOnlyList<AssetArtifactRecord> IAssetPipelineIndex.GetArtifacts(string projectRootPath)
 	{
 		using var connection = OpenConnection(projectRootPath);
 		using var command = connection.CreateCommand();
@@ -417,7 +417,7 @@ public sealed class AssetPipelineIndex : IAssetPipelineIndex
 		return ReadArtifacts(command);
 	}
 
-	public IReadOnlyList<AssetDependencyRecord> GetDependencies(string projectRootPath)
+	IReadOnlyList<AssetDependencyRecord> IAssetPipelineIndex.GetDependencies(string projectRootPath)
 	{
 		using var connection = OpenConnection(projectRootPath);
 		using var command = connection.CreateCommand();
@@ -432,7 +432,7 @@ public sealed class AssetPipelineIndex : IAssetPipelineIndex
 		return ReadDependencies(command);
 	}
 
-	public bool TryGetNode(string projectRootPath, Guid nodeId, out AssetNodeRecord node)
+	bool IAssetPipelineIndex.TryGetNode(string projectRootPath, Guid nodeId, out AssetNodeRecord node)
 	{
 		using var connection = OpenConnection(projectRootPath);
 		using var command = connection.CreateCommand();
@@ -464,7 +464,7 @@ public sealed class AssetPipelineIndex : IAssetPipelineIndex
 		return true;
 	}
 
-	public bool TryGetSourceByRelativePath(string projectRootPath, string relativeSourcePath, out AssetSourceRecord source)
+	bool IAssetPipelineIndex.TryGetSourceByRelativePath(string projectRootPath, string relativeSourcePath, out AssetSourceRecord source)
 	{
 		using var connection = OpenConnection(projectRootPath);
 		using var command = connection.CreateCommand();
@@ -506,7 +506,7 @@ public sealed class AssetPipelineIndex : IAssetPipelineIndex
 		return true;
 	}
 
-	public IReadOnlyList<AssetArtifactRecord> GetArtifactsForNode(string projectRootPath, Guid nodeId)
+	IReadOnlyList<AssetArtifactRecord> IAssetPipelineIndex.GetArtifactsForNode(string projectRootPath, Guid nodeId)
 	{
 		using var connection = OpenConnection(projectRootPath);
 		using var command = connection.CreateCommand();
@@ -530,7 +530,7 @@ public sealed class AssetPipelineIndex : IAssetPipelineIndex
 		return ReadArtifacts(command);
 	}
 
-	public IReadOnlyList<AssetDependencyRecord> GetDependenciesFrom(string projectRootPath, Guid nodeId)
+	IReadOnlyList<AssetDependencyRecord> IAssetPipelineIndex.GetDependenciesFrom(string projectRootPath, Guid nodeId)
 	{
 		using var connection = OpenConnection(projectRootPath);
 		using var command = connection.CreateCommand();

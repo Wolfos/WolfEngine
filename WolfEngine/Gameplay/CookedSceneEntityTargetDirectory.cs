@@ -13,7 +13,7 @@ public sealed class CookedSceneEntityTargetDirectory : ISceneEntityTargetDirecto
 	private readonly Dictionary<Guid, SceneTargets> _scenes = new();
 	private readonly object _sync = new();
 
-	public CookedSceneEntityTargetDirectory(WolfPackCatalog catalog)
+	internal CookedSceneEntityTargetDirectory(WolfPackCatalog catalog)
 		: this(sceneId => ReadManifest(catalog, sceneId))
 	{
 		ArgumentNullException.ThrowIfNull(catalog);

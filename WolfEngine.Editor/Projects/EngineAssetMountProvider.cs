@@ -27,7 +27,7 @@ public sealed class EngineAssetMountProvider : IEngineAssetMountProvider
 	private string? _loadedCacheKey;
 	private IReadOnlyList<IAssetMount>? _loadedMounts;
 
-	public EngineAssetMountProvider(
+	internal EngineAssetMountProvider(
 		string engineContentRoot,
 		IProjectAssetPipelineService assetPipelineService,
 		IRuntimeArtifactTargetProvider targetProvider,

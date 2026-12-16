@@ -14,7 +14,7 @@ public sealed record ColorLookupTableArtifact(
 	Vector3 DomainMax,
 	byte[] Rgba16FloatTexels);
 
-public static class ColorLookupTableArtifactSerializer
+internal static class ColorLookupTableArtifactSerializer
 {
 	private static ReadOnlySpan<byte> Magic => "WECL"u8;
 	public const int CurrentVersion = 1;

@@ -10,7 +10,7 @@ public sealed class SceneAsset { }
 
 public sealed class SceneAssetResolver : IRuntimeAssetResolver
 {
-	public object Resolve(RuntimeAssetResolveContext context) => new SceneAsset();
+	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context) => new SceneAsset();
 }
 
 public interface ISceneLoadService

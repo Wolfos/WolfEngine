@@ -18,7 +18,7 @@ namespace WolfEngine.AssetPipeline;
 /// </remarks>
 [RequiresUnreferencedCode("Cooking reads authored JSON with reflection-based System.Text.Json.")]
 [RequiresDynamicCode("Cooking reads authored JSON with reflection-based System.Text.Json.")]
-public sealed class ContentCooker
+internal sealed class ContentCooker
 {
 	private readonly Func<string, string, Type?> _resolveType;
 	private readonly Dictionary<JsonSerializerOptions, JsonSerializerOptions> _componentOptions = new();

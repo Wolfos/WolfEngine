@@ -110,7 +110,7 @@ public sealed class DeferredTextureImportTests
 		Assert.That(headless.GetDeferredSources(_root), Is.Empty);
 	}
 
-	private static ProjectAssetPipelineService CreatePipeline(ITextureGpuCompressionService? compression)
+	private static IProjectAssetPipelineService CreatePipeline(ITextureGpuCompressionService? compression)
 	{
 		return new ProjectAssetPipelineService(
 			new AssetPipelineIndex(),

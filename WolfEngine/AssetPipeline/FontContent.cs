@@ -3,13 +3,13 @@ using System.Text.RegularExpressions;
 namespace WolfEngine.AssetPipeline;
 
 /// <summary>Resolves authored source references to cooked font data. Never opens a source font at runtime.</summary>
-public interface IFontContentProvider
+internal interface IFontContentProvider
 {
 	bool TryResolve(string sourcePath, out Guid assetId, out string revision);
 	Stream Open(Guid assetId);
 }
 
-public static class FontSourceReferences
+internal static class FontSourceReferences
 {
 	public static string Normalize(string path)
 	{
@@ -28,7 +28,7 @@ public static class FontSourceReferences
 	}
 }
 
-public sealed class WolfPackFontContentProvider(WolfPackCatalog catalog) : IFontContentProvider
+internal sealed class WolfPackFontContentProvider(WolfPackCatalog catalog) : IFontContentProvider
 {
 	public bool TryResolve(string sourcePath, out Guid assetId, out string revision)
 	{

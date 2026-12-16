@@ -79,7 +79,9 @@ public sealed class FontImportTests
 	[TestCase(129, 6, 512)]
 	public void InvalidBakeSettingsAreRejectedBeforeOpeningTheSource(int pixelsPerEm, int range, int width)
 	{
-		Assert.Throws<ArgumentOutOfRangeException>(() => new FontCompiler().Compile("not-a-font.ttf", "unused",
+		IFontCompiler compiler = new FontCompiler();
+
+		Assert.Throws<ArgumentOutOfRangeException>(() => compiler.Compile("not-a-font.ttf", "unused",
 			new FontImportSettings { PixelsPerEm = pixelsPerEm, DistanceRange = range, AtlasWidth = width }));
 	}
 }

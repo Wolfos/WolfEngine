@@ -787,9 +787,9 @@ public sealed class ScenePersistenceTests
 		environment.ProjectService.RefreshAssetSource(innerAsset.RelativeAssetPath);
 
 		Assert.That(environment.ProjectService.TryGetAsset(outer.AssetId!.Value, out var outerAsset), Is.True);
-		var resolver = new PrefabRuntimeAssetResolver(environment.ProjectService, environment.TypeResolver);
+		IRuntimeAssetResolver resolver = new PrefabRuntimeAssetResolver(environment.ProjectService, environment.TypeResolver);
 		var prefab = (Prefab)resolver.Resolve(new RuntimeAssetResolveContext(
-			outerAsset.Id, outerAsset, typeof(Prefab), environment.ProjectService.ProjectRootPath!, (_, _) => null));
+			outerAsset.Id, outerAsset, typeof(Prefab), environment.ProjectService.ProjectRootPath!, (_, _) => null))!;
 		var world = new World(WorldTag.Game);
 		var root = prefab.Instantiate(world);
 

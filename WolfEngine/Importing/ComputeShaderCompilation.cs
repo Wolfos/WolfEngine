@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Importing;
 
-public static class ComputeShaderImport
+internal static class ComputeShaderImport
 {
 	/// <summary>
 	/// Compute shader assets are <c>.compute.slang</c> files. Other <c>.slang</c> files are modules they import,

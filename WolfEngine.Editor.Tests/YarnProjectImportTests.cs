@@ -182,6 +182,11 @@ public sealed class YarnProjectImportTests
 		File.WriteAllText(path, source);
 	}
 
-	private YarnProject Resolve(AssetDatabaseEntry asset) => (YarnProject)new YarnProjectRuntimeResolver().Resolve(
-		new RuntimeAssetResolveContext(asset.Id, asset, typeof(YarnProject), _projectRoot, static (_, _) => null));
+	private YarnProject Resolve(AssetDatabaseEntry asset)
+	{
+		IRuntimeAssetResolver resolver = new YarnProjectRuntimeResolver();
+
+		return (YarnProject)resolver.Resolve(
+			new RuntimeAssetResolveContext(asset.Id, asset, typeof(YarnProject), _projectRoot, static (_, _) => null))!;
+	}
 }

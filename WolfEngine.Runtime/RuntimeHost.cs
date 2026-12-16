@@ -25,7 +25,7 @@ using WolfEngine.Vfx;
 namespace WolfEngine.Runtime;
 
 /// <summary>What a platform host supplies to run a cooked game.</summary>
-public sealed class RuntimeHostOptions
+internal sealed class RuntimeHostOptions
 {
 	/// <summary>The mounted packs of a cooked game. The host keeps ownership and disposes it after the runtime host.</summary>
 	public required WolfPackCatalog Catalog { get; init; }
@@ -207,12 +207,12 @@ public sealed class RuntimeHost : IDisposable
 			_audio.StopSceneAudio);
 	}
 
-	public CookedRuntimeSettings Settings { get; }
+	internal CookedRuntimeSettings Settings { get; }
 
 	/// <summary>
 	/// The project's startup settings: fullscreen at the display's native resolution, or a window of the project's size.
 	/// </summary>
-	public static GraphicsSettings CreateInitialGraphicsSettings(CookedRuntimeSettings settings)
+	internal static GraphicsSettings CreateInitialGraphicsSettings(CookedRuntimeSettings settings)
 	{
 		ArgumentNullException.ThrowIfNull(settings);
 
@@ -236,7 +236,7 @@ public sealed class RuntimeHost : IDisposable
 	/// Mounts the game's services and loads its initial scene. The scene starts running on the first
 	/// <see cref="Tick"/>, on whichever thread the host steps gameplay from.
 	/// </summary>
-	public static RuntimeHost Create(RuntimeHostOptions options)
+	internal static RuntimeHost Create(RuntimeHostOptions options)
 	{
 		ArgumentNullException.ThrowIfNull(options);
 
