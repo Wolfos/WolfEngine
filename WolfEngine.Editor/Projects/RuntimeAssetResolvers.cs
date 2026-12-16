@@ -153,7 +153,7 @@ internal sealed class TextureRuntimeAssetResolver : ITextureRuntimeAssetResolver
 	}
 }
 
-public sealed class ColorLookupTableRuntimeAssetResolver : IColorLookupTableRuntimeResolver
+internal sealed class ColorLookupTableRuntimeAssetResolver : IColorLookupTableRuntimeResolver
 {
 	private readonly ITextureFactory _textureFactory;
 

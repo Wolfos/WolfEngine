@@ -56,13 +56,13 @@ public sealed class Prefab
 	public Guid AssetId { get; }
 
 	/// <summary>Number of entities every instance creates, the root included.</summary>
-	public int EntityCount => _entities.Length;
+	internal int EntityCount => _entities.Length;
 
 	/// <summary>
 	/// Reads a prefab cooked by <see cref="CookedPrefab.Write"/>. Component data refers into <paramref name="data"/>,
 	/// which must not be modified while the prefab is in use.
 	/// </summary>
-	public static Prefab LoadCooked(Guid assetId, byte[] data)
+	internal static Prefab LoadCooked(Guid assetId, byte[] data)
 	{
 		var entities = CookedPrefab.Read(assetId, data);
 		var localIndices = new Dictionary<Guid, int>(entities.Count);

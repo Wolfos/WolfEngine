@@ -37,7 +37,7 @@ public sealed class TerrainFoliage : IDataAsset
 	internal int Revision { get; private set; }
 
 	[JsonIgnore]
-	public int InstanceCount
+	internal int InstanceCount
 	{
 		get
 		{
@@ -51,12 +51,12 @@ public sealed class TerrainFoliage : IDataAsset
 		}
 	}
 
-	public void MarkChanged()
+	internal void MarkChanged()
 	{
 		Revision++;
 	}
 
-	public (int X, int Z) GetCellCoordinates(float localX, float localZ)
+	internal (int X, int Z) GetCellCoordinates(float localX, float localZ)
 	{
 		var cellSize = ResolvedCellSizeMeters;
 		return (GetGridCoordinate(localX, cellSize), GetGridCoordinate(localZ, cellSize));
@@ -65,7 +65,7 @@ public sealed class TerrainFoliage : IDataAsset
 	private static int GetGridCoordinate(float position, float cellSize) =>
 		(int)Math.Clamp(Math.Floor((double)position / cellSize), int.MinValue, int.MaxValue);
 
-	public TerrainFoliageCell? GetCell(int x, int z)
+	internal TerrainFoliageCell? GetCell(int x, int z)
 	{
 		var index = FindCellIndex(x, z);
 		return index >= 0 ? Cells[index] : null;
@@ -105,7 +105,7 @@ public sealed class TerrainFoliage : IDataAsset
 	}
 
 	/// <summary>Replaces or removes one cell. Call <see cref="MarkChanged"/> after the batch of edits.</summary>
-	public void ReplaceCell(int x, int z, IReadOnlyList<FoliageInstance> instances)
+	internal void ReplaceCell(int x, int z, IReadOnlyList<FoliageInstance> instances)
 	{
 		ArgumentNullException.ThrowIfNull(instances);
 		foreach (var instance in instances)
@@ -199,7 +199,7 @@ public sealed class TerrainFoliage : IDataAsset
 	/// Replaces every instance, sorting them into cells of <see cref="CellSizeMeters"/>. Each cell's bounds enclose its
 	/// instances' positions, which the packed positions are quantised across.
 	/// </summary>
-	public void SetInstances(IReadOnlyList<FoliageInstance> instances)
+	internal void SetInstances(IReadOnlyList<FoliageInstance> instances)
 	{
 		ArgumentNullException.ThrowIfNull(instances);
 
@@ -249,9 +249,9 @@ public sealed class TerrainFoliageCell
 	public byte[] Instances { get; set; } = [];
 
 	[JsonIgnore]
-	public int InstanceCount => Instances.Length / FoliageInstancePacking.SizeInBytes;
+	internal int InstanceCount => Instances.Length / FoliageInstancePacking.SizeInBytes;
 
-	public FoliageInstance GetInstance(int index)
+	internal FoliageInstance GetInstance(int index)
 	{
 		if ((uint)index >= (uint)InstanceCount)
 		{
@@ -264,7 +264,7 @@ public sealed class TerrainFoliageCell
 			BoundsMax);
 	}
 
-	public static TerrainFoliageCell Create(int x, int z, IReadOnlyList<FoliageInstance> instances)
+	internal static TerrainFoliageCell Create(int x, int z, IReadOnlyList<FoliageInstance> instances)
 	{
 		ArgumentNullException.ThrowIfNull(instances);
 

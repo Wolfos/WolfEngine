@@ -8,7 +8,7 @@ namespace WolfEngine;
 /// What a terrain's chunks draw with: its tiles' textures, its tile layout and its layer set. Every chunk record of a
 /// terrain shares one surface; a change to any tile's textures gives the terrain a new <see cref="TileSet"/>.
 /// </summary>
-public readonly struct TerrainDrawSurface
+internal readonly struct TerrainDrawSurface
 {
 	public TerrainDrawSurface(
 		TerrainDrawTileSet tileSet,
@@ -67,7 +67,7 @@ public readonly struct TerrainDrawSurface
 /// change makes a new set, so a renderer can tell a set changed by reference alone. The renderer turns a set into the
 /// terrain's GPU indirection table, which maps a tile coordinate to its textures; see docs/terrain.md.
 /// </summary>
-public sealed class TerrainDrawTileSet
+internal sealed class TerrainDrawTileSet
 {
 	private readonly Dictionary<TerrainTileCoordinate, int> _indexByCoordinate;
 
@@ -146,7 +146,7 @@ public sealed class TerrainDrawTileSet
 /// <see cref="ResidentMip"/> is the source level the textures' top mip is (0 until tile streaming exists); shaders scale
 /// their sample positions by it, so streaming changes what is resident, not the shaders.
 /// </summary>
-public readonly struct TerrainDrawTile
+internal readonly struct TerrainDrawTile
 {
 	public TerrainDrawTile(
 		TerrainTileCoordinate coordinate,
@@ -199,7 +199,7 @@ public readonly struct TerrainDrawTile
 	}
 }
 
-public readonly struct TerrainChunkInstanceData
+internal readonly struct TerrainChunkInstanceData
 {
 	public TerrainChunkInstanceData(Vector4 chunkOriginSize, Vector4 heightmapUvScaleOffset, bool hasHoles = false)
 	{
@@ -220,7 +220,7 @@ public readonly struct TerrainChunkInstanceData
 	}
 }
 
-public readonly struct TerrainChunkDrawRecord
+internal readonly struct TerrainChunkDrawRecord
 {
 	public TerrainChunkDrawRecord(
 		int chunkIndex,
@@ -252,7 +252,7 @@ public readonly struct TerrainChunkDrawRecord
 	public TerrainRayTracingChunkData RayTracingChunk { get; }
 }
 
-public readonly struct TerrainRayTracingChunkData
+internal readonly struct TerrainRayTracingChunkData
 {
 	public TerrainRayTracingChunkData(
 		int chunkIndex,
@@ -293,7 +293,7 @@ public readonly struct TerrainRayTracingChunkData
 /// is a hole. The ray-tracing geometry keeps the quad's place in its index buffer as degenerate triangles, so a hit's
 /// primitive index still names its quad. Immutable.
 /// </summary>
-public sealed class TerrainChunkHoleQuads
+internal sealed class TerrainChunkHoleQuads
 {
 	private readonly bool[] _quads;
 
@@ -369,7 +369,7 @@ public sealed class TerrainChunkHoleQuads
 	}
 }
 
-public readonly struct TerrainResolvedLayer
+internal readonly struct TerrainResolvedLayer
 {
 	public TerrainResolvedLayer(
 		Texture? albedo,

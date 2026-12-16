@@ -12,7 +12,7 @@ public struct Camera: IEntityComponent, IJsonOnDeserialized
 	public const float DefaultFarPlane = 10000.0f;
 
 	[JsonIgnore]
-	public Matrix4x4 Perspective { get; private set; }
+	internal Matrix4x4 Perspective { get; private set; }
 	public Int2 ScreenResolution;
 	public float Fov;
 	public float NearPlane;

@@ -141,7 +141,7 @@ public struct WaterBody : IEntityComponent
 	/// lake with an outline of three or more. A river reads its spline as a path and a lake as an outline, whether or
 	/// not the spline is marked closed.
 	/// </summary>
-	public readonly bool IsValidWith(in Spline spline)
+	internal readonly bool IsValidWith(in Spline spline)
 	{
 		if (Enabled == false)
 		{
@@ -160,7 +160,7 @@ public struct WaterBody : IEntityComponent
 	/// The body's spline, or an empty one when its entity has none, as an ocean needs none. A copy: edit the
 	/// component in the world to change it.
 	/// </summary>
-	public static Spline GetSpline(World world, Entity entity)
+	internal static Spline GetSpline(World world, Entity entity)
 	{
 		ArgumentNullException.ThrowIfNull(world);
 
@@ -171,7 +171,7 @@ public struct WaterBody : IEntityComponent
 	/// A spline for a body of <paramref name="kind"/> through <paramref name="points"/>, with the water channels. A
 	/// lake's is closed and straight from corner to corner, so its outline is exactly the points.
 	/// </summary>
-	public static Spline CreateSpline(WaterBodyKind kind, ReadOnlySpan<WaterBodyPoint> points)
+	internal static Spline CreateSpline(WaterBodyKind kind, ReadOnlySpan<WaterBodyPoint> points)
 	{
 		var positions = new Vector3[points.Length];
 		var widths = new float[points.Length];
@@ -205,7 +205,7 @@ public struct WaterBody : IEntityComponent
 	/// A lake's outline in the entity's local space: its points when the spline is straight from point to point, or the
 	/// sampled curve otherwise. Only X and Z are read.
 	/// </summary>
-	public static Vector3[] GetLakeOutline(in Spline spline)
+	internal static Vector3[] GetLakeOutline(in Spline spline)
 	{
 		if (spline.Interpolation == SplineInterpolation.Linear)
 		{

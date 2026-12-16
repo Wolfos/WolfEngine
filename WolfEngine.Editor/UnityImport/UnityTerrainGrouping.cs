@@ -89,7 +89,7 @@ public sealed class UnityTerrainGroup
 /// tiles rather than at a far corner.
 /// </para>
 /// </remarks>
-public static class UnityTerrainGrouping
+internal static class UnityTerrainGrouping
 {
 	/// <summary>How far, in metres, a terrain may sit off its group's grid, or its size differ, and still join it.</summary>
 	public const float PositionToleranceMeters = 0.05f;

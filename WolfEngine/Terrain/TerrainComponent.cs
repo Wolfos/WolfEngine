@@ -24,8 +24,9 @@ public struct TerrainComponent : IEntityComponent
 	/// </summary>
 	[HideFromEditor]
 	public AssetRef<TerrainFoliage> Foliage;
+	[NotSerialized]
 	[JsonIgnore]
-	public Material? Material;
+	internal Material? Material;
 	/// <summary>
 	/// The size of the terrain's tile for a terrain asset that sets no <see cref="WolfEngine.TerrainAsset.TileSizeMeters"/>,
 	/// which is every terrain migrated from the one-heightmap format. See <see cref="GetResolvedTileSize"/>.
@@ -74,15 +75,15 @@ public struct TerrainComponent : IEntityComponent
 	[NotSerialized]
 	[JsonIgnore]
 	[HideFromEditor]
-	public IReadOnlyDictionary<TerrainTileCoordinate, Texture>? AuthoringPreviewHeightmaps;
+	internal IReadOnlyDictionary<TerrainTileCoordinate, Texture>? AuthoringPreviewHeightmaps;
 	[NotSerialized]
 	[JsonIgnore]
 	[HideFromEditor]
-	public DecalProjector? AuthoringBrushPreviewDecal;
+	internal DecalProjector? AuthoringBrushPreviewDecal;
 	[NotSerialized]
 	[JsonIgnore]
 	[HideFromEditor]
-	public Matrix4x4 AuthoringBrushPreviewLocalTransform;
+	internal Matrix4x4 AuthoringBrushPreviewLocalTransform;
 
 	public void ApplyDefaultValues(World world, Entity entity)
 	{
@@ -107,7 +108,7 @@ public struct TerrainComponent : IEntityComponent
 	/// The size of one terrain tile along local X and Z: the terrain asset's <see cref="WolfEngine.TerrainAsset.TileSizeMeters"/>
 	/// when it sets one, otherwise <see cref="WorldSizeMeters"/>, otherwise 512 m.
 	/// </summary>
-	public Vector2 GetResolvedTileSize()
+	internal Vector2 GetResolvedTileSize()
 	{
 		if (TerrainAsset.Asset is { HasTileSize: true } asset)
 		{
@@ -123,7 +124,7 @@ public struct TerrainComponent : IEntityComponent
 	/// The height a heightmap value of 65535 stands for: the terrain asset's <see cref="WolfEngine.TerrainAsset.HeightScaleMeters"/>
 	/// when it sets one, otherwise <see cref="HeightScaleMeters"/>, otherwise 64 m.
 	/// </summary>
-	public float GetResolvedHeightScale()
+	internal float GetResolvedHeightScale()
 	{
 		if (TerrainAsset.Asset is { HeightScaleMeters: > 0.01f } asset)
 		{
@@ -134,7 +135,7 @@ public struct TerrainComponent : IEntityComponent
 	}
 
 	/// <summary>The terrain's layers: the terrain asset's <see cref="WolfEngine.TerrainAsset.LayerSet"/> when it sets one, otherwise <see cref="LayerSetAsset"/>.</summary>
-	public AssetRef<TerrainLayerSet> ResolveLayerSet()
+	internal AssetRef<TerrainLayerSet> ResolveLayerSet()
 	{
 		if (TerrainAsset.Asset is { LayerSet.IsValid: true } asset)
 		{
@@ -145,7 +146,7 @@ public struct TerrainComponent : IEntityComponent
 	}
 
 	/// <summary>Where the terrain's tiles and samples sit in the entity's local space, or false without a terrain asset.</summary>
-	public bool TryResolveTileLayout(out TerrainTileLayout layout)
+	internal bool TryResolveTileLayout(out TerrainTileLayout layout)
 	{
 		if (TerrainAsset.Asset is not { } asset)
 		{
@@ -157,7 +158,7 @@ public struct TerrainComponent : IEntityComponent
 		return true;
 	}
 
-	public float GetResolvedChunkSizeMeters()
+	internal float GetResolvedChunkSizeMeters()
 	{
 		var chunkSize = ChunkSizeMeters;
 		if (chunkSize <= 0.01f)
@@ -168,7 +169,7 @@ public struct TerrainComponent : IEntityComponent
 		return Math.Max(1.0f, chunkSize);
 	}
 
-	public int GetResolvedLegacyChunkSizeInQuads()
+	internal int GetResolvedLegacyChunkSizeInQuads()
 	{
 		var chunkSize = ChunkSizeInQuads;
 		if (chunkSize < 4)
@@ -179,7 +180,7 @@ public struct TerrainComponent : IEntityComponent
 		return Math.Max(4, chunkSize);
 	}
 
-	public int GetResolvedLodCount()
+	internal int GetResolvedLodCount()
 	{
 		var count = LodCount;
 		if (count < 1)
@@ -190,7 +191,7 @@ public struct TerrainComponent : IEntityComponent
 		return Math.Clamp(count, 1, 8);
 	}
 
-	public int GetResolvedLod0ResolutionInQuads()
+	internal int GetResolvedLod0ResolutionInQuads()
 	{
 		var resolution = Lod0ResolutionInQuads;
 		if (resolution < 2)
@@ -201,7 +202,7 @@ public struct TerrainComponent : IEntityComponent
 		return Math.Clamp(resolution, 2, 1024);
 	}
 
-	public int GetResolvedRayTracingResolutionInQuads()
+	internal int GetResolvedRayTracingResolutionInQuads()
 	{
 		var resolution = RayTracingResolutionInQuads;
 		if (resolution < 1)
@@ -213,7 +214,7 @@ public struct TerrainComponent : IEntityComponent
 	}
 
 	/// <summary>The level-of-detail distances the terrain uses, one per transition and each larger than the last.</summary>
-	public float[] GetResolvedLodDistancesMeters()
+	internal float[] GetResolvedLodDistancesMeters()
 	{
 		var lodCount = GetResolvedLodCount();
 		if (lodCount <= 1)

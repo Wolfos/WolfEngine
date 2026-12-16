@@ -351,7 +351,7 @@ public struct Spline : IEntityComponent
 	}
 
 	/// <summary>A hash of everything that shapes the curve: points, channels, interpolation and whether it is closed.</summary>
-	public readonly int ComputeSignature()
+	internal readonly int ComputeSignature()
 	{
 		var hash = new HashCode();
 		hash.Add(Closed);

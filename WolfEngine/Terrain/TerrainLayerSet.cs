@@ -24,7 +24,7 @@ public sealed class TerrainLayerSet : IDataAsset
 	];
 
 	[JsonIgnore]
-	public int ResolvedLayerCount
+	internal int ResolvedLayerCount
 	{
 		get
 		{
@@ -34,7 +34,7 @@ public sealed class TerrainLayerSet : IDataAsset
 		}
 	}
 
-	public TerrainLayerDefinition GetLayer(int index)
+	internal TerrainLayerDefinition GetLayer(int index)
 	{
 		if (index < 0 || index >= ResolvedLayerCount)
 		{
@@ -73,7 +73,7 @@ public sealed class TerrainLayerSet : IDataAsset
 		set => SetLegacyLayer(3, value);
 	}
 
-	public void EnsureLayerCapacity(int count)
+	internal void EnsureLayerCapacity(int count)
 	{
 		count = Math.Clamp(count, 1, MaxLayerCount);
 

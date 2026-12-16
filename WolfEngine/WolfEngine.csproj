@@ -69,6 +69,7 @@
         <InternalsVisibleTo Include="WolfEngine.Runtime.iOS" />
         <InternalsVisibleTo Include="WolfEngine.UI" />
         <InternalsVisibleTo Include="WolfEngine.Editor.Tests" />
+        <InternalsVisibleTo Include="WolfEngine.Navigation.Tests" />
         <InternalsVisibleTo Include="WolfEngine.Physics.Tests" />
         <InternalsVisibleTo Include="WolfEngine.Tests" />
         <InternalsVisibleTo Include="WolfEngine.UI.Tests" />
