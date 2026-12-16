@@ -2,14 +2,14 @@ using WolfEngine.ECS;
 
 namespace WolfEngine.Rendering;
 
-public enum DebugPrimitiveType
+internal enum DebugPrimitiveType
 {
 	Box = 0,
 	Sphere = 1,
 	Quad = 2
 }
 
-public struct DebugPrimitiveRenderer : IEntityComponent
+internal struct DebugPrimitiveRenderer : IEntityComponent
 {
 	public DebugPrimitiveType PrimitiveType;
 	public ColorRGBA Tint;

@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering.Passes;
 
-public sealed class DdgiPass
+internal sealed class DdgiPass
 {
 	private const int FirstProbeRelocationDiagnosticFloatCount =
 		36 * DdgiUtilities.RelocationIterationCount;
@@ -796,7 +796,7 @@ public sealed class DdgiPass
 	}
 }
 
-public readonly record struct DdgiPassStats(
+internal readonly record struct DdgiPassStats(
 	int ProbeUpdateFrames,
 	int ActiveProbeCount,
 	int TotalProbeCount,
@@ -808,7 +808,7 @@ public readonly record struct DdgiPassStats(
 	int EstimatedRelocationRaysThisFrame,
 	int MaximumRelocationRaysThisFrame);
 
-public enum DdgiProbeRelocationDecision : uint
+internal enum DdgiProbeRelocationDecision : uint
 {
 	None,
 	BackfaceEscape,
@@ -816,7 +816,7 @@ public enum DdgiProbeRelocationDecision : uint
 	ReturnToLattice
 }
 
-public readonly record struct DdgiFirstProbeRelocationDiagnostic(
+internal readonly record struct DdgiFirstProbeRelocationDiagnostic(
 	Vector3 PreviousOffset,
 	uint LogicalProbeIndex,
 	Vector3 BasePosition,

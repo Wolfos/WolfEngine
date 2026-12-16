@@ -5,7 +5,7 @@ namespace WolfEngine.Rendering;
 /// <summary>
 /// Analyzes pass dependencies and generates resource barriers for the render graph.
 /// </summary>
-public sealed class RenderGraphCompiler
+internal sealed class RenderGraphCompiler
 {
 	private readonly struct TransientLifetime
 	{

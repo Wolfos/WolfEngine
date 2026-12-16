@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct ClusteredLightingPassConfig
+internal readonly struct ClusteredLightingPassConfig
 {
 	public required IGfxPipeline BuildClustersPipeline { get; init; }
 	public required IGfxPipeline WriteLightIndicesPipeline { get; init; }

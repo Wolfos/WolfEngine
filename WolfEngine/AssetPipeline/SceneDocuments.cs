@@ -7,7 +7,7 @@ namespace WolfEngine;
 /// A scene's manifest as the editor saves it in a <c>.scene.json</c> file: the cells that make up the scene.
 /// It is small and read once per scene load, so it ships as JSON.
 /// </summary>
-public sealed class SceneManifestDocument
+internal sealed class SceneManifestDocument
 {
 	public const int CurrentVersion = 1;
 
@@ -69,7 +69,7 @@ public sealed class SceneManifestDocument
 	public List<SceneEntityTargetDocument> Targets { get; set; } = [];
 }
 
-public sealed class SceneSpatialCellDocument
+internal sealed class SceneSpatialCellDocument
 {
 	public int X { get; set; }
 	public int Y { get; set; }
@@ -77,7 +77,7 @@ public sealed class SceneSpatialCellDocument
 }
 
 /// <summary>One row of a scene's cooked target table.</summary>
-public sealed class SceneEntityTargetDocument
+internal sealed class SceneEntityTargetDocument
 {
 	public Guid EntityId { get; set; }
 	public Guid CellId { get; set; }
@@ -90,7 +90,7 @@ public sealed class SceneEntityTargetDocument
 /// A scene cell as the editor saves it in a <c>.cell.json</c> file. The build cooks it to the binary format
 /// <see cref="AssetPipeline.CookedSceneCell"/> reads.
 /// </summary>
-public sealed class SceneCellDocument
+internal sealed class SceneCellDocument
 {
 	public const int CurrentVersion = 1;
 

@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct GBufferDecalSeedPassConfig
+internal readonly struct GBufferDecalSeedPassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 	public required DescriptorHandle SourceAlbedoHandle { get; init; }

@@ -19,7 +19,7 @@ namespace WolfEngine.Rendering.Passes;
 ///
 /// Not yet wired into the render graph.
 /// </remarks>
-public sealed class Fsr3ShadingChangePyramidPass
+internal sealed class Fsr3ShadingChangePyramidPass
 {
 	/// <summary>Pyramid levels the shader declares.</summary>
 	public const int SpdMipCount = 6;

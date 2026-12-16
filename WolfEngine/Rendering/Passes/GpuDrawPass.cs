@@ -6,7 +6,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering.Passes;
 
-public sealed partial class GpuDrawPass
+internal sealed partial class GpuDrawPass
 {
 	private static readonly RenderTargetFormats GBufferRenderTargets = new(new[]
 	{
@@ -2338,7 +2338,7 @@ public sealed partial class GpuDrawPass
 /// this cull records the result as the instances' level for the frame. Shadow culls measure from the main camera too,
 /// so shadows draw the level the camera does, and only read the level state. See docs/mesh-lod.md.
 /// </summary>
-public readonly struct MeshLodCullSettings
+internal readonly struct MeshLodCullSettings
 {
 	private MeshLodCullSettings(
 		bool enabled,

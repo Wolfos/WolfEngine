@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Shaders;
 namespace WolfEngine.Rendering.Passes;
 
 /// <summary>FSR3 temporal accumulation and native-resolution reconstruction pass.</summary>
-public sealed class Fsr3AccumulatePass
+internal sealed class Fsr3AccumulatePass
 {
 	private const int ThreadGroupDim = 8;
 	private readonly ComputeKernel _kernel;

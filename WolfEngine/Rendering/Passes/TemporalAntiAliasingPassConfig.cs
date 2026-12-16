@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct TemporalAntiAliasingPassConfig
+internal readonly struct TemporalAntiAliasingPassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 	public required DescriptorHandle CurrentColorHandle { get; init; }

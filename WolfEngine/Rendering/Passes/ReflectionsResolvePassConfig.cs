@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Abstraction;
 namespace WolfEngine.Rendering.Passes;
 
 /// <summary>API-agnostic parameters for <see cref="ReflectionsResolvePass"/>.</summary>
-public readonly struct ReflectionsResolvePassConfig
+internal readonly struct ReflectionsResolvePassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 	public required DescriptorHandle Depth { get; init; }

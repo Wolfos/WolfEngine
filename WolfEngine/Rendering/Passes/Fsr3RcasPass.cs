@@ -15,7 +15,7 @@ namespace WolfEngine.Rendering.Passes;
 /// pass's output, so it stays inert until accumulate lands; what it proves today is that
 /// a faithfully ported FFX pass compiles and reflects on both DXIL and metallib.
 /// </remarks>
-public sealed class Fsr3RcasPass
+internal sealed class Fsr3RcasPass
 {
 	/// <summary>
 	/// Pixels covered per thread group on each axis. The shader runs 64 lanes per group but

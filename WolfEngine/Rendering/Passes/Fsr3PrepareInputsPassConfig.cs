@@ -2,7 +2,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct Fsr3PrepareInputsPassConfig
+internal readonly struct Fsr3PrepareInputsPassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 

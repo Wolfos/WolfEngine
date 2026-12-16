@@ -11,14 +11,14 @@ public readonly record struct TextureMipData(
 	byte[] Data,
 	int Depth = 1);
 
-public enum TextureCompressionFamily
+internal enum TextureCompressionFamily
 {
 	None = 0,
 	Bc,
 	Astc
 }
 
-public static class TextureFormatUtilities
+internal static class TextureFormatUtilities
 {
 	public static bool IsCompressed(TextureFormat format) => format is
 		TextureFormat.Bc1Unorm or

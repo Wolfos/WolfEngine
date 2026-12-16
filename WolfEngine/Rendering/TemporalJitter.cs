@@ -3,7 +3,7 @@ using WolfEngine.Mathematics;
 
 namespace WolfEngine.Rendering;
 
-public static class TemporalJitter
+internal static class TemporalJitter
 {
 	public const int DefaultPhaseCount = 8;
 

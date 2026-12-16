@@ -25,7 +25,7 @@ using Range = Silk.NET.Direct3D12.Range;
 
 namespace WolfEngine;
 
-public unsafe class WolfRendererD3D : IRenderer
+internal unsafe class WolfRendererD3D : IRenderer
 {
 // Triple buffering gives the CPU enough slack to record frame N while the GPU drains N-1.
 private const int FrameCount = 3;

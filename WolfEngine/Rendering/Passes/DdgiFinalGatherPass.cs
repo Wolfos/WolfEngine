@@ -9,7 +9,7 @@ namespace WolfEngine.Rendering.Passes;
 /// in place of probe interpolation at the visible surface. Runs after the probe update so the hits sample this frame's
 /// probes.
 /// </summary>
-public sealed class DdgiFinalGatherPass
+internal sealed class DdgiFinalGatherPass
 {
 	private readonly ComputeKernel _kernel;
 	private readonly BindlessResourceRegistry _bindlessRegistry;

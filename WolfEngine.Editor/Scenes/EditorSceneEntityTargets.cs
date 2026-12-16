@@ -58,7 +58,7 @@ public static class EditorSceneEntityTargets
 	/// Lists the scene's targets as its cooked target table would, from the live world, so the open scene's unsaved
 	/// changes are included. An entity that has never had a persistent id gets one now, as saving would give it.
 	/// </summary>
-	public static List<SceneEntityTargetDocument> BuildTable(EditorScene scene)
+	internal static List<SceneEntityTargetDocument> BuildTable(EditorScene scene)
 	{
 		ArgumentNullException.ThrowIfNull(scene);
 

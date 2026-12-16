@@ -11,7 +11,7 @@ namespace WolfEngine.Rendering.Passes;
 /// <summary>
 /// API-agnostic forward transparent graphics pass that alpha-blends transparent materials over the lit scene.
 /// </summary>
-public sealed class TransparentForwardPass
+internal sealed class TransparentForwardPass
 {
 	private static readonly RenderTargetFormats LaneRenderTargets = new(new[] { TextureFormat.Rgba16Float, TextureFormat.Rgba8Unorm });
 

@@ -10,10 +10,10 @@ namespace WolfEngine;
 public abstract record WaterMapShape(int Look);
 
 /// <summary>A river's world-space centreline samples; see <see cref="WaterRiverPath"/>.</summary>
-public sealed record WaterMapRiver(WaterPathSample[] Samples, int Look = 0) : WaterMapShape(Look);
+internal sealed record WaterMapRiver(WaterPathSample[] Samples, int Look = 0) : WaterMapShape(Look);
 
 /// <summary>A lake's world-space outline in XZ, with Z as Y, and the height of its surface.</summary>
-public sealed record WaterMapLake(Vector2[] Outline, float SurfaceHeight, int Look = 0) : WaterMapShape(Look);
+internal sealed record WaterMapLake(Vector2[] Outline, float SurfaceHeight, int Look = 0) : WaterMapShape(Look);
 
 /// <summary>The water surface at one point of the water map.</summary>
 /// <param name="Height">World height of the surface.</param>

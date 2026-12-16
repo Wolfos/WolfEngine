@@ -8,7 +8,7 @@ namespace WolfEngine.Rendering.Passes;
 /// Encodes the G-buffer velocity target as a flow field (hue = direction, brightness = speed)
 /// for the Motion Vectors scene debug view. Only runs while that view is selected.
 /// </summary>
-public sealed class MotionVectorDebugPass
+internal sealed class MotionVectorDebugPass
 {
 	private readonly ComputeKernel _kernel;
 	private readonly BindlessResourceRegistry _bindlessRegistry;

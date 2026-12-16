@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct ShadowMapExecutionBucket
+internal readonly struct ShadowMapExecutionBucket
 {
 	public ShadowMapExecutionBucket(
 		GpuDrawKind drawKind,
@@ -32,7 +32,7 @@ public readonly struct ShadowMapExecutionBucket
 	public ReadOnlyMemory<DrawRecordPage> IndirectCommandPages { get; }
 }
 
-public readonly struct ShadowFrameData
+internal readonly struct ShadowFrameData
 {
 	public ShadowFrameData(
 		bool enabled,
@@ -119,7 +119,7 @@ public readonly struct ShadowFrameData
 	};
 }
 
-public struct ShadowMapPassConfig
+internal struct ShadowMapPassConfig
 {
 	public required int CascadeIndex { get; init; }
 	public required int FramebufferWidth { get; init; }

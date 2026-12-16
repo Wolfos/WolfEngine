@@ -15,7 +15,7 @@ namespace WolfEngine.Rendering.Passes;
 ///
 /// Not yet wired into the render graph.
 /// </remarks>
-public sealed class Fsr3PrepareReactivityPass
+internal sealed class Fsr3PrepareReactivityPass
 {
 	private const int ThreadGroupWorkRegionDim = 8;
 

@@ -8,7 +8,7 @@ namespace WolfEngine.Rendering.Passes;
 /// Reconstructs reduced-resolution hardware reflection samples at full resolution. Depth and
 /// normal weights prevent radiance from crossing silhouettes or unrelated surfaces.
 /// </summary>
-public sealed class ReflectionsUpsamplePass
+internal sealed class ReflectionsUpsamplePass
 {
 	private readonly ComputeKernel _kernel;
 	private readonly BindlessResourceRegistry _bindlessRegistry;

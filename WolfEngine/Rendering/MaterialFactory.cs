@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine;
 
-public interface IMaterialFactory
+internal interface IMaterialFactory
 {
 	Material GetMaterial(
 		string shader,
@@ -29,7 +29,7 @@ public interface IMaterialFactory
 		ImpostorShading? impostor = null);
 }
 
-public class MaterialFactory : IMaterialFactory
+internal class MaterialFactory : IMaterialFactory
 {
 	private readonly RenderGraph _renderGraph;
 	private readonly ITextureFactory _textureFactory;

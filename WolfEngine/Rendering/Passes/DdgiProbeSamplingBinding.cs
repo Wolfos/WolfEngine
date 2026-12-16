@@ -9,7 +9,7 @@ namespace WolfEngine.Rendering.Passes;
 /// Written into a shader's <c>DdgiProbeSampling</c> constant (ddgi_sample.slang). <see cref="None"/> when the view
 /// has no ray traced DDGI this frame; the shader then lights with the sky instead.
 /// </summary>
-public readonly record struct DdgiProbeSamplingBinding(
+internal readonly record struct DdgiProbeSamplingBinding(
 	bool Enabled,
 	Vector3 Origin,
 	float ProbeSpacing,

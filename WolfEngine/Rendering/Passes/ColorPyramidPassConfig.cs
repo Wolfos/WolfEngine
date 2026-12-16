@@ -6,7 +6,7 @@ namespace WolfEngine.Rendering.Passes;
 /// <summary>
 /// API-agnostic parameters for a single color pyramid level build.
 /// </summary>
-public readonly struct ColorPyramidPassConfig
+internal readonly struct ColorPyramidPassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 	public required DescriptorHandle SourceHandle { get; init; }

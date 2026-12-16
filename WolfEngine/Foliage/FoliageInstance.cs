@@ -50,7 +50,7 @@ public readonly record struct FoliageInstance(
 /// </list>
 /// Positions resolve to about 1 mm across a 64 m cell, and rotations to about 0.1 degrees.
 /// </remarks>
-public static class FoliageInstancePacking
+internal static class FoliageInstancePacking
 {
 	public const int SizeInBytes = 16;
 

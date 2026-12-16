@@ -5,7 +5,7 @@ using WolfEngine.Rendering.Shaders;
 namespace WolfEngine.Rendering.Passes;
 
 /// <summary>Clears FSR3 UAV resources that upstream requires to be initialized explicitly.</summary>
-public sealed class Fsr3ClearPass
+internal sealed class Fsr3ClearPass
 {
 	private readonly BindlessResourceRegistry _bindlessRegistry;
 	private readonly ComputeKernel _clearFloat;

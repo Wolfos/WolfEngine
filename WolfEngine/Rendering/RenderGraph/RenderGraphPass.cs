@@ -8,7 +8,7 @@ namespace WolfEngine.Rendering;
 /// Lightweight description of a render pass recorded into the graph.
 /// Responsible for storing callbacks and metadata until execution time.
 /// </summary>
-public sealed class RenderGraphPass
+internal sealed class RenderGraphPass
 {
 	private Action<RenderGraphContext> _execute = static _ => { };
 	private readonly List<RenderGraphResourceHandle> _reads = new();

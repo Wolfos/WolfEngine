@@ -5,7 +5,7 @@ namespace WolfEngine.Utility;
 /// <summary>
 /// Opens paths in the host operating system's file manager.
 /// </summary>
-public interface IFileManagerService
+internal interface IFileManagerService
 {
 	/// <summary>
 	/// Display name of the host file manager, for use in menu labels.
@@ -24,7 +24,7 @@ public interface IFileManagerService
 	void RevealPath(string absolutePath);
 }
 
-public sealed class FileManagerService : IFileManagerService
+internal sealed class FileManagerService : IFileManagerService
 {
 	public string FileManagerName =>
 		OperatingSystem.IsWindows() ? "Explorer" :

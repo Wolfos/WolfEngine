@@ -12,7 +12,7 @@ namespace WolfEngine.Rendering.Passes;
 /// so a direct draw per mesh is cheaper than teaching culling, bucketing and
 /// indirect encoding about a selection, and it leaves that path untouched.
 /// </summary>
-public sealed class SelectionOutlinePass
+internal sealed class SelectionOutlinePass
 {
 	/// <summary>
 	/// Pulls the hull toward the camera before the depth comparison. Without it a

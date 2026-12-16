@@ -8,7 +8,7 @@ namespace WolfEngine.Rendering.Passes;
 /// API-agnostic parameters for the DDGI final gather trace. It reads the G-buffer, the integrated probe atlases
 /// and the scene's ray tracing tables, and writes one traced diffuse sample per trace pixel.
 /// </summary>
-public readonly struct DdgiFinalGatherPassConfig
+internal readonly struct DdgiFinalGatherPassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 	public required DescriptorHandle Depth { get; init; }

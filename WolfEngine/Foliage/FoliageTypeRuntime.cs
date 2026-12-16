@@ -207,7 +207,7 @@ internal sealed class FoliageTypeRuntime
 /// Keeps one <see cref="FoliageTypeRuntime"/> per foliage type, so editing a terrain's foliage does not instantiate every
 /// type's prefab again. A type whose prefab or distances changed is flattened again. Main thread only.
 /// </summary>
-public sealed class FoliageTypeRuntimeCache
+internal sealed class FoliageTypeRuntimeCache
 {
 	private readonly ConditionalWeakTable<FoliageType, FoliageTypeRuntime> _runtimes = new();
 

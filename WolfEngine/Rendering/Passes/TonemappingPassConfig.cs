@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct TonemappingPassConfig
+internal readonly struct TonemappingPassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 	public required DescriptorHandle InputHandle { get; init; }

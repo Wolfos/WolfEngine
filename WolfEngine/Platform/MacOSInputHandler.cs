@@ -18,7 +18,7 @@ internal interface IMacOSInputHandler
 	internal bool UseNativeUiScroll { get; set; }
 }
 
-public class MacOsInputHandler: IMacOSInputHandler
+internal class MacOsInputHandler: IMacOSInputHandler
 {
 	private readonly IInputSystem _inputSystem;
 	private readonly IImGuiInputSink _imguiInputSink;

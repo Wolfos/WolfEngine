@@ -8,7 +8,7 @@ namespace WolfEngine.Rendering.Passes;
 /// G-buffer plus the previous frame's color pyramid and write traced radiance with a
 /// replacement weight that deferred lighting folds into its specular term.
 /// </summary>
-public readonly struct ReflectionsPassConfig
+internal readonly struct ReflectionsPassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 	public required ReflectionMode Mode { get; init; }

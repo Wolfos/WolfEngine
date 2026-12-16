@@ -6,7 +6,7 @@ namespace WolfEngine.Rendering.Passes;
 /// The textures denoising stochastic reflections carries from one frame to the next, each with a read
 /// and a write copy, at full resolution.
 /// </summary>
-public static class ReflectionHistorySlot
+internal static class ReflectionHistorySlot
 {
 	/// <summary>Accumulated lobe-weighted radiance in rgb, history length in frames in alpha.</summary>
 	public const int Color = 0;

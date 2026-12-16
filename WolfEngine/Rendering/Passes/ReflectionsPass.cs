@@ -10,7 +10,7 @@ namespace WolfEngine.Rendering.Passes;
 /// consume as part of its specular term. Runs ahead of deferred lighting, so shaded hit color
 /// comes from the previous frame's color pyramid.
 /// </summary>
-public sealed class ReflectionsPass
+internal sealed class ReflectionsPass
 {
 	/// <summary>Matches REFLECTION_MAX_COLOR_PYRAMID_LEVELS in reflections_common.slang.</summary>
 	public const int MaxColorPyramidLevels = 8;

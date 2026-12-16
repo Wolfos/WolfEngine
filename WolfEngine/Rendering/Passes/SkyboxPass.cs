@@ -9,7 +9,7 @@ namespace WolfEngine.Rendering.Passes;
 /// Draws each view's sky environment (Procedural and Gradient mode) and derives its image-based lighting from
 /// whichever texture the sky's radiance lives in, plus the BRDF LUT that every view shares.
 /// </summary>
-public sealed class SkyboxPass
+internal sealed class SkyboxPass
 {
 	private const int EnvironmentWidth = 2048;
 	private const int EnvironmentHeight = 1024;

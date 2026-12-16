@@ -17,7 +17,7 @@ using WolfEngine.Utility;
 
 namespace WolfEngine;
 
-public static class WolfEngine
+internal static class WolfEngine
 {
 	public static void ConfigureServices(IServiceCollection services)
 	{

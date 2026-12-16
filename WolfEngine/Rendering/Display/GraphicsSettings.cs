@@ -53,7 +53,7 @@ public interface IGraphicsSettings
 /// Forwards graphics settings to the renderer. The window is only changed when the game owns it, which is when the
 /// scene presents to the full window rather than to an editor viewport.
 /// </summary>
-public sealed class GraphicsSettingsService : IGraphicsSettings
+internal sealed class GraphicsSettingsService : IGraphicsSettings
 {
 	private readonly IRenderer _renderer;
 	private readonly object _sync = new();

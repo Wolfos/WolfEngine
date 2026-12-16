@@ -9,7 +9,7 @@ namespace WolfEngine.Rendering.Passes;
 /// <summary>
 /// Describes the API-agnostic parameters required to record the deferred lighting compute pass.
 /// </summary>
-public struct DeferredLightingPassConfig
+internal struct DeferredLightingPassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 

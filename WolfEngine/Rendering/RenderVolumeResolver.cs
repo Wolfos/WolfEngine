@@ -5,7 +5,7 @@ using WolfEngine.Rendering.Passes;
 namespace WolfEngine.Rendering;
 
 /// <summary>A <see cref="RenderVolume"/> that affects the camera this frame, with its weight there.</summary>
-public readonly record struct ActiveRenderVolume(
+internal readonly record struct ActiveRenderVolume(
 	Entity Entity,
 	RenderVolumeProfile Profile,
 	float Weight,
@@ -17,7 +17,7 @@ public readonly record struct ActiveRenderVolume(
 /// camera. Runs on the game thread while a frame snapshot is built, writing into the snapshot's own copy of the
 /// config, so the source asset is never changed. See docs/render-volumes.md.
 /// </summary>
-public static class RenderVolumeResolver
+internal static class RenderVolumeResolver
 {
 	/// <summary>Weight at and above which a setting that cannot blend, such as a switch, takes the volume's value.</summary>
 	public const float SwitchWeight = 0.5f;

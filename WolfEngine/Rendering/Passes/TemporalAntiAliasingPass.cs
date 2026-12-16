@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering.Passes;
 
-public sealed class TemporalAntiAliasingPass
+internal sealed class TemporalAntiAliasingPass
 {
 	private readonly ComputeKernel _kernel;
 	private readonly BindlessResourceRegistry _bindlessRegistry;

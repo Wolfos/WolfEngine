@@ -18,7 +18,7 @@ namespace WolfEngine.Rendering;
 /// FSR3's view resources: its history, its frame info and the transparency mask the transparent pass writes. Its
 /// other intermediates are FSR3's own.
 /// </summary>
-public readonly struct Fsr3FrameResources
+internal readonly struct Fsr3FrameResources
 {
 	public RenderGraphResourceHandle TransparencyMask { get; init; }
 	public RenderGraphResourceHandle CurrentLumaRead { get; init; }
@@ -34,7 +34,7 @@ public readonly struct Fsr3FrameResources
 }
 
 /// <summary>Transient and imported resources owned by one rendered view for the current frame.</summary>
-public readonly struct RenderViewResources
+internal readonly struct RenderViewResources
 {
 	public Int2 FramebufferSize { get; init; }
 	public Int2 SceneFramebufferSize { get; init; }
@@ -195,7 +195,7 @@ public readonly struct RenderViewResources
 /// <summary>
 /// Resources recorded once for the whole rendered frame, regardless of how many views it contains.
 /// </summary>
-public readonly struct RenderFrameSharedResources
+internal readonly struct RenderFrameSharedResources
 {
 	public Int2 FramebufferSize { get; init; }
 	public RenderGraphResourceHandle FinalColor { get; init; }

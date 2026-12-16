@@ -27,7 +27,7 @@ public readonly record struct RenderViewDescriptor(World World, string Name, Ren
 /// republishes them every frame anyway and a second channel for the same values would be state to keep in
 /// sync rather than state to read.
 /// </remarks>
-public interface IRenderViewHost
+internal interface IRenderViewHost
 {
 	/// <summary>
 	/// Registers a view over <paramref name="descriptor"/>'s world.

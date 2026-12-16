@@ -5,7 +5,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering.Passes;
 
-public sealed class ScreenSpaceDecalPass
+internal sealed class ScreenSpaceDecalPass
 {
 	private static readonly GraphicsPipelineState PipelineState = CreatePipelineState();
 

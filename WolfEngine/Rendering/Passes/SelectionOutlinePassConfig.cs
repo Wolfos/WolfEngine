@@ -2,7 +2,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct SelectionOutlinePassConfig
+internal readonly struct SelectionOutlinePassConfig
 {
 	public int TargetWidth { get; init; }
 	public int TargetHeight { get; init; }

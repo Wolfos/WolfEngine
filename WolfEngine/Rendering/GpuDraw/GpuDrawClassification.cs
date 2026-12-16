@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Passes;
 
 namespace WolfEngine.Rendering;
 
-public static class GpuDrawClassification
+internal static class GpuDrawClassification
 {
 	/// <summary>Reflection parity of the full world transform, including inherited scales.</summary>
 	public static bool ReversesWinding(in Matrix4x4 world) => world.GetDeterminant() < 0.0f;

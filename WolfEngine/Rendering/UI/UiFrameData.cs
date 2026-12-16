@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.UI;
 
-public static class UiTextureIds
+internal static class UiTextureIds
 {
 	public static readonly nint FontAtlas = unchecked((nint)(-2));
 
@@ -258,7 +258,7 @@ public readonly struct UiDrawCommand
 }
 
 /// <summary>Values of <c>sampleTexture</c> in <c>imgui.slang</c>. Keep the two in sync.</summary>
-public static class UiSampleModes
+internal static class UiSampleModes
 {
 	public const uint Solid = 0;
 	public const uint Color = 1;

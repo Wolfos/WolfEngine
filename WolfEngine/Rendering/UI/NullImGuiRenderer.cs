@@ -2,7 +2,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.UI;
 
-public sealed class NullImGuiRenderer : IImGuiRenderer
+internal sealed class NullImGuiRenderer : IImGuiRenderer
 {
 	public static readonly NullImGuiRenderer Instance = new();
 

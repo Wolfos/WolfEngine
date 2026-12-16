@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering.Passes;
 
-public sealed class GBufferDecalSeedPass
+internal sealed class GBufferDecalSeedPass
 {
 	private readonly ComputeKernel _kernel;
 	private readonly BindlessResourceRegistry _bindlessRegistry;

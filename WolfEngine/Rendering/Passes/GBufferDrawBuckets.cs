@@ -1,7 +1,7 @@
 namespace WolfEngine.Rendering.Passes;
 
 [Flags]
-public enum DrawPassParticipation
+internal enum DrawPassParticipation
 {
 	None = 0,
 	GBuffer = 1 << 0,
@@ -28,7 +28,7 @@ public enum GpuDrawBucketId
 	Impostor = 4
 }
 
-public readonly struct GBufferDrawBucketDefinition
+internal readonly struct GBufferDrawBucketDefinition
 {
 	public GBufferDrawBucketDefinition(
 		GpuDrawBucketId bucketId,
@@ -59,7 +59,7 @@ public readonly struct GBufferDrawBucketDefinition
 	public bool SupportsPass(DrawPassParticipation pass) => (Participation & pass) != 0;
 }
 
-public sealed class GBufferDrawBucketRegistry
+internal sealed class GBufferDrawBucketRegistry
 {
 	private readonly GBufferDrawBucketDefinition[] _definitions;
 	private readonly GBufferDrawBucketDefinition[] _stableOrderDefinitions;
@@ -186,7 +186,7 @@ public sealed class GBufferDrawBucketRegistry
 	}
 }
 
-public static class GBufferDrawBuckets
+internal static class GBufferDrawBuckets
 {
 	private static readonly GBufferDrawBucketRegistry _registry = new(
 		new GBufferDrawBucketDefinition(

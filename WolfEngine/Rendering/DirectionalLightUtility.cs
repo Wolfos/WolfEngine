@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Passes;
 
 namespace WolfEngine.Rendering;
 
-public static class DirectionalLightUtility
+internal static class DirectionalLightUtility
 {
 	private const float HorizonFadeStart = -0.05f;
 	private const float HorizonFadeEnd = 0.10f;

@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering.Passes;
 
-public sealed class AmbientOcclusionPass
+internal sealed class AmbientOcclusionPass
 {
 	private readonly ComputeKernel _visibilityBitmask;
 	private readonly ComputeKernel _rayTraced;

@@ -2,7 +2,7 @@
 
 namespace WolfEngine.Platform;
 
-public interface IWindowChromeController
+internal interface IWindowChromeController
 {
 	bool IsCustomChromeSupported { get; }
 	bool IsMaximized { get; }
@@ -12,7 +12,7 @@ public interface IWindowChromeController
 	void SetTitleBarMetrics(WindowTitleBarMetrics metrics);
 }
 
-public readonly record struct WindowChromeRect(float Left, float Top, float Right, float Bottom)
+internal readonly record struct WindowChromeRect(float Left, float Top, float Right, float Bottom)
 {
 	public static WindowChromeRect Empty => default;
 
@@ -24,7 +24,7 @@ public readonly record struct WindowChromeRect(float Left, float Top, float Righ
 	}
 }
 
-public sealed class WindowTitleBarMetrics
+internal sealed class WindowTitleBarMetrics
 {
 	public static readonly WindowTitleBarMetrics Empty = new(
 		WindowChromeRect.Empty,
@@ -59,7 +59,7 @@ public sealed class WindowTitleBarMetrics
 // The guards below use `!OperatingSystem.IsWindows()` rather than the usual `== false`: CA1416
 // only recognises the negation form as a platform guard, and would otherwise flag every
 // WindowsHelpers call in this file.
-public sealed class WindowChromeController : IWindowChromeController
+internal sealed class WindowChromeController : IWindowChromeController
 {
 	private nint _windowHandle;
 	private WindowTitleBarMetrics _metrics = WindowTitleBarMetrics.Empty;

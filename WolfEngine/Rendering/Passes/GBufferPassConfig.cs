@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct GBufferExecutionBucket
+internal readonly struct GBufferExecutionBucket
 {
     public GBufferExecutionBucket(
 		GpuDrawKind drawKind,
@@ -38,7 +38,7 @@ public readonly struct GBufferExecutionBucket
 /// <summary>
 /// Describes the API-agnostic parameters required to record the G-buffer pass.
 /// </summary>
-public struct GBufferPassConfig
+internal struct GBufferPassConfig
 {
     public required int FramebufferWidth { get; init; }
 

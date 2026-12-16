@@ -8,7 +8,7 @@ namespace WolfEngine.Rendering;
 /// instance is selected, since an instance has no entity to put a component on.
 /// </summary>
 [ExcludeFromEditor, NotSerialized]
-public struct FoliageOutlineHighlight : IEntityComponent
+internal struct FoliageOutlineHighlight : IEntityComponent
 {
 	/// <summary>The outlined instance. Nothing is outlined when the terrain has no instance with this id.</summary>
 	public FoliageInstanceId Instance;

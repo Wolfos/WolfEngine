@@ -573,7 +573,7 @@ public sealed class FrameSnapshot
 	}
 }
 
-public sealed class FrameSnapshotBuffer
+internal sealed class FrameSnapshotBuffer
 {
 	private readonly FrameSnapshot[] _buffers;
 	private readonly object _lock = new();

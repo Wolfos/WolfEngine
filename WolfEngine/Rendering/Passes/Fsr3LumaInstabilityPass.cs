@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Shaders;
 namespace WolfEngine.Rendering.Passes;
 
 /// <summary>FSR3 temporal luma-instability classification pass.</summary>
-public sealed class Fsr3LumaInstabilityPass
+internal sealed class Fsr3LumaInstabilityPass
 {
 	private const int ThreadGroupDim = 8;
 	private readonly ComputeKernel _kernel;

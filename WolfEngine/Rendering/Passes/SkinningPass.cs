@@ -108,7 +108,7 @@ public readonly struct SkinningPacket
 /// Skinning has to sit between the two, so that the acceleration structures are built over vertices
 /// this frame produced rather than last frame's.
 /// </remarks>
-public sealed class SkinningPass
+internal sealed class SkinningPass
 {
     private sealed class PoseHistory
     {

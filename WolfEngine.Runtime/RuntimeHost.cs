@@ -230,7 +230,7 @@ public sealed class RuntimeHost : IDisposable
 	public IServiceProvider Services => _services;
 
 	/// <summary>The engine's render pipeline, which the platform host drives.</summary>
-	public IRenderPipeline RenderPipeline => _renderPipeline;
+	internal IRenderPipeline RenderPipeline => _renderPipeline;
 
 	/// <summary>
 	/// Mounts the game's services and loads its initial scene. The scene starts running on the first

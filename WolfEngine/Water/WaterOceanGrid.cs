@@ -26,7 +26,7 @@ namespace WolfEngine;
 /// </para>
 /// The meshes are split into the centre and four strips per ring, so the camera's frustum culls those behind it.
 /// </remarks>
-public static class WaterOceanGrid
+internal static class WaterOceanGrid
 {
 	/// <summary>The spacing of the centre's vertices, in metres.</summary>
 	public const float CentreSpacingMeters = 0.5f;
@@ -180,4 +180,4 @@ public static class WaterOceanGrid
 }
 
 /// <summary>One mesh of the ocean grid, and which ring it belongs to: 0 for the centre.</summary>
-public sealed record WaterOceanGridPiece(int Ring, Mesh Mesh);
+internal sealed record WaterOceanGridPiece(int Ring, Mesh Mesh);

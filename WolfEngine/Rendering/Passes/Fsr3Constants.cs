@@ -10,7 +10,7 @@ namespace WolfEngine.Rendering.Passes;
 /// Mirrors <c>Fsr3UpscalerConstants</c> from FidelityFX SDK v1.1.2. The field order here
 /// is the constant buffer's field order; see Shaders/ThirdParty/Fsr3/fsr3_constants.slang.
 /// </remarks>
-public readonly struct Fsr3ConstantValues
+internal readonly struct Fsr3ConstantValues
 {
 	public required Int2 RenderSize { get; init; }
 	public required Int2 PreviousFrameRenderSize { get; init; }
@@ -52,7 +52,7 @@ public readonly struct Fsr3ConstantValues
 	public required float VelocityFactor { get; init; }
 }
 
-public static class Fsr3Constants
+internal static class Fsr3Constants
 {
 	/// <summary>
 	/// Reproduces <c>ffxFsr3UpscalerGetJitterPhaseCount</c>: eight phases at native resolution,

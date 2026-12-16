@@ -136,7 +136,7 @@ public readonly struct GpuSubmissionToken : IEquatable<GpuSubmissionToken>
 	public override int GetHashCode() => HashCode.Combine(_owner, Value);
 }
 
-public static class GfxDeviceRetirementExtensions
+internal static class GfxDeviceRetirementExtensions
 {
 	public static void Retire(this IGfxDevice device, IDisposable resource, string? name = null)
 	{
@@ -160,7 +160,7 @@ public static class GfxDeviceRetirementExtensions
 /// <summary>
 /// Optionally implemented by backends that support pooling of transient textures.
 /// </summary>
-public interface ITexturePoolDevice
+internal interface ITexturePoolDevice
 {
 	/// <summary>
 	/// Attempts to return a texture to the pool instead of disposing it.

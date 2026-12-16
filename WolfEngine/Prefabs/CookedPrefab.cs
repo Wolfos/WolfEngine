@@ -7,7 +7,7 @@ namespace WolfEngine;
 /// A prefab cooked to binary. Entities are stored in the order <see cref="Prefab"/> instantiates them, root first
 /// and every parent before its children, and only components that are part of a spawned instance are kept.
 /// </summary>
-public static class CookedPrefab
+internal static class CookedPrefab
 {
 	public const int CurrentVersion = 1;
 

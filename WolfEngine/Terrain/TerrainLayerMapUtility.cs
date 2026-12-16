@@ -2,7 +2,7 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine;
 
-public static class TerrainLayerMapUtility
+internal static class TerrainLayerMapUtility
 {
 	public static TextureMipData[] GenerateLayerIndexMipChain(TextureMipData baseIndexMip, TextureMipData baseWeightMip)
 	{

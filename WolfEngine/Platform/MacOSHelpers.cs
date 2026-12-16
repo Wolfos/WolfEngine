@@ -608,7 +608,7 @@ internal static class MacOSFileDialog
 }
 
 [SupportedOSPlatform("macos")]
-public static class BufferHelper
+internal static class BufferHelper
 {
 	public static unsafe void CopyToBuffer<T>(T[] source, MTLBuffer buffer)
 	{

@@ -6,12 +6,12 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine.Utility;
 
-public interface ISceneBuilder
+internal interface ISceneBuilder
 {
 	public void Import3DScene(string path, World world);
 }
 
-public class SceneBuilder : ISceneBuilder
+internal class SceneBuilder : ISceneBuilder
 {
 	private readonly IThreeDFileImporter _fileImporter;
 	private readonly ITextureFactory _textureFactory;

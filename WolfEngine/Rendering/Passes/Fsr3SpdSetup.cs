@@ -6,7 +6,7 @@ namespace WolfEngine.Rendering.Passes;
 /// Dispatch shape and constants for a single-pass downsample.
 /// </summary>
 /// <remarks>Reproduces <c>ffxSpdSetup</c> from ffx-fsr3/upstream/ffx_spd.h.</remarks>
-public readonly struct Fsr3SpdSetup
+internal readonly struct Fsr3SpdSetup
 {
 	/// <summary>Thread groups to dispatch, one per 64x64 source tile.</summary>
 	public required Int2 DispatchThreadGroupCount { get; init; }

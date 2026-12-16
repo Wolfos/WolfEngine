@@ -13,7 +13,7 @@ public interface ITextureFactory
 	Texture LoadFromFile(string path, bool isSrgb = false);
 }
 
-public sealed class TextureFactory : ITextureFactory
+internal sealed class TextureFactory : ITextureFactory
 {
 	private readonly RenderGraph _renderGraph;
 	private readonly IImageLoader _imageLoader;

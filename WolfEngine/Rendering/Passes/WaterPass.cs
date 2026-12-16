@@ -10,7 +10,7 @@ namespace WolfEngine.Rendering.Passes;
 /// depth for the water lane to refract and absorb, and fogging what is seen under water once transparents are drawn.
 /// The water surfaces themselves draw in the transparent pass's water lane. See docs/water.md.
 /// </summary>
-public sealed class WaterPass
+internal sealed class WaterPass
 {
 	private readonly ComputeKernel _copyKernel;
 	private readonly ComputeKernel _underwaterKernel;

@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public static class GBufferPass
+internal static class GBufferPass
 {
 	public static PassTargets CreatePassTargets(GBufferPassConfig config)
 	{

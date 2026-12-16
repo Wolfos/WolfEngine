@@ -5,7 +5,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering.Passes;
 
-public sealed class ClusteredLightingPass
+internal sealed class ClusteredLightingPass
 {
 	public enum Stage
 	{

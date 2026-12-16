@@ -52,7 +52,7 @@ internal struct GpuFoliageRenderer
 /// the per-frame type and renderer tables, the batch slots reserved for them, and the cull that expands visible
 /// instances into the instance table's foliage region. See docs/foliage.md.
 /// </summary>
-public sealed partial class GpuDrawPass
+internal sealed partial class GpuDrawPass
 {
 	/// <summary>
 	/// Most instance slots the foliage region is grown to. Visible foliage past it is dropped and counted in the foliage

@@ -17,7 +17,7 @@ public readonly record struct FoliagePickHit(Entity Terrain, FoliageInstanceId I
 public static class FoliageViewportPicker
 {
 	/// <summary>Finds the closest instance along the ray that is near enough to be drawn.</summary>
-	public static bool TryPick(
+	internal static bool TryPick(
 		World world,
 		in Ray ray,
 		float maxDistance,

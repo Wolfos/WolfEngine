@@ -6,14 +6,14 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering.Passes;
 
-public enum VolumetricFogStage
+internal enum VolumetricFogStage
 {
 	Inject,
 	Temporal,
 	Integrate
 }
 
-public readonly struct VolumetricFogPassConfig
+internal readonly struct VolumetricFogPassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 	public required DescriptorHandle Current { get; init; }
@@ -43,7 +43,7 @@ public readonly struct VolumetricFogPassConfig
 	internal CloudCompositeBinding Clouds { get; init; }
 }
 
-public sealed class VolumetricFogPass
+internal sealed class VolumetricFogPass
 {
 	private readonly ComputeKernel[] _kernels;
 	private readonly VolumetricFogBinner _binner = new();

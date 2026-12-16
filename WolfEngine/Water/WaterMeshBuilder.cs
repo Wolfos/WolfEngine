@@ -8,7 +8,7 @@ namespace WolfEngine;
 /// each with a coarser level of detail. UVs are in metres: along the flow and across it for a river, and X and Z for a
 /// lake. The tangent points along U, so the water shader can turn the water map's flow into UV space.
 /// </summary>
-public static class WaterMeshBuilder
+internal static class WaterMeshBuilder
 {
 	/// <summary>How far each chunk reaches along a river, or across a lake, in metres.</summary>
 	public const float ChunkSizeMeters = 32.0f;

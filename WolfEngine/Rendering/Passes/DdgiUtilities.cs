@@ -3,7 +3,7 @@ using WolfEngine.Mathematics;
 
 namespace WolfEngine.Rendering.Passes;
 
-public static class DdgiUtilities
+internal static class DdgiUtilities
 {
 	public const int IrradianceTileInteriorSize = 8;
 	public const int FullVisibilityTileInteriorSize = 16;
@@ -823,7 +823,7 @@ public static class DdgiUtilities
 	}
 }
 
-public readonly record struct DdgiGridShape(
+internal readonly record struct DdgiGridShape(
 	int CountX,
 	int CountY,
 	int CountZ,
@@ -831,7 +831,7 @@ public readonly record struct DdgiGridShape(
 	int AtlasColumns,
 	int AtlasRows);
 
-public readonly record struct DdgiL1Sh(
+internal readonly record struct DdgiL1Sh(
 	Vector3 L0,
 	Vector3 Ly,
 	Vector3 Lz,
@@ -851,25 +851,25 @@ public readonly record struct DdgiL1Sh(
 /// One direction of a probe's irradiance estimator. <see cref="UpdateCount"/> defaults to a settled history; a probe
 /// that was just seeded starts from zero.
 /// </summary>
-public record struct DdgiVarianceData(
+internal record struct DdgiVarianceData(
 	Vector3 Mean,
 	Vector3 ShortMean,
 	Vector3 Variance,
 	uint UpdateCount = DdgiUtilities.WarmUpUpdateLimit);
 
-public readonly record struct DdgiRelocationHit(
+internal readonly record struct DdgiRelocationHit(
 	Vector3 Direction,
 	float Distance,
 	bool Valid = true,
 	bool Backface = false);
 
-public enum DdgiProbeState : uint
+internal enum DdgiProbeState : uint
 {
 	Disabled,
 	Stable
 }
 
-public readonly record struct DdgiRelocationResult(
+internal readonly record struct DdgiRelocationResult(
 	Vector3 Offset,
 	DdgiProbeState State,
 	DdgiProbeRelocationDecision Decision,
@@ -879,7 +879,7 @@ public readonly record struct DdgiRelocationResult(
 /// The textures the DDGI final gather's SVGF denoiser carries from one frame to the next, each with a read and a
 /// write copy.
 /// </summary>
-public static class DdgiFinalGatherHistorySlot
+internal static class DdgiFinalGatherHistorySlot
 {
 	/// <summary>The first a-trous level's output: filtered irradiance / PI in rgb, its variance in alpha.</summary>
 	public const int Color = 0;

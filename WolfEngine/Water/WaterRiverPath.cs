@@ -7,7 +7,7 @@ namespace WolfEngine;
 /// <param name="Tangent">The unit direction downstream, along the surface, so it points down a waterfall.</param>
 /// <param name="Right">The unit horizontal direction across the flow, to the right looking downstream.</param>
 /// <param name="Distance">Metres along the centreline from the first sample.</param>
-public readonly record struct WaterPathSample(
+internal readonly record struct WaterPathSample(
 	Vector3 Position,
 	Vector3 Tangent,
 	Vector3 Right,
@@ -21,7 +21,7 @@ public readonly record struct WaterPathSample(
 /// <see cref="SplineMath.Sample"/>. The render meshes and the water map are both built from these samples, so what is
 /// drawn and what the water map says always describe the same surface.
 /// </summary>
-public static class WaterRiverPath
+internal static class WaterRiverPath
 {
 	public const float DefaultSpacingMeters = SplineMath.DefaultSpacingMeters;
 

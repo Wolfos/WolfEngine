@@ -8,7 +8,7 @@ namespace WolfEngine.Rendering.Atmosphere;
 /// and 1/km, with the planet's center at the origin and +Y up. The GPU passes and the CPU sun transmittance both
 /// read the atmosphere through this type, so they always describe the same medium.
 /// </summary>
-public readonly struct AtmosphereModel
+internal readonly struct AtmosphereModel
 {
 	/// <summary>
 	/// Lowest camera altitude above the ground, in kilometres. The reference offsets the planet by 10 m when it tests

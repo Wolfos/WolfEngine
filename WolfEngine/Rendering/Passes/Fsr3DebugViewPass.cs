@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Shaders;
 namespace WolfEngine.Rendering.Passes;
 
 /// <summary>Optional FSR3 diagnostic mosaic for the packed temporal intermediates.</summary>
-public sealed class Fsr3DebugViewPass
+internal sealed class Fsr3DebugViewPass
 {
 	private const int ThreadGroupDim = 8;
 	private readonly ComputeKernel _kernel;

@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct TemporalHistoryStorePassConfig
+internal readonly struct TemporalHistoryStorePassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 	public required DescriptorHandle SourceColorHandle { get; init; }

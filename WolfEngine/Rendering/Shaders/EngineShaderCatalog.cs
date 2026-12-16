@@ -29,9 +29,9 @@ public readonly record struct ShaderProgramId
 	public override string ToString() => Value;
 }
 
-public sealed record EngineShaderProgramDescriptor(ShaderProgramId Id, string RelativeSourcePath);
+internal sealed record EngineShaderProgramDescriptor(ShaderProgramId Id, string RelativeSourcePath);
 
-public static class EngineShaderPrograms
+internal static class EngineShaderPrograms
 {
 	public static readonly ShaderProgramId GBuffer = Id("gbuffer");
 	public static readonly ShaderProgramId DeferredLighting = Id("deferred-lighting");
@@ -122,7 +122,7 @@ public static class EngineShaderPrograms
 	private static ShaderProgramId Id(string name) => new($"engine://shaders/{name}");
 }
 
-public sealed class EngineShaderCatalog
+internal sealed class EngineShaderCatalog
 {
 	public const int Version = 1;
 

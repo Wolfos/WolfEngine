@@ -5,7 +5,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering.Passes;
 
-public sealed class BloomPass
+internal sealed class BloomPass
 {
 	public enum Stage { Prefilter, Downsample, Upsample, Composite }
 

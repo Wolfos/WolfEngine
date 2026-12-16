@@ -25,7 +25,7 @@ public sealed class DevelopmentShaderProvider : IShaderProvider
 	private ShaderSourceIndex? _sourceIndex;
 	private long _revision;
 
-	public DevelopmentShaderProvider(EngineShaderOptions options, EngineShaderCatalog catalog)
+	internal DevelopmentShaderProvider(EngineShaderOptions options, EngineShaderCatalog catalog)
 	{
 		ArgumentNullException.ThrowIfNull(options);
 		_catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));

@@ -9,7 +9,7 @@ namespace WolfEngine.Rendering.Passes;
 /// persistent across frames so reflections can read last frame's shaded color while they run
 /// ahead of deferred lighting.
 /// </summary>
-public sealed class ColorPyramidPass
+internal sealed class ColorPyramidPass
 {
 	public enum Stage { Copy, Downsample }
 

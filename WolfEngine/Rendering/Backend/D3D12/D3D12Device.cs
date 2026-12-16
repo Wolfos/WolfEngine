@@ -15,7 +15,7 @@ using Fence = Silk.NET.Direct3D12.ID3D12Fence;
 
 namespace WolfEngine.Rendering.Backend.D3D12;
 
-public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSubmissionTimeline, IGpuProfilerDevice, IDisposable
+internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSubmissionTimeline, IGpuProfilerDevice, IDisposable
 {
 	private const ulong DefaultConstantUploadPageSize = 256UL * 1024UL;
 	private const ulong ConstantUploadAlignment = 256UL;

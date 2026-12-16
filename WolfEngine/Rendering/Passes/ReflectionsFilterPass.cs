@@ -10,7 +10,7 @@ namespace WolfEngine.Rendering.Passes;
 /// stay sharp and rough reflections smooth out, and by how noisy accumulation says it still is. The last level writes
 /// the radiance deferred lighting reads. See reflections_filter.compute.slang.
 /// </summary>
-public sealed class ReflectionsFilterPass
+internal sealed class ReflectionsFilterPass
 {
 	/// <summary>Levels per frame. With a 3x3 kernel, four reach 15 pixels to each side.</summary>
 	public const int LevelCount = 4;

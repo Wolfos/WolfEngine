@@ -34,7 +34,7 @@ internal static class AtmosphereConstants
 }
 
 /// <summary>A view's atmosphere for one frame: the medium, where the camera is in it, and the sun lighting it.</summary>
-public readonly struct AtmosphereFrame
+internal readonly struct AtmosphereFrame
 {
 	public AtmosphereFrame(in AtmosphereModel model, float cameraWorldY, Vector3 sunForward, Vector3 sunIlluminance)
 	{
@@ -65,7 +65,7 @@ public readonly struct AtmosphereFrame
 /// What a pass that draws the sky or applies aerial perspective needs from the view's atmosphere. Disabled outside
 /// the Procedural sky mode.
 /// </summary>
-public readonly struct AtmosphereBinding
+internal readonly struct AtmosphereBinding
 {
 	public bool Enabled { get; init; }
 	public AtmosphereFrame Frame { get; init; }

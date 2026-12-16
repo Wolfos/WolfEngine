@@ -5,7 +5,7 @@ using WolfEngine.Rendering.Clouds;
 
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct TransparentExecutionBucket
+internal readonly struct TransparentExecutionBucket
 {
 	public TransparentExecutionBucket(
 		GpuDrawKind drawKind,
@@ -40,7 +40,7 @@ public readonly struct TransparentExecutionBucket
 /// <summary>
 /// Describes the API-agnostic parameters required to record the forward transparent pass.
 /// </summary>
-public struct TransparentForwardPassConfig
+internal struct TransparentForwardPassConfig
 {
 	public required int FramebufferWidth { get; init; }
 	public required int FramebufferHeight { get; init; }

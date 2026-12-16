@@ -21,12 +21,12 @@ public interface IGfxBuffer : IGfxResource
 	BufferDescriptor Descriptor { get; }
 }
 
-public interface IWritableGpuBuffer : IGfxBuffer
+internal interface IWritableGpuBuffer : IGfxBuffer
 {
 	void Write<T>(ReadOnlySpan<T> source, ulong elementOffset = 0) where T : unmanaged;
 }
 
-public interface IReadableGpuBuffer : IGfxBuffer
+internal interface IReadableGpuBuffer : IGfxBuffer
 {
 	void Read(Span<byte> destination, ulong sourceOffset = 0);
 }
@@ -64,7 +64,7 @@ public enum IndirectCompactionKind
 /// which is an execution range Metal consumes whole. Compaction always emits from index zero, so
 /// location stays zero and backends that want only a count read the length field.
 /// </summary>
-public static class IndirectCompactionExecutionRange
+internal static class IndirectCompactionExecutionRange
 {
 	public const int StrideInBytes = 2 * sizeof(uint);
 

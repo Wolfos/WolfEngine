@@ -10,7 +10,7 @@ namespace WolfEngine.Rendering.Passes;
 /// clamps it to that neighbourhood and blends this frame in. Runs after <see cref="ReflectionsResolvePass"/> and writes
 /// accumulated radiance with its variance for <see cref="ReflectionsFilterPass"/>. See reflections_temporal.compute.slang.
 /// </summary>
-public sealed class ReflectionsTemporalPass
+internal sealed class ReflectionsTemporalPass
 {
 	private readonly ComputeKernel _kernel;
 	private readonly BindlessResourceRegistry _bindlessRegistry;

@@ -58,7 +58,7 @@ public sealed class SplashScreenLayer
 }
 
 /// <summary>Reads and writes the <c>SplashScreen</c> entry of a cooked game's bootstrap pack.</summary>
-public static class SplashScreenSerializer
+internal static class SplashScreenSerializer
 {
 	public const string Kind = "SplashScreen";
 

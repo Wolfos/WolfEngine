@@ -47,7 +47,7 @@ public sealed class CookedSceneEntityTargetDirectory : ISceneEntityTargetDirecto
 	}
 
 	/// <summary>Turns a cooked target table into directory entries for <paramref name="sceneId"/>.</summary>
-	public static IReadOnlyList<SceneEntityTargetInfo> ToInfos(Guid sceneId, IReadOnlyList<SceneEntityTargetDocument> rows)
+	internal static IReadOnlyList<SceneEntityTargetInfo> ToInfos(Guid sceneId, IReadOnlyList<SceneEntityTargetDocument> rows)
 	{
 		ArgumentNullException.ThrowIfNull(rows);
 

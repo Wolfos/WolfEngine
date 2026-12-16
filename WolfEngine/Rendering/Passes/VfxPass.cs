@@ -26,7 +26,7 @@ namespace WolfEngine.Rendering.Passes;
 /// wrongly. The scene depth is sampled rather than bound, so the same read depth-tests and softens effects.
 /// </para>
 /// </remarks>
-public sealed class VfxPass
+internal sealed class VfxPass
 {
 	private const int MinimumUploadElements = 16;
 

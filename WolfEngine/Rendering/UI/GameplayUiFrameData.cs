@@ -18,7 +18,7 @@ public interface IGameplayUiFrameProvider
 	bool TryConsumeLatest(out GameplayUiRenderFrame frame);
 }
 
-public sealed class NullGameplayUiFrameProvider : IGameplayUiFrameProvider
+internal sealed class NullGameplayUiFrameProvider : IGameplayUiFrameProvider
 {
 	public static NullGameplayUiFrameProvider Instance { get; } = new();
 	private NullGameplayUiFrameProvider() { }

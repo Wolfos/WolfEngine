@@ -51,7 +51,7 @@ internal readonly struct SkyEnvironmentSource
 }
 
 /// <summary>A <see cref="SkyEnvironmentSource"/> resolved to a bindless handle for one pass.</summary>
-public readonly record struct SkyEnvironmentBinding(
+internal readonly record struct SkyEnvironmentBinding(
 	DescriptorHandle Handle,
 	bool IsCube,
 	uint MipCount,

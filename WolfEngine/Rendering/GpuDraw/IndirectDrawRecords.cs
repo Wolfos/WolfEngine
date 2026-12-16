@@ -13,7 +13,7 @@ namespace WolfEngine.Rendering;
 /// Staleness inputs are read at that moment rather than once per frame, because a buffer can be replaced while
 /// passes are still recording, and a set encoded after the replacement must not keep the old buffer.
 /// </remarks>
-public sealed class IndirectDrawRecords
+internal sealed class IndirectDrawRecords
 {
 	private readonly IDrawRecordEncoder _encoder;
 	private readonly ILiveDrawSource _liveDraws;

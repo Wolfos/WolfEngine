@@ -9,7 +9,7 @@ namespace WolfEngine.Rendering.Passes;
 /// <summary>
 /// API-agnostic deferred lighting compute pass that shades the G-buffer into the output texture.
 /// </summary>
-public sealed class DeferredLightingPass
+internal sealed class DeferredLightingPass
 {
 	private readonly ComputeKernel _kernel;
 	private readonly BindlessResourceRegistry _bindlessRegistry;

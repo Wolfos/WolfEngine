@@ -8,20 +8,20 @@ namespace WolfEngine.Rendering.Passes;
 /// material's intent rather than a cull mode, and <see cref="GpuDrawExecutionLaneDefinition.ResolveCullMode"/>
 /// maps it onto the pass's own choice.
 /// </summary>
-public enum GpuDrawSidedness
+internal enum GpuDrawSidedness
 {
 	SingleSided = 0,
 	DoubleSided = 1
 }
 
-public readonly record struct GpuDrawExecutionKey(
+internal readonly record struct GpuDrawExecutionKey(
 	GpuDrawKind DrawKind,
 	GpuDrawBucketId BucketId,
 	GpuDrawSidedness Sidedness,
 	bool IsSkinned = false,
 	bool ReverseWinding = false);
 
-public readonly struct GpuDrawExecutionLaneDefinition
+internal readonly struct GpuDrawExecutionLaneDefinition
 {
 	public GpuDrawExecutionLaneDefinition(
 		GpuDrawKind drawKind,
@@ -65,7 +65,7 @@ public readonly struct GpuDrawExecutionLaneDefinition
 		Sidedness == GpuDrawSidedness.DoubleSided ? CullMode.None : singleSidedCullMode;
 }
 
-public sealed class GpuDrawExecutionLaneRegistry
+internal sealed class GpuDrawExecutionLaneRegistry
 {
 	private readonly GpuDrawExecutionLaneDefinition[] _definitions;
 	private readonly Dictionary<GpuDrawExecutionKey, GpuDrawExecutionLaneDefinition> _definitionsByKey = new();
@@ -163,7 +163,7 @@ public sealed class GpuDrawExecutionLaneRegistry
 	}
 }
 
-public static class GpuDrawExecutionLanes
+internal static class GpuDrawExecutionLanes
 {
 	private static readonly GpuDrawExecutionLaneRegistry _registry = CreateRegistry();
 

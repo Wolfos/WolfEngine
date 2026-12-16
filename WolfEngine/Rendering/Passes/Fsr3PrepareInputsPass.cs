@@ -19,7 +19,7 @@ namespace WolfEngine.Rendering.Passes;
 ///
 /// Like <see cref="Fsr3RcasPass"/> this is not yet wired into the render graph.
 /// </remarks>
-public sealed class Fsr3PrepareInputsPass
+internal sealed class Fsr3PrepareInputsPass
 {
 	/// <summary>Pixels covered per thread group on each axis, matching upstream's dispatch.</summary>
 	private const int ThreadGroupWorkRegionDim = 8;

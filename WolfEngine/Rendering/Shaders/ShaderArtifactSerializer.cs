@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Shaders;
 
-public static partial class ShaderArtifactSerializer
+internal static partial class ShaderArtifactSerializer
 {
 	/// <summary>
 	/// Source-generated, so a NativeAOT game can read its shaders. Default options, as the artifacts have always been

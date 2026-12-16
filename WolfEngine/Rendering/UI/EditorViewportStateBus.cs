@@ -3,7 +3,7 @@ using WolfEngine.Mathematics;
 
 namespace WolfEngine.Rendering.UI;
 
-public static class SceneDebugViewIds
+internal static class SceneDebugViewIds
 {
 	public const string FinalColor = "final-color";
 	public const string AmbientOcclusion = "ambient-occlusion";

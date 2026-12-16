@@ -166,7 +166,7 @@ public enum CloudQuality
 }
 
 /// <summary>The internal cost parameters a <see cref="CloudQuality"/> level selects.</summary>
-public readonly record struct CloudQualitySettings(
+internal readonly record struct CloudQualitySettings(
 	int TraceDivisor,
 	int PrimarySamples,
 	int LightSamples,

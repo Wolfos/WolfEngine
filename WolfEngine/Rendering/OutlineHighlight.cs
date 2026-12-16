@@ -7,7 +7,7 @@ namespace WolfEngine.Rendering;
 /// The editor adds this to the current selection
 /// </summary>
 [ExcludeFromEditor, NotSerialized]
-public struct OutlineHighlight : IEntityComponent
+internal struct OutlineHighlight : IEntityComponent
 {
 	/// <summary>WolfEngine blue.</summary>
 	public static readonly ColorRGBA DefaultColor = new(0.675f, 0.78f, 0.984f, 1.0f);

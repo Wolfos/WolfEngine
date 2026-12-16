@@ -9,7 +9,7 @@ namespace WolfEngine;
 /// (x * 16 + b, y), and a set bit is a hole. Shaders read the texel's value back as an integer, which R16Unorm holds
 /// exactly. See docs/terrain.md.
 /// </summary>
-public static class TerrainHoleMask
+internal static class TerrainHoleMask
 {
 	/// <summary>Cells packed into one texel.</summary>
 	public const int CellsPerTexel = 16;

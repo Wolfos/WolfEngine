@@ -7,7 +7,7 @@ namespace WolfEngine.Rendering.Splash;
 /// <param name="PoweredByOpacity">The "Powered by" line.</param>
 /// <param name="WordmarkOpacity">The "WOLFENGINE" line.</param>
 /// <param name="Opacity">The whole splash, background included, over whatever is behind it.</param>
-public readonly record struct SplashScreenPose(
+internal readonly record struct SplashScreenPose(
 	float TraceProgress,
 	float StrokeOpacity,
 	float FillOpacity,
@@ -19,7 +19,7 @@ public readonly record struct SplashScreenPose(
 /// The splash screen's choreography: trace the silhouette, fill the logo in as the stroke fades, fade the two text
 /// lines in, hold, then fade the whole splash out over the game.
 /// </summary>
-public static class SplashScreenTimeline
+internal static class SplashScreenTimeline
 {
 	public const float TraceStart = 0.3f;
 	public const float TraceDuration = 1.6f;

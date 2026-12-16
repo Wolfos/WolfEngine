@@ -7,7 +7,7 @@ namespace WolfEngine;
 /// answers for the waves as drawn, and has the next query pick up water bodies changed since the last frame. A paused
 /// Game world is not updated, so its waves stand still. See docs/water.md.
 /// </summary>
-public sealed class WaterSystem : IUpdate
+internal sealed class WaterSystem : IUpdate
 {
 	private readonly WorldTag _tag;
 

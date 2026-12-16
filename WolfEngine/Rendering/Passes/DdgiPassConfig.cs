@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct DdgiPassConfig
+internal readonly struct DdgiPassConfig
 {
 	public required IGfxPipeline TracePipeline { get; init; }
 	public required IGfxPipeline RelocationTracePipeline { get; init; }

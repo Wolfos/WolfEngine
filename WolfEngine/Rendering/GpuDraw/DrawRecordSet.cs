@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Passes;
 
 namespace WolfEngine.Rendering;
 
-public readonly struct DrawRecordPage
+internal readonly struct DrawRecordPage
 {
 	public DrawRecordPage(
 		uint pageIndex,
@@ -32,7 +32,7 @@ public readonly struct DrawRecordPage
 /// The draw records of one pass for one view, across every frame slot and execution lane. Sets are created and
 /// kept current by <see cref="IndirectDrawRecords"/>; passes only read their pages to execute them.
 /// </summary>
-public sealed class DrawRecordSet : IDisposable
+internal sealed class DrawRecordSet : IDisposable
 {
 	public const uint IndirectCommandPageCapacity = 2048;
 

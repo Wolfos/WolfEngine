@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering.Passes;
 
-public sealed class TonemappingPass
+internal sealed class TonemappingPass
 {
 	private const int ModeCount = 3;
 

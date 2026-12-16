@@ -5,7 +5,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering;
 
-public interface IRayTracingSceneResources
+internal interface IRayTracingSceneResources
 {
 	IGfxTopLevelAccelerationStructure? TopLevelAccelerationStructure { get; }
 	IGfxBuffer? InstanceIndexToInstanceHandleBuffer { get; }
@@ -25,7 +25,7 @@ public enum RayTracingSceneRebuildReason
 	Capacity = 1 << 5
 }
 
-public readonly struct RayTracingSceneStats
+internal readonly struct RayTracingSceneStats
 {
 	public RayTracingSceneStats(
 		int bottomLevelAccelerationStructureCount,
@@ -85,7 +85,7 @@ public sealed record RayTracingSceneState(
 		0);
 }
 
-public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDisposable
+internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDisposable
 {
 	private const uint TerrainRayTracingVertexStrideBytes = 12;
 	private static readonly string[] NeighborHeightmapFields = Enumerable.Range(0, 9).Select(index => $"neighborHeightmap{index}").ToArray();

@@ -21,7 +21,7 @@ namespace WolfEngine;
 /// less than a millimetre.
 /// </para>
 /// </remarks>
-public static class TerrainFoliageMigration
+internal static class TerrainFoliageMigration
 {
 	/// <summary>
 	/// Migrates the component's legacy foliage into its terrain asset when the asset has no foliage yet. Leaves the

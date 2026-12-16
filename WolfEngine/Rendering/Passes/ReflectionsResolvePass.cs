@@ -11,7 +11,7 @@ namespace WolfEngine.Rendering.Passes;
 /// <see cref="ReflectionsUpsamplePass"/> when <see cref="RayTracedReflectionSampling.Stochastic"/> is selected, at
 /// any trace resolution. See reflections_resolve.compute.slang.
 /// </summary>
-public sealed class ReflectionsResolvePass
+internal sealed class ReflectionsResolvePass
 {
 	private readonly ComputeKernel _kernel;
 	private readonly BindlessResourceRegistry _bindlessRegistry;

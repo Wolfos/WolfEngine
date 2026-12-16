@@ -6,13 +6,13 @@ namespace WolfEngine.Rendering;
 /// One draw that is live in the shared draw tables, as draw records need it: a batch of
 /// <paramref name="InstanceCount"/> instances of one mesh in one lane.
 /// </summary>
-public readonly record struct LiveDraw(uint DrawIndex, GpuDrawExecutionKey ExecutionKey, Mesh Mesh, uint InstanceCount);
+internal readonly record struct LiveDraw(uint DrawIndex, GpuDrawExecutionKey ExecutionKey, Mesh Mesh, uint InstanceCount);
 
 /// <summary>
 /// The draws that are live in the shared draw tables this frame, across every view's draw database. Draw records
 /// read it to re-encode a set in full, and to tell whether a structural change still applies.
 /// </summary>
-public interface ILiveDrawSource
+internal interface ILiveDrawSource
 {
 	/// <summary>False once the draw has been removed, or its slot reused by another draw.</summary>
 	bool IsCurrent(in GpuDrawHandle drawHandle);

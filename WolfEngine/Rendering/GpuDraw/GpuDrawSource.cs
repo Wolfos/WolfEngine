@@ -5,4 +5,4 @@ namespace WolfEngine.Rendering;
 /// allocates from one handle registry into one set of tables, so the tables are updated once per frame from all
 /// of them, and each draw is tagged with the view that owns it.
 /// </summary>
-public readonly record struct GpuDrawSource(RenderViewId Owner, GpuDrawDatabase Database);
+internal readonly record struct GpuDrawSource(RenderViewId Owner, GpuDrawDatabase Database);

@@ -10,7 +10,7 @@ namespace WolfEngine.Rendering.Passes;
 /// temporal accumulation, variance estimation, then one filter dispatch per a-trous level. See
 /// ddgi_final_gather_svgf.compute.slang.
 /// </summary>
-public sealed class DdgiFinalGatherSvgfPass
+internal sealed class DdgiFinalGatherSvgfPass
 {
 	public enum Stage
 	{

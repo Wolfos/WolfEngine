@@ -14,7 +14,7 @@ namespace WolfEngine.Rendering.Passes;
 ///
 /// Not yet wired into the render graph.
 /// </remarks>
-public sealed class Fsr3ShadingChangePass
+internal sealed class Fsr3ShadingChangePass
 {
 	/// <summary>Thread group size, matching upstream's dispatch over half render resolution.</summary>
 	private const int ThreadGroupWorkRegionDim = 8;

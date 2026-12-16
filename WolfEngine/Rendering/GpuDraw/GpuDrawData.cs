@@ -14,7 +14,7 @@ public enum GpuDrawKind : uint
 /// Layout of <c>GpuDrawCommand.flags</c>. Mirrored by the <c>DRAW_FLAG_*</c> constants in
 /// <c>gpu_draw_cull.compute.slang</c>; change them together.
 /// </summary>
-public static class GpuDrawFlags
+internal static class GpuDrawFlags
 {
 	public const uint Active = 1u << 0;
 
@@ -49,7 +49,7 @@ public static class GpuDrawFlags
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public readonly struct GpuInstanceData
+internal readonly struct GpuInstanceData
 {
 	public GpuInstanceData(
 		Matrix4x4 previousWorld,
@@ -97,7 +97,7 @@ public readonly struct GpuInstanceData
 /// Packs a grouped instance's level of detail parameters into one word. Mirrors the LOD_PARAMS_ constants in
 /// draw_data.slang.
 /// </summary>
-public static class GpuDrawLodParams
+internal static class GpuDrawLodParams
 {
 	public const uint GroupedBit = 1u;
 	public const int FirstLevelShift = 1;
@@ -120,7 +120,7 @@ public static class GpuDrawLodParams
 /// <summary>
 /// Bits of <see cref="GpuMaterialData.MaterialFlags"/>. Mirrors the GPU_MATERIAL_FLAG_ constants in draw_data.slang.
 /// </summary>
-public static class GpuMaterialFlags
+internal static class GpuMaterialFlags
 {
 	/// <summary>
 	/// The material renders both faces. Ray-traced hits on its back face are shaded as front faces, the way
@@ -181,7 +181,7 @@ public static class GpuMaterialFlags
 /// The parameters of a material's shading model, in the material table's shading words. Each model reads them its own
 /// way: <see cref="GpuFoliageMaterial"/>, <see cref="GpuWaterMaterial"/> and <see cref="GpuImpostorMaterial"/>. All zero for the standard surface model.
 /// </summary>
-public readonly struct GpuShadingModelBlock
+internal readonly struct GpuShadingModelBlock
 {
 	public GpuShadingModelBlock(uint word0, uint word1, Vector4 parameters)
 	{
@@ -221,7 +221,7 @@ public readonly struct GpuShadingModelBlock
 /// A foliage material's shading block: the healthy and dry tints as RGBA8 unorm, red in the low byte, and translucency,
 /// normal blend, tint variation and zero. Mirrors foliage_shading.slang.
 /// </summary>
-public static class GpuFoliageMaterial
+internal static class GpuFoliageMaterial
 {
 	public static GpuShadingModelBlock FromMaterial(Material material)
 	{
@@ -263,7 +263,7 @@ public static class GpuFoliageMaterial
 /// halves, and normal tiling, refraction strength, shore fade distance and flow normal strength. Mirrors
 /// water_surface.slang.
 /// </summary>
-public static class GpuWaterMaterial
+internal static class GpuWaterMaterial
 {
 	public static GpuShadingModelBlock FromMaterial(Material material)
 	{
@@ -298,7 +298,7 @@ public static class GpuWaterMaterial
 /// An impostor material's shading block: frames per side, the <see cref="ImpostorProjection"/>, and the atlas
 /// coverage followed by zeros. Mirrors impostor_common.slang.
 /// </summary>
-public static class GpuImpostorMaterial
+internal static class GpuImpostorMaterial
 {
 	public static GpuShadingModelBlock FromMaterial(Material material)
 	{
@@ -318,7 +318,7 @@ public static class GpuImpostorMaterial
 /// Packs a material's <see cref="MaterialWind"/> into <see cref="GpuMaterialData.WindMode"/> and
 /// <see cref="GpuMaterialData.WindScales"/>. Mirrors GetMaterialWindMode and GetMaterialWindScales in wind.slang.
 /// </summary>
-public static class GpuMaterialWind
+internal static class GpuMaterialWind
 {
 	public static uint PackMode(Material material)
 	{
@@ -336,7 +336,7 @@ public static class GpuMaterialWind
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public readonly struct GpuMaterialData
+internal readonly struct GpuMaterialData
 {
 	public GpuMaterialData(
 		ColorRGBA baseColor,
@@ -406,7 +406,7 @@ public readonly struct GpuMaterialData
 /// <see cref="TileGridMinX"/>, <see cref="TileGridMinY"/>; see <see cref="GpuTerrainLayerUpdateData.ForTile"/>.
 /// </summary>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public readonly struct GpuTerrainMaterialData
+internal readonly struct GpuTerrainMaterialData
 {
 	public GpuTerrainMaterialData(
 		uint tileTableStart,
@@ -475,7 +475,7 @@ public readonly struct GpuTerrainMaterialData
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public readonly struct GpuTerrainLayerData
+internal readonly struct GpuTerrainLayerData
 {
 	public GpuTerrainLayerData(
 		uint albedoHandle,
@@ -518,7 +518,7 @@ public readonly struct GpuTerrainLayerData
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public readonly struct GpuMeshData
+internal readonly struct GpuMeshData
 {
 	public GpuMeshData(uint vertexBufferHandle, uint indexBufferHandle, uint indexCount, uint indexFormat, uint baseVertex, uint startIndex)
 	{
@@ -547,7 +547,7 @@ public readonly struct GpuMeshData
 /// batch whose visible list the instance is appended to.
 /// </summary>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public readonly struct GpuDrawCommand
+internal readonly struct GpuDrawCommand
 {
 	public readonly uint InstanceHandle;
 	public readonly uint BatchIndex;
@@ -568,7 +568,7 @@ public readonly struct GpuDrawCommand
 /// no coarser levels has a level count of one. Mirrors GpuDrawBatchLodData in draw_data.slang; see docs/mesh-lod.md.
 /// </summary>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public struct GpuDrawBatchLodData
+internal struct GpuDrawBatchLodData
 {
 	/// <summary>Levels a batch can switch between, level 0 included.</summary>
 	public const int MaxLevelCount = 8;
@@ -598,7 +598,7 @@ public struct GpuDrawBatchLodData
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public readonly struct GpuDrawBatchData
+internal readonly struct GpuDrawBatchData
 {
 	public GpuDrawBatchData(uint visibleOffset, uint capacity, uint laneIndex)
 	{
@@ -615,7 +615,7 @@ public readonly struct GpuDrawBatchData
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public readonly struct GpuDrawArgs
+internal readonly struct GpuDrawArgs
 {
 	public readonly uint IndexCount;
 	public readonly uint InstanceCount;
@@ -628,7 +628,7 @@ public readonly struct GpuDrawArgs
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public readonly struct GpuDrawInstanceUpdateData
+internal readonly struct GpuDrawInstanceUpdateData
 {
 	public GpuDrawInstanceUpdateData(
 		Matrix4x4 previousWorld,
@@ -688,7 +688,7 @@ public readonly struct GpuDrawInstanceUpdateData
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public readonly struct GpuDrawMeshUpdateData
+internal readonly struct GpuDrawMeshUpdateData
 {
 	public GpuDrawMeshUpdateData(
 		uint meshHandle,
@@ -720,7 +720,7 @@ public readonly struct GpuDrawMeshUpdateData
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public readonly struct GpuDrawMaterialUpdateData
+internal readonly struct GpuDrawMaterialUpdateData
 {
 	public GpuDrawMaterialUpdateData(
 		uint materialHandle,
@@ -791,7 +791,7 @@ public readonly struct GpuDrawMaterialUpdateData
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public readonly struct GpuDecalProjectorData
+internal readonly struct GpuDecalProjectorData
 {
 	public GpuDecalProjectorData(
 		Matrix4x4 localToWorld,
@@ -842,7 +842,7 @@ public readonly struct GpuDecalProjectorData
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public readonly struct GpuFogVolumeData
+internal readonly struct GpuFogVolumeData
 {
 	public GpuFogVolumeData(Matrix4x4 worldToLocal, Vector4 albedoExtinction, Vector4 parameters)
 	{
@@ -858,7 +858,7 @@ public readonly struct GpuFogVolumeData
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public readonly struct GpuFogCellHeader
+internal readonly struct GpuFogCellHeader
 {
 	public GpuFogCellHeader(uint offset, uint count)
 	{
@@ -872,7 +872,7 @@ public readonly struct GpuFogCellHeader
 
 /// <summary>One terrain material table write. Mirrors GpuTerrainMaterialUpdateData in draw_data.slang.</summary>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public readonly struct GpuTerrainMaterialUpdateData
+internal readonly struct GpuTerrainMaterialUpdateData
 {
 	public GpuTerrainMaterialUpdateData(uint materialHandle, in GpuTerrainMaterialData data)
 	{
@@ -929,7 +929,7 @@ public readonly struct GpuTerrainMaterialUpdateData
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
-public readonly struct GpuTerrainLayerUpdateData
+internal readonly struct GpuTerrainLayerUpdateData
 {
 	public GpuTerrainLayerUpdateData(
 		uint materialHandle,

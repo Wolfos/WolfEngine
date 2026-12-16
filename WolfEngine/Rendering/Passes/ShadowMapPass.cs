@@ -5,7 +5,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering.Passes;
 
-public sealed class ShadowMapPass
+internal sealed class ShadowMapPass
 {
 	public const int MaxCascadeCount = 3;
 	public const int DefaultCascadeResolution = 2048;

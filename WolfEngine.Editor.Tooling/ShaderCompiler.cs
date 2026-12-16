@@ -295,7 +295,7 @@ public class ShaderCompiler : IShaderProvider
 		return GetDxil(filename, entryPoint, "cs_6_6");
 	}
 
-	public CompiledComputeShaderWithReflection GetComputeShaderWithReflection(
+	internal CompiledComputeShaderWithReflection GetComputeShaderWithReflection(
 		string filename,
 		string entryPoint,
 		GraphicsBackendKind backendKind,
@@ -337,7 +337,7 @@ public class ShaderCompiler : IShaderProvider
 	/// Compiles one compute kernel without caching, searching <paramref name="includeDirectories"/> for modules the
 	/// source imports. Used for game shaders, which are compiled once per import.
 	/// </summary>
-	public static CompiledComputeShaderWithReflection CompileComputeShader(
+	internal static CompiledComputeShaderWithReflection CompileComputeShader(
 		string shaderPath,
 		string entryPoint,
 		GraphicsBackendKind backendKind,
@@ -423,7 +423,7 @@ public class ShaderCompiler : IShaderProvider
 		return new CompiledComputeShaderWithReflection(compiled, reflectionLayout, threadGroupSize);
 	}
 
-	public CompiledGraphicsShaderWithReflection GetGraphicsShaderWithReflection(
+	internal CompiledGraphicsShaderWithReflection GetGraphicsShaderWithReflection(
 		string filename,
 		string vertexEntryPoint,
 		string pixelEntryPoint,

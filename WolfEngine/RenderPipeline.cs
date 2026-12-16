@@ -8,13 +8,13 @@ using WolfEngine.Vfx;
 
 namespace WolfEngine;
 
-public readonly record struct RenderViewSubmission(
+internal readonly record struct RenderViewSubmission(
 	RenderViewId View,
 	Camera Camera,
 	WorldTransform CameraWorldTransform,
 	RenderConfig Config);
 
-public interface IRenderPipeline
+internal interface IRenderPipeline
 {
 	void Run(Action? startup = null);
 
@@ -36,7 +36,7 @@ public interface IRenderPipeline
 	void PublishSnapshot(IReadOnlyList<RenderViewSubmission> views);
 }
 
-public class RenderPipeline : IRenderPipeline
+internal class RenderPipeline : IRenderPipeline
 {
 	// Both snapshot databases consume the change, then one additional snapshot settles motion history.
 	private const int DirtyWorldTransformSyncCount = 3;

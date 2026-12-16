@@ -7,7 +7,7 @@ namespace WolfEngine.Rendering.Passes;
 /// API-agnostic parameters for one stage of the DDGI final gather's SVGF denoiser. Each stage reads and writes a
 /// different subset of the handles; the rest stay invalid.
 /// </summary>
-public readonly struct DdgiFinalGatherSvgfPassConfig
+internal readonly struct DdgiFinalGatherSvgfPassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 	public required DdgiFinalGatherSvgfPass.Stage Stage { get; init; }

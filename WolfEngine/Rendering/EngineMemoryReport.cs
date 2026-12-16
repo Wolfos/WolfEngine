@@ -6,7 +6,7 @@ namespace WolfEngine.Rendering;
 /// A diagnostic summary of where the engine's memory goes: GPU resources by kind and owner, and the managed heap.
 /// The GPU part needs <c>WOLF_GPU_MEMORY_CENSUS=1</c> set before launch.
 /// </summary>
-public static class EngineMemoryReport
+internal static class EngineMemoryReport
 {
 	public static string Format(IRenderer renderer)
 	{

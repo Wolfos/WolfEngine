@@ -609,7 +609,7 @@ public struct AutoExposureConfig
 /// Conversions between EV100 and the linear multiplier the tonemapper applies, matching the definitions HDRP uses so
 /// exposure values carry over from Unity scenes. See docs/auto-exposure.md.
 /// </summary>
-public static class ExposureMath
+internal static class ExposureMath
 {
 	/// <summary>log2(100 / 12.5): the EV100 of a scene whose average luminance is one.</summary>
 	public const float Ev100AtUnitLuminance = 3.0f;

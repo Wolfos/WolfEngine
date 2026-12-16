@@ -148,7 +148,7 @@ public sealed class GraphicsPassBindingSet
 /// A few sets are kept per shader because per-frame buffers rotate through the frames in flight, so each frame
 /// binds a different one of a small set of buffers.
 /// </remarks>
-public sealed class GraphicsPassBindingSetCache
+internal sealed class GraphicsPassBindingSetCache
 {
 	private const int MaxSetsPerShader = 8;
 
