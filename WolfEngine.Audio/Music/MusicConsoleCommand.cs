@@ -3,10 +3,10 @@ using WolfEngine.ConsoleCommands;
 
 namespace WolfEngine.Audio;
 
-/// <summary>The <c>music</c> console command: what the <see cref="IMusicPlayer"/> plays, from which layer, and why.</summary>
-public sealed class MusicConsoleCommand(IMusicPlayer player) : ConsoleCommand
+/// <summary>The <c>music</c> console command: what the engine's <see cref="MusicPlayer"/> plays, from which layer, and why.</summary>
+internal sealed class MusicConsoleCommand(MusicPlayer player) : ConsoleCommand
 {
-	private readonly IMusicPlayer _player = player ?? throw new ArgumentNullException(nameof(player));
+	private readonly MusicPlayer _player = player ?? throw new ArgumentNullException(nameof(player));
 
 	public override string Name => "music";
 
