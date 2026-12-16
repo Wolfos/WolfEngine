@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\WolfEngine\WolfEngine.csproj" />
+        <ProjectReference Include="..\WolfEngine.ECS\WolfEngine.ECS.csproj" />
+        <ProjectReference Include="..\WolfEngine.Physics\WolfEngine.Physics.csproj" />
+        <ProjectReference Include="..\WolfEngine.Navigation\WolfEngine.Navigation.csproj" />
+        <ProjectReference Include="..\WolfEngine.UI\WolfEngine.UI.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="WolfEngine.Testing.Tests" />
+    </ItemGroup>
+
+</Project>

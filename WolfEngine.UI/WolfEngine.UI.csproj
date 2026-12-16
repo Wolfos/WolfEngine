@@ -23,6 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="WolfEngine.Testing" />
     <InternalsVisibleTo Include="WolfEngine.UI.Tests" />
   </ItemGroup>
 

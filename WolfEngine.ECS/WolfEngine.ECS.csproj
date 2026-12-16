@@ -20,6 +20,7 @@
         <InternalsVisibleTo Include="WolfEngine.Editor" />
         <InternalsVisibleTo Include="WolfEngine.Physics" />
         <InternalsVisibleTo Include="WolfEngine.Runtime" />
+        <InternalsVisibleTo Include="WolfEngine.Testing" />
         <InternalsVisibleTo Include="WolfEngine.ECS.Tests" />
     </ItemGroup>
 
