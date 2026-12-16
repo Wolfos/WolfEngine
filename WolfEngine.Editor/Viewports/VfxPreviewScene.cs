@@ -37,7 +37,7 @@ internal sealed class VfxPreviewScene : IEditorRenderViewSource, IDisposable
 	private readonly IRenderViewHost _host;
 	private readonly EditorRenderViews _views;
 	private readonly EditorViewportStateBus _ui;
-	private readonly IVfxService _vfx;
+	private readonly VfxService _vfx;
 	private readonly AnimationSystem _animation = new();
 	private readonly TransformSystem _transforms = new();
 	private readonly Entity _camera;
@@ -66,7 +66,7 @@ internal sealed class VfxPreviewScene : IEditorRenderViewSource, IDisposable
 	private int _framesSinceDrawn;
 	private bool _disposed;
 
-	public VfxPreviewScene(IRenderViewHost host, EditorRenderViews views, EditorViewportStateBus ui, IVfxService vfx)
+	public VfxPreviewScene(IRenderViewHost host, EditorRenderViews views, EditorViewportStateBus ui, VfxService vfx)
 	{
 		_host = host ?? throw new ArgumentNullException(nameof(host));
 		_views = views ?? throw new ArgumentNullException(nameof(views));

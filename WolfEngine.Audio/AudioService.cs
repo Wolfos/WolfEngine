@@ -59,14 +59,14 @@ public sealed class AudioPlaybackOptions
 	public Vector3 Velocity { get; set; }
 
 	/// <summary>
-	/// Pauses the sound while the game is paused (see <see cref="IAudioService.SetGamePaused"/>), as world sounds should.
-	/// Leave it off for menu sounds, which must play while the game is paused.
+	/// Pauses the sound while the game world is paused, as world sounds should. Leave it off for menu sounds, which must
+	/// play while the game is paused.
 	/// </summary>
 	public bool PausesWithGame { get; set; }
 
 	/// <summary>
-	/// Keeps the sound playing when the host replaces the scene (see <see cref="IAudioRuntime.StopSceneAudio"/>), such as
-	/// a stinger that plays through a loading transition. Stopping Play mode and quitting still stop it.
+	/// Keeps the sound playing when a scene load replaces the scene, such as a stinger that plays through a loading
+	/// transition. Stopping Play mode and quitting still stop it.
 	/// </summary>
 	public bool PersistsAcrossScenes { get; set; }
 }
@@ -151,11 +151,6 @@ public interface IAudioService
 	/// <summary>Ramps the sound's volume to <paramref name="volume"/> over <paramref name="duration"/>.</summary>
 	void SetVolume(AudioPlaybackHandle handle, float volume, TimeSpan duration) => SetVolume(handle, volume);
 
-	/// <summary>Where positional sounds are heard from. <see cref="SpatialAudioSystem"/> sets it from the <see cref="AudioListener"/> each frame.</summary>
-	void SetListener(in AudioListenerState listener)
-	{
-	}
-
 	/// <summary>Moves a positional sound. Ignored for 2D sounds and stale handles.</summary>
 	void SetEmitter(AudioPlaybackHandle handle, Vector3 position, Vector3 velocity)
 	{
@@ -163,11 +158,6 @@ public interface IAudioService
 
 	/// <summary>Changes how a sound is placed in the world. A 2D sound becomes positional.</summary>
 	void SetSpatialSettings(AudioPlaybackHandle handle, in AudioSpatialSettings settings)
-	{
-	}
-
-	/// <summary>Pauses or resumes every sound played with <see cref="AudioPlaybackOptions.PausesWithGame"/>. <see cref="SpatialAudioSystem"/> follows the game world's pause.</summary>
-	void SetGamePaused(bool paused)
 	{
 	}
 
@@ -180,10 +170,21 @@ public interface IAudioService
 	}
 }
 
-public interface IAudioRuntime
+/// <summary>
+/// The host side of the audio service: the editor, the runtime and <see cref="SpatialAudioSystem"/> drive the mixer
+/// through it, while gameplay plays sounds through <see cref="IAudioService"/>. Both resolve to the same
+/// <see cref="AudioService"/>.
+/// </summary>
+internal interface IAudioRuntime
 {
 	// Retained for host loop integration. Audio timing and cleanup are owned by the audio thread.
 	void Update(float deltaTime);
+
+	/// <summary>Where positional sounds are heard from. <see cref="SpatialAudioSystem"/> sets it from the <see cref="AudioListener"/> each frame.</summary>
+	void SetListener(in AudioListenerState listener);
+
+	/// <summary>Pauses or resumes every sound played with <see cref="AudioPlaybackOptions.PausesWithGame"/>. <see cref="SpatialAudioSystem"/> follows the game world's pause.</summary>
+	void SetGamePaused(bool paused);
 
 	/// <summary>Pauses every voice and the <see cref="AudioClock"/>, as when the editor pauses Play mode.</summary>
 	void PauseAll();

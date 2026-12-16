@@ -14,6 +14,6 @@ internal sealed partial class EditorRemoteAutomationController
 				throw new InvalidOperationException("Text input is only available while Play mode is running.");
 			}
 
-			_inputSystem.AddTextInput(text);
+			_inputFeed.AddTextInput(text);
 		}, cancellationToken);
 }

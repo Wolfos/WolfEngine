@@ -97,12 +97,12 @@ internal sealed partial class EditorRemoteAutomationController
 				{
 					foreach (var binding in release)
 					{
-						_inputSystem.SetButton(binding, false);
+						_inputFeed.SetButton(binding, false);
 					}
 
 					foreach (var binding in due)
 					{
-						_inputSystem.SetButton(binding, true);
+						_inputFeed.SetButton(binding, true);
 					}
 
 					tracker.Measure(time);
@@ -119,7 +119,7 @@ internal sealed partial class EditorRemoteAutomationController
 			{
 				foreach (var binding in held.Concat(releaseTaps))
 				{
-					_inputSystem.SetButton(binding, false);
+					_inputFeed.SetButton(binding, false);
 				}
 			}, CancellationToken.None).ConfigureAwait(false);
 		}
@@ -159,7 +159,7 @@ internal sealed partial class EditorRemoteAutomationController
 
 		foreach (var binding in held)
 		{
-			_inputSystem.SetButton(binding, true);
+			_inputFeed.SetButton(binding, true);
 		}
 
 		return new InputHoldFollow(world, followed);

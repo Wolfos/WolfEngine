@@ -79,8 +79,8 @@ public sealed class HitSparks(IVfxService vfx)
 - `IsPlaying(handle)` and `SetTransform(handle, …)` work on the returned `VfxHandle`. Handles are safe to keep: once
   the effect has finished, every call ignores them.
 
-Effects advance with their world, so they pause with Play mode. A private world, such as a tool's preview, calls
-`IVfxService.Update(world, deltaTime)` itself after its transforms are up to date.
+Effects advance with their world, so they pause with Play mode. The engine advances them for every game world; there
+is nothing to call each frame.
 
 ## Budgets
 

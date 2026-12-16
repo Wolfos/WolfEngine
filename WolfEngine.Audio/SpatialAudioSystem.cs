@@ -13,19 +13,24 @@ namespace WolfEngine.Audio;
 /// the first <see cref="Camera"/>, and with no camera from the world origin. Only one listener is heard at a time: with
 /// several Game worlds, the last world updated sets it.
 /// </remarks>
-public sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
+internal sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 {
 	// A jump faster than this between two frames is a teleport, not motion, and gets no Doppler shift.
 	private const float MaximumPlausibleSpeed = 200.0f;
 
 	private readonly IAudioService _audio;
+	private readonly IAudioRuntime _runtime;
 	private readonly WorldTag _tag;
 	private readonly Dictionary<World, WorldAudio> _worlds = new();
 	private readonly List<Entity> _removed = new();
 
-	public SpatialAudioSystem(IAudioService audio, WorldTag tag = WorldTag.AnyGame)
+	/// <param name="audio">Plays and moves the sources.</param>
+	/// <param name="runtime">Hears them from the listener and follows the game pause; the same service as <paramref name="audio"/>.</param>
+	/// <param name="tag">The worlds it runs for.</param>
+	public SpatialAudioSystem(IAudioService audio, IAudioRuntime runtime, WorldTag tag = WorldTag.AnyGame)
 	{
 		_audio = audio ?? throw new ArgumentNullException(nameof(audio));
+		_runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
 		_tag = tag;
 	}
 
@@ -46,7 +51,7 @@ public sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 		if (world.IsPaused != state.Paused)
 		{
 			state.Paused = world.IsPaused;
-			_audio.SetGamePaused(state.Paused);
+			_runtime.SetGamePaused(state.Paused);
 		}
 
 		UpdateListener(world, state, deltaTime);
@@ -67,7 +72,7 @@ public sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 
 		if (state.Paused)
 		{
-			_audio.SetGamePaused(false);
+			_runtime.SetGamePaused(false);
 		}
 	}
 
@@ -111,7 +116,7 @@ public sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 		var velocity = EstimateVelocity(state.HasListener, state.ListenerPosition, position, deltaTime);
 		state.HasListener = true;
 		state.ListenerPosition = position;
-		_audio.SetListener(new AudioListenerState(position, rotation, velocity));
+		_runtime.SetListener(new AudioListenerState(position, rotation, velocity));
 	}
 
 	private void SyncSources(World world, WorldAudio state, float deltaTime)

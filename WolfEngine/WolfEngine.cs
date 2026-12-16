@@ -40,7 +40,9 @@ internal static class WolfEngine
 		services.AddSingleton<IRuntimeArtifactTargetProvider, RuntimeArtifactTargetProvider>();
 		services.AddSingleton<IArenaAllocator, ArenaAllocator>();
 		services.AddSingleton<PointerInputQueue>();
-		services.AddSingleton<IInputSystem, InputSystem>();
+		services.AddSingleton<InputSystem>();
+		services.AddSingleton<IInputSystem>(sp => sp.GetRequiredService<InputSystem>());
+		services.AddSingleton<IInputFeed>(sp => sp.GetRequiredService<InputSystem>());
 		services.AddSingleton<CursorLockState>();
 		services.AddSingleton<ICursorLockService>(sp => sp.GetRequiredService<CursorLockState>());
 		services.AddSingleton<IPointerInputRouter>(NullPointerInputRouter.Instance);

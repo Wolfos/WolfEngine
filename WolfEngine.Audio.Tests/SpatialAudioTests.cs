@@ -331,7 +331,7 @@ public sealed class SpatialAudioTests
 	{
 		var backend = new FakeBackend();
 		using var service = new AudioService(new TestContentProvider(), 8, () => backend);
-		var system = new SpatialAudioSystem(service);
+		var system = new SpatialAudioSystem(service, service);
 		var transforms = new TransformSystem();
 		var world = new World(WorldTag.Game);
 		var listener = world.CreateEntity("Listener", Matrix4x4.CreateTranslation(0.0f, 0.0f, -2.0f));
@@ -385,7 +385,7 @@ public sealed class SpatialAudioTests
 	{
 		var backend = new FakeBackend();
 		using var service = new AudioService(new TestContentProvider(durationSeconds: 0.05), 8, () => backend);
-		var system = new SpatialAudioSystem(service);
+		var system = new SpatialAudioSystem(service, service);
 		var transforms = new TransformSystem();
 		var world = new World(WorldTag.Game);
 		var oneShot = world.CreateEntity("One shot", Matrix4x4.Identity);

@@ -18,6 +18,7 @@
     </ItemGroup>
 
     <ItemGroup>
+      <InternalsVisibleTo Include="WolfEngine.Editor" />
       <InternalsVisibleTo Include="WolfEngine.Runtime" />
       <InternalsVisibleTo Include="WolfEngine.Audio.Tests" />
     </ItemGroup>
