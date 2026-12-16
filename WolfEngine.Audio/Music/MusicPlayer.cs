@@ -72,7 +72,7 @@ public interface IMusicPlayer
 	MusicPlayerState GetState();
 }
 
-public sealed class MusicPlayer : IMusicPlayer
+internal sealed class MusicPlayer : IMusicPlayer
 {
 	/// <summary>A track that ends sooner than this after it started is taken not to have played, such as a missing clip.</summary>
 	public static readonly TimeSpan MinimumTrackLength = TimeSpan.FromSeconds(1);
@@ -591,7 +591,7 @@ public sealed class MusicPlayer : IMusicPlayer
 }
 
 /// <summary>Runs the <see cref="MusicPlayer"/> every frame of a game world, also while it is paused, so menus keep their music.</summary>
-public sealed class MusicPlayerSystem(MusicPlayer player) : IUpdate
+internal sealed class MusicPlayerSystem(MusicPlayer player) : IUpdate
 {
 	private readonly MusicPlayer _player = player ?? throw new ArgumentNullException(nameof(player));
 

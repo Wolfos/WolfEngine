@@ -40,7 +40,7 @@ internal sealed class PoolVersion
 /// the sparse side, one bit per entity index, so a component disabled by itself stays disabled across its entity being
 /// disabled and enabled again. Iteration never reads it.
 /// </remarks>
-public class ComponentPool<T> : IComponentPool where T:struct, IEntityComponent
+internal class ComponentPool<T> : IComponentPool where T:struct, IEntityComponent
 {
 	// SparseSet: maps entity index -> dense slot + 1 (or 0 if absent)
 	private int[] _sparse = Array.Empty<int>();

@@ -203,7 +203,7 @@ public class World
         pool.Remove(e);
     }
 
-    public void RemoveComponentPool(Type componentType)
+    internal void RemoveComponentPool(Type componentType)
     {
         ValidateComponentType(componentType);
         _pools.Remove(componentType);
@@ -469,17 +469,17 @@ public class World
     }
 
 	// Render snapshots increment Consumed on each entry, then prune entries every snapshot has seen.
-	public Span<WorldTransformRemoval> WorldTransformRemovals => CollectionsMarshal.AsSpan(_worldTransformRemovals);
+	internal Span<WorldTransformRemoval> WorldTransformRemovals => CollectionsMarshal.AsSpan(_worldTransformRemovals);
 
 	// True once if removals were dropped because nobody consumed them; the consumer must rebuild from the live world.
-	public bool ConsumeWorldTransformRemovalOverflow()
+	internal bool ConsumeWorldTransformRemovalOverflow()
 	{
 		var overflowed = _worldTransformRemovalsOverflowed;
 		_worldTransformRemovalsOverflowed = false;
 		return overflowed;
 	}
 
-	public void PruneWorldTransformRemovals(int consumedCount)
+	internal void PruneWorldTransformRemovals(int consumedCount)
 	{
 		var writeIndex = 0;
 		for (var readIndex = 0; readIndex < _worldTransformRemovals.Count; readIndex++)
@@ -690,7 +690,7 @@ public class World
         }
     }
 
-    public void MarkDirty(Entity entity)
+    internal void MarkDirty(Entity entity)
     {
         GetComponent<LocalTransform>(entity).IsDirty = true;
         AddComponent<DirtyTransformRoot>(entity);
@@ -703,14 +703,14 @@ public class World
 	/// (<see cref="MarkDirty"/>) and each resolved world change (<see cref="MarkWorldTransformChanged"/>) records the
 	/// entity. Recording stays on once started.
 	/// </summary>
-	public void TrackTransformChanges() => _transformChanges ??= new List<Entity>();
+	internal void TrackTransformChanges() => _transformChanges ??= new List<Entity>();
 
 	/// <summary>
 	/// Moves the entities recorded since the last drain into <paramref name="entities"/>, clearing the record. An
 	/// entity can appear more than once. Returns false when the record is incomplete, because tracking is off or more
 	/// changes piled up than it keeps; the consumer then has to check every entity itself.
 	/// </summary>
-	public bool DrainTransformChanges(List<Entity> entities)
+	internal bool DrainTransformChanges(List<Entity> entities)
 	{
 		ArgumentNullException.ThrowIfNull(entities);
 		entities.Clear();

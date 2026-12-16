@@ -4,7 +4,7 @@ using WolfEngine.Input;
 
 namespace WolfEngine.UI;
 
-public static class ServiceCollectionExtensions
+internal static class ServiceCollectionExtensions
 {
 	public static IServiceCollection AddWolfEngineGameplayUi(this IServiceCollection services)
 	{

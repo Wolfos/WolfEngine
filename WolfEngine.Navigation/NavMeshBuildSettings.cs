@@ -87,7 +87,7 @@ public struct NavMeshBuildSettings
 	}
 
 	/// <summary>The settings with every value clamped to what the builder accepts.</summary>
-	public readonly NavMeshBuildSettings Sanitized()
+	internal readonly NavMeshBuildSettings Sanitized()
 	{
 		var defaults = CreateDefault();
 		var settings = this;

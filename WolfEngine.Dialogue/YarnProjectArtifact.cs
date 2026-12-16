@@ -9,7 +9,7 @@ namespace WolfEngine.Dialogue;
 /// string table, each line with its hashtags. The same file is read by the editor from the Library and by games from
 /// their content pack. Version 1 had no hashtags and still reads, with none.
 /// </summary>
-public static class YarnProjectArtifact
+internal static class YarnProjectArtifact
 {
 	private static ReadOnlySpan<byte> Magic => "WYRN"u8;
 	private const int Version = 2;
@@ -109,7 +109,7 @@ public static class YarnProjectArtifact
 }
 
 /// <summary>Loads a Yarn project from its imported artifact, for the editor and for games run from it.</summary>
-public sealed class YarnProjectRuntimeResolver : IYarnProjectRuntimeResolver
+internal sealed class YarnProjectRuntimeResolver : IYarnProjectRuntimeResolver
 {
 	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{

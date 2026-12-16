@@ -3,7 +3,7 @@ using WolfEngine.ECS;
 
 namespace WolfEngine.Physics;
 
-public enum FoliageCollisionShapeKind
+internal enum FoliageCollisionShapeKind
 {
 	Box,
 	Sphere,
@@ -21,7 +21,7 @@ public enum FoliageCollisionShapeKind
 /// <param name="HalfHeight">For a capsule, half the length of its cylinder, without the caps.</param>
 /// <param name="Mesh">For a mesh, the collider's mesh.</param>
 /// <param name="MeshToWorld">For a mesh, from the mesh's vertices to world space.</param>
-public readonly record struct FoliageCollisionShape(
+internal readonly record struct FoliageCollisionShape(
 	Entity Terrain,
 	FoliageInstanceId Instance,
 	FoliageCollisionShapeKind Kind,
@@ -39,7 +39,7 @@ public readonly record struct FoliageCollisionShape(
 /// <param name="ActiveCellCount">Foliage cells with bodies, across terrains.</param>
 /// <param name="BodyCount">Static bodies: one per cell and collision layer.</param>
 /// <param name="ShapeCount">Collision shapes in those bodies, one per collider of each instance.</param>
-public readonly record struct FoliageCollisionStats(
+internal readonly record struct FoliageCollisionStats(
 	int ObserverCount,
 	int TerrainCount,
 	int ActiveCellCount,
@@ -51,7 +51,7 @@ public readonly record struct FoliageCollisionStats(
 /// foliage never collides. Bodies exist only near <see cref="PhysicsObserver"/>s, but the shapes of any region can be read
 /// here at any time, for example to rasterise trees into a navmesh as obstacles. See docs/foliage.md.
 /// </summary>
-public static class FoliageCollision
+internal static class FoliageCollision
 {
 	/// <summary>
 	/// How much an instance's collision may reach past its cell's instance bounds, as a multiple of its type's

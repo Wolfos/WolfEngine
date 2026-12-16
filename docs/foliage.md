@@ -235,14 +235,14 @@ Bodies exist only near `PhysicsObserver`s, a component for the player and active
 - A cell gets bodies when an observer comes within its radius of the rectangle around the cell's instance roots, measured horizontally in the terrain's space, and keeps them until every observer is that radius plus 8 m away, so an observer on a cell's edge does not rebuild it every step.
 - A cell's bodies are one static body per collision layer: a compound with a sub-shape per collider of each instance, whose user data is the instance's index in the cell. A forest cell therefore costs one broad-phase entry, and Jolt's body limit is not reached by tree count.
 - Cells are immutable and replaced when edited, so a replaced cell rebuilds its bodies. A changed type list (`TerrainFoliageData.HeaderRevision`), tile layout or terrain transform rebuilds the terrain's. A disabled or removed terrain loses its bodies.
-- The bodies are tracked per terrain and per (tile, cell) key, and live in `PhysicsWorldState.BodiesByBodyId` under the terrain's entity, so raycasts, shape casts, overlaps and contacts report the terrain for a foliage hit, as Unity reports the terrain collider for a terrain tree. `FoliageCollision.GetShapesInRegion` around a hit point finds the instance.
+- The bodies are tracked per terrain and per (tile, cell) key, and live in `PhysicsWorldState.BodiesByBodyId` under the terrain's entity, so raycasts, shape casts, overlaps and contacts report the terrain for a foliage hit, as Unity reports the terrain collider for a terrain tree. Gameplay can't yet turn such a hit into the instance (see docs/physics.md); inside the engine, `FoliageCollision.GetShapesInRegion` around the hit point finds it.
 - A query far from every observer does not see foliage, and a body appears on the step after an observer arrives.
 
-`FoliageCollision.GetStats` and `GetActiveCells` report observers, active cells, bodies and shapes; the automation tool `get_foliage_collision_state` returns them.
+The engine-internal `FoliageCollision.GetStats` and `GetActiveCells` report observers, active cells, bodies and shapes; the automation tool `get_foliage_collision_state` returns them.
 
 ### Shapes for the navmesh
 
-`FoliageCollision.GetShapesInRegion(world, min, max, results)` lists, in world space, the shapes of every placed instance whose collision may reach into a box, whether or not bodies exist, with its terrain, its `FoliageInstanceId`, kind, pose, sizes, layer and, for a mesh, the mesh and its mesh-to-world matrix. An overload takes a terrain asset, layout and transform outside any world, for offline tools. It uses the same placement as the bodies, so a navmesh built from it matches what collides.
+`FoliageCollision` is internal to the engine; the navmesh bake is its consumer. `FoliageCollision.GetShapesInRegion(world, min, max, results)` lists, in world space, the shapes of every placed instance whose collision may reach into a box, whether or not bodies exist, with its terrain, its `FoliageInstanceId`, kind, pose, sizes, layer and, for a mesh, the mesh and its mesh-to-world matrix. An overload takes a terrain asset, layout and transform outside any world, for engine tools that load a terrain on its own. It uses the same placement as the bodies, so a navmesh built from it matches what collides.
 
 ### Validation
 

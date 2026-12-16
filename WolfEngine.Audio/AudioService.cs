@@ -116,7 +116,7 @@ public readonly record struct AudioVoiceState
 	public Vector3 Position { get; init; }
 }
 
-public interface IAudioContentProvider
+internal interface IAudioContentProvider
 {
 	AudioContentStream Open(Guid assetId);
 }
@@ -228,7 +228,7 @@ internal interface IAudioBackendVoice : IDisposable
 /// Thread-owned MiniAudio mixer. Public methods never call MiniAudio directly: they queue work for the audio thread,
 /// which also runs fades, positional attenuation and panning, and releases finished voices.
 /// </summary>
-public sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
+internal sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 {
 	public const int DefaultVoiceCount = 128;
 	private const int ReservedMusicVoices = 2;

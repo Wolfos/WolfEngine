@@ -20,6 +20,7 @@ This page covers the parts gameplay builds characters from:
 - physics layers
 - the character controller
 - the scene queries
+- kinematic bodies
 - sensors
 - bone hitboxes
 
@@ -114,8 +115,8 @@ Each step, after the simulation, `CharacterControllerSystem` does three things:
 - removes characters whose component went away or whose entity was disabled
 - updates every character that gameplay didn't move since the previous step
 
-That update has no motion of its own. It's what lets a crate shoved into an idle NPC push the NPC aside. Register the
-system after `RigidbodySystem`. The editor and `RuntimeHost` already do.
+That update has no motion of its own. It's what lets a crate shoved into an idle NPC push the NPC aside. The editor
+and `RuntimeHost` register the system after `RigidbodySystem`.
 
 An idle character costs one Jolt character update per step. That's fine for the player and the NPCs near them, but
 far-away NPCs shouldn't keep their controllers enabled.
@@ -171,6 +172,12 @@ the rules above.
 JoltPhysicsSharp 2.20.1 doesn't expose a compound's sub-shape user data, which is where the foliage instance index
 is stored. Turning a `SubShapeId` into a tree needs either a native call or foliage bodies whose child order is known.
 
+## Kinematic bodies
+
+A `Rigidbody` whose `BodyType` is `Kinematic` follows its entity. Move it with the `World` transform setters, such as
+`SetWorldPosition`: the next step moves the body there with Jolt's `MoveKinematic`, so it has the velocity that pushes
+and carries dynamic bodies, rather than teleporting.
+
 ## Sensors
 
 A collider whose `Rigidbody.IsSensor` is set reports contacts without colliding, for trigger zones, pickups and pads.
@@ -194,6 +201,9 @@ public void OnUnloading(World world)
 - **Per world.** A registration belongs to the world it was made for and lives in that world's physics state, so
   whichever `RigidbodySystem` steps the world dispatches it. It ends when the subscription is disposed or the world is
   removed. Register again for the next scene; `OnLoaded` is the natural place.
+
+Only contacts with sensors reach gameplay. Contacts between solid bodies are recorded every step for the engine, but
+there is no gameplay callback for them yet.
 
 ## Bone hitboxes
 

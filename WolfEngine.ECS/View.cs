@@ -27,7 +27,7 @@ public readonly ref struct View<T1>
 	private readonly ComponentPool<T1> _a;
 	private readonly bool _includeDisabled;
 
-	public View(ComponentPool<T1> a) : this(a, false)
+	internal View(ComponentPool<T1> a) : this(a, false)
 	{
 	}
 
@@ -46,7 +46,7 @@ public readonly ref struct View<T1>
 			private readonly int _slot;
 			public readonly Entity Entity;
 
-			public Entry(Entity entity, ComponentPool<T1> a) : this(entity, a, -1)
+			internal Entry(Entity entity, ComponentPool<T1> a) : this(entity, a, -1)
 			{
 			}
 
@@ -70,7 +70,7 @@ public readonly ref struct View<T1>
 		private int _index;
 		private int _version;
 
-		public Enumerator(ComponentPool<T1> a, bool includeDisabled)
+		internal Enumerator(ComponentPool<T1> a, bool includeDisabled)
 		{
 			_iterEntities = includeDisabled ? a.AllEntitiesSpan : a.EnabledEntitiesSpan;
 			_index = -1;
@@ -111,7 +111,7 @@ public readonly ref struct View<T1,T2>
 	private readonly ComponentPool<T2> _b;
 	private readonly bool _includeDisabled;
 
-	public View(ComponentPool<T1> a, ComponentPool<T2> b) : this(a, b, false)
+	internal View(ComponentPool<T1> a, ComponentPool<T2> b) : this(a, b, false)
 	{
 	}
 
@@ -133,7 +133,7 @@ public readonly ref struct View<T1,T2>
 			private readonly int _slotB;
 			public readonly Entity Entity;
 
-			public Entry(Entity entity, ComponentPool<T1> a, ComponentPool<T2> b) : this(entity, a, b, -1, -1)
+			internal Entry(Entity entity, ComponentPool<T1> a, ComponentPool<T2> b) : this(entity, a, b, -1, -1)
 			{
 			}
 
@@ -169,7 +169,7 @@ public readonly ref struct View<T1,T2>
 		private int _version;
 		private Entity _current;
 
-		public Enumerator(ComponentPool<T1> a, ComponentPool<T2> b, bool includeDisabled)
+		internal Enumerator(ComponentPool<T1> a, ComponentPool<T2> b, bool includeDisabled)
 		{
 			_pool1 = a;
 			_pool2 = b;
@@ -234,7 +234,7 @@ public readonly ref struct View<T1,T2,T3>
 	private readonly ComponentPool<T3> _c;
 	private readonly bool _includeDisabled;
 
-	public View(ComponentPool<T1> a, ComponentPool<T2> b, ComponentPool<T3> c) : this(a, b, c, false)
+	internal View(ComponentPool<T1> a, ComponentPool<T2> b, ComponentPool<T3> c) : this(a, b, c, false)
 	{
 	}
 
@@ -259,7 +259,7 @@ public readonly ref struct View<T1,T2,T3>
 			private readonly int _slotC;
 			public readonly Entity Entity;
 
-			public Entry(Entity entity, ComponentPool<T1> a, ComponentPool<T2> b, ComponentPool<T3> c) : this(entity, a, b, c, -1, -1, -1)
+			internal Entry(Entity entity, ComponentPool<T1> a, ComponentPool<T2> b, ComponentPool<T3> c) : this(entity, a, b, c, -1, -1, -1)
 			{
 			}
 
@@ -311,7 +311,7 @@ public readonly ref struct View<T1,T2,T3>
 		private int _version;
 		private Entity _current;
 
-		public Enumerator(ComponentPool<T1> a, ComponentPool<T2> b, ComponentPool<T3> c, bool includeDisabled)
+		internal Enumerator(ComponentPool<T1> a, ComponentPool<T2> b, ComponentPool<T3> c, bool includeDisabled)
 		{
 			_pool1 = a;
 			_pool2 = b;

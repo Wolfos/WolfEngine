@@ -18,7 +18,10 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<InternalsVisibleTo Include="WolfEngine.Editor" />
+		<InternalsVisibleTo Include="WolfEngine.Runtime" />
 		<InternalsVisibleTo Include="WolfEngine.Dialogue.Tests" />
+		<InternalsVisibleTo Include="WolfEngine.Editor.Tests" />
 	</ItemGroup>
 
 </Project>

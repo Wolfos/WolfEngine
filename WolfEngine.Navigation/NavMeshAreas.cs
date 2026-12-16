@@ -18,7 +18,7 @@ public static class NavMeshAreas
 
 /// <summary>Polygon flags agents and queries filter on.</summary>
 [Flags]
-public enum NavMeshPolygonFlags
+internal enum NavMeshPolygonFlags
 {
 	None = 0,
 

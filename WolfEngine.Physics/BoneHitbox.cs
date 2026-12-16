@@ -46,7 +46,7 @@ public struct BoneHitbox : IEntityComponent
 	}
 
 	/// <summary>The rigidbody <see cref="BoneHitboxSystem"/> gives a hitbox that has none: kinematic, a sensor, and without gravity.</summary>
-	public static Rigidbody CreateRigidbody()
+	internal static Rigidbody CreateRigidbody()
 	{
 		var rigidbody = Rigidbody.CreateDefault();
 		rigidbody.BodyType = RigidbodyBodyType.Kinematic;

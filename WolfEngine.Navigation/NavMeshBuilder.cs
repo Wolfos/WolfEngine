@@ -10,7 +10,7 @@ using WolfEngine.ECS;
 namespace WolfEngine.Navigation;
 
 /// <summary>How far a bake has got.</summary>
-public readonly record struct NavMeshBuildProgress(int TilesBuilt, int TileCount);
+internal readonly record struct NavMeshBuildProgress(int TilesBuilt, int TileCount);
 
 /// <summary>What a bake produced.</summary>
 /// <param name="EmptyTiles">Tiles with nothing walkable, which store no layers.</param>
@@ -27,7 +27,7 @@ public readonly record struct NavMeshBuildStats(
 /// tile, in parallel, and keeps each tile's walkable height layers as compressed tile-cache layers in a
 /// <see cref="NavMeshData"/>. See docs/navigation.md.
 /// </summary>
-public static class NavMeshBuilder
+internal static class NavMeshBuilder
 {
 	/// <summary>More tiles than this is almost certainly a mistake, such as an unbounded bake of a huge background terrain.</summary>
 	public const int MaximumTileCount = 1_000_000;

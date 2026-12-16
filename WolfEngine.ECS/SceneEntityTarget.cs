@@ -111,7 +111,7 @@ public sealed class SceneEntityTargetIndex
 	}
 
 	/// <summary>Forgets every target loaded by this cell. Returns how many entries were removed.</summary>
-	public int RemoveCell(Guid cellId)
+	internal int RemoveCell(Guid cellId)
 	{
 		_removals.Clear();
 		foreach (var (id, entry) in _entries)
@@ -155,7 +155,7 @@ public sealed class SceneEntityTargetIndex
 		}
 	}
 
-	public void Clear()
+	internal void Clear()
 	{
 		_entries.Clear();
 	}

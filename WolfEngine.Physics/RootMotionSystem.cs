@@ -23,7 +23,7 @@ namespace WolfEngine.Physics;
 /// own motion in a single move.
 /// </para>
 /// </remarks>
-public sealed class RootMotionSystem : IUpdate
+internal sealed class RootMotionSystem : IUpdate
 {
 	private readonly CharacterControllerSystem? _characterControllers;
 	private readonly List<Entity> _entities = new();

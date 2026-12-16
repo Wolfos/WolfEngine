@@ -79,7 +79,7 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 	/// A host that never calls this poses every body at its newest simulation sample, so interpolation
 	/// degrades to the behavior of <see cref="RigidbodyInterpolation.None"/> rather than to something worse.
 	/// </remarks>
-	public void PublishFixedStepAccumulator(World world, float accumulatedTime, float fixedDeltaTime)
+	internal void PublishFixedStepAccumulator(World world, float accumulatedTime, float fixedDeltaTime)
 	{
 		ArgumentNullException.ThrowIfNull(world);
 
@@ -100,7 +100,7 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		TerrainRuntimeRegistry.RemoveWorld(world);
 	}
 
-	public bool TryMoveKinematicBody(
+	internal bool TryMoveKinematicBody(
 		World world,
 		Entity entity,
 		Vector3 worldPosition,
@@ -351,80 +351,10 @@ public sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorld
 		}
 	}
 
-	public IReadOnlyList<PhysicsContactEvent> GetContactEvents(World world)
+	internal IReadOnlyList<PhysicsContactEvent> GetContactEvents(World world)
 	{
 		ArgumentNullException.ThrowIfNull(world);
 		return PhysicsWorldRegistry.TryGetWorldState(world, out var state) ? state.ContactEvents : Array.Empty<PhysicsContactEvent>();
-	}
-
-	internal bool TrySampleTerrainHeight(World world, Vector3 worldPosition, out float height, out Entity terrainEntity)
-	{
-		if (TrySampleTerrainSurface(world, worldPosition, out var sample))
-		{
-			height = sample.Point.Y;
-			terrainEntity = sample.Entity;
-			return true;
-		}
-
-		height = 0.0f;
-		terrainEntity = default;
-		return false;
-	}
-
-	internal bool TrySampleTerrainNormal(World world, Vector3 worldPosition, out Vector3 normal, out Entity terrainEntity)
-	{
-		if (TrySampleTerrainSurface(world, worldPosition, out var sample))
-		{
-			normal = sample.Normal;
-			terrainEntity = sample.Entity;
-			return true;
-		}
-
-		normal = Vector3.UnitY;
-		terrainEntity = default;
-		return false;
-	}
-
-	internal bool TrySampleTerrainSurface(World world, Vector3 worldPosition, out TerrainSurfaceSample sample)
-	{
-		ArgumentNullException.ThrowIfNull(world);
-		sample = default;
-		var foundHit = false;
-		var bestPoint = Vector3.Zero;
-		var bestNormal = Vector3.UnitY;
-		var bestEntity = default(Entity);
-		foreach (var entry in world.View<WorldTransform, TerrainComponent>())
-		{
-			if (world.TryGetWorldPoseAndScale(entry.Entity, out _, out _, out _) == false)
-			{
-				continue;
-			}
-
-			var runtime = TerrainRuntimeRegistry.GetOrCreateRuntime(world, entry.Entity);
-			if (runtime.EnsureBuilt(entry.Second) == false ||
-			    runtime.TrySampleSurface(entry.First.LocalToWorld, worldPosition, out var point, out var normal) == false)
-			{
-				continue;
-			}
-
-			if (foundHit && point.Y <= bestPoint.Y)
-			{
-				continue;
-			}
-
-			foundHit = true;
-			bestPoint = point;
-			bestNormal = normal;
-			bestEntity = entry.Entity;
-		}
-
-		if (foundHit == false)
-		{
-			return false;
-		}
-
-		sample = new TerrainSurfaceSample(bestEntity, bestPoint, bestNormal);
-		return true;
 	}
 
 	public void Dispose()
