@@ -204,7 +204,7 @@ public struct SkinnedMeshRenderer : IEntityComponent, IJsonOnDeserialized
 	[JsonIgnore] public Mesh? Mesh;
 
 	/// <summary>This instance's deformed geometry. Created lazily by the renderer.</summary>
-	[JsonIgnore] public Mesh? SkinnedInstance;
+	[JsonIgnore] internal Mesh? SkinnedInstance;
 
 	[JsonIgnore] public Skeleton? Skeleton;
 

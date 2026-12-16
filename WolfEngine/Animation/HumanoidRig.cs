@@ -66,7 +66,7 @@ public enum HumanoidBone
 }
 
 /// <summary>The fixed structure of a humanoid rig: which roles exist, which are required and how they nest.</summary>
-public static class HumanoidBones
+internal static class HumanoidBones
 {
 	/// <summary>Number of <see cref="HumanoidBone"/> roles.</summary>
 	public const int Count = 55;

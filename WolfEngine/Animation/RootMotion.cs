@@ -88,7 +88,7 @@ public struct RootMotion : IEntityComponent
 	/// The world-space displacement <paramref name="delta"/> moves <paramref name="entity"/> by: its translation turned
 	/// and scaled by the entity's world transform.
 	/// </summary>
-	public static Vector3 ToWorld(World world, Entity entity, in RootMotionDelta delta)
+	internal static Vector3 ToWorld(World world, Entity entity, in RootMotionDelta delta)
 	{
 		ArgumentNullException.ThrowIfNull(world);
 

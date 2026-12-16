@@ -54,7 +54,7 @@ public struct Animator : IEntityComponent, IJsonOnDeserialized
 	/// when it evaluates, so an animator whose root motion moves a character is not culled off screen.
 	/// </summary>
 	[JsonIgnore] internal bool RootMotionRequested;
-	[JsonIgnore] public string? Diagnostic { get; internal set; }
+	[JsonIgnore] internal string? Diagnostic { get; set; }
 
 	/// <summary>The diagnostic last written to the log, so each failure is reported once rather than every frame.</summary>
 	[JsonIgnore] internal string? ReportedDiagnostic;

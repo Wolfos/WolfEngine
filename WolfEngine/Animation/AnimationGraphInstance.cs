@@ -74,7 +74,7 @@ public sealed class AnimationGraphInstance
 	public float Speed { get; set; } = 1;
 	public IReadOnlyList<AnimationPresentationMarker> Markers => _markers;
 	public IReadOnlyList<AnimationContribution> Contributions => _contributions;
-	public IReadOnlyList<AnimationStateInspection> States => _inspections;
+	internal IReadOnlyList<AnimationStateInspection> States => _inspections;
 	public float Time { get; private set; }
 
 	/// <summary>
@@ -95,7 +95,7 @@ public sealed class AnimationGraphInstance
 	internal uint Evaluations { get; private set; }
 
 	/// <summary>Clip players that sampled keys during the last pose evaluation.</summary>
-	public int SampledClipCount { get; private set; }
+	internal int SampledClipCount { get; private set; }
 
 	internal AnimationGraphInstance(CompiledAnimationGraph graph)
 	{
@@ -186,13 +186,13 @@ public sealed class AnimationGraphInstance
 		return pose;
 	}
 
-	public void SetTransformDefault(int slot, in BoneTransform value)
+	internal void SetTransformDefault(int slot, in BoneTransform value)
 	{
 		_defaults.Transforms[slot] = value;
 		_defaultsRevision++;
 	}
 
-	public void SetPropertyDefault(int slot, float value)
+	internal void SetPropertyDefault(int slot, float value)
 	{
 		_defaults.Values[slot] = value;
 		_defaultsRevision++;
@@ -432,7 +432,7 @@ public sealed class AnimationGraphInstance
 		return to.Clip.Duration / from.Clip.Duration;
 	}
 
-	public void AdvanceClock(float deltaTime)
+	internal void AdvanceClock(float deltaTime)
 	{
 		if (float.IsFinite(deltaTime) == false || deltaTime < 0 || float.IsFinite(Speed) == false || Speed < 0)
 		{
@@ -453,7 +453,7 @@ public sealed class AnimationGraphInstance
 	}
 
 	/// <summary>Sample accumulated logical time; skipped samples preserve crossed marker intervals.</summary>
-	public bool EvaluatePose(bool emitMarkers = true)
+	internal bool EvaluatePose(bool emitMarkers = true)
 	{
 		return EvaluatePose(emitMarkers, gameplayOnly: false);
 	}
@@ -468,7 +468,7 @@ public sealed class AnimationGraphInstance
 	/// the transition blends from them for the rest of it.
 	/// </remarks>
 	/// <returns>Whether any curve or property value changed.</returns>
-	public bool EvaluateGameplay(bool emitMarkers = true)
+	internal bool EvaluateGameplay(bool emitMarkers = true)
 	{
 		return EvaluatePose(emitMarkers, gameplayOnly: true);
 	}

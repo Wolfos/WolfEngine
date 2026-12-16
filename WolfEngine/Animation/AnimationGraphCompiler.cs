@@ -91,13 +91,13 @@ public sealed class CompiledAnimationGraph
 	/// The skeleton clips and masks are sampled and blended on: the clip set's skeleton when <see cref="Retarget"/> is set,
 	/// otherwise <see cref="Skeleton"/>.
 	/// </summary>
-	public Skeleton EvaluationSkeleton { get; }
+	internal Skeleton EvaluationSkeleton { get; }
 
 	/// <summary>
 	/// Transfers each evaluated pose from the clip set's humanoid skeleton to <see cref="Skeleton"/>, once per
 	/// evaluation; null when the clips were made for <see cref="Skeleton"/> itself.
 	/// </summary>
-	public HumanoidRetarget? Retarget { get; }
+	internal HumanoidRetarget? Retarget { get; }
 
 	/// <summary>
 	/// What root motion recorded on the clips' skeleton, such as the <c>RootMotion.VelocityX</c>, <c>VelocityY</c> and
@@ -112,7 +112,7 @@ public sealed class CompiledAnimationGraph
 	public int NodeCount => Nodes.Length;
 	public IReadOnlyList<AnimationParameterInfo> ParameterSchema { get; }
 	public IReadOnlyList<AnimationBinding> AnimatedTransforms => Array.AsReadOnly(TransformBindings);
-	public IReadOnlyList<AnimationBinding> AnimatedProperties => Array.AsReadOnly(PropertyBindings);
+	internal IReadOnlyList<AnimationBinding> AnimatedProperties => Array.AsReadOnly(PropertyBindings);
 	public IReadOnlyList<string> Curves => Array.AsReadOnly(CurveNames);
 
 	internal CompiledAnimationGraph(AnimationGraph graph, Skeleton skeleton, AnimationSet? set, Func<Guid, Type, object?> resolve)

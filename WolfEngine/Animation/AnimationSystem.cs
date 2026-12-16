@@ -13,7 +13,7 @@ namespace WolfEngine.Animation;
 /// <see cref="TransformSystem"/>: exposed bone sockets write into entity local transforms, and
 /// those need to propagate in the same frame they were produced, not the next one.
 /// </remarks>
-public sealed class AnimationSystem : IUpdate, IWorldRemovedListener
+internal sealed class AnimationSystem : IUpdate, IWorldRemovedListener
 {
 	/// <summary>Reference path for profiling and image comparisons.</summary>
 	internal static bool ForceFullEvaluation { get; set; } = Environment.GetEnvironmentVariable("WOLF_FORCE_ANIMATION_UPDATES") == "1";
@@ -283,7 +283,7 @@ public sealed class AnimationSystem : IUpdate, IWorldRemovedListener
 }
 
 /// <summary>Maintains renderable bind poses and sockets in the editor's authoring world.</summary>
-public sealed class BindPoseAnimationSystem : IUpdate
+internal sealed class BindPoseAnimationSystem : IUpdate
 {
 	public WorldTag GetTag() => WorldTag.Authoring;
 
