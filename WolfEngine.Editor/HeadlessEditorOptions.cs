@@ -15,8 +15,8 @@ public sealed class HeadlessEditorOptions
 
 	/// <summary>
 	/// The engine project folder, which holds the engine's shader sources and built-in content. When null, it is found
-	/// beside the executable or in the nearest folder above it that holds the engine, as in a game that has the engine as
-	/// a submodule.
+	/// beside the executable, or in the nearest folder above the executable or else above the project that holds the
+	/// engine, as in a game that has the engine as a submodule.
 	/// </summary>
 	public string? EngineContentRoot { get; init; }
 

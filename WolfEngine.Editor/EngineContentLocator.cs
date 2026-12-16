@@ -12,18 +12,33 @@ internal static class EngineContentLocator
 	/// <summary>
 	/// The engine content folder for an executable in <paramref name="baseDirectory"/>: that folder itself when it carries
 	/// the engine's content, otherwise the engine project folder in the nearest folder above it that has one, directly or
-	/// as an engine checkout (a game with the engine as a submodule).
+	/// as an engine checkout (a game with the engine as a submodule). When nothing above the executable holds the engine,
+	/// as for a tool built outside the source tree, the search starts again from <paramref name="projectRootPath"/>.
 	/// </summary>
-	public static string Find(string baseDirectory)
+	public static string Find(string baseDirectory, string projectRootPath)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(baseDirectory);
+		ArgumentException.ThrowIfNullOrWhiteSpace(projectRootPath);
 
 		if (HasEngineContent(baseDirectory))
 		{
 			return Path.GetFullPath(baseDirectory);
 		}
 
-		var current = new DirectoryInfo(Path.GetFullPath(baseDirectory));
+		var engineProject = FindAbove(baseDirectory) ?? FindAbove(projectRootPath);
+		if (engineProject is null)
+		{
+			throw new DirectoryNotFoundException(
+				$"Could not find the engine's shaders and built-in content above '{baseDirectory}' or '{projectRootPath}'. " +
+				$"Pass the engine project folder as {nameof(HeadlessEditorOptions)}.{nameof(HeadlessEditorOptions.EngineContentRoot)}.");
+		}
+
+		return engineProject;
+	}
+
+	private static string? FindAbove(string directory)
+	{
+		var current = new DirectoryInfo(Path.GetFullPath(directory));
 		while (current is not null)
 		{
 			var engineProject = Path.Combine(current.FullName, EngineProjectFolder);
@@ -41,9 +56,7 @@ internal static class EngineContentLocator
 			current = current.Parent;
 		}
 
-		throw new DirectoryNotFoundException(
-			$"Could not find the engine's shaders and built-in content from '{baseDirectory}'. " +
-			$"Pass the engine project folder as {nameof(HeadlessEditorOptions)}.{nameof(HeadlessEditorOptions.EngineContentRoot)}.");
+		return null;
 	}
 
 	private static bool HasEngineContent(string directory)

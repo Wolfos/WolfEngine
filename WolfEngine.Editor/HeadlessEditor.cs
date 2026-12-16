@@ -75,7 +75,7 @@ public sealed class HeadlessEditor : IDisposable
 		options ??= new HeadlessEditorOptions();
 
 		var engineContentRoot = string.IsNullOrWhiteSpace(options.EngineContentRoot)
-			? EngineContentLocator.Find(AppContext.BaseDirectory)
+			? EngineContentLocator.Find(AppContext.BaseDirectory, projectRootPath)
 			: Path.GetFullPath(options.EngineContentRoot);
 		var services = CreateServices(engineContentRoot, options).BuildServiceProvider();
 		try
