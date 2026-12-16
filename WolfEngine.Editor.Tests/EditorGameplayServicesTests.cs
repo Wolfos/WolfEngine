@@ -61,6 +61,25 @@ public sealed class EditorGameplayServicesTests
 	}
 
 	[Test]
+	public void EditorServices_CanAllBeConstructed()
+	{
+		var engineServices = new ServiceCollection();
+		EditorApplication.AddEditorServices(engineServices, TestContext.CurrentContext.TestDirectory);
+
+		// Dependency injection only uses public constructors, so a type whose constructor became internal can no longer
+		// be built. Validating on build checks every registration's constructor without starting the editor.
+		var options = new ServiceProviderOptions
+		{
+			ValidateOnBuild = true
+		};
+
+		Assert.DoesNotThrow(() =>
+		{
+			using var provider = engineServices.BuildServiceProvider(options);
+		});
+	}
+
+	[Test]
 	public void Gameplay_ResolvesTheEditorsPhysicsServices()
 	{
 		var engineServices = new ServiceCollection();
