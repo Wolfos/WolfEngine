@@ -67,7 +67,7 @@ Run with strict validation so silence means something:
 
 ## 6. Runtime builds
 
-Build each internal game with `WolfEngine.Build` (Release, self-contained) on both platforms:
+Build each internal game from the editor with **File > Build...** on both platforms, with Configuration set to Release and Self-contained on in **Edit > Project Settings > Build**:
 
 - [ ] Build succeeds; build log is written and readable
 - [ ] Package cooker includes everything: scenes, AnimationGraphs, prefabs, audio, UI images
@@ -97,12 +97,21 @@ Build each internal game with `WolfEngine.Build` (Release, self-contained) on bo
 
 - [ ] README feature list and platform table still accurate
 - [ ] New features have a Manual page or an entry (graphics settings, VFX, animation, audio, prefabs) and the README links them
-- [ ] Breaking API changes written down (merge commit or release notes) with how to migrate
+- [ ] Every breaking API change is in `Documentation/releases/unreleased.md`, with how to migrate
 - [ ] `LICENSE` and third-party notices cover any new dependency (e.g. FSR3)
 
-## 10. Merge
+## 10. Version
+
+Do these on `development`, so they are part of the merge. `X.Y.Z` is the new version.
+
+- [ ] Set `<Version>` in `Directory.Build.props` to `X.Y.Z`. Leave `<AssemblyVersion>` at `1.0.0.0`: saved scenes, prefabs and data assets name engine types by assembly-qualified name, which includes the assembly version, so changing it stops them from loading
+- [ ] Rename the migration guide `Documentation/releases/unreleased.md` to `Documentation/releases/X.Y.Z.md`, change its title to `X.Y.Z`, and update its entry in `Documentation/releases/toc.yml` (newest first) and the Releases link in `Documentation/index.md`
+- [ ] The docs build (`dotnet run Documentation/GenerateApiMetadata.cs`, then `dotnet docfx build Documentation/docfx.json`) has no new warnings, such as a broken link to the renamed page
+
+## 11. Merge
 
 - [ ] Open a PR `development` → `master` so CI runs on it
 - [ ] Merge with a merge commit (keeps history traceable)
-- [ ] Tag the release on master, e.g. `v2026.11`
+- [ ] Tag the merge commit on master `vX.Y.Z` and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`
+- [ ] Create a GitHub Release from the tag whose notes link the migration guide, which the Docs workflow publishes after the merge: `gh release create vX.Y.Z --title "WolfEngine X.Y.Z" --notes "Breaking changes and how to migrate: https://wolfengine.eestudio.nl/docs/releases/X.Y.Z.html"`
 - [ ] Merge `master` back into `development`
