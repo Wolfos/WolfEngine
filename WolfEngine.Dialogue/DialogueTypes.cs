@@ -95,7 +95,7 @@ public sealed record DialogueCommand(string Name, IReadOnlyList<string> Argument
 	/// Splits a command's text on spaces. Double quotes keep spaces inside one argument, as Yarn Spinner's own command
 	/// dispatch does.
 	/// </summary>
-	public static DialogueCommand Parse(string text)
+	internal static DialogueCommand Parse(string text)
 	{
 		ArgumentNullException.ThrowIfNull(text);
 		var parts = new List<string>();

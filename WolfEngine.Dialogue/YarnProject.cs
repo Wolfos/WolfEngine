@@ -15,7 +15,7 @@ public sealed class YarnProjectSummary
 	public string[] SourceFiles { get; set; } = [];
 }
 
-public interface IYarnProjectRuntimeResolver : IRuntimeAssetResolver;
+internal interface IYarnProjectRuntimeResolver : IRuntimeAssetResolver;
 
 /// <summary>
 /// A compiled Yarn Spinner project: every <c>.yarn</c> file a <c>.yarnproject</c> names, compiled together at import so
@@ -53,7 +53,7 @@ public sealed class YarnProject
 	public string Name { get; }
 
 	/// <summary>The compiled program the dialogue VM runs.</summary>
-	public Yarn.Program Program { get; }
+	internal Yarn.Program Program { get; }
 
 	/// <summary>The project's line text by line ID, in the base language. Text still holds its markup.</summary>
 	public IReadOnlyDictionary<string, string> Lines => _lines;
@@ -91,7 +91,7 @@ public sealed class YarnProject
 /// What the editor shows about one <c>.yarn</c> file. The file isn't compiled on its own: its <c>.yarnproject</c> compiles
 /// it with the rest, so this lists only the node titles it declares.
 /// </summary>
-public sealed class YarnScriptSummary
+internal sealed class YarnScriptSummary
 {
 	public string[] NodeNames { get; set; } = [];
 
@@ -117,7 +117,7 @@ public sealed class YarnScriptSummary
 	}
 }
 
-public static class YarnProjectConstants
+internal static class YarnProjectConstants
 {
 	/// <summary>The extension of the script files a project compiles.</summary>
 	public const string ScriptExtension = ".yarn";
