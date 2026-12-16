@@ -186,7 +186,9 @@ public sealed class RuntimeHost : IDisposable
 		_worldManager.AddSystem<TransformSystem>();
 		// After transforms, so attached effects follow this frame's poses.
 		_worldManager.AddSystem(new VfxSystem(services.GetRequiredService<VfxService>()), SystemExecutionGroup.Gameplay);
-		_worldManager.AddSystem(new SpatialAudioSystem(services.GetRequiredService<IAudioService>()), SystemExecutionGroup.Gameplay);
+		_worldManager.AddSystem(
+			new SpatialAudioSystem(services.GetRequiredService<IAudioService>(), _audio),
+			SystemExecutionGroup.Gameplay);
 		_worldManager.AddSystem(new MusicPlayerSystem(services.GetRequiredService<MusicPlayer>()), SystemExecutionGroup.Gameplay);
 
 		// Gameplay services live as long as the game runs, across every scene the session replaces.

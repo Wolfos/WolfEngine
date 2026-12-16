@@ -167,8 +167,8 @@ User-defined buses are not supported yet.
 
 Add an `AudioSource` component to an entity to play a clip from the entity's
 position, and an `AudioListener` to the entity that hears it, normally the camera.
-`SpatialAudioSystem`, which both the editor and the runtime register, plays the
-source while its `Playing` field is set and follows the entity as it moves. Set
+The engine, in the editor and in the built game, plays the source while its
+`Playing` field is set and follows the entity as it moves. Set
 `Playing` in the scene to start a sound with the scene, or from gameplay:
 
 ```csharp
@@ -245,8 +245,8 @@ enters and leaves the area.
 Sounds pause for three reasons, and play only when none applies:
 
 - Gameplay paused that one sound with `Pause`.
-- The game world is paused, such as by a menu. `SpatialAudioSystem` follows the
-  world's pause and pauses every sound played with `PausesWithGame`. `AudioSource`
+- The game world is paused, such as by a menu. The engine follows the world's
+  pause and pauses every sound played with `PausesWithGame`. `AudioSource`
   sounds do this unless `IgnoreGamePause` is set; 2D sounds played with `PlaySfx`
   don't unless asked, so menu sounds and music keep playing.
 - The host paused all audio: the editor does when it pauses Play mode.
@@ -315,8 +315,7 @@ Loading a scene, in the editor's Play mode or the built game, releases only the
 outgoing scene's sounds: positional sounds, `AudioSource` sounds, and 2D sounds on
 the `Sfx` and `Ambient` buses. Music started with `PlayMusic`, and other 2D sounds on
 the `Music` bus, play on, so a music director can carry a track through a dungeon
-transition, or crossfade to the next scene's music, without a gap. A host does this
-with `IAudioRuntime.StopSceneAudio`.
+transition, or crossfade to the next scene's music, without a gap.
 
 To keep another sound playing through a scene change, such as a stinger over a
 loading screen, play it with `PersistsAcrossScenes`:

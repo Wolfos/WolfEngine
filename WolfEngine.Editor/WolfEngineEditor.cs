@@ -219,7 +219,9 @@ internal class WolfEngineEditor
 		_worldManager.AddSystem(
 			new VfxSystem(_serviceProvider.GetRequiredService<VfxService>()),
 			SystemExecutionGroup.Gameplay);
-		_worldManager.AddSystem(new SpatialAudioSystem(_serviceProvider.GetRequiredService<IAudioService>()), SystemExecutionGroup.Gameplay);
+		_worldManager.AddSystem(
+			new SpatialAudioSystem(_serviceProvider.GetRequiredService<IAudioService>(), _audioRuntime),
+			SystemExecutionGroup.Gameplay);
 		if (_serviceProvider.GetService<MusicPlayer>() is { } musicPlayer)
 		{
 			_worldManager.AddSystem(new MusicPlayerSystem(musicPlayer), SystemExecutionGroup.Gameplay);
