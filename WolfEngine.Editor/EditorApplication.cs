@@ -29,10 +29,7 @@ internal sealed class EditorApplication : IDisposable
 		services.AddEditorToolingShaders(new EngineShaderOptions { EngineContentRoot = engineContentRoot });
 		services.AddEditorToolingImporter();
 		Program.ConfigureServices(services);
-		services.AddSingleton<IEngineAssetMountProvider>(provider => new EngineAssetMountProvider(
-			engineContentRoot,
-			provider.GetRequiredService<IProjectAssetPipelineService>(),
-			provider.GetRequiredService<IRuntimeArtifactTargetProvider>()));
+		services.AddEngineAssetMount(engineContentRoot);
 	}
 
 	public static EditorApplication Create(string? engineContentRoot = null)

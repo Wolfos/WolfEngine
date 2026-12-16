@@ -106,6 +106,50 @@ public sealed class HeadlessEditorTests
 	}
 
 	[Test]
+	public void Services_CanAllBeConstructed([Values] bool referencesGameplayAssembly)
+	{
+		var options = new HeadlessEditorOptions
+		{
+			GameplayAssembly = referencesGameplayAssembly ? typeof(HeadlessEditorTests).Assembly : null,
+			EngineAssetCacheRoot = _engineAssetCache
+		};
+		var services = HeadlessEditor.CreateServices(TestContext.CurrentContext.TestDirectory, options);
+
+		// Dependency injection only uses public constructors, so a type whose constructor became internal can no longer
+		// be built. Validating on build checks every registration's constructor without opening a project.
+		var providerOptions = new ServiceProviderOptions
+		{
+			ValidateOnBuild = true
+		};
+
+		Assert.DoesNotThrow(() =>
+		{
+			using var provider = services.BuildServiceProvider(providerOptions);
+		});
+	}
+
+	[Test]
+	public void Services_AreAlsoRegisteredByTheEditor()
+	{
+		var options = new HeadlessEditorOptions
+		{
+			EngineAssetCacheRoot = _engineAssetCache
+		};
+		var headlessServices = HeadlessEditor.CreateServices(TestContext.CurrentContext.TestDirectory, options);
+		var editorServices = new ServiceCollection();
+		EditorApplication.AddEditorServices(editorServices, TestContext.CurrentContext.TestDirectory);
+
+		var editorServiceTypes = editorServices.Select(service => service.ServiceType).ToHashSet();
+		var missingFromEditor = headlessServices
+			.Select(service => service.ServiceType)
+			.Where(serviceType => editorServiceTypes.Contains(serviceType) == false)
+			.Select(serviceType => serviceType.FullName)
+			.ToList();
+
+		Assert.That(missingFromEditor, Is.Empty, "A tool's project gets only services the editor has too.");
+	}
+
+	[Test]
 	public void Open_AFolderThatIsNotAProject_Throws()
 	{
 		File.Delete(EditorProjectManifestFile.GetPath(_root));

@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using WolfEngine.AssetPipeline;
 using WolfEngine.Editor.Projects;
 using WolfEngine.Editor.Tooling;
-using WolfEngine.Editor.UnityImport;
 using WolfEngine.Importing;
 using WolfEngine.Rendering.Shaders;
 
@@ -121,7 +120,11 @@ public sealed class HeadlessEditor : IDisposable
 		_services.Dispose();
 	}
 
-	private static ServiceCollection CreateServices(string engineContentRoot, HeadlessEditorOptions options)
+	/// <summary>
+	/// The services <see cref="Open"/> builds: the editor's project and asset services, without the editor's window,
+	/// renderer or GPU.
+	/// </summary>
+	internal static ServiceCollection CreateServices(string engineContentRoot, HeadlessEditorOptions options)
 	{
 		var services = new ServiceCollection();
 		services.AddSingleton<EngineShaderCatalog>();
@@ -130,38 +133,10 @@ public sealed class HeadlessEditor : IDisposable
 		services.AddEditorToolingShaders(new EngineShaderOptions { EngineContentRoot = engineContentRoot });
 		services.AddEditorToolingImporter();
 
-		services.AddSingleton<IAssetPipelineIndex, AssetPipelineIndex>();
-		services.AddSingleton<IAssetMetadataStore, AssetMetadataStore>();
-		services.AddSingleton<IMaterialTypeRegistry, MaterialTypeRegistry>();
-		services.AddSingleton<IDataAssetStore, DataAssetStore>();
-		services.AddSingleton<IMaterialAssetStore, MaterialAssetStore>();
-		AddTypeResolution(services, options.GameplayAssembly);
-
 		// No texture compression service: without a renderer, block-compressed textures are deferred to the editor.
-		services.AddSingleton<IProjectAssetPipelineService, ProjectAssetPipelineService>();
-		services.AddSingleton<IEngineAssetMountProvider>(provider => new EngineAssetMountProvider(
-			engineContentRoot,
-			provider.GetRequiredService<IProjectAssetPipelineService>(),
-			provider.GetRequiredService<IRuntimeArtifactTargetProvider>(),
-			options.EngineAssetCacheRoot));
-
-		services.AddSingleton<IAssetInstanceRegistry, EditorAssetInstanceRegistry>();
-		services.AddSingleton<IMeshRuntimeAssetResolver, MeshRuntimeAssetResolver>();
-		services.AddSingleton<ISkeletonRuntimeAssetResolver, SkeletonRuntimeAssetResolver>();
-		services.AddSingleton<IAnimationClipRuntimeAssetResolver, AnimationClipRuntimeAssetResolver>();
-		services.AddSingleton<IAnimationAssetRuntimeResolver, AnimationAssetRuntimeResolver>();
-		services.AddSingleton<IPrefabRuntimeAssetResolver, PrefabRuntimeAssetResolver>();
-		services.AddSingleton<IDataAssetRuntimeResolver, DataAssetRuntimeResolver>();
-
-		services.AddSingleton<IEditorProjectService, EditorProjectService>();
-		services.AddSingleton<IEditorSceneSnapshotService, EditorSceneSnapshotService>();
-		services.AddSingleton<IEditorSceneFactory, EditorSceneFactory>();
-		services.AddSingleton<IPrefabAssetCreator, PrefabAssetCreator>();
-		services.AddSingleton<IDataAssetCreator, DataAssetCreator>();
-		services.AddSingleton<IMaterialAssetCreator, MaterialAssetCreator>();
-		services.AddSingleton<ITerrainAssetCreator, TerrainAssetCreator>();
-		services.AddSingleton<UnityPrefabImporter>();
-		services.AddSingleton<IGameBuildService, GameBuildService>();
+		services.AddEditorProjectServices();
+		AddTypeResolution(services, options.GameplayAssembly);
+		services.AddEngineAssetMount(engineContentRoot, options.EngineAssetCacheRoot);
 
 		return services;
 	}
@@ -180,12 +155,6 @@ public sealed class HeadlessEditor : IDisposable
 			return;
 		}
 
-		services.AddSingleton<IGameplayAssemblyHost>(provider => new GameplayAssemblyHost(
-			() => provider.GetRequiredService<IEditorProjectService>()));
-		services.AddSingleton<IProjectTypeCatalog>(provider => new ProjectTypeCatalog(
-			() => provider.GetRequiredService<IEditorProjectService>(),
-			provider.GetRequiredService<IGameplayAssemblyHost>()));
-		services.AddSingleton<IProjectTypeResolver>(provider =>
-			(IProjectTypeResolver)provider.GetRequiredService<IProjectTypeCatalog>());
+		services.AddGameplayProjectTypes();
 	}
 }
