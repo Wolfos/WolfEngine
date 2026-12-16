@@ -12,3 +12,5 @@
 - name: Engine API
   href: api/internals/
   topicHref: api/internals/index.md
+- name: Releases
+  href: releases/

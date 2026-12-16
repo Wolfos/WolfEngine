@@ -6,3 +6,5 @@ The Gameplay API is the C# API that a game's gameplay code uses. It covers the p
 
 Pick a namespace in the sidebar to browse its types. [Gameplay modules and services](../../../Manual/Gameplay.md)
 explains how gameplay code is structured and where it gets engine services from.
+
+The Releases section lists the changes in each release that break games, and how to migrate.
