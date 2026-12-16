@@ -63,7 +63,7 @@ internal static class WolfEngine
 		services.AddSingleton<GpuDrawHardeningStats>();
 		services.AddSingleton<GpuProfiler>();
 		services.AddSingleton<BindlessResourceRegistry>();
-		services.AddSingleton<Rendering.Shaders.ShaderSource>();
+		services.AddSingleton(sp => new Rendering.Shaders.ShaderSource(sp.GetRequiredService<IShaderProvider>()));
 		services.AddSingleton<RenderGraphResourceRegistry>();
 		services.AddSingleton<Rendering.Features.RenderFeatureRegistry>();
 		services.AddSingleton<Rendering.Features.IRenderFeatureRegistry>(sp =>
@@ -77,9 +77,6 @@ internal static class WolfEngine
 		services.AddSingleton<IWindowChromeController>(sp => sp.GetRequiredService<WindowChromeController>());
 #pragma warning restore CA1416
 
-		
-		services.AddSingleton<ISceneBuilder, SceneBuilder>();
-		
 		if (OperatingSystem.IsMacOS())
 		{
 			services.AddSingleton<IMacOSInputHandler, MacOsInputHandler>();

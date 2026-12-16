@@ -75,7 +75,7 @@ public readonly record struct AssetPipelineRefreshResult(
 	AssetDatabase Database,
 	IReadOnlyCollection<Guid> ReimportedNodeIds);
 
-public sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
+internal sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 {
 	private readonly IAssetPipelineIndex _index;
 	private readonly IAssetMetadataStore _metadataStore;

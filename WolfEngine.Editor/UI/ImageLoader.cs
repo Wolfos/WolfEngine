@@ -7,7 +7,7 @@ using ImportImageLoader = WolfEngine.Importing.IImageLoader;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class ImageLoader : IImageLoader
+internal sealed class ImageLoader : IImageLoader
 {
 	private readonly ImportImageLoader _importImageLoader;
 	private readonly IRenderer _renderer;

@@ -9,7 +9,7 @@ using InvalidOperationException = System.InvalidOperationException;
 
 namespace WolfEngine.Importing;
 
-public class ThreeDFileImporter : IThreeDFileImporter
+internal sealed class ThreeDFileImporter : IThreeDFileImporter
 {
     /// <summary>
     /// <c>aiProcess_GlobalScale</c>. Silk.NET's <see cref="PostProcessSteps"/> enum stops at

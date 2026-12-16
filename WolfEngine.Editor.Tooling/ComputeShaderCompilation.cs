@@ -29,7 +29,7 @@ internal static class ComputeShaderImport
 }
 
 /// <summary>Compiles a game's compute shader source. Editor tooling implements it; a built game only loads the result.</summary>
-public interface IComputeShaderCompiler
+internal interface IComputeShaderCompiler
 {
 	/// <summary>
 	/// Compiles every function marked <c>[shader("compute")]</c> in <paramref name="sourcePath"/> for one backend.

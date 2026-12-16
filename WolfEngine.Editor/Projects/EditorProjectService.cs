@@ -70,7 +70,7 @@ public readonly record struct AssetDatabaseRefreshResult(IReadOnlyCollection<Gui
 	public static AssetDatabaseRefreshResult Empty { get; } = new(Array.Empty<Guid>());
 }
 
-public sealed class EditorProjectService : IEditorProjectService
+internal sealed class EditorProjectService : IEditorProjectService
 {
 	private readonly IProjectAssetPipelineService _assetPipelineService;
 	private readonly IAssetInstanceRegistry _assetInstanceRegistry;
