@@ -69,6 +69,9 @@ public sealed class HeadlessEditor : IDisposable
 	/// <param name="projectRootPath">The project folder, which holds the project manifest and the <c>Assets</c> folder.</param>
 	/// <param name="options">How to load the gameplay types and where the engine's content is, or null for the defaults.</param>
 	/// <exception cref="InvalidOperationException">The project could not be opened. The message says why.</exception>
+	/// <exception cref="DirectoryNotFoundException">
+	/// The engine's shaders and built-in content were not found; see <see cref="HeadlessEditorOptions.EngineContentRoot"/>.
+	/// </exception>
 	public static HeadlessEditor Open(string projectRootPath, HeadlessEditorOptions? options = null)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(projectRootPath);
