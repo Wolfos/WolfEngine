@@ -37,7 +37,7 @@ internal sealed class AudioAssetImporter : IAudioAssetImporter
 	}
 }
 
-public sealed class EditorAudioContentProvider : IAudioContentProvider
+internal sealed class EditorAudioContentProvider : IAudioContentProvider
 {
 	private readonly IEditorProjectService _project;
 	public EditorAudioContentProvider(IEditorProjectService project) => _project = project;

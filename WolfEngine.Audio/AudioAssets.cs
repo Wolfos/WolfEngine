@@ -31,12 +31,12 @@ public sealed class AudioClipSummary
 	public AudioStorageMode StorageMode { get; set; }
 }
 
-public interface IAudioClipRuntimeResolver : IRuntimeAssetResolver;
+internal interface IAudioClipRuntimeResolver : IRuntimeAssetResolver;
 
 [RuntimeAsset(AssetType.AudioClip, typeof(AudioImportSettings), typeof(IAudioClipRuntimeResolver))]
 public sealed class AudioClip
 {
-	public AudioClip(Guid assetId, AudioClipSummary? summary = null)
+	internal AudioClip(Guid assetId, AudioClipSummary? summary = null)
 	{
 		AssetId = assetId;
 		Summary = summary;
@@ -46,7 +46,7 @@ public sealed class AudioClip
 	public AudioClipSummary? Summary { get; }
 }
 
-public static class AudioAssetConstants
+internal static class AudioAssetConstants
 {
 	public const string RuntimeArtifactKind = "RuntimeAudio";
 	public const string RuntimeArtifactTarget = "generic";

@@ -3,9 +3,9 @@ using Miniaudio;
 
 namespace WolfEngine.Audio;
 
-public readonly record struct AudioCookResult(AudioClipSummary Summary, AudioArtifactHeader Header);
+internal readonly record struct AudioCookResult(AudioClipSummary Summary, AudioArtifactHeader Header);
 
-public static unsafe class AudioCooker
+internal static unsafe class AudioCooker
 {
 	public static AudioCookResult Cook(string sourcePath, string artifactPath, AudioImportSettings settings)
 	{

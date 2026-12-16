@@ -4,7 +4,7 @@ using WolfEngine.AssetPipeline;
 
 namespace WolfEngine.Audio;
 
-public sealed class AudioArtifactHeader
+internal sealed class AudioArtifactHeader
 {
 	public const int CurrentVersion = 1;
 	public int Version { get; set; } = CurrentVersion;
@@ -16,14 +16,14 @@ public sealed class AudioArtifactHeader
 	public double DurationSeconds { get; set; }
 }
 
-public sealed class AudioContentStream : IDisposable
+internal sealed class AudioContentStream : IDisposable
 {
 	public required AudioArtifactHeader Header { get; init; }
 	public required Stream Payload { get; init; }
 	public void Dispose() => Payload.Dispose();
 }
 
-public static class AudioArtifact
+internal static class AudioArtifact
 {
 	private static ReadOnlySpan<byte> Magic => "WOLFAUD\0"u8;
 

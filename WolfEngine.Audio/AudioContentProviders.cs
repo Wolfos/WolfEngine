@@ -2,14 +2,14 @@ using WolfEngine.AssetPipeline;
 
 namespace WolfEngine.Audio;
 
-public sealed class DelegateAudioContentProvider : IAudioContentProvider
+internal sealed class DelegateAudioContentProvider : IAudioContentProvider
 {
 	private readonly Func<Guid, Stream> _open;
 	public DelegateAudioContentProvider(Func<Guid, Stream> open) => _open = open ?? throw new ArgumentNullException(nameof(open));
 	public AudioContentStream Open(Guid assetId) => AudioArtifact.Open(_open(assetId));
 }
 
-public sealed class WolfPackAudioContentProvider : IAudioContentProvider
+internal sealed class WolfPackAudioContentProvider : IAudioContentProvider
 {
 	private readonly WolfPackCatalog _catalog;
 	internal WolfPackAudioContentProvider(WolfPackCatalog catalog) => _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
@@ -22,7 +22,7 @@ public sealed class WolfPackAudioContentProvider : IAudioContentProvider
 	}
 }
 
-public sealed class AudioClipRuntimeResolver : IAudioClipRuntimeResolver
+internal sealed class AudioClipRuntimeResolver : IAudioClipRuntimeResolver
 {
 	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 		=> new AudioClip(context.AssetId, context.Asset.GetRequiredSummary<AudioClipSummary>());

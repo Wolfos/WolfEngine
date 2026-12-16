@@ -4,7 +4,7 @@ using WolfEngine.ConsoleCommands;
 namespace WolfEngine.Audio;
 
 /// <summary>The <c>music</c> console command: what the <see cref="IMusicPlayer"/> plays, from which layer, and why.</summary>
-public sealed class MusicConsoleCommand(IMusicPlayer player) : ConsoleCommand
+internal sealed class MusicConsoleCommand(IMusicPlayer player) : ConsoleCommand
 {
 	private readonly IMusicPlayer _player = player ?? throw new ArgumentNullException(nameof(player));
 
