@@ -740,9 +740,10 @@ public sealed class ScenePersistenceTests
 		AssetDatabase.SetInstanceRegistry(registry);
 		var world = new World(WorldTag.Game);
 		var prefab = new AssetRef<Prefab> { NodeId = prefabAssetId };
+		IPrefabService prefabs = new PrefabService();
 
-		var first = world.Instantiate(prefab, new Vector3(5.0f, 0.0f, 0.0f), Quaternion.Identity);
-		var second = world.Instantiate(prefab, new Vector3(-5.0f, 0.0f, 0.0f), Quaternion.Identity);
+		var first = prefabs.Instantiate(world, prefab, new Vector3(5.0f, 0.0f, 0.0f), Quaternion.Identity);
+		var second = prefabs.Instantiate(world, prefab, new Vector3(-5.0f, 0.0f, 0.0f), Quaternion.Identity);
 
 		var firstPivot = world.GetComponent<Children>(first).First;
 		var secondPivot = world.GetComponent<Children>(second).First;

@@ -23,7 +23,7 @@ Migration checks all sources before writing and refuses missing sequence referen
 
 ## Components and gameplay API
 
-`Animator` has `SkeletonAsset`, `GraphAsset` and `ClipSetAsset`. An unassigned graph displays the bind pose. All renderers sharing a rig reference one animator. Bones stay in flat arrays; `ExposedBone` provides opt-in entity sockets for equipment. A socket follows its bone from the next evaluation; call `AnimationSystem.PlaceSocket` after adding one to place it, and what it holds, right away.
+`Animator` has `SkeletonAsset`, `GraphAsset` and `ClipSetAsset`. An unassigned graph displays the bind pose. All renderers sharing a rig reference one animator. Bones stay in flat arrays; `ExposedBone` provides opt-in entity sockets for equipment. A socket follows its bone from the next evaluation; call `IAnimationService.PlaceSocket(world, socket)` after adding one to place it, and what it holds, right away. Take `IAnimationService` as a constructor parameter of the system that adds the socket.
 
 Resolve typed handles when the graph instance changes, then reuse them:
 

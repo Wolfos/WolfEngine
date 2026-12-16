@@ -317,22 +317,23 @@ public sealed class PrefabTests
 
 	[TestCase(PrefabSource.Authored)]
 	[TestCase(PrefabSource.Cooked)]
-	public void WorldInstantiate_ResolvesTheAssetReference(PrefabSource source)
+	public void PrefabService_ResolvesTheAssetReference(PrefabSource source)
 	{
 		var prefab = CreateUnitPrefab(source);
 		var registry = new SinglePrefabRegistry(prefab);
+		IPrefabService prefabs = new PrefabService();
 		AssetDatabase.SetInstanceRegistry(registry);
 		try
 		{
 			var world = new World(WorldTag.Game);
 
-			var root = world.Instantiate(new AssetRef<Prefab> { NodeId = PrefabId }, new Vector3(4, 5, 6), Quaternion.Identity);
+			var root = prefabs.Instantiate(world, new AssetRef<Prefab> { NodeId = PrefabId }, new Vector3(4, 5, 6), Quaternion.Identity);
 
 			Assert.That(world.GetComponent<LocalTransform>(root).LocalPosition, Is.EqualTo(new Vector3(4, 5, 6)));
-			Assert.That(world.GetComponent<NameComponent>(world.Instantiate(new AssetRef<Prefab> { NodeId = PrefabId })).Name,
+			Assert.That(world.GetComponent<NameComponent>(prefabs.Instantiate(world, new AssetRef<Prefab> { NodeId = PrefabId })).Name,
 				Is.EqualTo("Unit"));
-			Assert.Throws<ArgumentException>(() => world.Instantiate(default(AssetRef<Prefab>)));
-			Assert.Throws<InvalidOperationException>(() => world.Instantiate(new AssetRef<Prefab> { NodeId = Guid.NewGuid() }));
+			Assert.Throws<ArgumentException>(() => prefabs.Instantiate(world, default(AssetRef<Prefab>)));
+			Assert.Throws<InvalidOperationException>(() => prefabs.Instantiate(world, new AssetRef<Prefab> { NodeId = Guid.NewGuid() }));
 		}
 		finally
 		{

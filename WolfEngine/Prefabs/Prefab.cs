@@ -651,39 +651,3 @@ public sealed class Prefab
 			throw new NotSupportedException();
 	}
 }
-
-public static class PrefabWorldExtensions
-{
-	/// <summary>Spawns an instance of <paramref name="prefab"/> at the pose its root was authored with.</summary>
-	/// <returns>The instance's root entity.</returns>
-	public static Entity Instantiate(this World world, AssetRef<Prefab> prefab)
-	{
-		return Resolve(prefab).Instantiate(world);
-	}
-
-	/// <summary>
-	/// Spawns an instance of <paramref name="prefab"/> with its root at <paramref name="position"/> and
-	/// <paramref name="rotation"/>, relative to <paramref name="parent"/> when one is given.
-	/// </summary>
-	/// <returns>The instance's root entity.</returns>
-	public static Entity Instantiate(
-		this World world,
-		AssetRef<Prefab> prefab,
-		Vector3 position,
-		Quaternion rotation,
-		Entity parent = default)
-	{
-		return Resolve(prefab).Instantiate(world, position, rotation, parent);
-	}
-
-	private static Prefab Resolve(AssetRef<Prefab> prefab)
-	{
-		if (prefab.IsValid == false)
-		{
-			throw new ArgumentException("The prefab reference is empty.", nameof(prefab));
-		}
-
-		return prefab.Asset
-		       ?? throw new InvalidOperationException($"Prefab asset '{prefab.NodeId}' could not be resolved.");
-	}
-}
