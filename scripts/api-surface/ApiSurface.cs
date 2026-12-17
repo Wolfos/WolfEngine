@@ -70,6 +70,19 @@ sealed class SurfaceType
 
 	public Dictionary<string, SurfaceMember> Members { get; } = new();
 
+	/// <summary>
+	/// Types the declaration itself names: its base type, its interfaces and the constraints of its generic
+	/// parameters, including every generic argument inside them.
+	/// </summary>
+	public HashSet<string> DeclarationTypes { get; } = new();
+
+	/// <summary>
+	/// Public types of the measured assemblies whose declaration or public members name this type, anywhere in a
+	/// signature: directly, as a generic argument, as an array, pointer or by-reference element, or in a constraint.
+	/// While any of them stays public, this type has to stay public too.
+	/// </summary>
+	public HashSet<string> ExposedBy { get; } = new();
+
 	public Dictionary<string, HashSet<string>> UsedBy { get; } = new();
 
 	public Dictionary<string, HashSet<string>> DerivedBy { get; } = new();
@@ -127,6 +140,7 @@ sealed class SurfaceAnalysis
 		}
 
 		Classify();
+		MarkExposed();
 		MarkReachable();
 	}
 
@@ -168,9 +182,18 @@ sealed class SurfaceAnalysis
 
 			if (definition.BaseType.IsNil == false)
 			{
-				type.BaseKey = collector.Decode(definition.BaseType).FirstOrDefault();
+				var baseTypes = collector.Decode(definition.BaseType);
+				type.BaseKey = baseTypes.FirstOrDefault();
+				type.DeclarationTypes.UnionWith(baseTypes);
 			}
 
+			foreach (var implementation in definition.GetInterfaceImplementations())
+			{
+				var interfaceHandle = md.GetInterfaceImplementation(implementation).Interface;
+				type.DeclarationTypes.UnionWith(collector.Decode(interfaceHandle));
+			}
+
+			ReadConstraints(md, definition.GetGenericParameters(), type.DeclarationTypes, collector);
 			ReadMembers(md, definition, type, collector);
 			_types[type.Key] = type;
 		}
@@ -203,6 +226,8 @@ sealed class SurfaceAnalysis
 			{
 				member.SignatureTypes.UnionWith(parameter);
 			}
+
+			ReadConstraints(md, method.GetGenericParameters(), member.SignatureTypes, collector);
 		}
 
 		foreach (var handle in definition.GetFields())
@@ -219,6 +244,23 @@ sealed class SurfaceAnalysis
 			var member = GetMember(type, md.GetString(field.Name));
 			member.IsLiteral = (field.Attributes & FieldAttributes.Literal) != 0;
 			member.SignatureTypes.UnionWith(field.DecodeSignature(collector, null));
+		}
+	}
+
+	private static void ReadConstraints(
+		MetadataReader md,
+		GenericParameterHandleCollection parameters,
+		HashSet<string> target,
+		TypeKeyCollector collector)
+	{
+		foreach (var parameterHandle in parameters)
+		{
+			var parameter = md.GetGenericParameter(parameterHandle);
+			foreach (var constraintHandle in parameter.GetConstraints())
+			{
+				var constraint = md.GetGenericParameterConstraint(constraintHandle);
+				target.UnionWith(collector.Decode(constraint.Type));
+			}
 		}
 	}
 
@@ -341,6 +383,35 @@ sealed class SurfaceAnalysis
 	}
 
 	/// <summary>
+	/// Records, for every measured type, which other public types name it in their declaration or public members,
+	/// whatever consumers use them.
+	/// </summary>
+	private void MarkExposed()
+	{
+		foreach (var type in _types.Values)
+		{
+			var named = new HashSet<string>(type.DeclarationTypes);
+			foreach (var member in type.Members.Values)
+			{
+				named.UnionWith(member.SignatureTypes);
+			}
+
+			foreach (var key in named)
+			{
+				if (key == type.Key)
+				{
+					continue;
+				}
+
+				if (_types.TryGetValue(key, out var exposed))
+				{
+					exposed.ExposedBy.Add(type.Key);
+				}
+			}
+		}
+	}
+
+	/// <summary>
 	/// Marks the types that the public members of top-category types expose, directly or through other exposed types.
 	/// Making one of those internal also means making the exposing members internal.
 	/// </summary>
@@ -409,6 +480,9 @@ sealed class SurfaceAnalysis
 		}
 
 		writer.WriteLine($"{memberCount} public members of '{top}' types are used by other consumers but not by '{top}'.");
+
+		var unexposed = _types.Values.Count(type => type.Classification == Unused && type.ExposedBy.Count == 0);
+		writer.WriteLine($"{unexposed} types are used by no consumer and named by no other public type.");
 		writer.WriteLine();
 	}
 
@@ -431,6 +505,7 @@ sealed class SurfaceAnalysis
 				type.BaseKey,
 				type.Classification,
 				type.ReachableFromTopCategory,
+				ExposedBy = type.ExposedBy.OrderBy(key => key, StringComparer.Ordinal).ToList(),
 				UsedBy = ToSortedLists(type.UsedBy),
 				DerivedBy = ToSortedLists(type.DerivedBy),
 				Members = type.Members.Values

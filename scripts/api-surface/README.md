@@ -39,5 +39,6 @@ The config lives with the projects that consume the engine, not in this reposito
 - A type used only by tests needs `InternalsVisibleTo` for the test assemblies. Moq also needs `DynamicProxyGenAssembly2` for internal interfaces it mocks.
 - A type used by nothing outside its own assembly can become `internal` with no further changes.
 - "Exposed by the public members" counts types that public members of top-category types use in their signatures. Making one of them internal means making those members internal too, or the compiler reports inconsistent accessibility.
+- Each type's `exposedBy` in the JSON report lists every public type of the measured assemblies that names it, whoever uses that type: in a member signature (including generic arguments, arrays, pointers, `ref`/`in`/`out` and spans), as a base type or interface, or in a generic constraint. A type with an empty `exposedBy` that no consumer uses can become `internal` without touching anything else. Members of `internal` types do not count, because they never expose anything outside the assembly.
 
 Usage only shows what consumers reference today. It is evidence for what the public API should be, not its definition.
