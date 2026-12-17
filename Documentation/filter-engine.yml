@@ -3,6 +3,11 @@
 # They match types only: a namespace shared with the Gameplay API still appears here for its internal types,
 # which GenerateApiMetadata.cs includes whatever their namespace.
 apiRules:
+# The serializer contract generated code calls is EditorBrowsable(Never), which DocFX's default filter drops. Include
+# it before that rule so the Engine API documents it.
+- include:
+    uidRegex: ^WolfEngine\.Serialization\.(BinaryAssetReader|BinaryAssetWriter|BinaryReadFunc|BinaryWriteFunc|SerializedComponentType|SerializedDataAssetType|SerializedType|SerializedTypeRegistry)(\.|$|`)
+    type: Type
 - exclude:
     uidRegex: ^WolfEngine\.(Animation|Audio|Dialogue|ECS|Gameplay|Input|Logging|Mathematics|Navigation|Physics|Profiling|Testing|UI|Vfx)(\.|$)
     type: Type
