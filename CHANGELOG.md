@@ -1,0 +1,115 @@
+# Changelog
+
+WolfEngine follows [semantic versioning](https://semver.org). While the version is 0.x, any release may change the public API; a breaking change bumps the minor version and comes with a migration guide.
+
+## 0.1.0 (unreleased)
+
+The first labelled release. Its centrepiece is a new, deliberate public API: games and game tools now see only what they are meant to use, and gameplay reaches engine functionality through DI service interfaces. It also brings everything developed since the last update of `master`: water, grass and foliage, terrain tiles, navigation, a character controller, gameplay UI, positional audio, dialogue, scene streaming, a Unity exporter and importer, and a round of rendering and performance work.
+
+**Upgrading:** this release breaks the public API. Read the [0.1.0 migration guide](Documentation/releases/unreleased.md) before upgrading a game or tool.
+
+### Public API and architecture
+
+- Two public surfaces: the **Gameplay API** (`WolfEngine`, `WolfEngine.ECS`, `.Physics`, `.Audio`, `.UI`, `.Dialogue`, `.Navigation`, `.Profiling`, `.Testing`) and the **Editor API** (`WolfEngine.Editor`, `WolfEngine.Editor.Tooling`), for game tools. Everything else is `internal`: the gameplay-facing assemblies went from 1,101 public types to 421, the editor from 558 to 154.
+- Gameplay functionality is reached through DI service interfaces instead of statics and system methods: `IPhysicsQueries`, `IPhysicsSensors`, `ICharacterControllerService`, `ITerrainQueries`, `IWaterQueries`, `IPrefabService`, `INavigationService`, `IAnimationService` and `IFrameProfiler`. Each takes the `World` explicitly, and a game can replace any of them.
+- Gameplay service interfaces hold only what gameplay calls: `IInputSystem`, `IAudioService` and `IVfxService` lost the members the engine host uses to drive them.
+- Materials upload to the GPU automatically when a renderer first draws them and again when they change; gameplay no longer touches the render graph.
+- `WolfEngine.Testing`: a headless harness, `GameplayTestHost`, that runs gameplay tests on the engine's real services, with simulated input, physics stepping and captured logs.
+- `HeadlessEditor` opens a project with a ready import pipeline for game tools, without the editor's interface.
+- `WolfEngine.Build` is merged into the editor, which gains a command-line build: `WolfEngine.Editor --build <project> <output>`.
+- Public API is tracked: a PublicAPI analyzer fails the build when public API changes without being recorded (see `docs/public-api.md`).
+- The serialization types that generated code calls stay public but are hidden from code completion.
+- The engine has a version, 0.1.0, set in `Directory.Build.props`. The assembly version stays 1.0.0.0, because saved assets name engine types with it.
+- Gameplay modules register their own DI services.
+
+### Documentation
+
+- API reference in three sections: Gameplay API, Editor API, and Engine API (which also documents internal types, for people changing the engine).
+- A Releases section with the migration guide, and new Manual pages, including gameplay testing.
+- Developer notes for most systems under `docs/`, among them water, terrain, foliage, navigation, physics, impostors, splines, cell streaming, cooked content, material upload and command-line builds.
+
+### Water
+
+- Water bodies: oceans, rivers authored on splines, and lakes, with ray traced reflections through a transparent pre-pass.
+- CPU water queries for height, flow and normal, and a per-world water clock.
+- Each world's water map is built once, and rivers rasterise by their quads.
+
+### Terrain, foliage and grass
+
+- Terrain tiles: worlds made of many terrain tiles, editing across tile edges, per-tile undo and a tile tool.
+- Terrain holes, in rendering, ray tracing and collision.
+- Grass and detail foliage with a per-view budget, foliage shading, alpha coverage mips, and tree painting with trees placed on the terrain.
+- Placed foliage per terrain tile; selecting and editing single instances in the scene view.
+- Foliage collision: static bodies for placed foliage near physics observers.
+- Octahedral impostors as the last level of detail.
+- Terrain LOD distances mean what they say; terrain skirts are sized from the ground around them.
+
+### Navigation and physics
+
+- Navigation: tiled navmesh baking (with on-demand tiles for large worlds), path queries, agents, obstacles and off-mesh links, an editor bake window and a debug view.
+- Character controller, scene queries (raycasts, sweeps and overlaps) and bone hitboxes.
+- Named physics layers; all colliders can be shown, and gameplay can draw gizmos.
+- Only bodies something changed for are synced; colliders of the same mesh share one shape.
+
+### Animation
+
+- Root motion from clip curves.
+- A 2D blend node; animation curves and markers usable by gameplay; gameplay can ask which state a state machine is in.
+- Animation sockets are placed right after they are added; an animator keeps its state when only its clip set changes.
+
+### Gameplay UI, input and dialogue
+
+- Gameplay UI: keyboard focus, text fields, scrolling, nine-slice images, rounded masks, fades, world anchors, CSS transforms, reference sizes for screen UI, image tint, synthesized bold and italic, letter spacing, text decoration and character reveal.
+- Input: gameplay cursor lock; keys and committed text are routed through the pointer router; held mouse buttons stay held while the cursor is locked.
+- Yarn Spinner dialogue, keeping lines' hashtags and markup.
+- A console command registry gameplay can register commands with, and a Console panel in the editor.
+
+### Audio
+
+- Positional audio sources, a listener, an Ambient bus, fades and a pause-proof clock.
+- A layered music player that keeps playing through scene changes.
+
+### Scenes and gameplay
+
+- Scene cell streaming around the player, with assets loaded in the background and unused ones unloaded.
+- Cross-scene entity references; gameplay can ask which scene a world holds.
+- Per-component enabled state, saved, cooked and editable.
+- Coroutines: an async/await scheduler per world, cancelled with the world.
+- A per-user data folder for games.
+
+### Unity import
+
+- A Unity exporter package and an importer for scenes, prefabs, characters, animation clips and animator controllers.
+- Terrain, terrain trees and detail, Crest water, lights in physical units, fog volumes, colliders, materials and UV transforms, and a scene's additional scenes as spatial cells.
+
+### Rendering
+
+- Level of detail for meshes.
+- Auto exposure and per-property render volumes.
+- Optional stochastic reflections, improved specular sampling, reflections that sample terrain, and shadow maps instead of light rays in reflections.
+- Shadow strength per light; fog dimming.
+- Ray tracing improvements and a cheaper TLAS rebuild on Metal.
+- Asynchronous uploads on D3D12, a per-backend pipeline cache, and resource management moved into render passes.
+
+### Performance
+
+- Per-frame garbage cut from hundreds of megabytes a second to about 1 MB a second.
+- Cheaper deferred lighting (gathered shadow PCF, packed DDGI probes, cheaper probe indexing) and a faster DDGI final gather.
+- Terrain layer mips and terrain tiles built in parallel without per-texel allocation; low-weight terrain layers aren't sampled.
+- Less frequent rigidbody updates.
+
+### Editor and automation
+
+- The editor remembers the camera position per scene; editor camera acceleration.
+- Editing a scene's cell streaming in the Asset Editor; select-asset buttons and foliage type editing in the terrain asset editor.
+- Many new automation tools for agents and tests, including water, navigation, physics, audio, memory use, log entries, input and gameplay UI.
+
+### Fixes
+
+- Editor black frames on DirectX.
+- The engine not shutting down correctly on macOS; gameplay screens hanging at shutdown.
+- Sunlight visible through walls; fog lighting up at screen edges in interiors.
+- DDGI not reading foliage in Play mode.
+- A built game losing a material's UV offset and scale.
+- GLTF `.bin` changes now trigger a reimport.
+- Navigation agents creeping down slopes or stopping short in dips.
