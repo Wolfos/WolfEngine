@@ -2,7 +2,7 @@
 
 Status: built. Octahedral impostors baked on the CPU from a prefab, drawn as the last level of its `LodGroup` by the entity path and by placed foliage.
 
-An impostor replaces a distant object with one camera-facing card. The card shows the object as it was baked from the view directions nearest the camera, so a forest of thousands of trees costs one quad each. It is the level after the coarsest mesh level in `mesh-lod.md`, and it is what By Coin and Blade's trees use instead of the Amplify and The Visual Engine impostors their Unity pack shipped with, which import as white cards.
+An impostor replaces a distant object with one camera-facing card. The card shows the object as it was baked from the view directions nearest the camera, so a forest of thousands of trees costs one quad each. It is the level after the coarsest mesh level in `mesh-lod.md`, and it replaces the Amplify and The Visual Engine impostors that Unity asset packs ship with, which import as white cards.
 
 ## Model
 
@@ -83,10 +83,10 @@ Nothing in level selection changed. The impostor entity is a renderer with a `Lo
 
 ## Validation
 
-On By Coin and Blade's world terrain, in a copy of the project, all 19 prefabs whose last level was an Amplify impostor were rebaked (16 frames, hemisphere or sphere as Amplify had them, 2048 atlases). Each bake took 2.5 to 8 seconds. Captures are in `ByCoinAndBlade/Artifacts/visual/WP-AF/`:
+On an imported Unity world terrain, all 19 prefabs whose last level was an Amplify impostor were rebaked (16 frames, hemisphere or sphere as Amplify had them, 2048 atlases). Each bake took 2.5 to 8 seconds. Captures compared the white cards, the impostors and every tree at full detail:
 
-- `before-*` show the white cards, `after2-*` the impostors, and `lodoff-*` every tree at full detail. From 350 m (`far`), 170 m (`mid`) and on the ground, impostors match the full meshes in colour, lighting and shadow.
-- `forced-impostor-*` draw every tree as an impostor (LOD bias 0.01), against `forced-impostor-b100-*` at full detail.
+- From 350 m (`far`), 170 m (`mid`) and on the ground, impostors match the full meshes in colour, lighting and shadow.
+- Every tree was also drawn as an impostor (LOD bias 0.01) and compared against every tree at full detail.
 
 GPU time, median of 60 frames on the M-series Mac, at 2090x1150:
 
@@ -104,7 +104,7 @@ Before the near-side card and early discard, the same impostors cost 12.3 ms of 
 
 Memory: each type has two 2048 BC3 atlases and a 1024 one, about 12.6 MB with mips, a seventh of the four 4096 textures each Amplify impostor had.
 
-Silhouettes, after the rays were made to fan out from the viewer: each prefab floated in an empty gradient sky and was captured with every mesh at level 0 and with every impostor forced (LOD bias 0.0001), at half, one and two times its switch distance. The masks are where a capture differs from the empty sky; overlays are in `ByCoinAndBlade/Artifacts/visual/wpal/`. At the switch distance:
+Silhouettes, after the rays were made to fan out from the viewer: each prefab floated in an empty gradient sky and was captured with every mesh at level 0 and with every impostor forced (LOD bias 0.0001), at half, one and two times its switch distance. The masks are where a capture differs from the empty sky. At the switch distance:
 
 | Prefab | Switch | Area, impostor / mesh, before | After | Overlap (IoU), before | After |
 | --- | --- | --- | --- | --- | --- |
@@ -119,7 +119,7 @@ Silhouettes, after the rays were made to fan out from the viewer: each prefab fl
 
 At half the switch distance the overlap is 0.88 to 0.99. The pine is lowest: its impostor is about 6% narrower across the needle tips.
 
-Brightness: each prefab was placed on a meadow of the world terrain and seen from its switch distance with ambient occlusion, DDGI, reflections and fog on, every mesh at level 0 and then every impostor forced. The mean colour is taken over the pixels whose G-buffer normal the prefab changed. Two faults made impostors darker or lighter than their meshes: the shadow pass wrote no depth on Metal, so the card shadowed the tree, and the bake flipped normals by vertex normal rather than by winding, so leaves the mesh shows facing away faced the viewer. Comparisons are in `ByCoinAndBlade/Artifacts/visual/wpal/brightness/`. Mean luminance, impostor against mesh, after the shadow fix:
+Brightness: each prefab was placed on a meadow of the world terrain and seen from its switch distance with ambient occlusion, DDGI, reflections and fog on, every mesh at level 0 and then every impostor forced. The mean colour is taken over the pixels whose G-buffer normal the prefab changed. Two faults made impostors darker or lighter than their meshes: the shadow pass wrote no depth on Metal, so the card shadowed the tree, and the bake flipped normals by vertex normal rather than by winding, so leaves the mesh shows facing away faced the viewer. Mean luminance, impostor against mesh, after the shadow fix:
 
 | Prefab | Normals flipped by vertex normal | By winding |
 | --- | --- | --- |

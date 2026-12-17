@@ -279,7 +279,7 @@ public sealed class RigidbodySystemTests
 	[Test]
 	public void PhysicsUpdate_BoxCenterOffsetFollowsMirroredTransform()
 	{
-		// A Unity prefab with a negative scale imports as a matrix that swaps X and Z, as BCAB's mirrored door walls do.
+		// A Unity prefab with a negative scale imports as a matrix that swaps X and Z, as mirrored door walls do.
 		var world = new World(WorldTag.Game);
 		var entity = world.CreateEntity("Mirrored Door", CreateSwapXzMirror());
 		var collider = BoxCollider.CreateDefault();

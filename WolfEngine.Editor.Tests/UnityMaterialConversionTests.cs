@@ -16,7 +16,7 @@ public sealed class UnityMaterialConversionTests
 	[Test]
 	public void VisualEngineLeaves_AlphaTestAsTwoSidedFoliage()
 	{
-		// As exported from By Coin and Blade: the clip is on through the Visual Engine's own settings, while HDRP's
+		// As exported from an HDRP project: the clip is on through the Visual Engine's own settings, while HDRP's
 		// alpha-test and double-sided properties stay off.
 		var leaves = VisualEngineMaterial(SubsurfaceShader, LeafTexture, clip: true, cull: 0.0f, clipValue: 0.35f);
 		leaves.Keywords.Add("TVE_SUBSURFACE");
@@ -109,7 +109,7 @@ public sealed class UnityMaterialConversionTests
 	[Test]
 	public void VisualEngineMainColor_IsHdrAndAlreadyLinear()
 	{
-		// By Coin and Blade's Grass_Dunes: Unity renders this tint golden. Linearised a second time it read dark olive.
+		// An exported Visual Engine dune grass material that Unity renders golden. Linearised a second time it read dark olive.
 		var grass = VisualEngineMaterial(StandardShader, LeafTexture, clip: true, cull: 0.0f);
 		grass.Colors["_MainColor"] = [0.253f, 0.273f, 0.079f, 1.0f];
 		grass.Colors["_Color"] = [0.253f, 0.273f, 0.079f, 1.0f];
@@ -224,7 +224,7 @@ public sealed class UnityMaterialConversionTests
 	[Test]
 	public void VisualEngine_TakesItsMainCoordinates()
 	{
-		// As exported from By Coin and Blade's Shrub_02, which uses the top right quarter of its texture.
+		// As exported from a shrub material that uses the top right quarter of its texture.
 		var shrub = VisualEngineMaterial(StandardShader, LeafTexture, clip: true, cull: 0.0f);
 		shrub.Vectors["_main_coord_value"] = [0.5f, 0.5f, 0.5f, 0.5f];
 

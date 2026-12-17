@@ -5,7 +5,7 @@ using WolfEngine.Editor.UnityImport;
 namespace WolfEngine.Editor.Tests;
 
 /// <summary>
-/// Converts a small controller modelled on By Coin and Blade's AC_Humanoid: a base layer of sub-state machines entered
+/// Converts a small controller modelled on a humanoid character controller: a base layer of sub-state machines entered
 /// and left through Exit, trigger parameters, an any-state hit with a transition offset, directional and locomotion
 /// blend trees, a talk machine picked by an integer, an upper-body layer with an empty pass-through state, an additive
 /// layer and an override controller.

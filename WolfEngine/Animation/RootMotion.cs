@@ -19,7 +19,7 @@ public static class RootMotionCurves
 
 	/// <summary>
 	/// A curve some clips carry that is 1 while gameplay should follow the clip's root motion and 0 otherwise, such as
-	/// By Coin and Blade's attack clips. The engine does not read it; gameplay reads it with
+	/// attack clips. The engine does not read it; gameplay reads it with
 	/// <see cref="CompiledAnimationGraph.TryGetCurve"/> to blend root motion with its own velocity.
 	/// </summary>
 	public const string Enabled = "RootMotion";

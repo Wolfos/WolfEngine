@@ -151,7 +151,7 @@ An animator a `RootMotion` reads keeps evaluating while it is off screen, so a c
 
 ### Mixing it with gameplay movement
 
-By Coin and Blade drives locomotion from gameplay and takes root motion only while an attack's `RootMotion` curve is 1. Use `Manual` mode and blend the two into one move. Gameplay systems run after `RootMotionSystem`, so `Delta` is this frame's:
+A common setup drives locomotion from gameplay and takes root motion only while an attack's `RootMotion` curve is 1. Use `Manual` mode and blend the two into one move. Gameplay systems run after `RootMotionSystem`, so `Delta` is this frame's:
 
 ```csharp
 var program = animator.Instance!.Program;

@@ -388,14 +388,14 @@ public sealed class UnityCharacterImportTests
 		Assert.Multiple(() =>
 		{
 			Assert.That(
-				UnityCharacterImporter.GetMirroredPath("Assets/BCAB", "Assets/Prefabs/NPCs/Goblin Male.prefab"),
-				Is.EqualTo("Assets/BCAB/Prefabs/NPCs/Goblin Male"));
+				UnityCharacterImporter.GetMirroredPath("Assets/Imported", "Assets/Prefabs/NPCs/Goblin Male.prefab"),
+				Is.EqualTo("Assets/Imported/Prefabs/NPCs/Goblin Male"));
 			Assert.That(
-				UnityCharacterImporter.GetMirroredPath("Assets/BCAB", "builtin:Default-Material"),
-				Is.EqualTo("Assets/BCAB/Builtin/Default-Material"));
+				UnityCharacterImporter.GetMirroredPath("Assets/Imported", "builtin:Default-Material"),
+				Is.EqualTo("Assets/Imported/Builtin/Default-Material"));
 			Assert.That(
-				UnityCharacterImporter.GetMirroredPath("Assets/BCAB", "Packages/com.vendor.pack/Textures/Skin.png"),
-				Is.EqualTo("Assets/BCAB/Packages/com.vendor.pack/Textures/Skin"));
+				UnityCharacterImporter.GetMirroredPath("Assets/Imported", "Packages/com.vendor.pack/Textures/Skin.png"),
+				Is.EqualTo("Assets/Imported/Packages/com.vendor.pack/Textures/Skin"));
 		});
 	}
 

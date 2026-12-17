@@ -1,7 +1,7 @@
 # Navigation: navmeshes, paths and agents
 
 `WolfEngine.Navigation` bakes navmeshes and walks agents on them. It's built on DotRecast 2026.3.1, a C# port of
-Recast and Detour by ikpil, under the zlib licence. It replaces A\* Pathfinding Pro for By Coin and Blade.
+Recast and Detour by ikpil, under the zlib licence. It replaces the Unity A\* Pathfinding Project package.
 
 The XML comments on each type have the API details.
 
@@ -58,11 +58,11 @@ Bake times on an M-series Mac:
 
 | Scene | Tiles | Compressed size | Time |
 | --- | --- | --- | --- |
-| StartingDungeon, 1,685 colliders | 78 | 46 KiB | 0.12 s |
-| One 1 km BCAB terrain tile, 4,500 tree shapes | 2,809 | 5.3 MiB | 3.5 s |
+| A dungeon scene with 1,685 colliders | 78 | 46 KiB | 0.12 s |
+| One 1 km terrain tile with 4,500 tree shapes | 2,809 | 5.3 MiB | 3.5 s |
 
 Bake an open world with bounds. A bake larger than `NavMeshBuilder.MaximumTileCount` tiles is refused. Without bounds,
-BCAB's 10 km `BackgroundTerrain` would be baked too.
+a 10 km low-resolution background terrain would be baked too.
 
 ## At run time
 
@@ -101,7 +101,7 @@ registers the compressed layers, and a tile is built the first time something ne
 
 Built tiles stay until the navmesh unloads.
 
-For the NPC area of BCAB's overworld, 1.6 by 1.7 km with 17,608 layers, registering takes 20 ms and a tile about 2 ms
+For the NPC area of a test overworld, 1.6 by 1.7 km with 17,608 layers, registering takes 20 ms and a tile about 2 ms
 to build in a Debug build on an M-series Mac. Baking it takes 9.5 s.
 
 ### Agents

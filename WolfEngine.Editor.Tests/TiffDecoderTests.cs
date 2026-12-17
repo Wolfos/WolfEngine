@@ -19,7 +19,7 @@ public sealed class TiffDecoderTests
 	[Test]
 	public void PhotoshopRgbaWithUnspecifiedAlpha_KeepsTheCutoutInAlpha()
 	{
-		// The By Coin and Blade grass albedo's layout: uncompressed, one strip, the fourth sample unspecified extra.
+		// An exported grass albedo's layout: uncompressed, one strip, the fourth sample unspecified extra.
 		var pixels = RandomSamples(32 * 16 * 4, 8, seed: 1);
 		var tiff = new TiffWriter(32, 16, 8, photometric: 2, samplesPerPixel: 4) { ExtraSamples = [0] }.Write(pixels);
 

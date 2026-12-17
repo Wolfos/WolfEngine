@@ -2,8 +2,10 @@
 
 A terrain entity has a `TerrainComponent` pointing at a `TerrainAsset`. The asset is a grid of tiles: in the editor
 the user sees one terrain, while on disk each tile is its own set of files, so people working on different tiles never
-edit the same file. One terrain can cover tens of kilometres this way; By Coin and Blade uses 27 tiles of 1 km for its
-foreground and a separate low-resolution terrain, sitting lower, for the background.
+edit the same file. One terrain can cover tens of kilometres this way, and a world can pair a foreground of
+high-resolution tiles with a separate low-resolution terrain, sitting lower, for the background. The engine is
+designed to support open worlds up to 10x10 kilometers. However, the terrain engine would consume too much memory as
+it is today. Streaming is planned but not developed.
 
 ## Model
 

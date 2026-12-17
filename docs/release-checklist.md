@@ -7,7 +7,8 @@
 - [ ] `development` is up to date with `master` (`git merge master` into development first, resolve conflicts there, not on master)
 - [ ] Working tree clean, nothing unpushed
 - [ ] Skim `git log --oneline master..development` and `git diff --stat master...development` for anything that shouldn't go public:
-  - [ ] No game-specific code or content (KingsAndCastles / SwordAndSparrow names, assets, scenes)
+  - [ ] No game-specific code or content (names of internal games, their assets or scenes)
+    - [ ] Search the diff for the names of internal games and their scenes (the root repository's `Agents.md` lists them)
   - [ ] No absolute personal paths (`/Users/...`, `C:\Users\...`), keys, signing identities or certificates
   - [ ] No large binaries or generated output (`bin/`, `obj/`, `Artifacts/`, `dist/`, `.wpix`, captures)
   - [ ] No leftover debug code: forced env flags, `RequestGpuCapture()` calls, temporary logging, disabled tests
@@ -84,7 +85,7 @@ Build each internal game from the editor with **File > Build...** on both platfo
 
 ## 7. Downstream games
 
-- [ ] KingsAndCastles and SwordAndSparrow build against the new engine with no source changes, or the needed changes are listed under breaking changes below
+- [ ] The internal test games build against the new engine with no source changes, or the needed changes are listed under breaking changes below
 - [ ] Each opens in the editor and plays its main scene without errors
 - [ ] Before running, note `git status` of each game repo and confirm afterwards the editor didn't change tracked files unexpectedly
 

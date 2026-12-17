@@ -375,7 +375,7 @@ public sealed class UnityCrestWaterConversionTests
 		};
 	}
 
-	/// <summary>BCAB's sea spectrum, Crest's WavesBoatWakes example.</summary>
+	/// <summary>A sea spectrum taken from Crest's WavesBoatWakes example.</summary>
 	private static UnityCrestSpectrumExport BoatWakesSpectrum()
 	{
 		return new UnityCrestSpectrumExport

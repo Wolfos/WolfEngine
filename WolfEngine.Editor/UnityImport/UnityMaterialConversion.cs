@@ -325,7 +325,7 @@ internal static class UnityMaterialConversion
 	/// The base colour in linear RGB. Unity stores a colour property in sRGB and linearises it for the shader, except one
 	/// the shader declares <c>[HDR]</c>, which it stores and passes on linear. The Visual Engine's geometry shaders
 	/// declare <c>_MainColor</c> HDR, so it is used as it is; linearising it again darkened a mid-tone tint about fivefold,
-	/// turning By Coin and Blade's golden dune grass dark olive.
+	/// turning golden dune grass dark olive.
 	/// </summary>
 	private static Vector4 FindBaseColor(UnityMaterialExport material, LayerNaming layer, bool visualEngine)
 	{

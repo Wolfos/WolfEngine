@@ -83,7 +83,7 @@ var grounded = world.GetComponent<CharacterController>(entity).IsGrounded;
     character on the ground walking down steps and slopes without gravity in its motion.
   - Slopes steeper than `SlopeLimit` behave like walls going up and slide the character down under gravity.
   - The capsule's rounded bottom rides over edges a little taller than `StepOffset`, up to about
-    `StepOffset + Radius × (1 − cos SlopeLimit)`. The StartingDungeon's 0.36 m bridge curb is climbable at
+    `StepOffset + Radius × (1 − cos SlopeLimit)`. A 0.36 m bridge curb in a test dungeon is climbable at
     `StepOffset` 0.3.
 - **Ground.** `IsGrounded` means Jolt's ground state is `OnGround`, worked out from contacts within the predictive
   distance. This differs from Unity, where `isGrounded` is only true after a move that pushed down into the ground.

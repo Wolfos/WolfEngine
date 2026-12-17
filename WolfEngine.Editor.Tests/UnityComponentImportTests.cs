@@ -294,7 +294,7 @@ public sealed class UnityComponentImportTests
 	[Test]
 	public void FogVolume_ThatMultipliesTheFogIsLeftOutWithItsFactor()
 	{
-		// BCAB's valley volumes: a mean free path of 5 m blended by multiplying thins the fog to a fifth, rather than
+		// Valley fog volumes: a mean free path of 5 m blended by multiplying thins the fog to a fifth, rather than
 		// filling the box with 0.2/m of fog.
 		var fog = new UnityFogVolumeExport
 		{

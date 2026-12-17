@@ -10,7 +10,7 @@ using WolfEngine.Importing;
 namespace WolfEngine.Editor.Tests;
 
 /// <summary>
-/// Converts controllers for several skeletons, as By Coin and Blade's animals share controllers across rigs: an
+/// Converts controllers for several skeletons, as a game's animals can share controllers across rigs: an
 /// unmasked animal controller with an override controller, and a controller with a masked layer.
 /// </summary>
 [TestFixture]
