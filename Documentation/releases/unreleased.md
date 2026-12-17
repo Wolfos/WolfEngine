@@ -569,20 +569,41 @@ Interfaces whose members are now partly internal can no longer be implemented ou
 
 ## Remaining engine plumbing made internal
 
-<!-- ORCHESTRATOR: fill in from the final phase. Summarise per area which remaining engine types and members became
-internal, the serialization types that generated code uses and how they are hidden, and any old -> new shapes a game
-can hit. -->
+A final pass made the remaining engine plumbing in the gameplay assemblies internal. No game is expected to have used
+any of it; if yours did, use the replacement in the right-hand column.
 
-_To be completed._
+| Area | Now internal | Use instead |
+| --- | --- | --- |
+| Terrain and foliage | `TerrainTileLayout`, `TerrainTileSnapshot`, `TerrainHeightmapDirtyRegion`, `TerrainFoliageCellKey`, `FoliageInstance`, `FoliageInstanceId` | `ITerrainQueries` |
+| Water | `WaterBodyPoint` | The `WaterBody` component and `IWaterQueries` |
+| Splines | `SplineMath` | The `Spline` component's sampling methods |
+| Rendering | `ITextureFactory`, `SkinnedGeometryResourceStatistics`, `DisplayResolutions`, `GraphicsBackendKind`, the shader request and reload types, the splash screen content types | `Texture` and `Material`; `IGraphicsSettings` for display settings |
+| Rendering UI | `EditorViewportStateBus`, the scene viewport state types, `IUiFrameProvider`, `IGameplayUiFrameProvider`, `GameplayUiRenderFrame`, the UI draw data types | `IGameplayUiHost` |
+| Asset pipeline | The per-asset runtime resolver interfaces (mesh, skeleton, prefab, animation, animation clip), `MaterialTypeRegistry`, `IMaterialTypeRegistry`, `ImportedTexture` | `AssetRef<T>`; `IDataAssetRuntimeResolver` for your own data assets |
+| Scenes and streaming | `CoroutineService`, `CellStreamer`, `ICellSource`, `CellContent`, `StreamingCell`, `CellStreamingState`, `CellStreamingStage` | `ICoroutineService`, `ICellStreamingService`, `ICellListener` |
+| ECS | `IWorldManager`, `SystemExecutionGroup`, `SceneEntityTargetEntry` | `IGameplayModule.CreateSystems`; `GameplayTestHost` in tests |
+| Logging | `LogEntry`, `LogMessageKind` | `ILogService`; `GameplayTestHost.Log` in tests |
+| Other | `AnimationStateInspection`, `NavMeshBuildStats`, `IEntityReferenceDecoder` | — |
+
+### Serialization types used by generated code
+
+The serialization source generator writes code into your gameplay assembly that calls `BinaryAssetReader`,
+`BinaryAssetWriter`, `SerializedTypeRegistry`, `SerializedType`, `SerializedComponentType<T>`,
+`SerializedDataAssetType<T>` and their read and write delegates. They stay public so that generated code compiles,
+but they are now marked `[EditorBrowsable(EditorBrowsableState.Never)]` so they don't show up in code completion, and
+they are documented in the Engine API rather than the Gameplay API. Don't call them from your own code: their
+constructors and most members are internal, and they can change in any release.
 
 ## Public API is now tracked
-
-<!-- ORCHESTRATOR: fill in from the final phase: which assemblies are tracked and what the analyzer reports. -->
 
 Each public engine assembly records its public API in two text files next to its project: `PublicAPI.Shipped.txt` for
 the API of released versions and `PublicAPI.Unshipped.txt` for API added or changed since. An analyzer fails the build
 when the public API and these files disagree, so a change to the public API is always deliberate and visible in
 review. At each release the unshipped entries move to the shipped file.
+
+The tracked assemblies are the Gameplay API (`WolfEngine`, `WolfEngine.ECS`, `WolfEngine.Physics`, `WolfEngine.Audio`,
+`WolfEngine.UI`, `WolfEngine.Dialogue`, `WolfEngine.Navigation`, `WolfEngine.Profiling` and `WolfEngine.Testing`) and
+the Editor API (`WolfEngine.Editor` and `WolfEngine.Editor.Tooling`).
 
 This changes nothing in game code. Engine contributors who add, change or remove public API update the unshipped file
 in the same change, and add an entry to this guide when the change breaks games.
