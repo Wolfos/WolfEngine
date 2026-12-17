@@ -1,5 +1,6 @@
 #:package Docfx.Dotnet@2.82.0
 #:package Microsoft.CodeAnalysis.Workspaces.MSBuild@5.9.0
+#:property TargetFramework=net10.0
 #:property PublishAot=false
 
 // Generates the API reference metadata that metadata.json describes. Build the site from it afterwards:
@@ -14,7 +15,9 @@
 // sections, and links each section's namespaces to that section's own pages.
 //
 // Keep Docfx.Dotnet at the version of the docfx tool in .config/dotnet-tools.json, and
-// Microsoft.CodeAnalysis.Workspaces.MSBuild at the version Docfx.Dotnet depends on. The latter is referenced directly
+// Microsoft.CodeAnalysis.Workspaces.MSBuild at the version Docfx.Dotnet depends on for the target framework set
+// above. Docfx.Dotnet depends on a different version per framework, and without a pinned framework a newer SDK on the
+// build machine picks a newer one, which no longer matches the version referenced here. The latter is referenced directly
 // because NuGet only copies its build host, which loads the projects, for a direct reference. PublishAot is off because
 // a file-based app's native AOT defaults disable the reflection-based JSON that the build host connection uses.
 
