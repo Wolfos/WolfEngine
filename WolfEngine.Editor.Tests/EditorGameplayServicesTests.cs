@@ -1,4 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+using WolfEngine.Rendering;
+using WolfEngine.Rendering.UI;
 using WolfEngine.ECS;
 using WolfEngine.Gameplay;
 using WolfEngine.Physics;
@@ -65,6 +68,7 @@ public sealed class EditorGameplayServicesTests
 	{
 		var engineServices = new ServiceCollection();
 		EditorApplication.AddEditorServices(engineServices, TestContext.CurrentContext.TestDirectory);
+		AddStandInRendererOnUnsupportedPlatforms(engineServices);
 
 		// Dependency injection only uses public constructors, so a type whose constructor became internal can no longer
 		// be built. Validating on build checks every registration's constructor without starting the editor.
@@ -77,6 +81,22 @@ public sealed class EditorGameplayServicesTests
 		{
 			using var provider = engineServices.BuildServiceProvider(options);
 		});
+	}
+
+	/// <summary>
+	/// The engine registers its renderer only on platforms it renders on (Direct3D 12 on Windows, Metal on Apple
+	/// platforms). Elsewhere, such as a Linux build machine, stand-ins take the renderer's place so the rest of the
+	/// editor's services are still checked.
+	/// </summary>
+	private static void AddStandInRendererOnUnsupportedPlatforms(IServiceCollection services)
+	{
+		if (services.Any(descriptor => descriptor.ServiceType == typeof(IRenderer))) return;
+
+		services.AddSingleton(Substitute.For<IRenderer>());
+		services.AddSingleton(Substitute.For<IDrawRecordEncoder>());
+		services.AddSingleton(Substitute.For<IGpuDrawDiagnosticsSampler>());
+		services.AddSingleton(Substitute.For<IImGuiRenderer>());
+		services.AddSingleton<IRenderPipeline, RenderPipeline>();
 	}
 
 	[Test]

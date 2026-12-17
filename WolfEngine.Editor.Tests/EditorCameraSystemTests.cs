@@ -93,17 +93,24 @@ public sealed class EditorCameraSystemTests
 		input.SetButton(InputActionBinding.KeyW, true);
 		input.SetButton(InputActionBinding.KeyLeftShift, true);
 
-		Assert.That(MoveOneFrame(system, world, camera, 0.5f), Is.EqualTo(2.0f).Within(0.0001f));
-		Assert.That(MoveOneFrame(system, world, camera, 0.5f), Is.EqualTo(2.0f).Within(0.0001f));
-		Assert.That(MoveOneFrame(system, world, camera, 4.5f), Is.EqualTo(3.5f).Within(0.0001f));
-		Assert.That(MoveOneFrame(system, world, camera, 4.5f), Is.EqualTo(5.0f).Within(0.0001f));
-		Assert.That(MoveOneFrame(system, world, camera, 5.0f), Is.EqualTo(5.0f).Within(0.0001f));
+		var start = EditorCameraSystem.BoostStartMultiplier;
+		var max = EditorCameraSystem.BoostMaxMultiplier;
+		var rampLength = EditorCameraSystem.BoostRampEndSeconds - EditorCameraSystem.BoostRampStartSeconds;
+
+		// Held 0.5 s, then 1 s: still before the ramp starts.
+		Assert.That(MoveOneFrame(system, world, camera, 0.5f), Is.EqualTo(start).Within(0.0001f));
+		Assert.That(MoveOneFrame(system, world, camera, 0.5f), Is.EqualTo(start).Within(0.0001f));
+
+		// Halfway up the ramp, then at its end, then past it.
+		Assert.That(MoveOneFrame(system, world, camera, rampLength * 0.5f), Is.EqualTo((start + max) * 0.5f).Within(0.0001f));
+		Assert.That(MoveOneFrame(system, world, camera, rampLength * 0.5f), Is.EqualTo(max).Within(0.0001f));
+		Assert.That(MoveOneFrame(system, world, camera, 5.0f), Is.EqualTo(max).Within(0.0001f));
 
 		input.SetButton(InputActionBinding.KeyLeftShift, false);
 		Assert.That(MoveOneFrame(system, world, camera, 1.0f), Is.EqualTo(1.0f).Within(0.0001f));
 
 		input.SetButton(InputActionBinding.KeyLeftShift, true);
-		Assert.That(MoveOneFrame(system, world, camera, 0.5f), Is.EqualTo(2.0f).Within(0.0001f));
+		Assert.That(MoveOneFrame(system, world, camera, 0.5f), Is.EqualTo(start).Within(0.0001f));
 	}
 
 	/// <summary>Runs one frame and returns the camera's speed as a multiple of its base move speed.</summary>
