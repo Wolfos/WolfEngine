@@ -70,6 +70,7 @@ Run with strict validation so silence means something:
 Build each internal game from the editor with **File > Build...** on both platforms, with Configuration set to Release and Self-contained on in **Edit > Project Settings > Build**:
 
 - [ ] Build succeeds; build log is written and readable
+- [ ] The command-line build, `dotnet run --project WolfEngine.Editor/WolfEngine.Editor.csproj -- --build <project> <output>`, also succeeds and exits 0 (see [command-line-builds.md](command-line-builds.md)). It runs the same build as File > Build... without the editor window, so it suits build machines and scripts
 - [ ] Package cooker includes everything: scenes, AnimationGraphs, prefabs, audio, UI images
 - [ ] No asset-ID misdetection (e.g. animation node IDs treated as asset IDs)
 - [ ] Built game launches outside the repo, on a machine/user without the dev setup if possible
