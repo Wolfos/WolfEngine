@@ -6,7 +6,7 @@ WolfEngine follows [semantic versioning](https://semver.org). While the version 
 
 The first labelled release. Its centrepiece is a new, deliberate public API: games and game tools now see only what they are meant to use, and gameplay reaches engine functionality through DI service interfaces. It also brings everything developed since the last update of `master`: water, grass and foliage, terrain tiles, navigation, a character controller, gameplay UI, positional audio, dialogue, scene streaming, a Unity exporter and importer, and a round of rendering and performance work.
 
-**Upgrading:** this release breaks the public API. Read the [0.1.0 migration guide](Documentation/releases/unreleased.md) before upgrading a game or tool.
+**Upgrading:** this release breaks the public API. Read the [0.1.0 migration guide](unreleased.md) before upgrading a game or tool.
 
 ### Public API and architecture
 
@@ -17,7 +17,7 @@ The first labelled release. Its centrepiece is a new, deliberate public API: gam
 - `WolfEngine.Testing`: a headless harness, `GameplayTestHost`, that runs gameplay tests on the engine's real services, with simulated input, physics stepping and captured logs.
 - `HeadlessEditor` opens a project with a ready import pipeline for game tools, without the editor's interface.
 - `WolfEngine.Build` is merged into the editor, which gains a command-line build: `WolfEngine.Editor --build <project> <output>`.
-- Public API is tracked: a PublicAPI analyzer fails the build when public API changes without being recorded (see `docs/public-api.md`).
+- Public API is tracked: a PublicAPI analyzer fails the build when public API changes without being recorded.
 - The serialization types that generated code calls stay public but are hidden from code completion.
 - The engine has a version, 0.1.0, set in `Directory.Build.props`. The assembly version stays 1.0.0.0, because saved assets name engine types with it.
 - Gameplay modules register their own DI services.
