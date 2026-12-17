@@ -1,6 +1,8 @@
 # Gameplay API: what gameplay code is meant to use.
 # filter-engine.yml excludes exactly these rules; change both files together.
 # This split covers public types that are not meant for gameplay; it can go once those are internal.
+# WolfEngine.Serialization is left out on purpose: its public types are only the contract generated serializers call,
+# so they are documented in the Engine API.
 apiRules:
 - include:
     uidRegex: ^WolfEngine\.(Animation|Audio|Dialogue|ECS|Gameplay|Input|Logging|Mathematics|Navigation|Physics|Profiling|Testing|UI|Vfx)(\.|$)

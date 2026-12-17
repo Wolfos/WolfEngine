@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.ComponentModel;
 using System.Numerics;
 using System.Text;
 using WolfEngine.ECS;
@@ -6,7 +7,11 @@ using WolfEngine.ECS;
 namespace WolfEngine.Serialization;
 
 /// <summary>Reads data written by <see cref="BinaryAssetWriter"/>. Reading past the end throws <see cref="InvalidDataException"/>.</summary>
-/// <remarks>The engine creates readers when it loads cooked content; generated serializers call the read methods.</remarks>
+/// <remarks>
+/// The engine creates readers when it loads cooked content; generated serializers call the read methods. It is public
+/// only for that generated code, and game code does not use it.
+/// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public ref struct BinaryAssetReader
 {
 	private readonly ReadOnlySpan<byte> _data;

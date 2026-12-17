@@ -1,15 +1,22 @@
+using System.ComponentModel;
 using WolfEngine.ECS;
 
 namespace WolfEngine.Serialization;
 
+/// <summary>Writes one value of <typeparamref name="T"/>. Generated serializers create these; game code does not use them.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public delegate void BinaryWriteFunc<T>(BinaryAssetWriter writer, in T value);
 
+/// <summary>Reads one value of <typeparamref name="T"/>. Generated serializers create these; game code does not use them.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public delegate T BinaryReadFunc<T>(ref BinaryAssetReader reader);
 
 /// <summary>
 /// A type whose values can be cooked to the binary format, described by generated code. Types are found by
 /// <see cref="Key"/> when loading, and <see cref="LayoutHash"/> proves the data was cooked from the same layout.
 /// </summary>
+/// <remarks>Public only so generated serializers in game assemblies can register their types. Game code does not use it.</remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public abstract class SerializedType
 {
 	private protected SerializedType(string key, ulong layoutHash)
@@ -47,6 +54,8 @@ public abstract class SerializedType
 }
 
 /// <summary>An entity component that can be read straight into a world without reflection.</summary>
+/// <remarks>Public only so generated serializers in game assemblies can register their types. Game code does not use it.</remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public abstract class SerializedComponentType : SerializedType
 {
 	private protected SerializedComponentType(string key, ulong layoutHash)
@@ -58,6 +67,9 @@ public abstract class SerializedComponentType : SerializedType
 	internal abstract void ReadAndAdd(ref BinaryAssetReader reader, World world, Entity entity);
 }
 
+/// <summary>The <see cref="SerializedComponentType"/> generated code registers for component <typeparamref name="T"/>.</summary>
+/// <remarks>Public only so generated serializers in game assemblies can create it. Game code does not use it.</remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class SerializedComponentType<T> : SerializedComponentType
 	where T : struct, IEntityComponent
 {
@@ -102,6 +114,8 @@ public sealed class SerializedComponentType<T> : SerializedComponentType
 }
 
 /// <summary>A data asset class. Data assets are reference types and are cooked one per asset.</summary>
+/// <remarks>Public only so generated serializers in game assemblies can create it. Game code does not use it.</remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class SerializedDataAssetType<T> : SerializedType
 	where T : class
 {

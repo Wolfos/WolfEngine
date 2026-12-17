@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.ComponentModel;
 using System.Numerics;
 using System.Text;
 using WolfEngine.ECS;
@@ -14,8 +15,9 @@ namespace WolfEngine.Serialization;
 /// The member layout of components and data assets is not described anywhere in the data. Generated writers and
 /// readers agree on it because they are generated together from the same type, and a layout hash recorded beside
 /// the data catches content cooked by a different build. The engine creates writers when it cooks content; generated
-/// serializers call the write methods.
+/// serializers call the write methods. It is public only for that generated code, and game code does not use it.
 /// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class BinaryAssetWriter
 {
 	private readonly ArrayBufferWriter<byte> _buffer;
