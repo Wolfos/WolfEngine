@@ -42,3 +42,15 @@ The config lives with the projects that consume the engine, not in this reposito
 - Each type's `exposedBy` in the JSON report lists every public type of the measured assemblies that names it, whoever uses that type: in a member signature (including generic arguments, arrays, pointers, `ref`/`in`/`out` and spans), as a base type or interface, or in a generic constraint. A type with an empty `exposedBy` that no consumer uses can become `internal` without touching anything else. Members of `internal` types do not count, because they never expose anything outside the assembly.
 
 Usage only shows what consumers reference today. It is evidence for what the public API should be, not its definition.
+
+## Public API baselines
+
+This analyzer measures what consumers use; it does not stop the public API from changing. That is the job of `Microsoft.CodeAnalysis.PublicApiAnalyzers`, which `Directory.Build.props` adds to the Gameplay API and Editor API projects. Each of them lists its public API in `PublicAPI.Shipped.txt` (as of the last release) and `PublicAPI.Unshipped.txt` (changes since). Adding public API without listing it fails the build with RS0016, and removing listed API fails it with RS0017. Apply the RS0016 code fix in the IDE, or list a whole project's new API at once:
+
+```sh
+dotnet format analyzers WolfEngine/WolfEngine.csproj --diagnostics RS0016 --severity info
+```
+
+RS0017 has no bulk fix. Delete the entry if it is in `PublicAPI.Unshipped.txt`; if it is in `PublicAPI.Shipped.txt`, add it to `PublicAPI.Unshipped.txt` prefixed with `*REMOVED*`, and give the change an entry in the migration guide.
+
+The code fix writes to `PublicAPI.Unshipped.txt`. A release moves those entries into `PublicAPI.Shipped.txt`; see `docs/release-checklist.md`.

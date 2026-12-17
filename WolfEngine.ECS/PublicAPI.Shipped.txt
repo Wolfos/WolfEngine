@@ -1,0 +1,338 @@
+#nullable enable
+const WolfEngine.ECS.PauseReason.Count = 32 -> int
+override WolfEngine.ECS.CoroutineHandle.Equals(object? obj) -> bool
+override WolfEngine.ECS.CoroutineHandle.GetHashCode() -> int
+override WolfEngine.ECS.Entity.Equals(object? obj) -> bool
+override WolfEngine.ECS.Entity.GetHashCode() -> int
+override WolfEngine.ECS.LoadedCell.Equals(object? obj) -> bool
+override WolfEngine.ECS.LoadedCell.GetHashCode() -> int
+override WolfEngine.ECS.LoadedCell.ToString() -> string!
+override WolfEngine.ECS.PauseReason.Equals(object? obj) -> bool
+override WolfEngine.ECS.PauseReason.GetHashCode() -> int
+override WolfEngine.ECS.PauseReason.ToString() -> string!
+override WolfEngine.ECS.StreamedEntity.GetHashCode() -> int
+readonly WolfEngine.ECS.Entity.Generation -> int
+readonly WolfEngine.ECS.Entity.Index -> int
+readonly WolfEngine.ECS.View<T1, T2, T3>.Enumerator.Entry.Entity -> WolfEngine.ECS.Entity
+readonly WolfEngine.ECS.View<T1, T2>.Enumerator.Entry.Entity -> WolfEngine.ECS.Entity
+readonly WolfEngine.ECS.View<T1>.Enumerator.Entry.Entity -> WolfEngine.ECS.Entity
+static WolfEngine.ECS.CoroutineHandle.operator !=(WolfEngine.ECS.CoroutineHandle left, WolfEngine.ECS.CoroutineHandle right) -> bool
+static WolfEngine.ECS.CoroutineHandle.operator ==(WolfEngine.ECS.CoroutineHandle left, WolfEngine.ECS.CoroutineHandle right) -> bool
+static WolfEngine.ECS.Entity.operator !=(WolfEngine.ECS.Entity left, WolfEngine.ECS.Entity right) -> bool
+static WolfEngine.ECS.Entity.operator ==(WolfEngine.ECS.Entity left, WolfEngine.ECS.Entity right) -> bool
+static WolfEngine.ECS.LoadedCell.operator !=(WolfEngine.ECS.LoadedCell? left, WolfEngine.ECS.LoadedCell? right) -> bool
+static WolfEngine.ECS.LoadedCell.operator ==(WolfEngine.ECS.LoadedCell? left, WolfEngine.ECS.LoadedCell? right) -> bool
+static WolfEngine.ECS.PauseReason.operator !=(WolfEngine.ECS.PauseReason left, WolfEngine.ECS.PauseReason right) -> bool
+static WolfEngine.ECS.PauseReason.operator ==(WolfEngine.ECS.PauseReason left, WolfEngine.ECS.PauseReason right) -> bool
+static WolfEngine.ECS.StreamedEntity.operator !=(WolfEngine.ECS.StreamedEntity left, WolfEngine.ECS.StreamedEntity right) -> bool
+static WolfEngine.ECS.StreamedEntity.operator ==(WolfEngine.ECS.StreamedEntity left, WolfEngine.ECS.StreamedEntity right) -> bool
+static WolfEngine.ECS.WorldCoroutineExtensions.StartCoroutine(this WolfEngine.ECS.World! world, string! name, System.Func<WolfEngine.ECS.Coroutine, System.Threading.Tasks.Task!>! body) -> WolfEngine.ECS.CoroutineHandle
+static WolfEngine.ECS.WorldCoroutineExtensions.StartCoroutine(this WolfEngine.ECS.World! world, WolfEngine.ECS.Entity owner, string! name, System.Func<WolfEngine.ECS.Coroutine, System.Threading.Tasks.Task!>! body) -> WolfEngine.ECS.CoroutineHandle
+static WolfEngine.Serialization.SerializedTypeRegistry.Register(WolfEngine.Serialization.SerializedType! type) -> void
+virtual WolfEngine.Serialization.BinaryReadFunc<T>.Invoke(ref WolfEngine.Serialization.BinaryAssetReader reader) -> T
+virtual WolfEngine.Serialization.BinaryWriteFunc<T>.Invoke(WolfEngine.Serialization.BinaryAssetWriter! writer, in T value) -> void
+WolfEngine.ECS.Children
+WolfEngine.ECS.Children.Children() -> void
+WolfEngine.ECS.Children.First -> WolfEngine.ECS.Entity
+WolfEngine.ECS.Coroutine
+WolfEngine.ECS.Coroutine.CancellationToken.get -> System.Threading.CancellationToken
+WolfEngine.ECS.Coroutine.Coroutine() -> void
+WolfEngine.ECS.Coroutine.Delay(float seconds) -> WolfEngine.ECS.CoroutineAwaitable
+WolfEngine.ECS.Coroutine.DelayRealtime(float seconds) -> WolfEngine.ECS.CoroutineAwaitable
+WolfEngine.ECS.Coroutine.Name.get -> string!
+WolfEngine.ECS.Coroutine.NextFrame() -> WolfEngine.ECS.CoroutineAwaitable
+WolfEngine.ECS.Coroutine.NextPhysicsUpdate() -> WolfEngine.ECS.CoroutineAwaitable
+WolfEngine.ECS.Coroutine.Owner.get -> WolfEngine.ECS.Entity
+WolfEngine.ECS.Coroutine.Until(System.Func<bool>! condition) -> WolfEngine.ECS.CoroutineAwaitable
+WolfEngine.ECS.Coroutine.World.get -> WolfEngine.ECS.World!
+WolfEngine.ECS.CoroutineAwaitable
+WolfEngine.ECS.CoroutineAwaitable.CoroutineAwaitable() -> void
+WolfEngine.ECS.CoroutineAwaitable.GetAwaiter() -> WolfEngine.ECS.CoroutineAwaitable
+WolfEngine.ECS.CoroutineAwaitable.GetResult() -> void
+WolfEngine.ECS.CoroutineAwaitable.IsCompleted.get -> bool
+WolfEngine.ECS.CoroutineAwaitable.OnCompleted(System.Action! continuation) -> void
+WolfEngine.ECS.CoroutineAwaitable.UnsafeOnCompleted(System.Action! continuation) -> void
+WolfEngine.ECS.CoroutineHandle
+WolfEngine.ECS.CoroutineHandle.Cancel() -> void
+WolfEngine.ECS.CoroutineHandle.CoroutineHandle() -> void
+WolfEngine.ECS.CoroutineHandle.Equals(WolfEngine.ECS.CoroutineHandle other) -> bool
+WolfEngine.ECS.CoroutineHandle.IsRunning.get -> bool
+WolfEngine.ECS.CoroutineHandle.Name.get -> string?
+WolfEngine.ECS.CoroutineScheduler
+WolfEngine.ECS.CoroutineScheduler.CancelAll() -> void
+WolfEngine.ECS.CoroutineScheduler.Count.get -> int
+WolfEngine.ECS.CoroutineScheduler.GameTime.get -> double
+WolfEngine.ECS.CoroutineScheduler.RealTime.get -> double
+WolfEngine.ECS.CoroutineScheduler.Start(string! name, System.Func<WolfEngine.ECS.Coroutine, System.Threading.Tasks.Task!>! body) -> WolfEngine.ECS.CoroutineHandle
+WolfEngine.ECS.CoroutineScheduler.Start(WolfEngine.ECS.Entity owner, string! name, System.Func<WolfEngine.ECS.Coroutine, System.Threading.Tasks.Task!>! body) -> WolfEngine.ECS.CoroutineHandle
+WolfEngine.ECS.CoroutineScheduler.World.get -> WolfEngine.ECS.World!
+WolfEngine.ECS.DefaultIconAttribute
+WolfEngine.ECS.DefaultIconAttribute.DefaultIconAttribute(string! iconName) -> void
+WolfEngine.ECS.DefaultIconAttribute.iconName -> string?
+WolfEngine.ECS.EditorOnlyAttribute
+WolfEngine.ECS.EditorOnlyAttribute.EditorOnlyAttribute() -> void
+WolfEngine.ECS.Entity
+WolfEngine.ECS.Entity.Entity() -> void
+WolfEngine.ECS.Entity.Entity(int index, int generation) -> void
+WolfEngine.ECS.Entity.Equals(WolfEngine.ECS.Entity other) -> bool
+WolfEngine.ECS.Entity.IsValid.get -> bool
+WolfEngine.ECS.ExcludeFromAddComponentAttribute
+WolfEngine.ECS.ExcludeFromAddComponentAttribute.ExcludeFromAddComponentAttribute() -> void
+WolfEngine.ECS.ExcludeFromEditorAttribute
+WolfEngine.ECS.ExcludeFromEditorAttribute.ExcludeFromEditorAttribute() -> void
+WolfEngine.ECS.HeaderAttribute
+WolfEngine.ECS.HeaderAttribute.HeaderAttribute(string! text) -> void
+WolfEngine.ECS.HeaderAttribute.Text.get -> string!
+WolfEngine.ECS.HideFromEditorAttribute
+WolfEngine.ECS.HideFromEditorAttribute.HideFromEditorAttribute() -> void
+WolfEngine.ECS.ICellListener
+WolfEngine.ECS.ICellListener.OnCellLoaded(WolfEngine.ECS.World! world, WolfEngine.ECS.LoadedCell! cell) -> void
+WolfEngine.ECS.ICellListener.OnCellUnloading(WolfEngine.ECS.World! world, WolfEngine.ECS.LoadedCell! cell) -> void
+WolfEngine.ECS.IEntityComponent
+WolfEngine.ECS.IEntityComponent.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.ECS.IOnDrawGizmos
+WolfEngine.ECS.IOnDrawGizmos.GetTag() -> WolfEngine.ECS.WorldTag
+WolfEngine.ECS.IOnDrawGizmos.OnDrawGizmos(WolfEngine.ECS.World! world) -> void
+WolfEngine.ECS.IPhysicsUpdate
+WolfEngine.ECS.IPhysicsUpdate.GetTag() -> WolfEngine.ECS.WorldTag
+WolfEngine.ECS.IPhysicsUpdate.PhysicsUpdate(float fixedDeltaTime, WolfEngine.ECS.World! world) -> void
+WolfEngine.ECS.IPreRender
+WolfEngine.ECS.IPreRender.GetTag() -> WolfEngine.ECS.WorldTag
+WolfEngine.ECS.IPreRender.PreRender(float deltaTime, WolfEngine.ECS.World! world) -> void
+WolfEngine.ECS.ISystem
+WolfEngine.ECS.IUpdate
+WolfEngine.ECS.IUpdate.GetTag() -> WolfEngine.ECS.WorldTag
+WolfEngine.ECS.IUpdate.Update(float deltaTime, WolfEngine.ECS.World! world) -> void
+WolfEngine.ECS.IWorldRemovedListener
+WolfEngine.ECS.IWorldRemovedListener.OnWorldRemoved(WolfEngine.ECS.World! world) -> void
+WolfEngine.ECS.LoadedCell
+WolfEngine.ECS.LoadedCell.<Clone>$() -> WolfEngine.ECS.LoadedCell!
+WolfEngine.ECS.LoadedCell.CellId.get -> System.Guid
+WolfEngine.ECS.LoadedCell.CellId.init -> void
+WolfEngine.ECS.LoadedCell.Deconstruct(out System.Guid SceneId, out System.Guid CellId, out int X, out int Y, out System.Collections.Generic.IReadOnlyList<WolfEngine.ECS.StreamedEntity>! Entities) -> void
+WolfEngine.ECS.LoadedCell.Entities.get -> System.Collections.Generic.IReadOnlyList<WolfEngine.ECS.StreamedEntity>!
+WolfEngine.ECS.LoadedCell.Entities.init -> void
+WolfEngine.ECS.LoadedCell.Equals(WolfEngine.ECS.LoadedCell? other) -> bool
+WolfEngine.ECS.LoadedCell.LoadedCell(System.Guid SceneId, System.Guid CellId, int X, int Y, System.Collections.Generic.IReadOnlyList<WolfEngine.ECS.StreamedEntity>! Entities) -> void
+WolfEngine.ECS.LoadedCell.SceneId.get -> System.Guid
+WolfEngine.ECS.LoadedCell.SceneId.init -> void
+WolfEngine.ECS.LoadedCell.X.get -> int
+WolfEngine.ECS.LoadedCell.X.init -> void
+WolfEngine.ECS.LoadedCell.Y.get -> int
+WolfEngine.ECS.LoadedCell.Y.init -> void
+WolfEngine.ECS.LocalTransform
+WolfEngine.ECS.LocalTransform.EulerAngles.get -> System.Numerics.Vector3
+WolfEngine.ECS.LocalTransform.GetTransform() -> System.Numerics.Matrix4x4
+WolfEngine.ECS.LocalTransform.LocalPosition.get -> System.Numerics.Vector3
+WolfEngine.ECS.LocalTransform.LocalRotation.get -> System.Numerics.Quaternion
+WolfEngine.ECS.LocalTransform.LocalScale.get -> System.Numerics.Vector3
+WolfEngine.ECS.LocalTransform.LocalTransform() -> void
+WolfEngine.ECS.NameComponent
+WolfEngine.ECS.NameComponent.Name -> string!
+WolfEngine.ECS.NameComponent.NameComponent() -> void
+WolfEngine.ECS.NotSerializedAttribute
+WolfEngine.ECS.NotSerializedAttribute.NotSerializedAttribute() -> void
+WolfEngine.ECS.Parent
+WolfEngine.ECS.Parent.Parent() -> void
+WolfEngine.ECS.Parent.Value -> WolfEngine.ECS.Entity
+WolfEngine.ECS.PauseReason
+WolfEngine.ECS.PauseReason.Equals(WolfEngine.ECS.PauseReason other) -> bool
+WolfEngine.ECS.PauseReason.Index.get -> int
+WolfEngine.ECS.PauseReason.Mask.get -> uint
+WolfEngine.ECS.PauseReason.PauseReason() -> void
+WolfEngine.ECS.PauseReason.PauseReason(int index) -> void
+WolfEngine.ECS.RequireComponentAttribute
+WolfEngine.ECS.RequireComponentAttribute.RequireComponentAttribute(System.Type! type) -> void
+WolfEngine.ECS.RequireComponentAttribute.Type -> System.Type!
+WolfEngine.ECS.SceneEntityTarget
+WolfEngine.ECS.SceneEntityTarget.Id -> System.Guid
+WolfEngine.ECS.SceneEntityTarget.SceneEntityTarget() -> void
+WolfEngine.ECS.Sibling
+WolfEngine.ECS.Sibling.Next -> WolfEngine.ECS.Entity
+WolfEngine.ECS.Sibling.Sibling() -> void
+WolfEngine.ECS.SpaceAttribute
+WolfEngine.ECS.SpaceAttribute.Height.get -> float
+WolfEngine.ECS.SpaceAttribute.SpaceAttribute(float height = 8) -> void
+WolfEngine.ECS.StreamedEntity
+WolfEngine.ECS.StreamedEntity.Deconstruct(out System.Guid Id, out WolfEngine.ECS.Entity Entity) -> void
+WolfEngine.ECS.StreamedEntity.Entity.get -> WolfEngine.ECS.Entity
+WolfEngine.ECS.StreamedEntity.Entity.init -> void
+WolfEngine.ECS.StreamedEntity.Equals(WolfEngine.ECS.StreamedEntity other) -> bool
+WolfEngine.ECS.StreamedEntity.Id.get -> System.Guid
+WolfEngine.ECS.StreamedEntity.Id.init -> void
+WolfEngine.ECS.StreamedEntity.StreamedEntity() -> void
+WolfEngine.ECS.StreamedEntity.StreamedEntity(System.Guid Id, WolfEngine.ECS.Entity Entity) -> void
+WolfEngine.ECS.View<T1, T2, T3>
+WolfEngine.ECS.View<T1, T2, T3>.Enumerator
+WolfEngine.ECS.View<T1, T2, T3>.Enumerator.Current.get -> WolfEngine.ECS.View<T1, T2, T3>.Enumerator.Entry
+WolfEngine.ECS.View<T1, T2, T3>.Enumerator.Entry
+WolfEngine.ECS.View<T1, T2, T3>.Enumerator.Entry.Entry() -> void
+WolfEngine.ECS.View<T1, T2, T3>.Enumerator.Entry.First.get -> T1
+WolfEngine.ECS.View<T1, T2, T3>.Enumerator.Entry.Second.get -> T2
+WolfEngine.ECS.View<T1, T2, T3>.Enumerator.Entry.Third.get -> T3
+WolfEngine.ECS.View<T1, T2, T3>.Enumerator.Enumerator() -> void
+WolfEngine.ECS.View<T1, T2, T3>.Enumerator.MoveNext() -> bool
+WolfEngine.ECS.View<T1, T2, T3>.GetEnumerator() -> WolfEngine.ECS.View<T1, T2, T3>.Enumerator
+WolfEngine.ECS.View<T1, T2, T3>.View() -> void
+WolfEngine.ECS.View<T1, T2>
+WolfEngine.ECS.View<T1, T2>.Enumerator
+WolfEngine.ECS.View<T1, T2>.Enumerator.Current.get -> WolfEngine.ECS.View<T1, T2>.Enumerator.Entry
+WolfEngine.ECS.View<T1, T2>.Enumerator.Entry
+WolfEngine.ECS.View<T1, T2>.Enumerator.Entry.Entry() -> void
+WolfEngine.ECS.View<T1, T2>.Enumerator.Entry.First.get -> T1
+WolfEngine.ECS.View<T1, T2>.Enumerator.Entry.Second.get -> T2
+WolfEngine.ECS.View<T1, T2>.Enumerator.Enumerator() -> void
+WolfEngine.ECS.View<T1, T2>.Enumerator.MoveNext() -> bool
+WolfEngine.ECS.View<T1, T2>.GetEnumerator() -> WolfEngine.ECS.View<T1, T2>.Enumerator
+WolfEngine.ECS.View<T1, T2>.View() -> void
+WolfEngine.ECS.View<T1>
+WolfEngine.ECS.View<T1>.Enumerator
+WolfEngine.ECS.View<T1>.Enumerator.Current.get -> WolfEngine.ECS.View<T1>.Enumerator.Entry
+WolfEngine.ECS.View<T1>.Enumerator.Entry
+WolfEngine.ECS.View<T1>.Enumerator.Entry.Entry() -> void
+WolfEngine.ECS.View<T1>.Enumerator.Entry.First.get -> T1
+WolfEngine.ECS.View<T1>.Enumerator.Enumerator() -> void
+WolfEngine.ECS.View<T1>.Enumerator.MoveNext() -> bool
+WolfEngine.ECS.View<T1>.GetEnumerator() -> WolfEngine.ECS.View<T1>.Enumerator
+WolfEngine.ECS.View<T1>.View() -> void
+WolfEngine.ECS.World
+WolfEngine.ECS.World.AddComponent<T>(WolfEngine.ECS.Entity e, in T value = default(T)) -> void
+WolfEngine.ECS.World.AddTransform(WolfEngine.ECS.Entity entity, in WolfEngine.ECS.LocalTransform transform) -> void
+WolfEngine.ECS.World.AddTransform(WolfEngine.ECS.Entity entity, System.Numerics.Matrix4x4 transform) -> void
+WolfEngine.ECS.World.AddTransform(WolfEngine.ECS.Entity entity, System.Numerics.Vector3 localPosition, System.Numerics.Quaternion localRotation, System.Numerics.Vector3 localScale) -> void
+WolfEngine.ECS.World.Coroutines.get -> WolfEngine.ECS.CoroutineScheduler!
+WolfEngine.ECS.World.CreateEntity() -> WolfEngine.ECS.Entity
+WolfEngine.ECS.World.CreateEntity(string! name) -> WolfEngine.ECS.Entity
+WolfEngine.ECS.World.CreateEntity(string! name, System.Numerics.Matrix4x4 fromTransform) -> WolfEngine.ECS.Entity
+WolfEngine.ECS.World.CreateEntity(string! name, System.Numerics.Vector3 localPosition, System.Numerics.Quaternion localRotation, System.Numerics.Vector3 localScale) -> WolfEngine.ECS.Entity
+WolfEngine.ECS.World.DestroyEntity(WolfEngine.ECS.Entity e) -> void
+WolfEngine.ECS.World.GetAllComponents(WolfEngine.ECS.Entity entity, System.Collections.Generic.List<WolfEngine.ECS.IEntityComponent!>! components) -> void
+WolfEngine.ECS.World.GetAllEntities(System.Collections.Generic.List<WolfEngine.ECS.Entity>! entities) -> void
+WolfEngine.ECS.World.GetComponent<T>(WolfEngine.ECS.Entity e) -> T
+WolfEngine.ECS.World.GetComponentTypes(WolfEngine.ECS.Entity entity, System.Collections.Generic.List<System.Type!>! componentTypes) -> void
+WolfEngine.ECS.World.HasComponent(WolfEngine.ECS.Entity e, System.Type! componentType) -> bool
+WolfEngine.ECS.World.HasComponent<T>(WolfEngine.ECS.Entity e) -> bool
+WolfEngine.ECS.World.Id.get -> int
+WolfEngine.ECS.World.IsAlive(WolfEngine.ECS.Entity entity) -> bool
+WolfEngine.ECS.World.IsComponentEffectivelyEnabled(WolfEngine.ECS.Entity e, System.Type! componentType) -> bool
+WolfEngine.ECS.World.IsComponentEnabled(WolfEngine.ECS.Entity e, System.Type! componentType) -> bool
+WolfEngine.ECS.World.IsEffectivelyEnabled<T>(WolfEngine.ECS.Entity e) -> bool
+WolfEngine.ECS.World.IsEnabled(WolfEngine.ECS.Entity e) -> bool
+WolfEngine.ECS.World.IsEnabled<T>(WolfEngine.ECS.Entity e) -> bool
+WolfEngine.ECS.World.IsPaused.get -> bool
+WolfEngine.ECS.World.MarkWorldTransformChanged(WolfEngine.ECS.Entity entity) -> void
+WolfEngine.ECS.World.Pause(WolfEngine.ECS.PauseReason reason) -> void
+WolfEngine.ECS.World.PauseReasons.get -> uint
+WolfEngine.ECS.World.RemoveComponent(WolfEngine.ECS.Entity e, System.Type! componentType) -> void
+WolfEngine.ECS.World.RemoveComponent<T>(WolfEngine.ECS.Entity e) -> void
+WolfEngine.ECS.World.RemoveParent(WolfEngine.ECS.Entity child) -> void
+WolfEngine.ECS.World.Resume(WolfEngine.ECS.PauseReason reason) -> void
+WolfEngine.ECS.World.SceneId.get -> System.Guid
+WolfEngine.ECS.World.SetComponentEnabled(WolfEngine.ECS.Entity e, System.Type! componentType, bool enabled) -> void
+WolfEngine.ECS.World.SetEnabled(WolfEngine.ECS.Entity e, bool enabled) -> void
+WolfEngine.ECS.World.SetEnabled<T>(WolfEngine.ECS.Entity e, bool enabled) -> void
+WolfEngine.ECS.World.SetLocalPosition(WolfEngine.ECS.Entity e, System.Numerics.Vector3 position) -> void
+WolfEngine.ECS.World.SetLocalRotation(WolfEngine.ECS.Entity e, System.Numerics.Quaternion rotation) -> void
+WolfEngine.ECS.World.SetLocalScale(WolfEngine.ECS.Entity e, System.Numerics.Vector3 scale) -> void
+WolfEngine.ECS.World.SetLocalTransform(WolfEngine.ECS.Entity e, System.Numerics.Vector3 position, System.Numerics.Quaternion rotation, System.Numerics.Vector3 scale) -> bool
+WolfEngine.ECS.World.SetParent(WolfEngine.ECS.Entity child, WolfEngine.ECS.Entity parent) -> void
+WolfEngine.ECS.World.SetWorldPosition(WolfEngine.ECS.Entity e, System.Numerics.Vector3 position) -> void
+WolfEngine.ECS.World.SetWorldRotation(WolfEngine.ECS.Entity e, System.Numerics.Quaternion rotation) -> void
+WolfEngine.ECS.World.SetWorldScale(WolfEngine.ECS.Entity e, System.Numerics.Vector3 scale) -> void
+WolfEngine.ECS.World.SetWorldTransform(WolfEngine.ECS.Entity e, System.Numerics.Vector3? position = null, System.Numerics.Quaternion? rotation = null, System.Numerics.Vector3? scale = null) -> void
+WolfEngine.ECS.World.Tag.get -> WolfEngine.ECS.WorldTag
+WolfEngine.ECS.World.Translate(WolfEngine.ECS.Entity e, System.Numerics.Vector3 translation, bool isLocal = false) -> void
+WolfEngine.ECS.World.TryGetCurrentWorldMatrix(WolfEngine.ECS.Entity entity, out System.Numerics.Matrix4x4 worldMatrix) -> bool
+WolfEngine.ECS.World.View<T1, T2, T3>() -> WolfEngine.ECS.View<T1, T2, T3>
+WolfEngine.ECS.World.View<T1, T2>() -> WolfEngine.ECS.View<T1, T2>
+WolfEngine.ECS.World.View<T1>() -> WolfEngine.ECS.View<T1>
+WolfEngine.ECS.World.ViewIncludingDisabled<T1, T2, T3>() -> WolfEngine.ECS.View<T1, T2, T3>
+WolfEngine.ECS.World.ViewIncludingDisabled<T1, T2>() -> WolfEngine.ECS.View<T1, T2>
+WolfEngine.ECS.World.ViewIncludingDisabled<T1>() -> WolfEngine.ECS.View<T1>
+WolfEngine.ECS.World.World(WolfEngine.ECS.WorldTag tag) -> void
+WolfEngine.ECS.WorldCoroutineExtensions
+WolfEngine.ECS.WorldTag
+WolfEngine.ECS.WorldTag.All = WolfEngine.ECS.WorldTag.Editor | WolfEngine.ECS.WorldTag.Authoring | WolfEngine.ECS.WorldTag.AnyGame -> WolfEngine.ECS.WorldTag
+WolfEngine.ECS.WorldTag.AnyGame = WolfEngine.ECS.WorldTag.Game | WolfEngine.ECS.WorldTag.GamePaused -> WolfEngine.ECS.WorldTag
+WolfEngine.ECS.WorldTag.Authoring = 2 -> WolfEngine.ECS.WorldTag
+WolfEngine.ECS.WorldTag.Editor = 1 -> WolfEngine.ECS.WorldTag
+WolfEngine.ECS.WorldTag.Game = 4 -> WolfEngine.ECS.WorldTag
+WolfEngine.ECS.WorldTag.GamePaused = 8 -> WolfEngine.ECS.WorldTag
+WolfEngine.ECS.WorldTag.Invalid = 0 -> WolfEngine.ECS.WorldTag
+WolfEngine.ECS.WorldTag.Scene = WolfEngine.ECS.WorldTag.Authoring | WolfEngine.ECS.WorldTag.Game -> WolfEngine.ECS.WorldTag
+WolfEngine.ECS.WorldTransform
+WolfEngine.ECS.WorldTransform.LocalToWorld -> System.Numerics.Matrix4x4
+WolfEngine.ECS.WorldTransform.Position.get -> System.Numerics.Vector3
+WolfEngine.ECS.WorldTransform.WorldToLocal -> System.Numerics.Matrix4x4
+WolfEngine.ECS.WorldTransform.WorldTransform() -> void
+WolfEngine.Serialization.BinaryAssetReader
+WolfEngine.Serialization.BinaryAssetReader.BinaryAssetReader() -> void
+WolfEngine.Serialization.BinaryAssetReader.ReadBoolean() -> bool
+WolfEngine.Serialization.BinaryAssetReader.ReadByte() -> byte
+WolfEngine.Serialization.BinaryAssetReader.ReadChar() -> char
+WolfEngine.Serialization.BinaryAssetReader.ReadCount() -> int
+WolfEngine.Serialization.BinaryAssetReader.ReadDateTime() -> System.DateTime
+WolfEngine.Serialization.BinaryAssetReader.ReadDateTimeOffset() -> System.DateTimeOffset
+WolfEngine.Serialization.BinaryAssetReader.ReadDecimal() -> decimal
+WolfEngine.Serialization.BinaryAssetReader.ReadDouble() -> double
+WolfEngine.Serialization.BinaryAssetReader.ReadEntity() -> WolfEngine.ECS.Entity
+WolfEngine.Serialization.BinaryAssetReader.ReadGuid() -> System.Guid
+WolfEngine.Serialization.BinaryAssetReader.ReadInt16() -> short
+WolfEngine.Serialization.BinaryAssetReader.ReadInt32() -> int
+WolfEngine.Serialization.BinaryAssetReader.ReadInt64() -> long
+WolfEngine.Serialization.BinaryAssetReader.ReadMatrix3x2() -> System.Numerics.Matrix3x2
+WolfEngine.Serialization.BinaryAssetReader.ReadMatrix4x4() -> System.Numerics.Matrix4x4
+WolfEngine.Serialization.BinaryAssetReader.ReadPlane() -> System.Numerics.Plane
+WolfEngine.Serialization.BinaryAssetReader.ReadPresence() -> bool
+WolfEngine.Serialization.BinaryAssetReader.ReadQuaternion() -> System.Numerics.Quaternion
+WolfEngine.Serialization.BinaryAssetReader.ReadSByte() -> sbyte
+WolfEngine.Serialization.BinaryAssetReader.ReadSingle() -> float
+WolfEngine.Serialization.BinaryAssetReader.ReadString() -> string?
+WolfEngine.Serialization.BinaryAssetReader.ReadTimeSpan() -> System.TimeSpan
+WolfEngine.Serialization.BinaryAssetReader.ReadUInt16() -> ushort
+WolfEngine.Serialization.BinaryAssetReader.ReadUInt32() -> uint
+WolfEngine.Serialization.BinaryAssetReader.ReadUInt64() -> ulong
+WolfEngine.Serialization.BinaryAssetReader.ReadVector2() -> System.Numerics.Vector2
+WolfEngine.Serialization.BinaryAssetReader.ReadVector3() -> System.Numerics.Vector3
+WolfEngine.Serialization.BinaryAssetReader.ReadVector4() -> System.Numerics.Vector4
+WolfEngine.Serialization.BinaryAssetWriter
+WolfEngine.Serialization.BinaryAssetWriter.WriteBoolean(bool value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteByte(byte value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteChar(char value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteCount(int count) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteDateTime(System.DateTime value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteDateTimeOffset(System.DateTimeOffset value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteDecimal(decimal value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteDouble(double value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteEntity(WolfEngine.ECS.Entity value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteGuid(System.Guid value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteInt16(short value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteInt32(int value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteInt64(long value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteMatrix3x2(System.Numerics.Matrix3x2 value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteMatrix4x4(System.Numerics.Matrix4x4 value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteNull() -> void
+WolfEngine.Serialization.BinaryAssetWriter.WritePlane(System.Numerics.Plane value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WritePresence(bool present) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteQuaternion(System.Numerics.Quaternion value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteSByte(sbyte value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteSingle(float value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteString(string? value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteTimeSpan(System.TimeSpan value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteUInt16(ushort value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteUInt32(uint value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteUInt64(ulong value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteVector2(System.Numerics.Vector2 value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteVector3(System.Numerics.Vector3 value) -> void
+WolfEngine.Serialization.BinaryAssetWriter.WriteVector4(System.Numerics.Vector4 value) -> void
+WolfEngine.Serialization.BinaryReadFunc<T>
+WolfEngine.Serialization.BinaryWriteFunc<T>
+WolfEngine.Serialization.SerializedComponentType
+WolfEngine.Serialization.SerializedComponentType<T>
+WolfEngine.Serialization.SerializedComponentType<T>.SerializedComponentType(string! key, ulong layoutHash, WolfEngine.Serialization.BinaryWriteFunc<T>! write, WolfEngine.Serialization.BinaryReadFunc<T>! read) -> void
+WolfEngine.Serialization.SerializedDataAssetType<T>
+WolfEngine.Serialization.SerializedDataAssetType<T>.SerializedDataAssetType(string! key, ulong layoutHash, WolfEngine.Serialization.BinaryWriteFunc<T!>! write, WolfEngine.Serialization.BinaryReadFunc<T!>! read) -> void
+WolfEngine.Serialization.SerializedType
+WolfEngine.Serialization.SerializedTypeRegistry
+~override WolfEngine.ECS.StreamedEntity.Equals(object obj) -> bool
+~override WolfEngine.ECS.StreamedEntity.ToString() -> string

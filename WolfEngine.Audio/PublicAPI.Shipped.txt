@@ -1,0 +1,331 @@
+#nullable enable
+const WolfEngine.Audio.AudioSpatializer.MaximumPitchFactor = 2 -> float
+const WolfEngine.Audio.AudioSpatializer.MinimumMinDistance = 0.01 -> float
+const WolfEngine.Audio.AudioSpatializer.MinimumPitchFactor = 0.5 -> float
+const WolfEngine.Audio.AudioSpatializer.SpeedOfSound = 343 -> float
+const WolfEngine.Audio.AudioSpatialSettings.DefaultMaxDistance = 500 -> float
+const WolfEngine.Audio.AudioSpatialSettings.DefaultMinDistance = 1 -> float
+override WolfEngine.Audio.AudioListenerState.GetHashCode() -> int
+override WolfEngine.Audio.AudioPlaybackHandle.GetHashCode() -> int
+override WolfEngine.Audio.AudioSpatialResult.GetHashCode() -> int
+override WolfEngine.Audio.AudioTimer.GetHashCode() -> int
+override WolfEngine.Audio.AudioVoiceState.GetHashCode() -> int
+override WolfEngine.Audio.MusicCue.GetHashCode() -> int
+override WolfEngine.Audio.MusicSelection.GetHashCode() -> int
+override WolfEngine.Audio.MusicTransition.GetHashCode() -> int
+static WolfEngine.Audio.AudioClock.Shared.get -> WolfEngine.Audio.AudioClock!
+static WolfEngine.Audio.AudioListenerState.operator !=(WolfEngine.Audio.AudioListenerState left, WolfEngine.Audio.AudioListenerState right) -> bool
+static WolfEngine.Audio.AudioListenerState.operator ==(WolfEngine.Audio.AudioListenerState left, WolfEngine.Audio.AudioListenerState right) -> bool
+static WolfEngine.Audio.AudioListenerState.Origin.get -> WolfEngine.Audio.AudioListenerState
+static WolfEngine.Audio.AudioPlaybackHandle.Invalid.get -> WolfEngine.Audio.AudioPlaybackHandle
+static WolfEngine.Audio.AudioPlaybackHandle.operator !=(WolfEngine.Audio.AudioPlaybackHandle left, WolfEngine.Audio.AudioPlaybackHandle right) -> bool
+static WolfEngine.Audio.AudioPlaybackHandle.operator ==(WolfEngine.Audio.AudioPlaybackHandle left, WolfEngine.Audio.AudioPlaybackHandle right) -> bool
+static WolfEngine.Audio.AudioSource.CreateDefault() -> WolfEngine.Audio.AudioSource
+static WolfEngine.Audio.AudioSpatializer.Compute(System.Numerics.Vector3 sourcePosition, System.Numerics.Vector3 sourceVelocity, in WolfEngine.Audio.AudioSpatialSettings settings, in WolfEngine.Audio.AudioListenerState listener) -> WolfEngine.Audio.AudioSpatialResult
+static WolfEngine.Audio.AudioSpatializer.ComputeDopplerFactor(System.Numerics.Vector3 sourcePosition, System.Numerics.Vector3 sourceVelocity, in WolfEngine.Audio.AudioListenerState listener, float dopplerLevel) -> float
+static WolfEngine.Audio.AudioSpatializer.ComputePan(System.Numerics.Vector3 sourcePosition, in WolfEngine.Audio.AudioListenerState listener) -> float
+static WolfEngine.Audio.AudioSpatializer.EvaluateRolloff(float distance, in WolfEngine.Audio.AudioSpatialSettings settings) -> float
+static WolfEngine.Audio.AudioSpatialResult.NonSpatial.get -> WolfEngine.Audio.AudioSpatialResult
+static WolfEngine.Audio.AudioSpatialResult.operator !=(WolfEngine.Audio.AudioSpatialResult left, WolfEngine.Audio.AudioSpatialResult right) -> bool
+static WolfEngine.Audio.AudioSpatialResult.operator ==(WolfEngine.Audio.AudioSpatialResult left, WolfEngine.Audio.AudioSpatialResult right) -> bool
+static WolfEngine.Audio.AudioSpatialSettings.Default.get -> WolfEngine.Audio.AudioSpatialSettings
+static WolfEngine.Audio.AudioTimer.operator !=(WolfEngine.Audio.AudioTimer left, WolfEngine.Audio.AudioTimer right) -> bool
+static WolfEngine.Audio.AudioTimer.operator ==(WolfEngine.Audio.AudioTimer left, WolfEngine.Audio.AudioTimer right) -> bool
+static WolfEngine.Audio.AudioVoiceState.operator !=(WolfEngine.Audio.AudioVoiceState left, WolfEngine.Audio.AudioVoiceState right) -> bool
+static WolfEngine.Audio.AudioVoiceState.operator ==(WolfEngine.Audio.AudioVoiceState left, WolfEngine.Audio.AudioVoiceState right) -> bool
+static WolfEngine.Audio.MusicCue.Looping(WolfEngine.AssetPipeline.AssetRef<WolfEngine.Audio.AudioClip!> clip) -> WolfEngine.Audio.MusicCue
+static WolfEngine.Audio.MusicCue.operator !=(WolfEngine.Audio.MusicCue left, WolfEngine.Audio.MusicCue right) -> bool
+static WolfEngine.Audio.MusicCue.operator ==(WolfEngine.Audio.MusicCue left, WolfEngine.Audio.MusicCue right) -> bool
+static WolfEngine.Audio.MusicCue.Quiet(System.TimeSpan duration) -> WolfEngine.Audio.MusicCue
+static WolfEngine.Audio.MusicCue.SilenceForever.get -> WolfEngine.Audio.MusicCue
+static WolfEngine.Audio.MusicCue.Track(WolfEngine.AssetPipeline.AssetRef<WolfEngine.Audio.AudioClip!> clip, System.TimeSpan silenceAfter = default(System.TimeSpan)) -> WolfEngine.Audio.MusicCue
+static WolfEngine.Audio.MusicLayer.Silence(string! name, int priority, WolfEngine.Audio.MusicTransition? enter = null) -> WolfEngine.Audio.MusicLayer!
+static WolfEngine.Audio.MusicSelection.operator !=(WolfEngine.Audio.MusicSelection left, WolfEngine.Audio.MusicSelection right) -> bool
+static WolfEngine.Audio.MusicSelection.operator ==(WolfEngine.Audio.MusicSelection left, WolfEngine.Audio.MusicSelection right) -> bool
+static WolfEngine.Audio.MusicTransition.Crossfade(System.TimeSpan duration) -> WolfEngine.Audio.MusicTransition
+static WolfEngine.Audio.MusicTransition.Cut.get -> WolfEngine.Audio.MusicTransition
+static WolfEngine.Audio.MusicTransition.FadeOutThenPlay(System.TimeSpan duration) -> WolfEngine.Audio.MusicTransition
+static WolfEngine.Audio.MusicTransition.operator !=(WolfEngine.Audio.MusicTransition left, WolfEngine.Audio.MusicTransition right) -> bool
+static WolfEngine.Audio.MusicTransition.operator ==(WolfEngine.Audio.MusicTransition left, WolfEngine.Audio.MusicTransition right) -> bool
+WolfEngine.Audio.AudioBus
+WolfEngine.Audio.AudioBus.Ambient = 2 -> WolfEngine.Audio.AudioBus
+WolfEngine.Audio.AudioBus.Music = 1 -> WolfEngine.Audio.AudioBus
+WolfEngine.Audio.AudioBus.Sfx = 0 -> WolfEngine.Audio.AudioBus
+WolfEngine.Audio.AudioClip
+WolfEngine.Audio.AudioClip.AssetId.get -> System.Guid
+WolfEngine.Audio.AudioClip.Summary.get -> WolfEngine.Audio.AudioClipSummary?
+WolfEngine.Audio.AudioClipSummary
+WolfEngine.Audio.AudioClipSummary.AudioClipSummary() -> void
+WolfEngine.Audio.AudioClipSummary.Channels.get -> int
+WolfEngine.Audio.AudioClipSummary.Channels.set -> void
+WolfEngine.Audio.AudioClipSummary.Codec.get -> string!
+WolfEngine.Audio.AudioClipSummary.Codec.set -> void
+WolfEngine.Audio.AudioClipSummary.DurationSeconds.get -> double
+WolfEngine.Audio.AudioClipSummary.DurationSeconds.set -> void
+WolfEngine.Audio.AudioClipSummary.FrameCount.get -> long
+WolfEngine.Audio.AudioClipSummary.FrameCount.set -> void
+WolfEngine.Audio.AudioClipSummary.RequestedUsage.get -> WolfEngine.Audio.AudioUsage
+WolfEngine.Audio.AudioClipSummary.RequestedUsage.set -> void
+WolfEngine.Audio.AudioClipSummary.SampleRate.get -> int
+WolfEngine.Audio.AudioClipSummary.SampleRate.set -> void
+WolfEngine.Audio.AudioClipSummary.StorageMode.get -> WolfEngine.Audio.AudioStorageMode
+WolfEngine.Audio.AudioClipSummary.StorageMode.set -> void
+WolfEngine.Audio.AudioClock
+WolfEngine.Audio.AudioClock.AudioClock() -> void
+WolfEngine.Audio.AudioClock.AudioClock(System.TimeProvider! time) -> void
+WolfEngine.Audio.AudioClock.GetRemaining(WolfEngine.Audio.AudioTimer timer) -> System.TimeSpan
+WolfEngine.Audio.AudioClock.HasElapsed(WolfEngine.Audio.AudioTimer timer) -> bool
+WolfEngine.Audio.AudioClock.IsPaused.get -> bool
+WolfEngine.Audio.AudioClock.Now.get -> System.TimeSpan
+WolfEngine.Audio.AudioClock.StartTimer(System.TimeSpan duration) -> WolfEngine.Audio.AudioTimer
+WolfEngine.Audio.AudioImportSettings
+WolfEngine.Audio.AudioImportSettings.AudioImportSettings() -> void
+WolfEngine.Audio.AudioImportSettings.Usage.get -> WolfEngine.Audio.AudioUsage
+WolfEngine.Audio.AudioImportSettings.Usage.set -> void
+WolfEngine.Audio.AudioListener
+WolfEngine.Audio.AudioListener.AudioListener() -> void
+WolfEngine.Audio.AudioListenerState
+WolfEngine.Audio.AudioListenerState.AudioListenerState() -> void
+WolfEngine.Audio.AudioListenerState.AudioListenerState(System.Numerics.Vector3 Position, System.Numerics.Quaternion Rotation, System.Numerics.Vector3 Velocity) -> void
+WolfEngine.Audio.AudioListenerState.Deconstruct(out System.Numerics.Vector3 Position, out System.Numerics.Quaternion Rotation, out System.Numerics.Vector3 Velocity) -> void
+WolfEngine.Audio.AudioListenerState.Equals(WolfEngine.Audio.AudioListenerState other) -> bool
+WolfEngine.Audio.AudioListenerState.Position.get -> System.Numerics.Vector3
+WolfEngine.Audio.AudioListenerState.Position.init -> void
+WolfEngine.Audio.AudioListenerState.Rotation.get -> System.Numerics.Quaternion
+WolfEngine.Audio.AudioListenerState.Rotation.init -> void
+WolfEngine.Audio.AudioListenerState.Velocity.get -> System.Numerics.Vector3
+WolfEngine.Audio.AudioListenerState.Velocity.init -> void
+WolfEngine.Audio.AudioMusicOptions
+WolfEngine.Audio.AudioMusicOptions.AudioMusicOptions() -> void
+WolfEngine.Audio.AudioMusicOptions.CrossfadeDuration.get -> System.TimeSpan
+WolfEngine.Audio.AudioMusicOptions.CrossfadeDuration.set -> void
+WolfEngine.Audio.AudioMusicOptions.Loop.get -> bool
+WolfEngine.Audio.AudioMusicOptions.Loop.set -> void
+WolfEngine.Audio.AudioMusicOptions.Pitch.get -> float
+WolfEngine.Audio.AudioMusicOptions.Pitch.set -> void
+WolfEngine.Audio.AudioMusicOptions.Volume.get -> float
+WolfEngine.Audio.AudioMusicOptions.Volume.set -> void
+WolfEngine.Audio.AudioPlaybackHandle
+WolfEngine.Audio.AudioPlaybackHandle.AudioPlaybackHandle() -> void
+WolfEngine.Audio.AudioPlaybackHandle.AudioPlaybackHandle(int Slot, uint Generation) -> void
+WolfEngine.Audio.AudioPlaybackHandle.Deconstruct(out int Slot, out uint Generation) -> void
+WolfEngine.Audio.AudioPlaybackHandle.Equals(WolfEngine.Audio.AudioPlaybackHandle other) -> bool
+WolfEngine.Audio.AudioPlaybackHandle.Generation.get -> uint
+WolfEngine.Audio.AudioPlaybackHandle.Generation.init -> void
+WolfEngine.Audio.AudioPlaybackHandle.IsValid.get -> bool
+WolfEngine.Audio.AudioPlaybackHandle.Slot.get -> int
+WolfEngine.Audio.AudioPlaybackHandle.Slot.init -> void
+WolfEngine.Audio.AudioPlaybackOptions
+WolfEngine.Audio.AudioPlaybackOptions.AudioPlaybackOptions() -> void
+WolfEngine.Audio.AudioPlaybackOptions.Bus.get -> WolfEngine.Audio.AudioBus
+WolfEngine.Audio.AudioPlaybackOptions.Bus.set -> void
+WolfEngine.Audio.AudioPlaybackOptions.FadeIn.get -> System.TimeSpan
+WolfEngine.Audio.AudioPlaybackOptions.FadeIn.set -> void
+WolfEngine.Audio.AudioPlaybackOptions.Loop.get -> bool
+WolfEngine.Audio.AudioPlaybackOptions.Loop.set -> void
+WolfEngine.Audio.AudioPlaybackOptions.PausesWithGame.get -> bool
+WolfEngine.Audio.AudioPlaybackOptions.PausesWithGame.set -> void
+WolfEngine.Audio.AudioPlaybackOptions.PersistsAcrossScenes.get -> bool
+WolfEngine.Audio.AudioPlaybackOptions.PersistsAcrossScenes.set -> void
+WolfEngine.Audio.AudioPlaybackOptions.Pitch.get -> float
+WolfEngine.Audio.AudioPlaybackOptions.Pitch.set -> void
+WolfEngine.Audio.AudioPlaybackOptions.Position.get -> System.Numerics.Vector3
+WolfEngine.Audio.AudioPlaybackOptions.Position.set -> void
+WolfEngine.Audio.AudioPlaybackOptions.Priority.get -> int
+WolfEngine.Audio.AudioPlaybackOptions.Priority.set -> void
+WolfEngine.Audio.AudioPlaybackOptions.Spatial.get -> WolfEngine.Audio.AudioSpatialSettings?
+WolfEngine.Audio.AudioPlaybackOptions.Spatial.set -> void
+WolfEngine.Audio.AudioPlaybackOptions.Velocity.get -> System.Numerics.Vector3
+WolfEngine.Audio.AudioPlaybackOptions.Velocity.set -> void
+WolfEngine.Audio.AudioPlaybackOptions.Volume.get -> float
+WolfEngine.Audio.AudioPlaybackOptions.Volume.set -> void
+WolfEngine.Audio.AudioRolloffKey
+WolfEngine.Audio.AudioRolloffKey.AudioRolloffKey() -> void
+WolfEngine.Audio.AudioRolloffKey.AudioRolloffKey(float distance, float gain) -> void
+WolfEngine.Audio.AudioRolloffKey.Distance -> float
+WolfEngine.Audio.AudioRolloffKey.Gain -> float
+WolfEngine.Audio.AudioRolloffMode
+WolfEngine.Audio.AudioRolloffMode.Custom = 2 -> WolfEngine.Audio.AudioRolloffMode
+WolfEngine.Audio.AudioRolloffMode.Linear = 1 -> WolfEngine.Audio.AudioRolloffMode
+WolfEngine.Audio.AudioRolloffMode.Logarithmic = 0 -> WolfEngine.Audio.AudioRolloffMode
+WolfEngine.Audio.AudioSource
+WolfEngine.Audio.AudioSource.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.Audio.AudioSource.AudioSource() -> void
+WolfEngine.Audio.AudioSource.Bus -> WolfEngine.Audio.AudioBus
+WolfEngine.Audio.AudioSource.Clip -> WolfEngine.AssetPipeline.AssetRef<WolfEngine.Audio.AudioClip!>
+WolfEngine.Audio.AudioSource.CustomRolloff -> WolfEngine.Audio.AudioRolloffKey[]!
+WolfEngine.Audio.AudioSource.DopplerLevel -> float
+WolfEngine.Audio.AudioSource.FadeInSeconds -> float
+WolfEngine.Audio.AudioSource.FadeOutSeconds -> float
+WolfEngine.Audio.AudioSource.GetSpatialSettings() -> WolfEngine.Audio.AudioSpatialSettings
+WolfEngine.Audio.AudioSource.Handle.get -> WolfEngine.Audio.AudioPlaybackHandle
+WolfEngine.Audio.AudioSource.IgnoreGamePause -> bool
+WolfEngine.Audio.AudioSource.Loop -> bool
+WolfEngine.Audio.AudioSource.MaxDistance -> float
+WolfEngine.Audio.AudioSource.MinDistance -> float
+WolfEngine.Audio.AudioSource.Pitch -> float
+WolfEngine.Audio.AudioSource.Playing -> bool
+WolfEngine.Audio.AudioSource.Priority -> int
+WolfEngine.Audio.AudioSource.Rolloff -> WolfEngine.Audio.AudioRolloffMode
+WolfEngine.Audio.AudioSource.SpatialBlend -> float
+WolfEngine.Audio.AudioSource.Volume -> float
+WolfEngine.Audio.AudioSpatializer
+WolfEngine.Audio.AudioSpatialResult
+WolfEngine.Audio.AudioSpatialResult.AudioSpatialResult() -> void
+WolfEngine.Audio.AudioSpatialResult.AudioSpatialResult(float Distance, float Gain, float Pan, float PitchFactor) -> void
+WolfEngine.Audio.AudioSpatialResult.Deconstruct(out float Distance, out float Gain, out float Pan, out float PitchFactor) -> void
+WolfEngine.Audio.AudioSpatialResult.Distance.get -> float
+WolfEngine.Audio.AudioSpatialResult.Distance.init -> void
+WolfEngine.Audio.AudioSpatialResult.Equals(WolfEngine.Audio.AudioSpatialResult other) -> bool
+WolfEngine.Audio.AudioSpatialResult.Gain.get -> float
+WolfEngine.Audio.AudioSpatialResult.Gain.init -> void
+WolfEngine.Audio.AudioSpatialResult.Pan.get -> float
+WolfEngine.Audio.AudioSpatialResult.Pan.init -> void
+WolfEngine.Audio.AudioSpatialResult.PitchFactor.get -> float
+WolfEngine.Audio.AudioSpatialResult.PitchFactor.init -> void
+WolfEngine.Audio.AudioSpatialSettings
+WolfEngine.Audio.AudioSpatialSettings.AudioSpatialSettings() -> void
+WolfEngine.Audio.AudioSpatialSettings.CustomRolloff -> WolfEngine.Audio.AudioRolloffKey[]?
+WolfEngine.Audio.AudioSpatialSettings.DopplerLevel -> float
+WolfEngine.Audio.AudioSpatialSettings.MaxDistance -> float
+WolfEngine.Audio.AudioSpatialSettings.MinDistance -> float
+WolfEngine.Audio.AudioSpatialSettings.Rolloff -> WolfEngine.Audio.AudioRolloffMode
+WolfEngine.Audio.AudioSpatialSettings.SpatialBlend -> float
+WolfEngine.Audio.AudioStorageMode
+WolfEngine.Audio.AudioStorageMode.Predecoded = 0 -> WolfEngine.Audio.AudioStorageMode
+WolfEngine.Audio.AudioStorageMode.Streaming = 1 -> WolfEngine.Audio.AudioStorageMode
+WolfEngine.Audio.AudioTimer
+WolfEngine.Audio.AudioTimer.AudioTimer() -> void
+WolfEngine.Audio.AudioTimer.AudioTimer(System.TimeSpan End) -> void
+WolfEngine.Audio.AudioTimer.Deconstruct(out System.TimeSpan End) -> void
+WolfEngine.Audio.AudioTimer.End.get -> System.TimeSpan
+WolfEngine.Audio.AudioTimer.End.init -> void
+WolfEngine.Audio.AudioTimer.Equals(WolfEngine.Audio.AudioTimer other) -> bool
+WolfEngine.Audio.AudioUsage
+WolfEngine.Audio.AudioUsage.Auto = 0 -> WolfEngine.Audio.AudioUsage
+WolfEngine.Audio.AudioUsage.Music = 2 -> WolfEngine.Audio.AudioUsage
+WolfEngine.Audio.AudioUsage.Sfx = 1 -> WolfEngine.Audio.AudioUsage
+WolfEngine.Audio.AudioVoiceState
+WolfEngine.Audio.AudioVoiceState.AudioVoiceState() -> void
+WolfEngine.Audio.AudioVoiceState.Bus.get -> WolfEngine.Audio.AudioBus
+WolfEngine.Audio.AudioVoiceState.Bus.init -> void
+WolfEngine.Audio.AudioVoiceState.Distance.get -> float
+WolfEngine.Audio.AudioVoiceState.Distance.init -> void
+WolfEngine.Audio.AudioVoiceState.EffectiveVolume.get -> float
+WolfEngine.Audio.AudioVoiceState.EffectiveVolume.init -> void
+WolfEngine.Audio.AudioVoiceState.Equals(WolfEngine.Audio.AudioVoiceState other) -> bool
+WolfEngine.Audio.AudioVoiceState.Fade.get -> float
+WolfEngine.Audio.AudioVoiceState.Fade.init -> void
+WolfEngine.Audio.AudioVoiceState.IsPaused.get -> bool
+WolfEngine.Audio.AudioVoiceState.IsPaused.init -> void
+WolfEngine.Audio.AudioVoiceState.IsPlaying.get -> bool
+WolfEngine.Audio.AudioVoiceState.IsPlaying.init -> void
+WolfEngine.Audio.AudioVoiceState.IsSpatial.get -> bool
+WolfEngine.Audio.AudioVoiceState.IsSpatial.init -> void
+WolfEngine.Audio.AudioVoiceState.Pan.get -> float
+WolfEngine.Audio.AudioVoiceState.Pan.init -> void
+WolfEngine.Audio.AudioVoiceState.Pitch.get -> float
+WolfEngine.Audio.AudioVoiceState.Pitch.init -> void
+WolfEngine.Audio.AudioVoiceState.Position.get -> System.Numerics.Vector3
+WolfEngine.Audio.AudioVoiceState.Position.init -> void
+WolfEngine.Audio.AudioVoiceState.SpatialGain.get -> float
+WolfEngine.Audio.AudioVoiceState.SpatialGain.init -> void
+WolfEngine.Audio.AudioVoiceState.Volume.get -> float
+WolfEngine.Audio.AudioVoiceState.Volume.init -> void
+WolfEngine.Audio.IAudioService
+WolfEngine.Audio.IAudioService.Clock.get -> WolfEngine.Audio.AudioClock!
+WolfEngine.Audio.IAudioService.IsAvailable.get -> bool
+WolfEngine.Audio.IAudioService.IsPlaying(WolfEngine.Audio.AudioPlaybackHandle handle) -> bool
+WolfEngine.Audio.IAudioService.Pause(WolfEngine.Audio.AudioPlaybackHandle handle) -> void
+WolfEngine.Audio.IAudioService.PlayMusic(WolfEngine.AssetPipeline.AssetRef<WolfEngine.Audio.AudioClip!> clip, WolfEngine.Audio.AudioMusicOptions? options = null) -> WolfEngine.Audio.AudioPlaybackHandle
+WolfEngine.Audio.IAudioService.PlaySfx(WolfEngine.AssetPipeline.AssetRef<WolfEngine.Audio.AudioClip!> clip, WolfEngine.Audio.AudioPlaybackOptions? options = null) -> WolfEngine.Audio.AudioPlaybackHandle
+WolfEngine.Audio.IAudioService.PreloadAsync(WolfEngine.AssetPipeline.AssetRef<WolfEngine.Audio.AudioClip!> clip, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+WolfEngine.Audio.IAudioService.Resume(WolfEngine.Audio.AudioPlaybackHandle handle) -> void
+WolfEngine.Audio.IAudioService.SetBusVolume(WolfEngine.Audio.AudioBus bus, float volume) -> void
+WolfEngine.Audio.IAudioService.SetEmitter(WolfEngine.Audio.AudioPlaybackHandle handle, System.Numerics.Vector3 position, System.Numerics.Vector3 velocity) -> void
+WolfEngine.Audio.IAudioService.SetMasterVolume(float volume) -> void
+WolfEngine.Audio.IAudioService.SetPitch(WolfEngine.Audio.AudioPlaybackHandle handle, float pitch) -> void
+WolfEngine.Audio.IAudioService.SetSpatialSettings(WolfEngine.Audio.AudioPlaybackHandle handle, in WolfEngine.Audio.AudioSpatialSettings settings) -> void
+WolfEngine.Audio.IAudioService.SetVolume(WolfEngine.Audio.AudioPlaybackHandle handle, float volume) -> void
+WolfEngine.Audio.IAudioService.SetVolume(WolfEngine.Audio.AudioPlaybackHandle handle, float volume, System.TimeSpan duration) -> void
+WolfEngine.Audio.IAudioService.Stop(WolfEngine.Audio.AudioPlaybackHandle handle) -> void
+WolfEngine.Audio.IAudioService.Stop(WolfEngine.Audio.AudioPlaybackHandle handle, System.TimeSpan fadeOut) -> void
+WolfEngine.Audio.IAudioService.StopBus(WolfEngine.Audio.AudioBus bus) -> void
+WolfEngine.Audio.IAudioService.StopMusic(System.TimeSpan? fadeDuration = null) -> void
+WolfEngine.Audio.IAudioService.TryGetVoiceState(WolfEngine.Audio.AudioPlaybackHandle handle, out WolfEngine.Audio.AudioVoiceState state) -> bool
+WolfEngine.Audio.IAudioService.Unload(WolfEngine.AssetPipeline.AssetRef<WolfEngine.Audio.AudioClip!> clip) -> void
+WolfEngine.Audio.IMusicPlayer
+WolfEngine.Audio.IMusicPlayer.Add(WolfEngine.Audio.MusicLayer! layer) -> void
+WolfEngine.Audio.IMusicPlayer.Contains(WolfEngine.Audio.MusicLayer! layer) -> bool
+WolfEngine.Audio.IMusicPlayer.Remove(WolfEngine.Audio.MusicLayer! layer) -> void
+WolfEngine.Audio.IMusicPlayer.Repick(WolfEngine.Audio.MusicLayer! layer, WolfEngine.Audio.MusicTransition? transition = null) -> void
+WolfEngine.Audio.IMusicSelector
+WolfEngine.Audio.IMusicSelector.SelectNext(in WolfEngine.Audio.MusicSelection selection) -> WolfEngine.Audio.MusicCue
+WolfEngine.Audio.MusicCue
+WolfEngine.Audio.MusicCue.Clip.get -> WolfEngine.AssetPipeline.AssetRef<WolfEngine.Audio.AudioClip!>
+WolfEngine.Audio.MusicCue.Clip.init -> void
+WolfEngine.Audio.MusicCue.Equals(WolfEngine.Audio.MusicCue other) -> bool
+WolfEngine.Audio.MusicCue.HasClip.get -> bool
+WolfEngine.Audio.MusicCue.IsSilentForever.get -> bool
+WolfEngine.Audio.MusicCue.IsSilentForever.init -> void
+WolfEngine.Audio.MusicCue.Loop.get -> bool
+WolfEngine.Audio.MusicCue.Loop.init -> void
+WolfEngine.Audio.MusicCue.MusicCue() -> void
+WolfEngine.Audio.MusicCue.Silence.get -> System.TimeSpan
+WolfEngine.Audio.MusicCue.Silence.init -> void
+WolfEngine.Audio.MusicLayer
+WolfEngine.Audio.MusicLayer.Enter.get -> WolfEngine.Audio.MusicTransition
+WolfEngine.Audio.MusicLayer.Enter.init -> void
+WolfEngine.Audio.MusicLayer.MusicLayer(string! name, int priority, WolfEngine.Audio.IMusicSelector! selector) -> void
+WolfEngine.Audio.MusicLayer.Name.get -> string!
+WolfEngine.Audio.MusicLayer.Priority.get -> int
+WolfEngine.Audio.MusicLayer.Resume.get -> WolfEngine.Audio.MusicResumeMode
+WolfEngine.Audio.MusicLayer.Resume.init -> void
+WolfEngine.Audio.MusicLayer.Selector.get -> WolfEngine.Audio.IMusicSelector!
+WolfEngine.Audio.MusicLayer.Volume.get -> float
+WolfEngine.Audio.MusicLayer.Volume.init -> void
+WolfEngine.Audio.MusicResumeMode
+WolfEngine.Audio.MusicResumeMode.Continue = 1 -> WolfEngine.Audio.MusicResumeMode
+WolfEngine.Audio.MusicResumeMode.Restart = 0 -> WolfEngine.Audio.MusicResumeMode
+WolfEngine.Audio.MusicSelection
+WolfEngine.Audio.MusicSelection.Deconstruct(out WolfEngine.Audio.MusicSelectionReason Reason, out WolfEngine.AssetPipeline.AssetRef<WolfEngine.Audio.AudioClip!> Previous) -> void
+WolfEngine.Audio.MusicSelection.Equals(WolfEngine.Audio.MusicSelection other) -> bool
+WolfEngine.Audio.MusicSelection.MusicSelection() -> void
+WolfEngine.Audio.MusicSelection.MusicSelection(WolfEngine.Audio.MusicSelectionReason Reason, WolfEngine.AssetPipeline.AssetRef<WolfEngine.Audio.AudioClip!> Previous) -> void
+WolfEngine.Audio.MusicSelection.Previous.get -> WolfEngine.AssetPipeline.AssetRef<WolfEngine.Audio.AudioClip!>
+WolfEngine.Audio.MusicSelection.Previous.init -> void
+WolfEngine.Audio.MusicSelection.Reason.get -> WolfEngine.Audio.MusicSelectionReason
+WolfEngine.Audio.MusicSelection.Reason.init -> void
+WolfEngine.Audio.MusicSelectionReason
+WolfEngine.Audio.MusicSelectionReason.Finished = 1 -> WolfEngine.Audio.MusicSelectionReason
+WolfEngine.Audio.MusicSelectionReason.Repicked = 2 -> WolfEngine.Audio.MusicSelectionReason
+WolfEngine.Audio.MusicSelectionReason.Started = 0 -> WolfEngine.Audio.MusicSelectionReason
+WolfEngine.Audio.MusicTransition
+WolfEngine.Audio.MusicTransition.Deconstruct(out WolfEngine.Audio.MusicTransitionKind Kind, out System.TimeSpan Duration) -> void
+WolfEngine.Audio.MusicTransition.Duration.get -> System.TimeSpan
+WolfEngine.Audio.MusicTransition.Duration.init -> void
+WolfEngine.Audio.MusicTransition.Equals(WolfEngine.Audio.MusicTransition other) -> bool
+WolfEngine.Audio.MusicTransition.Kind.get -> WolfEngine.Audio.MusicTransitionKind
+WolfEngine.Audio.MusicTransition.Kind.init -> void
+WolfEngine.Audio.MusicTransition.MusicTransition() -> void
+WolfEngine.Audio.MusicTransition.MusicTransition(WolfEngine.Audio.MusicTransitionKind Kind, System.TimeSpan Duration) -> void
+WolfEngine.Audio.MusicTransitionKind
+WolfEngine.Audio.MusicTransitionKind.Crossfade = 1 -> WolfEngine.Audio.MusicTransitionKind
+WolfEngine.Audio.MusicTransitionKind.Cut = 0 -> WolfEngine.Audio.MusicTransitionKind
+WolfEngine.Audio.MusicTransitionKind.FadeOutThenPlay = 2 -> WolfEngine.Audio.MusicTransitionKind
+~override WolfEngine.Audio.AudioListenerState.Equals(object obj) -> bool
+~override WolfEngine.Audio.AudioListenerState.ToString() -> string
+~override WolfEngine.Audio.AudioPlaybackHandle.Equals(object obj) -> bool
+~override WolfEngine.Audio.AudioPlaybackHandle.ToString() -> string
+~override WolfEngine.Audio.AudioSpatialResult.Equals(object obj) -> bool
+~override WolfEngine.Audio.AudioSpatialResult.ToString() -> string
+~override WolfEngine.Audio.AudioTimer.Equals(object obj) -> bool
+~override WolfEngine.Audio.AudioTimer.ToString() -> string
+~override WolfEngine.Audio.AudioVoiceState.Equals(object obj) -> bool
+~override WolfEngine.Audio.AudioVoiceState.ToString() -> string
+~override WolfEngine.Audio.MusicCue.Equals(object obj) -> bool
+~override WolfEngine.Audio.MusicCue.ToString() -> string
+~override WolfEngine.Audio.MusicSelection.Equals(object obj) -> bool
+~override WolfEngine.Audio.MusicSelection.ToString() -> string
+~override WolfEngine.Audio.MusicTransition.Equals(object obj) -> bool
+~override WolfEngine.Audio.MusicTransition.ToString() -> string

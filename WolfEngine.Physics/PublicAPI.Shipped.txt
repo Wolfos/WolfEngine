@@ -1,0 +1,345 @@
+#nullable enable
+const WolfEngine.Physics.CollisionFilter.DefaultLayer = 0 -> uint
+const WolfEngine.Physics.CollisionFilter.DefaultLayerMask = 4294967295 -> uint
+const WolfEngine.Physics.CollisionFilter.MaxLayer = 31 -> uint
+const WolfEngine.Physics.PhysicsLayer.Count = 32 -> int
+const WolfEngine.Physics.PhysicsObserver.DefaultRadius = 48 -> float
+override WolfEngine.Physics.PhysicsContactEvent.GetHashCode() -> int
+override WolfEngine.Physics.PhysicsLayer.Equals(object? obj) -> bool
+override WolfEngine.Physics.PhysicsLayer.GetHashCode() -> int
+override WolfEngine.Physics.PhysicsLayer.ToString() -> string!
+override WolfEngine.Physics.PhysicsLayerMask.GetHashCode() -> int
+override WolfEngine.Physics.PhysicsOverlapHit.GetHashCode() -> int
+override WolfEngine.Physics.PhysicsRaycastHit.GetHashCode() -> int
+override WolfEngine.Physics.PhysicsShapeCastHit.GetHashCode() -> int
+static readonly WolfEngine.Physics.PhysicsLayer.Default -> WolfEngine.Physics.PhysicsLayer
+static WolfEngine.Physics.BoneHitbox.TryGetCharacter(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity hitEntity, out WolfEngine.ECS.Entity character) -> bool
+static WolfEngine.Physics.BoxCollider.CreateDefault() -> WolfEngine.Physics.BoxCollider
+static WolfEngine.Physics.CapsuleCollider.CreateDefault() -> WolfEngine.Physics.CapsuleCollider
+static WolfEngine.Physics.CharacterController.CreateDefault() -> WolfEngine.Physics.CharacterController
+static WolfEngine.Physics.CollisionFilter.CreateDefault() -> WolfEngine.Physics.CollisionFilter
+static WolfEngine.Physics.CollisionFilter.On(WolfEngine.Physics.PhysicsLayer layer, WolfEngine.Physics.PhysicsLayerMask collidesWith) -> WolfEngine.Physics.CollisionFilter
+static WolfEngine.Physics.MeshCollider.CreateDefault() -> WolfEngine.Physics.MeshCollider
+static WolfEngine.Physics.PhysicsContactEvent.operator !=(WolfEngine.Physics.PhysicsContactEvent left, WolfEngine.Physics.PhysicsContactEvent right) -> bool
+static WolfEngine.Physics.PhysicsContactEvent.operator ==(WolfEngine.Physics.PhysicsContactEvent left, WolfEngine.Physics.PhysicsContactEvent right) -> bool
+static WolfEngine.Physics.PhysicsLayer.implicit operator WolfEngine.Physics.PhysicsLayerMask(WolfEngine.Physics.PhysicsLayer layer) -> WolfEngine.Physics.PhysicsLayerMask
+static WolfEngine.Physics.PhysicsLayer.operator !=(WolfEngine.Physics.PhysicsLayer left, WolfEngine.Physics.PhysicsLayer right) -> bool
+static WolfEngine.Physics.PhysicsLayer.operator ==(WolfEngine.Physics.PhysicsLayer left, WolfEngine.Physics.PhysicsLayer right) -> bool
+static WolfEngine.Physics.PhysicsLayer.operator |(WolfEngine.Physics.PhysicsLayer left, WolfEngine.Physics.PhysicsLayer right) -> WolfEngine.Physics.PhysicsLayerMask
+static WolfEngine.Physics.PhysicsLayerCatalog.Discover(System.Collections.Generic.IEnumerable<System.Reflection.Assembly!>! assemblies) -> WolfEngine.Physics.PhysicsLayerCatalog!
+static WolfEngine.Physics.PhysicsLayerCatalog.EngineOnly.get -> WolfEngine.Physics.PhysicsLayerCatalog!
+static WolfEngine.Physics.PhysicsLayerMask.Everything.get -> WolfEngine.Physics.PhysicsLayerMask
+static WolfEngine.Physics.PhysicsLayerMask.implicit operator uint(WolfEngine.Physics.PhysicsLayerMask mask) -> uint
+static WolfEngine.Physics.PhysicsLayerMask.Nothing.get -> WolfEngine.Physics.PhysicsLayerMask
+static WolfEngine.Physics.PhysicsLayerMask.operator !=(WolfEngine.Physics.PhysicsLayerMask left, WolfEngine.Physics.PhysicsLayerMask right) -> bool
+static WolfEngine.Physics.PhysicsLayerMask.operator &(WolfEngine.Physics.PhysicsLayerMask left, WolfEngine.Physics.PhysicsLayerMask right) -> WolfEngine.Physics.PhysicsLayerMask
+static WolfEngine.Physics.PhysicsLayerMask.operator ==(WolfEngine.Physics.PhysicsLayerMask left, WolfEngine.Physics.PhysicsLayerMask right) -> bool
+static WolfEngine.Physics.PhysicsLayerMask.operator |(WolfEngine.Physics.PhysicsLayerMask left, WolfEngine.Physics.PhysicsLayerMask right) -> WolfEngine.Physics.PhysicsLayerMask
+static WolfEngine.Physics.PhysicsObserver.CreateDefault() -> WolfEngine.Physics.PhysicsObserver
+static WolfEngine.Physics.PhysicsOverlapHit.operator !=(WolfEngine.Physics.PhysicsOverlapHit left, WolfEngine.Physics.PhysicsOverlapHit right) -> bool
+static WolfEngine.Physics.PhysicsOverlapHit.operator ==(WolfEngine.Physics.PhysicsOverlapHit left, WolfEngine.Physics.PhysicsOverlapHit right) -> bool
+static WolfEngine.Physics.PhysicsRaycastHit.operator !=(WolfEngine.Physics.PhysicsRaycastHit left, WolfEngine.Physics.PhysicsRaycastHit right) -> bool
+static WolfEngine.Physics.PhysicsRaycastHit.operator ==(WolfEngine.Physics.PhysicsRaycastHit left, WolfEngine.Physics.PhysicsRaycastHit right) -> bool
+static WolfEngine.Physics.PhysicsShapeCastHit.operator !=(WolfEngine.Physics.PhysicsShapeCastHit left, WolfEngine.Physics.PhysicsShapeCastHit right) -> bool
+static WolfEngine.Physics.PhysicsShapeCastHit.operator ==(WolfEngine.Physics.PhysicsShapeCastHit left, WolfEngine.Physics.PhysicsShapeCastHit right) -> bool
+static WolfEngine.Physics.Rigidbody.CreateDefault() -> WolfEngine.Physics.Rigidbody
+static WolfEngine.Physics.SphereCollider.CreateDefault() -> WolfEngine.Physics.SphereCollider
+static WolfEngine.Physics.Vehicle.CreateDefault() -> WolfEngine.Physics.Vehicle
+static WolfEngine.Physics.VehicleInput.CreateDefault() -> WolfEngine.Physics.VehicleInput
+static WolfEngine.Physics.VehicleWheel.CreateDefault(System.Numerics.Vector3 position, bool steer, bool drive, bool handBrake) -> WolfEngine.Physics.VehicleWheel
+WolfEngine.Physics.BoneHitbox
+WolfEngine.Physics.BoneHitbox.BoneHitbox() -> void
+WolfEngine.Physics.BoneHitbox.Character -> WolfEngine.ECS.Entity
+WolfEngine.Physics.BoxCollider
+WolfEngine.Physics.BoxCollider.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.Physics.BoxCollider.BoxCollider() -> void
+WolfEngine.Physics.BoxCollider.Center -> System.Numerics.Vector3
+WolfEngine.Physics.BoxCollider.HalfExtents -> System.Numerics.Vector3
+WolfEngine.Physics.CapsuleCollider
+WolfEngine.Physics.CapsuleCollider.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.Physics.CapsuleCollider.CapsuleCollider() -> void
+WolfEngine.Physics.CapsuleCollider.Center -> System.Numerics.Vector3
+WolfEngine.Physics.CapsuleCollider.HalfHeight -> float
+WolfEngine.Physics.CapsuleCollider.Radius -> float
+WolfEngine.Physics.CharacterCollisionFlags
+WolfEngine.Physics.CharacterCollisionFlags.Above = 2 -> WolfEngine.Physics.CharacterCollisionFlags
+WolfEngine.Physics.CharacterCollisionFlags.Below = 4 -> WolfEngine.Physics.CharacterCollisionFlags
+WolfEngine.Physics.CharacterCollisionFlags.None = 0 -> WolfEngine.Physics.CharacterCollisionFlags
+WolfEngine.Physics.CharacterCollisionFlags.Sides = 1 -> WolfEngine.Physics.CharacterCollisionFlags
+WolfEngine.Physics.CharacterController
+WolfEngine.Physics.CharacterController.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.Physics.CharacterController.Center -> System.Numerics.Vector3
+WolfEngine.Physics.CharacterController.CharacterController() -> void
+WolfEngine.Physics.CharacterController.CollisionFlags.get -> WolfEngine.Physics.CharacterCollisionFlags
+WolfEngine.Physics.CharacterController.GroundEntity.get -> WolfEngine.ECS.Entity
+WolfEngine.Physics.CharacterController.GroundNormal.get -> System.Numerics.Vector3
+WolfEngine.Physics.CharacterController.GroundState.get -> WolfEngine.Physics.CharacterGroundState
+WolfEngine.Physics.CharacterController.Height -> float
+WolfEngine.Physics.CharacterController.IsGrounded.get -> bool
+WolfEngine.Physics.CharacterController.Mass -> float
+WolfEngine.Physics.CharacterController.PushStrength -> float
+WolfEngine.Physics.CharacterController.Radius -> float
+WolfEngine.Physics.CharacterController.SimpleMoveFallSpeed.get -> float
+WolfEngine.Physics.CharacterController.SkinWidth -> float
+WolfEngine.Physics.CharacterController.SlopeLimit -> float
+WolfEngine.Physics.CharacterController.SnapToGround -> bool
+WolfEngine.Physics.CharacterController.StepOffset -> float
+WolfEngine.Physics.CharacterController.Velocity.get -> System.Numerics.Vector3
+WolfEngine.Physics.CharacterGroundState
+WolfEngine.Physics.CharacterGroundState.InAir = 0 -> WolfEngine.Physics.CharacterGroundState
+WolfEngine.Physics.CharacterGroundState.NotSupported = 3 -> WolfEngine.Physics.CharacterGroundState
+WolfEngine.Physics.CharacterGroundState.OnGround = 1 -> WolfEngine.Physics.CharacterGroundState
+WolfEngine.Physics.CharacterGroundState.OnSteepGround = 2 -> WolfEngine.Physics.CharacterGroundState
+WolfEngine.Physics.CollisionFilter
+WolfEngine.Physics.CollisionFilter.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.Physics.CollisionFilter.CollidesWith -> uint
+WolfEngine.Physics.CollisionFilter.CollisionFilter() -> void
+WolfEngine.Physics.CollisionFilter.Layer -> uint
+WolfEngine.Physics.ICharacterControllerService
+WolfEngine.Physics.ICharacterControllerService.Move(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity, System.Numerics.Vector3 motion, float deltaTime) -> WolfEngine.Physics.CharacterCollisionFlags
+WolfEngine.Physics.ICharacterControllerService.SimpleMove(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity, System.Numerics.Vector3 speed, float deltaTime) -> bool
+WolfEngine.Physics.IPhysicsQueries
+WolfEngine.Physics.IPhysicsQueries.BoxCastAll(WolfEngine.ECS.World! world, System.Numerics.Vector3 center, System.Numerics.Vector3 halfExtents, System.Numerics.Quaternion orientation, System.Numerics.Vector3 direction, float maxDistance, System.Collections.Generic.ICollection<WolfEngine.Physics.PhysicsShapeCastHit>! hits, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> int
+WolfEngine.Physics.IPhysicsQueries.BoxCastNonAlloc(WolfEngine.ECS.World! world, System.Numerics.Vector3 center, System.Numerics.Vector3 halfExtents, System.Numerics.Quaternion orientation, System.Numerics.Vector3 direction, float maxDistance, System.Span<WolfEngine.Physics.PhysicsShapeCastHit> hits, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> int
+WolfEngine.Physics.IPhysicsQueries.OverlapBox(WolfEngine.ECS.World! world, System.Numerics.Vector3 center, System.Numerics.Vector3 halfExtents, System.Numerics.Quaternion orientation, System.Collections.Generic.ICollection<WolfEngine.Physics.PhysicsOverlapHit>! hits, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> int
+WolfEngine.Physics.IPhysicsQueries.OverlapBoxNonAlloc(WolfEngine.ECS.World! world, System.Numerics.Vector3 center, System.Numerics.Vector3 halfExtents, System.Numerics.Quaternion orientation, System.Span<WolfEngine.Physics.PhysicsOverlapHit> hits, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> int
+WolfEngine.Physics.IPhysicsQueries.OverlapCapsule(WolfEngine.ECS.World! world, System.Numerics.Vector3 position, System.Numerics.Quaternion rotation, WolfEngine.Physics.CapsuleCollider capsule, System.Collections.Generic.ICollection<WolfEngine.Physics.PhysicsOverlapHit>! hits, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> int
+WolfEngine.Physics.IPhysicsQueries.OverlapCapsuleNonAlloc(WolfEngine.ECS.World! world, System.Numerics.Vector3 position, System.Numerics.Quaternion rotation, WolfEngine.Physics.CapsuleCollider capsule, System.Span<WolfEngine.Physics.PhysicsOverlapHit> hits, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> int
+WolfEngine.Physics.IPhysicsQueries.OverlapSphere(WolfEngine.ECS.World! world, System.Numerics.Vector3 center, float radius, System.Collections.Generic.ICollection<WolfEngine.Physics.PhysicsOverlapHit>! hits, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> int
+WolfEngine.Physics.IPhysicsQueries.OverlapSphereNonAlloc(WolfEngine.ECS.World! world, System.Numerics.Vector3 center, float radius, System.Span<WolfEngine.Physics.PhysicsOverlapHit> hits, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> int
+WolfEngine.Physics.IPhysicsQueries.RaycastAll(WolfEngine.ECS.World! world, System.Numerics.Vector3 origin, System.Numerics.Vector3 direction, float maxDistance, System.Collections.Generic.ICollection<WolfEngine.Physics.PhysicsRaycastHit>! hits, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> int
+WolfEngine.Physics.IPhysicsQueries.RaycastNonAlloc(WolfEngine.ECS.World! world, System.Numerics.Vector3 origin, System.Numerics.Vector3 direction, float maxDistance, System.Span<WolfEngine.Physics.PhysicsRaycastHit> hits, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> int
+WolfEngine.Physics.IPhysicsQueries.SphereCastAll(WolfEngine.ECS.World! world, System.Numerics.Vector3 origin, float radius, System.Numerics.Vector3 direction, float maxDistance, System.Collections.Generic.ICollection<WolfEngine.Physics.PhysicsShapeCastHit>! hits, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> int
+WolfEngine.Physics.IPhysicsQueries.SphereCastNonAlloc(WolfEngine.ECS.World! world, System.Numerics.Vector3 origin, float radius, System.Numerics.Vector3 direction, float maxDistance, System.Span<WolfEngine.Physics.PhysicsShapeCastHit> hits, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> int
+WolfEngine.Physics.IPhysicsQueries.TryBoxCast(WolfEngine.ECS.World! world, System.Numerics.Vector3 center, System.Numerics.Vector3 halfExtents, System.Numerics.Quaternion orientation, System.Numerics.Vector3 direction, float maxDistance, out WolfEngine.Physics.PhysicsShapeCastHit hit, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> bool
+WolfEngine.Physics.IPhysicsQueries.TryCastCapsule(WolfEngine.ECS.World! world, System.Numerics.Vector3 position, System.Numerics.Quaternion rotation, WolfEngine.Physics.CapsuleCollider capsule, System.Numerics.Vector3 direction, out WolfEngine.Physics.PhysicsShapeCastHit hit, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> bool
+WolfEngine.Physics.IPhysicsQueries.TryRaycast(WolfEngine.ECS.World! world, in WolfEngine.Mathematics.Ray ray, float maxDistance, out WolfEngine.Physics.PhysicsRaycastHit hit, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> bool
+WolfEngine.Physics.IPhysicsQueries.TryRaycast(WolfEngine.ECS.World! world, System.Numerics.Vector3 origin, System.Numerics.Vector3 direction, out WolfEngine.Physics.PhysicsRaycastHit hit, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> bool
+WolfEngine.Physics.IPhysicsQueries.TrySphereCast(WolfEngine.ECS.World! world, System.Numerics.Vector3 origin, float radius, System.Numerics.Vector3 direction, float maxDistance, out WolfEngine.Physics.PhysicsShapeCastHit hit, uint layerMask = 4294967295, WolfEngine.ECS.Entity ignoredEntity = default(WolfEngine.ECS.Entity)) -> bool
+WolfEngine.Physics.IPhysicsSensors
+WolfEngine.Physics.IPhysicsSensors.RegisterSensorCallback<TSensor, TOther>(WolfEngine.ECS.World! world, System.Action<WolfEngine.ECS.World!, WolfEngine.ECS.Entity, WolfEngine.ECS.Entity, WolfEngine.Physics.PhysicsContactEvent>! callback) -> System.IDisposable!
+WolfEngine.Physics.MeshCollider
+WolfEngine.Physics.MeshCollider.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.Physics.MeshCollider.AssignMeshAsset(WolfEngine.AssetPipeline.AssetRef<WolfEngine.Mesh!> meshAsset) -> void
+WolfEngine.Physics.MeshCollider.Mesh -> WolfEngine.Mesh?
+WolfEngine.Physics.MeshCollider.MeshAsset -> WolfEngine.AssetPipeline.AssetRef<WolfEngine.Mesh!>
+WolfEngine.Physics.MeshCollider.MeshCollider() -> void
+WolfEngine.Physics.MeshCollider.OnDeserialized() -> void
+WolfEngine.Physics.PhysicsContactEvent
+WolfEngine.Physics.PhysicsContactEvent.Deconstruct(out WolfEngine.Physics.PhysicsContactEventType EventType, out WolfEngine.ECS.Entity EntityA, out WolfEngine.ECS.Entity EntityB, out System.Numerics.Vector3 Normal, out System.Numerics.Vector3 PointOnA, out System.Numerics.Vector3 PointOnB, out float PenetrationDepth, out bool IsSensor) -> void
+WolfEngine.Physics.PhysicsContactEvent.EntityA.get -> WolfEngine.ECS.Entity
+WolfEngine.Physics.PhysicsContactEvent.EntityA.init -> void
+WolfEngine.Physics.PhysicsContactEvent.EntityB.get -> WolfEngine.ECS.Entity
+WolfEngine.Physics.PhysicsContactEvent.EntityB.init -> void
+WolfEngine.Physics.PhysicsContactEvent.Equals(WolfEngine.Physics.PhysicsContactEvent other) -> bool
+WolfEngine.Physics.PhysicsContactEvent.EventType.get -> WolfEngine.Physics.PhysicsContactEventType
+WolfEngine.Physics.PhysicsContactEvent.EventType.init -> void
+WolfEngine.Physics.PhysicsContactEvent.IsSensor.get -> bool
+WolfEngine.Physics.PhysicsContactEvent.IsSensor.init -> void
+WolfEngine.Physics.PhysicsContactEvent.Normal.get -> System.Numerics.Vector3
+WolfEngine.Physics.PhysicsContactEvent.Normal.init -> void
+WolfEngine.Physics.PhysicsContactEvent.PenetrationDepth.get -> float
+WolfEngine.Physics.PhysicsContactEvent.PenetrationDepth.init -> void
+WolfEngine.Physics.PhysicsContactEvent.PhysicsContactEvent() -> void
+WolfEngine.Physics.PhysicsContactEvent.PhysicsContactEvent(WolfEngine.Physics.PhysicsContactEventType EventType, WolfEngine.ECS.Entity EntityA, WolfEngine.ECS.Entity EntityB, System.Numerics.Vector3 Normal, System.Numerics.Vector3 PointOnA, System.Numerics.Vector3 PointOnB, float PenetrationDepth, bool IsSensor) -> void
+WolfEngine.Physics.PhysicsContactEvent.PointOnA.get -> System.Numerics.Vector3
+WolfEngine.Physics.PhysicsContactEvent.PointOnA.init -> void
+WolfEngine.Physics.PhysicsContactEvent.PointOnB.get -> System.Numerics.Vector3
+WolfEngine.Physics.PhysicsContactEvent.PointOnB.init -> void
+WolfEngine.Physics.PhysicsContactEventType
+WolfEngine.Physics.PhysicsContactEventType.Added = 0 -> WolfEngine.Physics.PhysicsContactEventType
+WolfEngine.Physics.PhysicsContactEventType.Persisted = 1 -> WolfEngine.Physics.PhysicsContactEventType
+WolfEngine.Physics.PhysicsContactEventType.Removed = 2 -> WolfEngine.Physics.PhysicsContactEventType
+WolfEngine.Physics.PhysicsLayer
+WolfEngine.Physics.PhysicsLayer.Equals(WolfEngine.Physics.PhysicsLayer other) -> bool
+WolfEngine.Physics.PhysicsLayer.Index.get -> int
+WolfEngine.Physics.PhysicsLayer.Mask.get -> WolfEngine.Physics.PhysicsLayerMask
+WolfEngine.Physics.PhysicsLayer.Name.get -> string!
+WolfEngine.Physics.PhysicsLayer.PhysicsLayer() -> void
+WolfEngine.Physics.PhysicsLayer.PhysicsLayer(int index, string! name) -> void
+WolfEngine.Physics.PhysicsLayer.Value.get -> uint
+WolfEngine.Physics.PhysicsLayerAttribute
+WolfEngine.Physics.PhysicsLayerAttribute.PhysicsLayerAttribute() -> void
+WolfEngine.Physics.PhysicsLayerCatalog
+WolfEngine.Physics.PhysicsLayerCatalog.Conflicts.get -> System.Collections.Generic.IReadOnlyList<string!>!
+WolfEngine.Physics.PhysicsLayerCatalog.Describe(uint mask) -> string!
+WolfEngine.Physics.PhysicsLayerCatalog.GetDisplayName(int index) -> string!
+WolfEngine.Physics.PhysicsLayerCatalog.GetName(int index) -> string?
+WolfEngine.Physics.PhysicsLayerCatalog.Layers.get -> System.Collections.Generic.IEnumerable<WolfEngine.Physics.PhysicsLayer>!
+WolfEngine.Physics.PhysicsLayerMask
+WolfEngine.Physics.PhysicsLayerMask.Contains(WolfEngine.Physics.PhysicsLayer layer) -> bool
+WolfEngine.Physics.PhysicsLayerMask.Count.get -> int
+WolfEngine.Physics.PhysicsLayerMask.Deconstruct(out uint Value) -> void
+WolfEngine.Physics.PhysicsLayerMask.Equals(WolfEngine.Physics.PhysicsLayerMask other) -> bool
+WolfEngine.Physics.PhysicsLayerMask.Except(WolfEngine.Physics.PhysicsLayerMask excluded) -> WolfEngine.Physics.PhysicsLayerMask
+WolfEngine.Physics.PhysicsLayerMask.PhysicsLayerMask() -> void
+WolfEngine.Physics.PhysicsLayerMask.PhysicsLayerMask(uint Value) -> void
+WolfEngine.Physics.PhysicsLayerMask.Value.get -> uint
+WolfEngine.Physics.PhysicsLayerMask.Value.init -> void
+WolfEngine.Physics.PhysicsLayerMaskAttribute
+WolfEngine.Physics.PhysicsLayerMaskAttribute.PhysicsLayerMaskAttribute() -> void
+WolfEngine.Physics.PhysicsObserver
+WolfEngine.Physics.PhysicsObserver.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.Physics.PhysicsObserver.PhysicsObserver() -> void
+WolfEngine.Physics.PhysicsObserver.Radius -> float
+WolfEngine.Physics.PhysicsOverlapHit
+WolfEngine.Physics.PhysicsOverlapHit.Deconstruct(out WolfEngine.ECS.Entity Entity, out System.Numerics.Vector3 Point, out System.Numerics.Vector3 Normal, out float PenetrationDepth, out bool IsSensor, out uint Layer, out uint SubShapeId) -> void
+WolfEngine.Physics.PhysicsOverlapHit.Entity.get -> WolfEngine.ECS.Entity
+WolfEngine.Physics.PhysicsOverlapHit.Entity.init -> void
+WolfEngine.Physics.PhysicsOverlapHit.Equals(WolfEngine.Physics.PhysicsOverlapHit other) -> bool
+WolfEngine.Physics.PhysicsOverlapHit.IsSensor.get -> bool
+WolfEngine.Physics.PhysicsOverlapHit.IsSensor.init -> void
+WolfEngine.Physics.PhysicsOverlapHit.Layer.get -> uint
+WolfEngine.Physics.PhysicsOverlapHit.Layer.init -> void
+WolfEngine.Physics.PhysicsOverlapHit.Normal.get -> System.Numerics.Vector3
+WolfEngine.Physics.PhysicsOverlapHit.Normal.init -> void
+WolfEngine.Physics.PhysicsOverlapHit.PenetrationDepth.get -> float
+WolfEngine.Physics.PhysicsOverlapHit.PenetrationDepth.init -> void
+WolfEngine.Physics.PhysicsOverlapHit.PhysicsOverlapHit() -> void
+WolfEngine.Physics.PhysicsOverlapHit.PhysicsOverlapHit(WolfEngine.ECS.Entity Entity, System.Numerics.Vector3 Point, System.Numerics.Vector3 Normal, float PenetrationDepth, bool IsSensor, uint Layer, uint SubShapeId) -> void
+WolfEngine.Physics.PhysicsOverlapHit.Point.get -> System.Numerics.Vector3
+WolfEngine.Physics.PhysicsOverlapHit.Point.init -> void
+WolfEngine.Physics.PhysicsOverlapHit.SubShapeId.get -> uint
+WolfEngine.Physics.PhysicsOverlapHit.SubShapeId.init -> void
+WolfEngine.Physics.PhysicsRaycastHit
+WolfEngine.Physics.PhysicsRaycastHit.Deconstruct(out WolfEngine.ECS.Entity Entity, out System.Numerics.Vector3 Point, out System.Numerics.Vector3 Normal, out float Fraction, out bool IsSensor, out uint Layer, out float Distance, out uint SubShapeId) -> void
+WolfEngine.Physics.PhysicsRaycastHit.Distance.get -> float
+WolfEngine.Physics.PhysicsRaycastHit.Distance.init -> void
+WolfEngine.Physics.PhysicsRaycastHit.Entity.get -> WolfEngine.ECS.Entity
+WolfEngine.Physics.PhysicsRaycastHit.Entity.init -> void
+WolfEngine.Physics.PhysicsRaycastHit.Equals(WolfEngine.Physics.PhysicsRaycastHit other) -> bool
+WolfEngine.Physics.PhysicsRaycastHit.Fraction.get -> float
+WolfEngine.Physics.PhysicsRaycastHit.Fraction.init -> void
+WolfEngine.Physics.PhysicsRaycastHit.IsSensor.get -> bool
+WolfEngine.Physics.PhysicsRaycastHit.IsSensor.init -> void
+WolfEngine.Physics.PhysicsRaycastHit.Layer.get -> uint
+WolfEngine.Physics.PhysicsRaycastHit.Layer.init -> void
+WolfEngine.Physics.PhysicsRaycastHit.Normal.get -> System.Numerics.Vector3
+WolfEngine.Physics.PhysicsRaycastHit.Normal.init -> void
+WolfEngine.Physics.PhysicsRaycastHit.PhysicsRaycastHit() -> void
+WolfEngine.Physics.PhysicsRaycastHit.PhysicsRaycastHit(WolfEngine.ECS.Entity Entity, System.Numerics.Vector3 Point, System.Numerics.Vector3 Normal, float Fraction, bool IsSensor, uint Layer, float Distance, uint SubShapeId) -> void
+WolfEngine.Physics.PhysicsRaycastHit.Point.get -> System.Numerics.Vector3
+WolfEngine.Physics.PhysicsRaycastHit.Point.init -> void
+WolfEngine.Physics.PhysicsRaycastHit.SubShapeId.get -> uint
+WolfEngine.Physics.PhysicsRaycastHit.SubShapeId.init -> void
+WolfEngine.Physics.PhysicsShapeCastHit
+WolfEngine.Physics.PhysicsShapeCastHit.Deconstruct(out WolfEngine.ECS.Entity Entity, out System.Numerics.Vector3 Point, out System.Numerics.Vector3 Normal, out float Fraction, out float PenetrationDepth, out bool IsSensor, out uint Layer, out float Distance, out uint SubShapeId) -> void
+WolfEngine.Physics.PhysicsShapeCastHit.Distance.get -> float
+WolfEngine.Physics.PhysicsShapeCastHit.Distance.init -> void
+WolfEngine.Physics.PhysicsShapeCastHit.Entity.get -> WolfEngine.ECS.Entity
+WolfEngine.Physics.PhysicsShapeCastHit.Entity.init -> void
+WolfEngine.Physics.PhysicsShapeCastHit.Equals(WolfEngine.Physics.PhysicsShapeCastHit other) -> bool
+WolfEngine.Physics.PhysicsShapeCastHit.Fraction.get -> float
+WolfEngine.Physics.PhysicsShapeCastHit.Fraction.init -> void
+WolfEngine.Physics.PhysicsShapeCastHit.IsSensor.get -> bool
+WolfEngine.Physics.PhysicsShapeCastHit.IsSensor.init -> void
+WolfEngine.Physics.PhysicsShapeCastHit.Layer.get -> uint
+WolfEngine.Physics.PhysicsShapeCastHit.Layer.init -> void
+WolfEngine.Physics.PhysicsShapeCastHit.Normal.get -> System.Numerics.Vector3
+WolfEngine.Physics.PhysicsShapeCastHit.Normal.init -> void
+WolfEngine.Physics.PhysicsShapeCastHit.PenetrationDepth.get -> float
+WolfEngine.Physics.PhysicsShapeCastHit.PenetrationDepth.init -> void
+WolfEngine.Physics.PhysicsShapeCastHit.PhysicsShapeCastHit() -> void
+WolfEngine.Physics.PhysicsShapeCastHit.PhysicsShapeCastHit(WolfEngine.ECS.Entity Entity, System.Numerics.Vector3 Point, System.Numerics.Vector3 Normal, float Fraction, float PenetrationDepth, bool IsSensor, uint Layer, float Distance, uint SubShapeId) -> void
+WolfEngine.Physics.PhysicsShapeCastHit.Point.get -> System.Numerics.Vector3
+WolfEngine.Physics.PhysicsShapeCastHit.Point.init -> void
+WolfEngine.Physics.PhysicsShapeCastHit.SubShapeId.get -> uint
+WolfEngine.Physics.PhysicsShapeCastHit.SubShapeId.init -> void
+WolfEngine.Physics.Rigidbody
+WolfEngine.Physics.Rigidbody.AllowSleeping -> bool
+WolfEngine.Physics.Rigidbody.AngularVelocity -> System.Numerics.Vector3
+WolfEngine.Physics.Rigidbody.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.Physics.Rigidbody.BodyType -> WolfEngine.Physics.RigidbodyBodyType
+WolfEngine.Physics.Rigidbody.GravityFactor -> float
+WolfEngine.Physics.Rigidbody.Interpolation -> WolfEngine.Physics.RigidbodyInterpolation
+WolfEngine.Physics.Rigidbody.IsSensor -> bool
+WolfEngine.Physics.Rigidbody.LinearVelocity -> System.Numerics.Vector3
+WolfEngine.Physics.Rigidbody.Mass -> float
+WolfEngine.Physics.Rigidbody.Rigidbody() -> void
+WolfEngine.Physics.Rigidbody.StartActivated -> bool
+WolfEngine.Physics.Rigidbody.UseManifoldReduction -> bool
+WolfEngine.Physics.RigidbodyBodyType
+WolfEngine.Physics.RigidbodyBodyType.Dynamic = 2 -> WolfEngine.Physics.RigidbodyBodyType
+WolfEngine.Physics.RigidbodyBodyType.Kinematic = 1 -> WolfEngine.Physics.RigidbodyBodyType
+WolfEngine.Physics.RigidbodyBodyType.Static = 0 -> WolfEngine.Physics.RigidbodyBodyType
+WolfEngine.Physics.RigidbodyInterpolation
+WolfEngine.Physics.RigidbodyInterpolation.Extrapolate = 2 -> WolfEngine.Physics.RigidbodyInterpolation
+WolfEngine.Physics.RigidbodyInterpolation.Interpolate = 1 -> WolfEngine.Physics.RigidbodyInterpolation
+WolfEngine.Physics.RigidbodyInterpolation.None = 0 -> WolfEngine.Physics.RigidbodyInterpolation
+WolfEngine.Physics.SphereCollider
+WolfEngine.Physics.SphereCollider.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.Physics.SphereCollider.Center -> System.Numerics.Vector3
+WolfEngine.Physics.SphereCollider.Radius -> float
+WolfEngine.Physics.SphereCollider.SphereCollider() -> void
+WolfEngine.Physics.Vehicle
+WolfEngine.Physics.Vehicle.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.Physics.Vehicle.CenterOfMassOffset -> System.Numerics.Vector3
+WolfEngine.Physics.Vehicle.DifferentialEngineTorqueRatio -> float
+WolfEngine.Physics.Vehicle.DifferentialLeftRightSplit -> float
+WolfEngine.Physics.Vehicle.DifferentialLimitedSlipRatio -> float
+WolfEngine.Physics.Vehicle.DifferentialRatio -> float
+WolfEngine.Physics.Vehicle.EngineAngularDamping -> float
+WolfEngine.Physics.Vehicle.EngineInertia -> float
+WolfEngine.Physics.Vehicle.EngineMaxRpm -> float
+WolfEngine.Physics.Vehicle.EngineMaxTorque -> float
+WolfEngine.Physics.Vehicle.EngineMinRpm -> float
+WolfEngine.Physics.Vehicle.Forward -> System.Numerics.Vector3
+WolfEngine.Physics.Vehicle.FrontLeft -> WolfEngine.Physics.VehicleWheel
+WolfEngine.Physics.Vehicle.FrontRight -> WolfEngine.Physics.VehicleWheel
+WolfEngine.Physics.Vehicle.LateralFriction -> float
+WolfEngine.Physics.Vehicle.LongitudinalFriction -> float
+WolfEngine.Physics.Vehicle.MaxPitchRollAngle -> float
+WolfEngine.Physics.Vehicle.RearLeft -> WolfEngine.Physics.VehicleWheel
+WolfEngine.Physics.Vehicle.RearRight -> WolfEngine.Physics.VehicleWheel
+WolfEngine.Physics.Vehicle.TransmissionClutchReleaseTime -> float
+WolfEngine.Physics.Vehicle.TransmissionClutchStrength -> float
+WolfEngine.Physics.Vehicle.TransmissionForwardGearRatio -> float
+WolfEngine.Physics.Vehicle.TransmissionReverseGearRatio -> float
+WolfEngine.Physics.Vehicle.TransmissionShiftDownRpm -> float
+WolfEngine.Physics.Vehicle.TransmissionShiftUpRpm -> float
+WolfEngine.Physics.Vehicle.TransmissionSwitchLatency -> float
+WolfEngine.Physics.Vehicle.TransmissionSwitchTime -> float
+WolfEngine.Physics.Vehicle.Up -> System.Numerics.Vector3
+WolfEngine.Physics.Vehicle.Vehicle() -> void
+WolfEngine.Physics.VehicleInput
+WolfEngine.Physics.VehicleInput.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.Physics.VehicleInput.Brake -> float
+WolfEngine.Physics.VehicleInput.HandBrake -> float
+WolfEngine.Physics.VehicleInput.Steer -> float
+WolfEngine.Physics.VehicleInput.Throttle -> float
+WolfEngine.Physics.VehicleInput.VehicleInput() -> void
+WolfEngine.Physics.VehicleWheel
+WolfEngine.Physics.VehicleWheel.Drive -> bool
+WolfEngine.Physics.VehicleWheel.EnableSuspensionForcePoint -> bool
+WolfEngine.Physics.VehicleWheel.HandBrake -> bool
+WolfEngine.Physics.VehicleWheel.Inertia -> float
+WolfEngine.Physics.VehicleWheel.MaxBrakeTorque -> float
+WolfEngine.Physics.VehicleWheel.MaxHandBrakeTorque -> float
+WolfEngine.Physics.VehicleWheel.MaxSteerAngle -> float
+WolfEngine.Physics.VehicleWheel.Position -> System.Numerics.Vector3
+WolfEngine.Physics.VehicleWheel.Radius -> float
+WolfEngine.Physics.VehicleWheel.Steer -> bool
+WolfEngine.Physics.VehicleWheel.SteeringAxis -> System.Numerics.Vector3
+WolfEngine.Physics.VehicleWheel.SuspensionDamping -> float
+WolfEngine.Physics.VehicleWheel.SuspensionDirection -> System.Numerics.Vector3
+WolfEngine.Physics.VehicleWheel.SuspensionForcePoint -> System.Numerics.Vector3
+WolfEngine.Physics.VehicleWheel.SuspensionFrequencyOrStiffness -> float
+WolfEngine.Physics.VehicleWheel.SuspensionMaxLength -> float
+WolfEngine.Physics.VehicleWheel.SuspensionMinLength -> float
+WolfEngine.Physics.VehicleWheel.SuspensionMode -> JoltPhysicsSharp.SpringMode
+WolfEngine.Physics.VehicleWheel.SuspensionPreloadLength -> float
+WolfEngine.Physics.VehicleWheel.VehicleWheel() -> void
+WolfEngine.Physics.VehicleWheel.VisualEntity -> WolfEngine.ECS.Entity
+WolfEngine.Physics.VehicleWheel.WheelForward -> System.Numerics.Vector3
+WolfEngine.Physics.VehicleWheel.WheelUp -> System.Numerics.Vector3
+WolfEngine.Physics.VehicleWheel.Width -> float
+~override WolfEngine.Physics.PhysicsContactEvent.Equals(object obj) -> bool
+~override WolfEngine.Physics.PhysicsContactEvent.ToString() -> string
+~override WolfEngine.Physics.PhysicsLayerMask.Equals(object obj) -> bool
+~override WolfEngine.Physics.PhysicsLayerMask.ToString() -> string
+~override WolfEngine.Physics.PhysicsOverlapHit.Equals(object obj) -> bool
+~override WolfEngine.Physics.PhysicsOverlapHit.ToString() -> string
+~override WolfEngine.Physics.PhysicsRaycastHit.Equals(object obj) -> bool
+~override WolfEngine.Physics.PhysicsRaycastHit.ToString() -> string
+~override WolfEngine.Physics.PhysicsShapeCastHit.Equals(object obj) -> bool
+~override WolfEngine.Physics.PhysicsShapeCastHit.ToString() -> string

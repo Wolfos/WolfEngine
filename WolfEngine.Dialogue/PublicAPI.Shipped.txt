@@ -1,0 +1,168 @@
+#nullable enable
+override WolfEngine.Dialogue.DialogueCommand.Equals(object? obj) -> bool
+override WolfEngine.Dialogue.DialogueCommand.GetHashCode() -> int
+override WolfEngine.Dialogue.DialogueCommand.ToString() -> string!
+override WolfEngine.Dialogue.DialogueLine.Equals(object? obj) -> bool
+override WolfEngine.Dialogue.DialogueLine.GetHashCode() -> int
+override WolfEngine.Dialogue.DialogueLine.ToString() -> string!
+override WolfEngine.Dialogue.DialogueMarkup.GetHashCode() -> int
+override WolfEngine.Dialogue.DialogueOption.Equals(object? obj) -> bool
+override WolfEngine.Dialogue.DialogueOption.GetHashCode() -> int
+override WolfEngine.Dialogue.DialogueOption.ToString() -> string!
+override WolfEngine.Dialogue.DialogueValue.GetHashCode() -> int
+static WolfEngine.Dialogue.DialogueCommand.operator !=(WolfEngine.Dialogue.DialogueCommand? left, WolfEngine.Dialogue.DialogueCommand? right) -> bool
+static WolfEngine.Dialogue.DialogueCommand.operator ==(WolfEngine.Dialogue.DialogueCommand? left, WolfEngine.Dialogue.DialogueCommand? right) -> bool
+static WolfEngine.Dialogue.DialogueLine.operator !=(WolfEngine.Dialogue.DialogueLine? left, WolfEngine.Dialogue.DialogueLine? right) -> bool
+static WolfEngine.Dialogue.DialogueLine.operator ==(WolfEngine.Dialogue.DialogueLine? left, WolfEngine.Dialogue.DialogueLine? right) -> bool
+static WolfEngine.Dialogue.DialogueMarkup.operator !=(WolfEngine.Dialogue.DialogueMarkup left, WolfEngine.Dialogue.DialogueMarkup right) -> bool
+static WolfEngine.Dialogue.DialogueMarkup.operator ==(WolfEngine.Dialogue.DialogueMarkup left, WolfEngine.Dialogue.DialogueMarkup right) -> bool
+static WolfEngine.Dialogue.DialogueOption.operator !=(WolfEngine.Dialogue.DialogueOption? left, WolfEngine.Dialogue.DialogueOption? right) -> bool
+static WolfEngine.Dialogue.DialogueOption.operator ==(WolfEngine.Dialogue.DialogueOption? left, WolfEngine.Dialogue.DialogueOption? right) -> bool
+static WolfEngine.Dialogue.DialogueValue.From(bool value) -> WolfEngine.Dialogue.DialogueValue
+static WolfEngine.Dialogue.DialogueValue.From(float value) -> WolfEngine.Dialogue.DialogueValue
+static WolfEngine.Dialogue.DialogueValue.From(string! value) -> WolfEngine.Dialogue.DialogueValue
+static WolfEngine.Dialogue.DialogueValue.operator !=(WolfEngine.Dialogue.DialogueValue left, WolfEngine.Dialogue.DialogueValue right) -> bool
+static WolfEngine.Dialogue.DialogueValue.operator ==(WolfEngine.Dialogue.DialogueValue left, WolfEngine.Dialogue.DialogueValue right) -> bool
+static WolfEngine.Dialogue.YarnProject.FilterMetadata(System.Collections.Generic.IEnumerable<string!>? tags) -> string![]?
+WolfEngine.Dialogue.DialogueCommand
+WolfEngine.Dialogue.DialogueCommand.<Clone>$() -> WolfEngine.Dialogue.DialogueCommand!
+WolfEngine.Dialogue.DialogueCommand.Arguments.get -> System.Collections.Generic.IReadOnlyList<string!>!
+WolfEngine.Dialogue.DialogueCommand.Arguments.init -> void
+WolfEngine.Dialogue.DialogueCommand.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<string!>! Arguments, out string! Text) -> void
+WolfEngine.Dialogue.DialogueCommand.DialogueCommand(string! Name, System.Collections.Generic.IReadOnlyList<string!>! Arguments, string! Text) -> void
+WolfEngine.Dialogue.DialogueCommand.Equals(WolfEngine.Dialogue.DialogueCommand? other) -> bool
+WolfEngine.Dialogue.DialogueCommand.Name.get -> string!
+WolfEngine.Dialogue.DialogueCommand.Name.init -> void
+WolfEngine.Dialogue.DialogueCommand.Text.get -> string!
+WolfEngine.Dialogue.DialogueCommand.Text.init -> void
+WolfEngine.Dialogue.DialogueContinuation
+WolfEngine.Dialogue.DialogueContinuation.Continue() -> void
+WolfEngine.Dialogue.DialogueContinuation.IsDone.get -> bool
+WolfEngine.Dialogue.DialogueLine
+WolfEngine.Dialogue.DialogueLine.<Clone>$() -> WolfEngine.Dialogue.DialogueLine!
+WolfEngine.Dialogue.DialogueLine.Deconstruct(out string! Id, out string? Speaker, out string! Text, out System.Collections.Generic.IReadOnlyList<WolfEngine.Dialogue.DialogueMarkup>! Markup, out System.Collections.Generic.IReadOnlyList<string!>! Metadata) -> void
+WolfEngine.Dialogue.DialogueLine.DialogueLine(string! id, string? speaker, string! text, System.Collections.Generic.IReadOnlyList<WolfEngine.Dialogue.DialogueMarkup>! markup) -> void
+WolfEngine.Dialogue.DialogueLine.DialogueLine(string! Id, string? Speaker, string! Text, System.Collections.Generic.IReadOnlyList<WolfEngine.Dialogue.DialogueMarkup>! Markup, System.Collections.Generic.IReadOnlyList<string!>! Metadata) -> void
+WolfEngine.Dialogue.DialogueLine.Equals(WolfEngine.Dialogue.DialogueLine? other) -> bool
+WolfEngine.Dialogue.DialogueLine.GetMetadata(string! key) -> string?
+WolfEngine.Dialogue.DialogueLine.Id.get -> string!
+WolfEngine.Dialogue.DialogueLine.Id.init -> void
+WolfEngine.Dialogue.DialogueLine.Markup.get -> System.Collections.Generic.IReadOnlyList<WolfEngine.Dialogue.DialogueMarkup>!
+WolfEngine.Dialogue.DialogueLine.Markup.init -> void
+WolfEngine.Dialogue.DialogueLine.Metadata.get -> System.Collections.Generic.IReadOnlyList<string!>!
+WolfEngine.Dialogue.DialogueLine.Metadata.init -> void
+WolfEngine.Dialogue.DialogueLine.Speaker.get -> string?
+WolfEngine.Dialogue.DialogueLine.Speaker.init -> void
+WolfEngine.Dialogue.DialogueLine.Text.get -> string!
+WolfEngine.Dialogue.DialogueLine.Text.init -> void
+WolfEngine.Dialogue.DialogueMarkup
+WolfEngine.Dialogue.DialogueMarkup.Deconstruct(out string! Name, out int Position, out int Length, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>! Properties) -> void
+WolfEngine.Dialogue.DialogueMarkup.DialogueMarkup() -> void
+WolfEngine.Dialogue.DialogueMarkup.DialogueMarkup(string! name, int position, int length) -> void
+WolfEngine.Dialogue.DialogueMarkup.DialogueMarkup(string! Name, int Position, int Length, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! Properties) -> void
+WolfEngine.Dialogue.DialogueMarkup.Equals(WolfEngine.Dialogue.DialogueMarkup other) -> bool
+WolfEngine.Dialogue.DialogueMarkup.Length.get -> int
+WolfEngine.Dialogue.DialogueMarkup.Length.init -> void
+WolfEngine.Dialogue.DialogueMarkup.Name.get -> string!
+WolfEngine.Dialogue.DialogueMarkup.Name.init -> void
+WolfEngine.Dialogue.DialogueMarkup.Position.get -> int
+WolfEngine.Dialogue.DialogueMarkup.Position.init -> void
+WolfEngine.Dialogue.DialogueMarkup.Properties.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+WolfEngine.Dialogue.DialogueMarkup.Properties.init -> void
+WolfEngine.Dialogue.DialogueOption
+WolfEngine.Dialogue.DialogueOption.<Clone>$() -> WolfEngine.Dialogue.DialogueOption!
+WolfEngine.Dialogue.DialogueOption.Deconstruct(out int Index, out WolfEngine.Dialogue.DialogueLine! Line) -> void
+WolfEngine.Dialogue.DialogueOption.DialogueOption(int Index, WolfEngine.Dialogue.DialogueLine! Line) -> void
+WolfEngine.Dialogue.DialogueOption.Equals(WolfEngine.Dialogue.DialogueOption? other) -> bool
+WolfEngine.Dialogue.DialogueOption.Index.get -> int
+WolfEngine.Dialogue.DialogueOption.Index.init -> void
+WolfEngine.Dialogue.DialogueOption.Line.get -> WolfEngine.Dialogue.DialogueLine!
+WolfEngine.Dialogue.DialogueOption.Line.init -> void
+WolfEngine.Dialogue.DialogueOption.Text.get -> string!
+WolfEngine.Dialogue.DialogueRunner
+WolfEngine.Dialogue.DialogueRunner.AddBlockingCommand(string! name, System.Action<WolfEngine.Dialogue.DialogueCommand!, WolfEngine.Dialogue.DialogueContinuation!>! handler) -> void
+WolfEngine.Dialogue.DialogueRunner.AddCommand(string! name, System.Action<WolfEngine.Dialogue.DialogueCommand!>! handler) -> void
+WolfEngine.Dialogue.DialogueRunner.AddFunction(string! name, System.Func<bool>! function) -> void
+WolfEngine.Dialogue.DialogueRunner.AddFunction(string! name, System.Func<float>! function) -> void
+WolfEngine.Dialogue.DialogueRunner.AddFunction(string! name, System.Func<string!, bool>! function) -> void
+WolfEngine.Dialogue.DialogueRunner.AddFunction(string! name, System.Func<string!, float>! function) -> void
+WolfEngine.Dialogue.DialogueRunner.AddFunction(string! name, System.Func<string!>! function) -> void
+WolfEngine.Dialogue.DialogueRunner.AddFunction(string! name, System.Func<System.IConvertible![]!, System.IConvertible!>! function) -> void
+WolfEngine.Dialogue.DialogueRunner.Advance() -> bool
+WolfEngine.Dialogue.DialogueRunner.CurrentCommand.get -> WolfEngine.Dialogue.DialogueCommand?
+WolfEngine.Dialogue.DialogueRunner.CurrentLine.get -> WolfEngine.Dialogue.DialogueLine?
+WolfEngine.Dialogue.DialogueRunner.CurrentNode.get -> string?
+WolfEngine.Dialogue.DialogueRunner.CurrentOptions.get -> System.Collections.Generic.IReadOnlyList<WolfEngine.Dialogue.DialogueOption!>!
+WolfEngine.Dialogue.DialogueRunner.DialogueRunner(WolfEngine.Dialogue.DialogueVariables? variables = null) -> void
+WolfEngine.Dialogue.DialogueRunner.Dispose() -> void
+WolfEngine.Dialogue.DialogueRunner.IsRunning.get -> bool
+WolfEngine.Dialogue.DialogueRunner.LastError.get -> System.Exception?
+WolfEngine.Dialogue.DialogueRunner.LogWarning.get -> System.Action<string!>!
+WolfEngine.Dialogue.DialogueRunner.LogWarning.set -> void
+WolfEngine.Dialogue.DialogueRunner.Project.get -> WolfEngine.Dialogue.YarnProject?
+WolfEngine.Dialogue.DialogueRunner.SelectOption(int index) -> bool
+WolfEngine.Dialogue.DialogueRunner.Start(WolfEngine.Dialogue.YarnProject! project, string! nodeName) -> bool
+WolfEngine.Dialogue.DialogueRunner.State.get -> WolfEngine.Dialogue.DialogueState
+WolfEngine.Dialogue.DialogueRunner.Stop() -> void
+WolfEngine.Dialogue.DialogueRunner.Update(float deltaTime) -> void
+WolfEngine.Dialogue.DialogueRunner.Variables.get -> WolfEngine.Dialogue.DialogueVariables!
+WolfEngine.Dialogue.DialogueState
+WolfEngine.Dialogue.DialogueState.Idle = 0 -> WolfEngine.Dialogue.DialogueState
+WolfEngine.Dialogue.DialogueState.Line = 1 -> WolfEngine.Dialogue.DialogueState
+WolfEngine.Dialogue.DialogueState.Options = 2 -> WolfEngine.Dialogue.DialogueState
+WolfEngine.Dialogue.DialogueState.Waiting = 3 -> WolfEngine.Dialogue.DialogueState
+WolfEngine.Dialogue.DialogueValue
+WolfEngine.Dialogue.DialogueValue.Boolean.get -> bool
+WolfEngine.Dialogue.DialogueValue.Boolean.init -> void
+WolfEngine.Dialogue.DialogueValue.Boxed.get -> object!
+WolfEngine.Dialogue.DialogueValue.Deconstruct(out WolfEngine.Dialogue.DialogueValueKind Kind, out bool Boolean, out float Number, out string? Text) -> void
+WolfEngine.Dialogue.DialogueValue.DialogueValue() -> void
+WolfEngine.Dialogue.DialogueValue.DialogueValue(WolfEngine.Dialogue.DialogueValueKind Kind, bool Boolean, float Number, string? Text) -> void
+WolfEngine.Dialogue.DialogueValue.Equals(WolfEngine.Dialogue.DialogueValue other) -> bool
+WolfEngine.Dialogue.DialogueValue.Kind.get -> WolfEngine.Dialogue.DialogueValueKind
+WolfEngine.Dialogue.DialogueValue.Kind.init -> void
+WolfEngine.Dialogue.DialogueValue.Number.get -> float
+WolfEngine.Dialogue.DialogueValue.Number.init -> void
+WolfEngine.Dialogue.DialogueValue.Text.get -> string?
+WolfEngine.Dialogue.DialogueValue.Text.init -> void
+WolfEngine.Dialogue.DialogueValueKind
+WolfEngine.Dialogue.DialogueValueKind.Boolean = 0 -> WolfEngine.Dialogue.DialogueValueKind
+WolfEngine.Dialogue.DialogueValueKind.Number = 1 -> WolfEngine.Dialogue.DialogueValueKind
+WolfEngine.Dialogue.DialogueValueKind.String = 2 -> WolfEngine.Dialogue.DialogueValueKind
+WolfEngine.Dialogue.DialogueVariables
+WolfEngine.Dialogue.DialogueVariables.Clear() -> void
+WolfEngine.Dialogue.DialogueVariables.Count.get -> int
+WolfEngine.Dialogue.DialogueVariables.DialogueVariables() -> void
+WolfEngine.Dialogue.DialogueVariables.GetVariableKind(string! variableName) -> Yarn.VariableKind
+WolfEngine.Dialogue.DialogueVariables.Program.get -> Yarn.Program?
+WolfEngine.Dialogue.DialogueVariables.Program.set -> void
+WolfEngine.Dialogue.DialogueVariables.Restore(System.Collections.Generic.IReadOnlyDictionary<string!, WolfEngine.Dialogue.DialogueValue>! values) -> void
+WolfEngine.Dialogue.DialogueVariables.SetValue(string! variableName, bool boolValue) -> void
+WolfEngine.Dialogue.DialogueVariables.SetValue(string! variableName, float floatValue) -> void
+WolfEngine.Dialogue.DialogueVariables.SetValue(string! variableName, string! stringValue) -> void
+WolfEngine.Dialogue.DialogueVariables.SmartVariableEvaluator.get -> Yarn.ISmartVariableEvaluator?
+WolfEngine.Dialogue.DialogueVariables.SmartVariableEvaluator.set -> void
+WolfEngine.Dialogue.DialogueVariables.Snapshot() -> System.Collections.Generic.IReadOnlyDictionary<string!, WolfEngine.Dialogue.DialogueValue>!
+WolfEngine.Dialogue.DialogueVariables.TryGetValue<T>(string! variableName, out T? result) -> bool
+WolfEngine.Dialogue.YarnProject
+WolfEngine.Dialogue.YarnProject.GetLineMetadata(string! lineId) -> System.Collections.Generic.IReadOnlyList<string!>!
+WolfEngine.Dialogue.YarnProject.GetLineText(string! lineId) -> string?
+WolfEngine.Dialogue.YarnProject.HasNode(string! nodeName) -> bool
+WolfEngine.Dialogue.YarnProject.LineMetadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string![]!>!
+WolfEngine.Dialogue.YarnProject.Lines.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+WolfEngine.Dialogue.YarnProject.Name.get -> string!
+WolfEngine.Dialogue.YarnProject.NodeNames.get -> System.Collections.Generic.IEnumerable<string!>!
+WolfEngine.Dialogue.YarnProject.YarnProject(string! name, Yarn.Program! program, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! lines) -> void
+WolfEngine.Dialogue.YarnProject.YarnProject(string! name, Yarn.Program! program, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! lines, System.Collections.Generic.IReadOnlyDictionary<string!, string![]!>! metadata) -> void
+WolfEngine.Dialogue.YarnProjectSummary
+WolfEngine.Dialogue.YarnProjectSummary.LineCount.get -> int
+WolfEngine.Dialogue.YarnProjectSummary.LineCount.set -> void
+WolfEngine.Dialogue.YarnProjectSummary.NodeNames.get -> string![]!
+WolfEngine.Dialogue.YarnProjectSummary.NodeNames.set -> void
+WolfEngine.Dialogue.YarnProjectSummary.SourceFiles.get -> string![]!
+WolfEngine.Dialogue.YarnProjectSummary.SourceFiles.set -> void
+WolfEngine.Dialogue.YarnProjectSummary.YarnProjectSummary() -> void
+~override WolfEngine.Dialogue.DialogueMarkup.Equals(object obj) -> bool
+~override WolfEngine.Dialogue.DialogueMarkup.ToString() -> string
+~override WolfEngine.Dialogue.DialogueValue.Equals(object obj) -> bool
+~override WolfEngine.Dialogue.DialogueValue.ToString() -> string

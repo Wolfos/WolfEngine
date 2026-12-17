@@ -98,6 +98,7 @@ Build each internal game from the editor with **File > Build...** on both platfo
 - [ ] README feature list and platform table still accurate
 - [ ] New features have a Manual page or an entry (graphics settings, VFX, animation, audio, prefabs) and the README links them
 - [ ] Every breaking API change is in `Documentation/releases/unreleased.md`, with how to migrate
+- [ ] Every line in a `PublicAPI.Unshipped.txt` is new API with XML docs, or a removal or change (`*REMOVED*` lines) that the migration guide covers
 - [ ] `LICENSE` and third-party notices cover any new dependency (e.g. FSR3)
 
 ## 10. Version
@@ -105,6 +106,7 @@ Build each internal game from the editor with **File > Build...** on both platfo
 Do these on `development`, so they are part of the merge. `X.Y.Z` is the new version.
 
 - [ ] Set `<Version>` in `Directory.Build.props` to `X.Y.Z`. Leave `<AssemblyVersion>` at `1.0.0.0`: saved scenes, prefabs and data assets name engine types by assembly-qualified name, which includes the assembly version, so changing it stops them from loading
+- [ ] Ship the public API baselines: in each project that has them, move the entries of `PublicAPI.Unshipped.txt` into `PublicAPI.Shipped.txt`, where a `*REMOVED*` entry deletes its line from the shipped file instead. Leave only the `#nullable enable` line in the unshipped file. The build checks the result, so it still succeeds afterwards
 - [ ] Rename the migration guide `Documentation/releases/unreleased.md` to `Documentation/releases/X.Y.Z.md`, change its title to `X.Y.Z`, and update its entry in `Documentation/releases/toc.yml` (newest first) and the Releases link in `Documentation/index.md`
 - [ ] The docs build (`dotnet run Documentation/GenerateApiMetadata.cs`, then `dotnet docfx build Documentation/docfx.json`) has no new warnings, such as a broken link to the renamed page
 
