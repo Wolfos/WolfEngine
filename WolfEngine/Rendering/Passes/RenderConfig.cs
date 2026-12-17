@@ -28,16 +28,76 @@ public class RenderConfig: IDataAsset
 	public LightingConfig Lighting { get; set; } = new();
 	public ShadowMapConfig ShadowMaps { get; set; } = new();
 	public VolumetricFogConfig VolumetricFog { get; set; } = new();
-	public SkyboxPass.Config SkyboxConfig { get; set; } = new();
+	public SkyConfig Sky { get; set; } = new();
+	public CloudConfig Clouds { get; set; } = new();
+	public WindConfig Wind { get; set; } = new();
 	// Keep the serialized key for existing render-config assets while presenting the
 	// renderer that actually owns these settings in the editor.
 	[JsonPropertyName("TemporalAntiAliasing")]
 	public AntiAliasingConfig AntiAliasing { get; set; } = new();
 	public TonemappingConfig Tonemapping { get; set; } = new();
+
+	/// <summary>Exposure picked from the scene's brightness each frame. See docs/auto-exposure.md.</summary>
+	public AutoExposureConfig AutoExposure { get; set; } = new();
 	public ColorGradingConfig ColorGrading { get; set; } = new();
 	public BloomConfig Bloom { get; set; } = new();
 	public DecalConfig Decals { get; set; } = new();
+	public MeshLodConfig MeshLod { get; set; } = new();
 	public MotionVectorDebugConfig MotionVectorDebug { get; set; } = new();
+
+	/// <summary>
+	/// A copy of every setting, for tools that resolve render volumes without changing the asset. Every member is a
+	/// value type, so a member-wise copy shares nothing with this config.
+	/// </summary>
+	public RenderConfig Clone()
+	{
+		return (RenderConfig)MemberwiseClone();
+	}
+}
+
+/// <summary>How meshes with levels of detail pick a level. See docs/mesh-lod.md.</summary>
+public struct MeshLodConfig
+{
+	private float _bias = 1.0f;
+	private float _shadowBias = 1.0f;
+	private float _hysteresis = 0.1f;
+
+	public MeshLodConfig()
+	{
+	}
+
+	/// <summary>Off draws every mesh at level 0, for comparing against full detail.</summary>
+	public bool Enabled { get; set; } = true;
+
+	/// <summary>
+	/// Multiplies every mesh's screen size before it is compared with its thresholds. Above one keeps detail longer;
+	/// below one switches sooner.
+	/// </summary>
+	public float Bias
+	{
+		get => _bias;
+		set => _bias = float.IsFinite(value) && value > 0.0f ? value : 1.0f;
+	}
+
+	/// <summary>
+	/// Multiplies <see cref="Bias"/> for shadow casters. Shadows otherwise draw the level the camera does; below one
+	/// they switch to coarser levels sooner, which is where most of the shadow saving comes from.
+	/// </summary>
+	public float ShadowBias
+	{
+		get => _shadowBias;
+		set => _shadowBias = float.IsFinite(value) && value > 0.0f ? value : 1.0f;
+	}
+
+	/// <summary>
+	/// Fraction of a threshold the screen size has to pass it by before the level changes, so an object sitting on a
+	/// threshold does not flicker between two levels.
+	/// </summary>
+	public float Hysteresis
+	{
+		get => _hysteresis;
+		set => _hysteresis = float.IsFinite(value) ? Math.Clamp(value, 0.0f, 0.5f) : 0.1f;
+	}
 }
 
 public struct VolumetricFogConfig
@@ -45,6 +105,8 @@ public struct VolumetricFogConfig
 	private int _froxelPixelSize = 16;
 	private int _sliceCount = 64;
 	private float _historyWeight = 0.9f;
+	private float _shadowDimming;
+	private float _localVolumeDensityScale = 1.0f;
 
 	public VolumetricFogConfig()
 	{
@@ -56,6 +118,24 @@ public struct VolumetricFogConfig
 	public float HeightFalloff { get; set; } = 0.05f;
 	public ColorRGBA Albedo { get; set; } = new(0.85f, 0.9f, 1.0f, 1.0f);
 	public float Anisotropy { get; set; } = 0.35f;
+
+	/// <summary>How much scene and cloud shadows fade fog density. Zero keeps the authored density; one clears fully shadowed fog.</summary>
+	public float ShadowDimming
+	{
+		readonly get => _shadowDimming;
+		set => _shadowDimming = float.IsFinite(value) ? Math.Clamp(value, 0.0f, 1.0f) : 0.0f;
+	}
+
+	/// <summary>
+	/// Multiplies the extinction of every <see cref="FogVolume"/>, so a render volume can thicken or clear local fog
+	/// without editing each one. Zero hides local fog; the global fog above is unaffected.
+	/// </summary>
+	public float LocalVolumeDensityScale
+	{
+		readonly get => _localVolumeDensityScale;
+		set => _localVolumeDensityScale = float.IsFinite(value) ? Math.Max(value, 0.0f) : 1.0f;
+	}
+
 	public float MaxDistance { get; set; } = 250.0f;
 	public int FroxelPixelSize { readonly get => _froxelPixelSize; set => _froxelPixelSize = Math.Clamp(value, 4, 32); }
 	public int SliceCount { readonly get => _sliceCount; set => _sliceCount = Math.Clamp(value, 16, 128); }
@@ -128,6 +208,18 @@ public struct RayTracedReflectionSettings
 
 	public float MaxRayDistance { get; set; } = 100.0f;
 	public RayTracedReflectionResolution Resolution { get; set; } = RayTracedReflectionResolution.Full;
+
+	/// <summary>
+	/// How each pixel picks its reflection ray. See <see cref="RayTracedReflectionSampling"/>.
+	/// </summary>
+	public RayTracedReflectionSampling Sampling { get; set; } = RayTracedReflectionSampling.Mirror;
+
+	/// <summary>
+	/// Stochastic sampling only: denoise the resolved reflections by accumulating them over frames, reprojected along
+	/// the reflection, then filtering them spatially within each pixel's lobe footprint. Off shows the resolve alone,
+	/// for comparison.
+	/// </summary>
+	public bool Denoise { get; set; } = true;
 	public float Bias { get; set; } = 0.03f;
 	public float MaxRoughness { get; set; } = 0.8f;
 	public float ScreenReuseThickness { get; set; } = 0.2f;
@@ -154,6 +246,26 @@ public enum RayTracedReflectionResolution
 	Full = 0,
 	Half = 1,
 	Quarter = 2
+}
+
+/// <summary>
+/// How a ray traced reflection picks its ray direction.
+/// </summary>
+public enum RayTracedReflectionSampling
+{
+	/// <summary>
+	/// One ray in the mirror direction, with glossiness approximated by blurring the reflected image by the GGX
+	/// lobe's footprint. Deterministic and cheap; the default.
+	/// </summary>
+	Mirror = 0,
+
+	/// <summary>
+	/// One ray per pixel drawn from the GGX lobe, resolved by reusing neighbouring pixels' rays weighted by each
+	/// pixel's own BRDF. Gives correct glossy reflections, including streaks at grazing angles and contact
+	/// hardening, at the cost of more divergent rays and a resolve pass. Meant for GPUs with ray tracing headroom,
+	/// at Full or Half resolution: a Quarter trace leaves the resolve too few rays.
+	/// </summary>
+	Stochastic = 1
 }
 
 public struct ShadowMapConfig
@@ -397,7 +509,128 @@ public struct TonemappingConfig
 	}
 
 	public TonemappingMode Mode { get; set; } = TonemappingMode.Aces;
+
+	/// <summary>
+	/// Linear multiplier applied to the scene before tonemapping while <see cref="AutoExposureConfig.Enabled"/> is off.
+	/// </summary>
 	public float Exposure { get; set; } = 1.0f;
+}
+
+/// <summary>
+/// Histogram-based automatic exposure. Each frame a histogram of the scene's log luminance is built before temporal
+/// resolve, the darkest and brightest pixels are dropped, and the average of the rest is metered as an EV100. The
+/// exposure eases toward it at the adaptation speeds, so walking out of a dungeon into daylight dims over a moment
+/// rather than in one frame. Off uses <see cref="TonemappingConfig.Exposure"/>. Render volumes can override every
+/// setting. See docs/auto-exposure.md.
+/// </summary>
+public struct AutoExposureConfig
+{
+	public const float MinSupportedEv100 = -10.0f;
+	public const float MaxSupportedEv100 = 22.0f;
+
+	private float _minEv100 = -4.0f;
+	private float _maxEv100 = 18.0f;
+	private float _compensation;
+	private float _adaptationSpeedUp = 3.0f;
+	private float _adaptationSpeedDown = 1.0f;
+	private float _lowPercentile = 0.5f;
+	private float _highPercentile = 0.95f;
+
+	public AutoExposureConfig()
+	{
+	}
+
+	public bool Enabled { get; set; } = false;
+
+	/// <summary>
+	/// Darkest EV100 the meter settles on. A scene darker than this is shown darker instead of being brightened
+	/// further, which keeps a night or a dungeon dark.
+	/// </summary>
+	public float MinEv100
+	{
+		readonly get => _minEv100;
+		set => _minEv100 = float.IsFinite(value) ? Math.Clamp(value, MinSupportedEv100, MaxSupportedEv100) : -4.0f;
+	}
+
+	/// <summary>
+	/// Brightest EV100 the meter settles on. A sunlit scene meters around 0 to 2 on WolfEngine's scale, a sun of 1 to 4,
+	/// and around 15 with a physical 100,000 lux sun.
+	/// </summary>
+	public float MaxEv100
+	{
+		readonly get => _maxEv100;
+		set => _maxEv100 = float.IsFinite(value) ? Math.Clamp(value, MinSupportedEv100, MaxSupportedEv100) : 18.0f;
+	}
+
+	/// <summary>Stops added to the metered exposure. Positive brightens the image.</summary>
+	public float Compensation
+	{
+		readonly get => _compensation;
+		set => _compensation = float.IsFinite(value) ? Math.Clamp(value, -10.0f, 10.0f) : 0.0f;
+	}
+
+	/// <summary>
+	/// How quickly exposure follows the scene getting brighter, as the rate of an exponential approach per second.
+	/// Eyes adapt to light faster than to dark, so this is usually higher than <see cref="AdaptationSpeedDown"/>.
+	/// Zero holds the exposure.
+	/// </summary>
+	public float AdaptationSpeedUp
+	{
+		readonly get => _adaptationSpeedUp;
+		set => _adaptationSpeedUp = float.IsFinite(value) ? Math.Clamp(value, 0.0f, 100.0f) : 3.0f;
+	}
+
+	/// <summary>How quickly exposure follows the scene getting darker, as <see cref="AdaptationSpeedUp"/> does.</summary>
+	public float AdaptationSpeedDown
+	{
+		readonly get => _adaptationSpeedDown;
+		set => _adaptationSpeedDown = float.IsFinite(value) ? Math.Clamp(value, 0.0f, 100.0f) : 1.0f;
+	}
+
+	/// <summary>Fraction of the darkest pixels the meter ignores, in 0..1.</summary>
+	public float LowPercentile
+	{
+		readonly get => _lowPercentile;
+		set => _lowPercentile = float.IsFinite(value) ? Math.Clamp(value, 0.0f, 0.99f) : 0.5f;
+	}
+
+	/// <summary>
+	/// Fraction of pixels below which the meter averages, in 0..1. Pixels above it, such as the sun or a lamp, are
+	/// ignored so they do not darken the rest of the frame.
+	/// </summary>
+	public float HighPercentile
+	{
+		readonly get => _highPercentile;
+		set => _highPercentile = float.IsFinite(value) ? Math.Clamp(value, 0.01f, 1.0f) : 0.95f;
+	}
+}
+
+/// <summary>
+/// Conversions between EV100 and the linear multiplier the tonemapper applies, matching the definitions HDRP uses so
+/// exposure values carry over from Unity scenes. See docs/auto-exposure.md.
+/// </summary>
+internal static class ExposureMath
+{
+	/// <summary>log2(100 / 12.5): the EV100 of a scene whose average luminance is one.</summary>
+	public const float Ev100AtUnitLuminance = 3.0f;
+
+	/// <summary>The linear exposure that maps a scene metered at <paramref name="ev100"/> to mid grey.</summary>
+	public static float Ev100ToExposure(float ev100)
+	{
+		return 1.0f / (1.2f * MathF.Pow(2.0f, ev100));
+	}
+
+	/// <summary>The EV100 at which <see cref="Ev100ToExposure"/> returns <paramref name="exposure"/>.</summary>
+	public static float ExposureToEv100(float exposure)
+	{
+		return -MathF.Log2(1.2f * MathF.Max(exposure, 1e-12f));
+	}
+
+	/// <summary>The EV100 a scene of average luminance <paramref name="luminance"/> meters at.</summary>
+	public static float LuminanceToEv100(float luminance)
+	{
+		return MathF.Log2(MathF.Max(luminance, 1e-12f)) + Ev100AtUnitLuminance;
+	}
 }
 
 /// <summary>

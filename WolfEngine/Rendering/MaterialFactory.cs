@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine;
 
-public interface IMaterialFactory
+internal interface IMaterialFactory
 {
 	Material GetMaterial(
 		string shader,
@@ -21,10 +21,15 @@ public interface IMaterialFactory
 		AlphaMode alphaMode = AlphaMode.Opaque,
 		float alphaCutoff = 0.5f,
 		Vector4? uvOffsetScale = null,
-		bool doubleSided = false);
+		bool doubleSided = false,
+		FoliageShading? foliage = null,
+		MaterialWind? wind = null,
+		WaterShading? water = null,
+		bool tracedReflections = false,
+		ImpostorShading? impostor = null);
 }
 
-public class MaterialFactory : IMaterialFactory
+internal class MaterialFactory : IMaterialFactory
 {
 	private readonly RenderGraph _renderGraph;
 	private readonly ITextureFactory _textureFactory;
@@ -50,7 +55,12 @@ public class MaterialFactory : IMaterialFactory
 		AlphaMode alphaMode = AlphaMode.Opaque,
 		float alphaCutoff = 0.5f,
 		Vector4? uvOffsetScale = null,
-		bool doubleSided = false)
+		bool doubleSided = false,
+		FoliageShading? foliage = null,
+		MaterialWind? wind = null,
+		WaterShading? water = null,
+		bool tracedReflections = false,
+		ImpostorShading? impostor = null)
 	{
 		if (string.IsNullOrWhiteSpace(shader))
 		{
@@ -72,7 +82,12 @@ public class MaterialFactory : IMaterialFactory
 			EmissiveTexture = emissiveTexture ?? _textureFactory.GetWhiteTexture(),
 			AlphaMode = alphaMode,
 			AlphaCutoff = alphaCutoff,
-			DoubleSided = doubleSided
+			DoubleSided = doubleSided,
+			Foliage = foliage,
+			Water = water,
+			Impostor = impostor,
+			TracedReflections = tracedReflections,
+			Wind = wind ?? new MaterialWind()
 		};
 		_renderGraph.EnsureMaterialResources(material);
 

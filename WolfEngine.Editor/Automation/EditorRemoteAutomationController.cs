@@ -1,3 +1,4 @@
+using WolfEngine.Editor.UnityImport;
 using System.Collections.Concurrent;
 using System.Numerics;
 using WolfEngine.Editor.Tooling.Imaging;
@@ -12,13 +13,13 @@ using WolfEngine.Profiling;
 using WolfEngine.Rendering;
 using WolfEngine.Rendering.Passes;
 using WolfEngine.Rendering.UI;
-using WolfEngine.Build;
+using WolfEngine.Editor.Build;
 using WolfEngine.Vfx;
 
 namespace WolfEngine.Editor.Automation;
 
 /// <summary>Direct in-process automation API. Mutations are dispatched onto the editor thread.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private readonly string _projectPath;
 	private readonly EditorCameraSystem _cameraSystem;
@@ -30,12 +31,18 @@ public sealed partial class EditorRemoteAutomationController
 	private readonly IEditorPlaySession _playSession;
 	private readonly SceneLoadRequests _sceneLoadRequests;
 	private readonly IApplicationQuitService _quitService;
-	private readonly IInputSystem _inputSystem;
+	private readonly IInputFeed _inputFeed;
 	private readonly IImGuiInputSink _imguiInput;
 	private readonly IEditorInteractionState _interactionState;
 	private readonly IEditorCommandService _commandService;
+	private readonly ISceneAuthoringService _sceneAuthoring;
 	private readonly ITerrainAuthoringService _terrainAuthoringService;
+	private readonly TerrainTileAuthoringService _terrainTileAuthoringService;
+	private readonly FoliageAuthoringService _foliageAuthoringService;
+	private readonly UnitySceneImporter _unitySceneImporter;
 	private readonly IProjectAssetPipelineService _assetPipelineService;
+	private readonly IPrefabAssetCreator _prefabAssetCreator;
+	private readonly IProjectTypeCatalog _projectTypeCatalog;
 	private readonly IRenderer _renderer;
 	private readonly EditorFrameCoordinator _editorFrameCoordinator;
 	private readonly RenderFrameCoordinator _renderFrameCoordinator;
@@ -56,6 +63,11 @@ public sealed partial class EditorRemoteAutomationController
 	private readonly VfxAssetEditor _vfxEditor;
 	private readonly Rendering.Splash.SplashScreen _splashScreen;
 	private readonly Rendering.Shaders.EngineShaderOptions _engineShaderOptions;
+	private readonly Rendering.Shaders.IShaderProvider _shaderProvider;
+	private readonly Rendering.BindlessResourceRegistry _bindlessRegistry;
+	private readonly Physics.RigidbodySystem _rigidbodySystem;
+	private readonly Physics.CharacterControllerSystem _characterControllers;
+	private readonly Audio.IAudioService _audio;
 
 	public EditorRemoteAutomationController(
 		string projectPath,
@@ -65,11 +77,17 @@ public sealed partial class EditorRemoteAutomationController
 		IAssetSelectionService assetSelectionService,
 		IEditorSceneSnapshotService sceneSnapshotService,
 		IEditorPlaySession playSession,
-		IInputSystem inputSystem,
+		IInputFeed inputFeed,
 		IEditorInteractionState interactionState,
 		IEditorCommandService commandService,
+		ISceneAuthoringService sceneAuthoring,
 		ITerrainAuthoringService terrainAuthoringService,
+		TerrainTileAuthoringService terrainTileAuthoringService,
+		FoliageAuthoringService foliageAuthoringService,
+		UnitySceneImporter unitySceneImporter,
 		IProjectAssetPipelineService assetPipelineService,
+		IPrefabAssetCreator prefabAssetCreator,
+		IProjectTypeCatalog projectTypeCatalog,
 		IRenderer renderer,
 		EditorFrameCoordinator editorFrameCoordinator,
 		RenderFrameCoordinator renderFrameCoordinator,
@@ -87,10 +105,38 @@ public sealed partial class EditorRemoteAutomationController
 		VfxService vfx,
 		VfxAssetEditor vfxEditor,
 		Rendering.Splash.SplashScreen splashScreen,
-		Rendering.Shaders.EngineShaderOptions engineShaderOptions)
+		Rendering.Shaders.EngineShaderOptions engineShaderOptions,
+		Rendering.Shaders.IShaderProvider shaderProvider,
+		Rendering.BindlessResourceRegistry bindlessRegistry,
+		Physics.RigidbodySystem rigidbodySystem,
+		Physics.CharacterControllerSystem characterControllers,
+		Audio.IAudioService audio,
+		NavMeshBakeService navMeshBake,
+		NavMeshGizmoDrawer navMeshGizmos,
+		Navigation.INavigationService navigation,
+		PhysicsColliderGizmoOverlay colliderGizmoOverlay,
+		Projects.IDataAssetCreator dataAssetCreator,
+		CursorLockState cursorLock,
+		CellStreamingService cellStreaming,
+		EditorConsole console,
+		IEnumerable<Logging.ILogSink> logSinks)
 	{
+		_console = console ?? throw new ArgumentNullException(nameof(console));
+		_logStore = logSinks?.OfType<UI.IEditorLogStore>().FirstOrDefault();
+		_cellStreaming = cellStreaming ?? throw new ArgumentNullException(nameof(cellStreaming));
+		_cursorLock = cursorLock ?? throw new ArgumentNullException(nameof(cursorLock));
+		_dataAssetCreator = dataAssetCreator ?? throw new ArgumentNullException(nameof(dataAssetCreator));
+		_navMeshBake = navMeshBake ?? throw new ArgumentNullException(nameof(navMeshBake));
+		_navMeshGizmos = navMeshGizmos ?? throw new ArgumentNullException(nameof(navMeshGizmos));
+		_navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
+		_colliderGizmoOverlay = colliderGizmoOverlay ?? throw new ArgumentNullException(nameof(colliderGizmoOverlay));
+		_rigidbodySystem = rigidbodySystem ?? throw new ArgumentNullException(nameof(rigidbodySystem));
+		_characterControllers = characterControllers ?? throw new ArgumentNullException(nameof(characterControllers));
+		_audio = audio ?? throw new ArgumentNullException(nameof(audio));
 		_splashScreen = splashScreen;
 		_engineShaderOptions = engineShaderOptions;
+		_shaderProvider = shaderProvider;
+		_bindlessRegistry = bindlessRegistry;
 		_clipEditor = clipEditor;
 		_vfx = vfx;
 		_vfxEditor = vfxEditor;
@@ -106,12 +152,18 @@ public sealed partial class EditorRemoteAutomationController
 		_assetSelectionService = assetSelectionService;
 		_sceneSnapshotService = sceneSnapshotService;
 		_playSession = playSession;
-		_inputSystem = inputSystem;
+		_inputFeed = inputFeed;
 		_imguiInput = imguiInput;
 		_interactionState = interactionState;
 		_commandService = commandService;
+		_sceneAuthoring = sceneAuthoring;
 		_terrainAuthoringService = terrainAuthoringService;
+		_terrainTileAuthoringService = terrainTileAuthoringService;
+		_foliageAuthoringService = foliageAuthoringService;
+		_unitySceneImporter = unitySceneImporter ?? throw new ArgumentNullException(nameof(unitySceneImporter));
 		_assetPipelineService = assetPipelineService;
+		_prefabAssetCreator = prefabAssetCreator;
+		_projectTypeCatalog = projectTypeCatalog;
 		_renderer = renderer;
 		_editorFrameCoordinator = editorFrameCoordinator;
 		_renderFrameCoordinator = renderFrameCoordinator;
@@ -338,7 +390,7 @@ public sealed partial class EditorRemoteAutomationController
 		}, cancellationToken);
 
 	public Task<string> SetRenderEffectsAsync(bool ambientOcclusion, bool reflections, bool diffuseGlobalIllumination,
-		bool volumetricFog, CancellationToken cancellationToken) =>
+		bool volumetricFog, float? fogShadowDimming, CancellationToken cancellationToken) =>
 		Enqueue(() =>
 		{
 			var scene = _playSession.RuntimeScene ?? _sceneWorkspace.CurrentScene;
@@ -358,6 +410,11 @@ public sealed partial class EditorRemoteAutomationController
 			config.DiffuseGlobalIllumination = gi;
 			var fog = config.VolumetricFog;
 			fog.Enabled = volumetricFog;
+			if (fogShadowDimming is { } dimming)
+			{
+				fog.ShadowDimming = dimming;
+			}
+
 			config.VolumetricFog = fog;
 			return "Render effects updated in memory only.";
 		}, cancellationToken);
@@ -375,6 +432,119 @@ public sealed partial class EditorRemoteAutomationController
 			settings.TightCasterCulling = enabled;
 			config.ShadowMaps = settings;
 			return $"Tight shadow-caster culling: {enabled}. Changed in memory only.";
+		}, cancellationToken);
+
+	public Task<string> SetMeshLodAsync(
+		bool? enabled,
+		float? bias,
+		float? shadowBias,
+		CancellationToken cancellationToken) =>
+		Enqueue(() =>
+		{
+			var scene = _playSession.RuntimeScene ?? _sceneWorkspace.CurrentScene;
+			RenderConfig? config = null;
+			foreach (var entry in scene.World.View<WorldSettings>())
+			{
+				config = entry.First.RenderConfigAsset.Asset;
+			}
+
+			if (config is null)
+			{
+				throw new InvalidOperationException("The active scene has no resolved render config asset.");
+			}
+
+			var settings = config.MeshLod;
+			if (enabled.HasValue)
+			{
+				settings.Enabled = enabled.Value;
+			}
+
+			if (bias.HasValue)
+			{
+				settings.Bias = bias.Value;
+			}
+
+			if (shadowBias.HasValue)
+			{
+				settings.ShadowBias = shadowBias.Value;
+			}
+
+			config.MeshLod = settings;
+			return $"Mesh LOD enabled: {settings.Enabled}, bias: {settings.Bias}, shadow bias: {settings.ShadowBias}. Changed in memory only.";
+		}, cancellationToken);
+
+	public Task<string> SetWindAsync(
+		bool? enabled,
+		float? directionDegrees,
+		float? strength,
+		float? gustStrength,
+		float? gustFrequency,
+		float? gustScale,
+		float? timeSeconds,
+		bool releaseTime,
+		CancellationToken cancellationToken) =>
+		Enqueue(() =>
+		{
+			var scene = _playSession.RuntimeScene ?? _sceneWorkspace.CurrentScene;
+			RenderConfig? config = null;
+			foreach (var entry in scene.World.View<WorldSettings>())
+			{
+				config = entry.First.RenderConfigAsset.Asset;
+			}
+
+			if (config is null)
+			{
+				throw new InvalidOperationException("The active scene has no resolved render config asset.");
+			}
+
+			var settings = config.Wind;
+			if (enabled.HasValue)
+			{
+				settings.Enabled = enabled.Value;
+			}
+
+			if (directionDegrees.HasValue)
+			{
+				settings.DirectionDegrees = directionDegrees.Value;
+			}
+
+			if (strength.HasValue)
+			{
+				settings.Strength = strength.Value;
+			}
+
+			if (gustStrength.HasValue)
+			{
+				settings.GustStrength = gustStrength.Value;
+			}
+
+			if (gustFrequency.HasValue)
+			{
+				settings.GustFrequency = gustFrequency.Value;
+			}
+
+			if (gustScale.HasValue)
+			{
+				settings.GustScale = gustScale.Value;
+			}
+
+			config.Wind = settings;
+			if (releaseTime)
+			{
+				_renderGraph.SetWindTimeOverride(null);
+			}
+			else if (timeSeconds.HasValue)
+			{
+				_renderGraph.SetWindTimeOverride(timeSeconds.Value);
+			}
+
+			var held = _renderGraph.WindTimeOverride;
+			var clock = held.HasValue
+				? FormattableString.Invariant($"held at {held.Value} s")
+				: "running";
+
+			return FormattableString.Invariant(
+				$"Wind enabled: {settings.Enabled}, direction: {settings.DirectionDegrees} degrees, strength: {settings.Strength}, gust strength: {settings.GustStrength}, gust frequency: {settings.GustFrequency}, gust scale: {settings.GustScale} m, clock {clock}. Changed in memory only.");
 		}, cancellationToken);
 
 	public Task<string> SetShadowVertexWeldingAsync(bool enabled, CancellationToken cancellationToken) =>
@@ -427,6 +597,101 @@ public sealed partial class EditorRemoteAutomationController
 			return $"DDGI final gather: {enabled} at {parsedResolution} resolution. Changed in memory only.";
 		}, cancellationToken);
 
+	public Task<string> SetReflectionModeAsync(string mode, CancellationToken cancellationToken) =>
+		Enqueue(() =>
+		{
+			if (Enum.TryParse<ReflectionMode>(mode, ignoreCase: true, out var parsedMode) == false)
+			{
+				throw new ArgumentException(
+					$"Unknown reflection mode '{mode}'. Expected one of: {string.Join(", ", Enum.GetNames<ReflectionMode>())}.",
+					nameof(mode));
+			}
+
+			var scene = _playSession.RuntimeScene ?? _sceneWorkspace.CurrentScene;
+			RenderConfig? config = null;
+			foreach (var entry in scene.World.View<WorldSettings>())
+			{
+				config = entry.First.RenderConfigAsset.Asset;
+			}
+
+			if (config is null)
+			{
+				throw new InvalidOperationException("The active scene has no resolved render config asset.");
+			}
+
+			var reflections = config.Reflections;
+			reflections.Mode = parsedMode;
+			config.Reflections = reflections;
+			return $"Reflection mode: {parsedMode}. Changed in memory only.";
+		}, cancellationToken);
+
+	public Task<string> SetRayTracedReflectionsAsync(
+		string? sampling,
+		string? resolution,
+		float? maxRoughness,
+		bool? denoise,
+		CancellationToken cancellationToken) =>
+		Enqueue(() =>
+		{
+			var parsedSampling = default(RayTracedReflectionSampling);
+			if (sampling is not null &&
+			    Enum.TryParse(sampling, ignoreCase: true, out parsedSampling) == false)
+			{
+				throw new ArgumentException(
+					$"Unknown sampling '{sampling}'. Expected one of: {string.Join(", ", Enum.GetNames<RayTracedReflectionSampling>())}.",
+					nameof(sampling));
+			}
+
+			var parsedResolution = default(RayTracedReflectionResolution);
+			if (resolution is not null &&
+			    Enum.TryParse(resolution, ignoreCase: true, out parsedResolution) == false)
+			{
+				throw new ArgumentException(
+					$"Unknown resolution '{resolution}'. Expected one of: {string.Join(", ", Enum.GetNames<RayTracedReflectionResolution>())}.",
+					nameof(resolution));
+			}
+
+			var scene = _playSession.RuntimeScene ?? _sceneWorkspace.CurrentScene;
+			RenderConfig? config = null;
+			foreach (var entry in scene.World.View<WorldSettings>())
+			{
+				config = entry.First.RenderConfigAsset.Asset;
+			}
+
+			if (config is null)
+			{
+				throw new InvalidOperationException("The active scene has no resolved render config asset.");
+			}
+
+			var reflections = config.Reflections;
+			var rayTraced = reflections.RayTracedSettings;
+			if (sampling is not null)
+			{
+				rayTraced.Sampling = parsedSampling;
+			}
+
+			if (resolution is not null)
+			{
+				rayTraced.Resolution = parsedResolution;
+			}
+
+			if (maxRoughness is { } roughness)
+			{
+				rayTraced.MaxRoughness = roughness;
+			}
+
+			if (denoise is { } denoiseEnabled)
+			{
+				rayTraced.Denoise = denoiseEnabled;
+			}
+
+			reflections.RayTracedSettings = rayTraced;
+			config.Reflections = reflections;
+			return $"Ray traced reflections: {rayTraced.Sampling} sampling at {rayTraced.Resolution} resolution, " +
+			       $"max roughness {rayTraced.MaxRoughness}, denoise {rayTraced.Denoise}. " +
+			       "Changed in memory only.";
+		}, cancellationToken);
+
 	public Task<string> SetIndirectLightMinimumAsync(float minimum, CancellationToken cancellationToken) =>
 		Enqueue(() =>
 		{
@@ -442,32 +707,41 @@ public sealed partial class EditorRemoteAutomationController
 			return $"Indirect light minimum: {minimum}. Changed in memory only.";
 		}, cancellationToken);
 
+	/// <summary>
+	/// Sets an entity's local rotation as one scene-authoring transform edit: undoable in the authoring
+	/// scene, unrecorded in the Play-mode runtime scene.
+	/// </summary>
 	public Task SetEntityRotationAsync(Guid entityId, Vector3 eulerDegrees, CancellationToken cancellationToken) =>
 		Enqueue(() =>
 		{
-			var scene = _playSession.RuntimeScene ?? _sceneWorkspace.CurrentScene;
-			foreach (var pair in scene.EntityIds)
-			{
-				if (pair.Value != entityId) continue;
-				var radians = eulerDegrees * (MathF.PI / 180.0f);
-				scene.World.SetLocalRotation(pair.Key, Quaternion.CreateFromYawPitchRoll(radians.Y, radians.X, radians.Z));
-				return;
-			}
-			throw new InvalidOperationException($"Entity '{entityId:D}' was not found in the active scene.");
+			var scene = _playSession.ActiveScene;
+			var entity = GetActiveSceneEntity(scene, entityId);
+			var radians = eulerDegrees * (MathF.PI / 180.0f);
+			var edit = _sceneAuthoring.BeginTransformEdit(scene, [entity]);
+			edit.SetLocalRotation(entity, Quaternion.CreateFromYawPitchRoll(radians.Y, radians.X, radians.Z));
+			edit.Commit();
 		}, cancellationToken);
 
+	/// <inheritdoc cref="SetEntityRotationAsync"/>
 	public Task SetEntityScaleAsync(Guid entityId, Vector3 scale, CancellationToken cancellationToken) =>
 		Enqueue(() =>
 		{
-			var scene = _playSession.RuntimeScene ?? _sceneWorkspace.CurrentScene;
-			foreach (var pair in scene.EntityIds)
-			{
-				if (pair.Value != entityId) continue;
-				scene.World.SetLocalScale(pair.Key, scale);
-				return;
-			}
-			throw new InvalidOperationException($"Entity '{entityId:D}' was not found in the active scene.");
+			var scene = _playSession.ActiveScene;
+			var entity = GetActiveSceneEntity(scene, entityId);
+			var edit = _sceneAuthoring.BeginTransformEdit(scene, [entity]);
+			edit.SetLocalScale(entity, scale);
+			edit.Commit();
 		}, cancellationToken);
+
+	private static Entity GetActiveSceneEntity(EditorScene scene, Guid entityId)
+	{
+		if (scene.TryGetEntity(entityId, out var entity) == false)
+		{
+			throw new InvalidOperationException($"Entity '{entityId:D}' was not found in the active scene.");
+		}
+
+		return entity;
+	}
 
 	public Task Ready => _ready.Task;
 	public Task Stopped => _stopped.Task;
@@ -503,21 +777,35 @@ public sealed partial class EditorRemoteAutomationController
 		if (ShutdownRequested) _renderer.RequestShutdown();
 	}
 
-	public Task<(Guid EntityId, string Name)> CreateEntityAsync(string? name, CancellationToken cancellationToken) =>
+	/// <summary>
+	/// Creates an entity from one of the hierarchy Create menu's presets through scene authoring, the way that menu
+	/// does: undoable in the authoring scene, unrecorded in the Play-mode runtime scene.
+	/// </summary>
+	public Task<(Guid EntityId, string Name)> CreateEntityAsync(
+		string? name,
+		EntityCreationPreset preset,
+		CancellationToken cancellationToken) =>
 		Enqueue(() =>
 		{
-			var resolvedName = string.IsNullOrWhiteSpace(name) ? "Entity" : name.Trim();
-			var scene = _sceneWorkspace.CurrentScene;
-			var entity = scene.World.CreateEntity(resolvedName, Matrix4x4.Identity);
-			var entityId = _sceneSnapshotService.EnsurePersistentEntityId(scene, entity);
-			scene.EntityCellKeys[entity] = SceneCellKey.Global;
-			_interactionState.MarkSceneDirty();
-			return (entityId, resolvedName);
+			var scene = _playSession.ActiveScene;
+			var created = _sceneAuthoring.CreateEntity(scene, preset, Vector3.Zero, name);
+			ThrowIfRefused(created.RefusalReason);
+
+			var entity = created.Value;
+			return (scene.EntityIds[entity], scene.World.GetComponent<NameComponent>(entity).Name);
 		}, cancellationToken);
 
+	private static void ThrowIfRefused(string? refusalReason)
+	{
+		if (refusalReason is not null)
+		{
+			throw new InvalidOperationException(refusalReason);
+		}
+	}
+
 	/// <summary>
-	/// Instantiates an imported 3D model into the authoring scene by asset name, through the same
-	/// path the Assets window uses for a drag and drop.
+	/// Places an imported 3D model, found by name in the project's asset catalog (mounted engine assets
+	/// included), through scene authoring, the way the Assets window's Add to Scene does.
 	/// </summary>
 	public Task<InstantiatedModelResult> InstantiateModelAsync(
 		string assetName,
@@ -531,81 +819,35 @@ public sealed partial class EditorRemoteAutomationController
 				throw new InvalidOperationException("asset_name is required.");
 			}
 
-			var projectRoot = Path.GetFullPath(_projectPath);
-			var database = _assetPipelineService.LoadDatabase(projectRoot);
-			var model = database.Assets.FirstOrDefault(asset =>
-				asset.Type == AssetType.Model3D &&
-				asset.Name.Contains(assetName, StringComparison.OrdinalIgnoreCase));
+			var models = _projectService.CurrentAssetCatalog.Assets
+				.Where(mountedAsset => mountedAsset.Asset.Type == AssetType.Model3D)
+				.Select(mountedAsset => mountedAsset.Asset)
+				.ToList();
+			var model = models.FirstOrDefault(asset => asset.Name.Contains(assetName, StringComparison.OrdinalIgnoreCase));
 			if (model is null)
 			{
-				var available = string.Join(", ", database.Assets
-					.Where(asset => asset.Type == AssetType.Model3D)
-					.Select(asset => asset.Name));
+				var available = string.Join(", ", models.Select(asset => asset.Name));
 				throw new InvalidOperationException(
 					$"No 3D model asset matching '{assetName}'. Available models: {available}");
 			}
 
-			var scene = _sceneWorkspace.CurrentScene;
-			var world = scene.World;
-			var existingEntities = new HashSet<Entity>(EnumerateEntities(world));
+			var scene = _playSession.ActiveScene;
+			var placed = _sceneAuthoring.Instantiate(scene, model.Id, spawnPosition);
+			ThrowIfRefused(placed.RefusalReason);
 
-			_assetPipelineService.InstantiateImportedModel(projectRoot, model.Id, world, spawnPosition);
-
-			var rootEntity = default(Entity);
-			var skinnedMeshRendererCount = 0;
-			var animatorCount = 0;
-			foreach (var entity in EnumerateEntities(world))
-			{
-				if (existingEntities.Contains(entity))
-				{
-					continue;
-				}
-
-				scene.EntityCellKeys[entity] = SceneCellKey.Global;
-				if (world.HasComponent<Parent>(entity) == false && rootEntity.IsValid == false)
-				{
-					rootEntity = entity;
-				}
-
-				if (world.HasComponent<SkinnedMeshRenderer>(entity))
-				{
-					skinnedMeshRendererCount++;
-				}
-
-				if (world.HasComponent<Animator>(entity))
-				{
-					animatorCount++;
-				}
-			}
-
-			if (rootEntity.IsValid && Math.Abs(uniformScale - 1.0f) > float.Epsilon)
-			{
-				world.SetLocalScale(rootEntity, new Vector3(uniformScale, uniformScale, uniformScale));
-			}
-
-			var rootEntityId = rootEntity.IsValid
-				? _sceneSnapshotService.EnsurePersistentEntityId(scene, rootEntity)
-				: Guid.Empty;
-			_interactionState.MarkSceneDirty();
-
-			return new InstantiatedModelResult(
-				model.Name,
-				model.Id,
-				rootEntityId,
-				skinnedMeshRendererCount,
-				animatorCount,
-				_editorFrameCoordinator.CompletedSequence);
+			return SummarizePlacement(scene, model, placed.Value, uniformScale);
 		}, cancellationToken);
 
 	/// <summary>
-	/// Reports what every animator in the authoring scene is actually doing. The bind-pose offset is
-	/// the useful number: it is zero when a character is posed at rest, so a non-zero value is
+	/// Reports what every animator in the active scene, the Play-mode scene while playing, is actually doing. The
+	/// bind-pose offset is the useful number: it is zero when a character is posed at rest, so a non-zero value is
 	/// positive evidence that clip data reached the skinning matrices.
 	/// </summary>
 	public Task<AnimationStateResult> GetAnimationStateAsync(CancellationToken cancellationToken) =>
 		Enqueue(() =>
 		{
-			var world = _sceneWorkspace.CurrentScene.World;
+			var scene = _playSession.ActiveScene;
+			var world = scene.World;
 			var animators = new List<AnimatorStateResult>();
 
 			foreach (var entry in world.View<Animator>())
@@ -631,7 +873,7 @@ public sealed partial class EditorRemoteAutomationController
                     matched = instance.Program.Clips.Where(c => c is not null).Sum(c => c!.BoneSlots.Count(slot => slot >= 0));
 
 				animators.Add(new AnimatorStateResult(
-					_sceneSnapshotService.EnsurePersistentEntityId(_sceneWorkspace.CurrentScene, entry.Entity),
+					_sceneSnapshotService.EnsurePersistentEntityId(scene, entry.Entity),
 					world.HasComponent<NameComponent>(entry.Entity)
 						? world.GetComponent<NameComponent>(entry.Entity).Name
 						: string.Empty,
@@ -644,7 +886,10 @@ public sealed partial class EditorRemoteAutomationController
 					instance?.Time ?? 0,
 					clip?.Duration ?? 0.0f,
 					instance?.Playing ?? false,
-					maxOffset));
+					maxOffset)
+				{
+					Diagnostic = animator.Diagnostic
+				});
 			}
 
 			var skinnedRendererCount = 0;
@@ -687,27 +932,53 @@ public sealed partial class EditorRemoteAutomationController
 		}, cancellationToken);
 
 	/// <summary>
-	/// Snapshots the transform-bearing entities. Materialised into a list rather than returned lazily
-	/// because the ECS view enumerator is a ref struct and cannot survive an iterator.
+	/// Deletes an entity and its children through scene authoring, the way the hierarchy's Delete does:
+	/// undoable in the authoring scene, and refused inside a prefab instance.
 	/// </summary>
-	private static List<Entity> EnumerateEntities(World world)
-	{
-		var entities = new List<Entity>();
-		foreach (var entry in world.View<LocalTransform>())
-		{
-			entities.Add(entry.Entity);
-		}
-
-		return entities;
-	}
-
 	public Task DeleteEntityAsync(Guid entityId, CancellationToken cancellationToken) => Enqueue(() =>
 	{
-		var scene = _sceneWorkspace.CurrentScene;
-		if (scene.EntityIds.Values.Contains(entityId) == false) throw new InvalidOperationException($"Entity '{entityId:D}' was not found.");
-		_sceneSnapshotService.DeleteEntitiesByPersistentIds(scene, [entityId]);
-		_interactionState.MarkSceneDirty();
+		var scene = _playSession.ActiveScene;
+		if (scene.TryGetEntity(entityId, out var entity) == false)
+		{
+			throw new InvalidOperationException($"Entity '{entityId:D}' was not found.");
+		}
+
+		ThrowIfRefused(_sceneAuthoring.DeleteEntities(scene, [entity]).RefusalReason);
 	}, cancellationToken);
+
+	/// <summary>
+	/// Saves an entity and its children as a prefab asset through the same path as the entity
+	/// hierarchy's Save as Prefab, so an imported model can become a reusable prefab.
+	/// </summary>
+	public Task<SavedPrefabResult> SaveEntityAsPrefabAsync(
+		Guid entityId,
+		string folderPath,
+		CancellationToken cancellationToken) =>
+		Enqueue(() =>
+		{
+			var scene = _sceneWorkspace.CurrentScene;
+			if (scene.TryGetEntity(entityId, out var entity) == false)
+			{
+				throw new InvalidOperationException($"Entity '{entityId:D}' was not found.");
+			}
+
+			var result = _prefabAssetCreator.SaveEntityAsPrefab(scene, entity, folderPath);
+			if (result.Success == false || result.AssetId is null)
+			{
+				throw new InvalidOperationException(result.ErrorMessage ?? "Saving the prefab failed.");
+			}
+
+			var prefabNodeId = result.AssetId.Value;
+			if (_projectService.TryGetAsset(prefabNodeId, out var prefabAsset) == false)
+			{
+				throw new InvalidOperationException($"Prefab '{prefabNodeId:D}' was saved but is not in the asset database.");
+			}
+
+			return new SavedPrefabResult(
+				prefabNodeId,
+				prefabAsset.RelativeSourcePath,
+				_editorFrameCoordinator.CompletedSequence);
+		}, cancellationToken);
 
 	/// <summary>
 	/// Selects entities by persistent GUID through the same selection the entity
@@ -724,16 +995,10 @@ public sealed partial class EditorRemoteAutomationController
 			return 0;
 		}
 
-		var entitiesById = new Dictionary<Guid, Entity>(scene.EntityIds.Count);
-		foreach (var entry in scene.EntityIds)
-		{
-			entitiesById[entry.Value] = entry.Key;
-		}
-
 		var selected = 0;
 		foreach (var entityId in entityIds)
 		{
-			if (entitiesById.TryGetValue(entityId, out var entity) == false)
+			if (scene.TryGetEntity(entityId, out var entity) == false)
 			{
 				throw new InvalidOperationException($"Entity '{entityId:D}' was not found.");
 			}
@@ -744,6 +1009,90 @@ public sealed partial class EditorRemoteAutomationController
 
 		return selected;
 	}, cancellationToken);
+
+	/// <summary>Imports a Unity export as a new scene through <see cref="UnitySceneImporter"/>, then opens that scene.</summary>
+	public Task<UnitySceneImportResult> ImportUnitySceneAsync(
+		string exportFolder,
+		string unityProjectPath,
+		string targetFolder,
+		string sceneName,
+		string? renderConfigPath,
+		CancellationToken cancellationToken) =>
+		EnqueueAsync(async () =>
+		{
+			if (_playSession.State != EditorPlayState.Edit)
+			{
+				throw new InvalidOperationException("Stop Play mode before importing a scene.");
+			}
+
+			var report = _unitySceneImporter.Import(new UnitySceneImportRequest(
+				exportFolder,
+				targetFolder,
+				sceneName,
+				unityProjectPath,
+				renderConfigPath));
+			await _commandService.LoadSceneForAutomationAsync(report.SceneId, cancellationToken).ConfigureAwait(false);
+
+			return new UnitySceneImportResult(
+				report,
+				_editorFrameCoordinator.CompletedSequence,
+				_renderFrameCoordinator.CompletedSequence);
+		}, cancellationToken);
+
+	/// <summary>
+	/// Cuts a Unity export's terrain holes into a saved scene's terrains through
+	/// <see cref="UnitySceneImporter.ImportTerrainHoles"/>, then opens the scene.
+	/// </summary>
+	public Task<UnityTerrainHolesImportResult> ImportUnityTerrainHolesAsync(
+		string exportFolder,
+		string scenePath,
+		CancellationToken cancellationToken) =>
+		EnqueueAsync(async () =>
+		{
+			if (_playSession.State != EditorPlayState.Edit)
+			{
+				throw new InvalidOperationException("Stop Play mode before importing terrain holes.");
+			}
+
+			var scene = ResolveSceneAsset(scenePath);
+			var report = _unitySceneImporter.ImportTerrainHoles(new UnityTerrainHolesImportRequest(exportFolder, scene.Id));
+			await _commandService.LoadSceneForAutomationAsync(report.SceneId, cancellationToken).ConfigureAwait(false);
+
+			return new UnityTerrainHolesImportResult(
+				report,
+				_editorFrameCoordinator.CompletedSequence,
+				_renderFrameCoordinator.CompletedSequence);
+		}, cancellationToken);
+
+	/// <summary>
+	/// Adds a Unity export's water to a saved scene through <see cref="UnitySceneImporter.ImportWater"/>, then opens it.
+	/// </summary>
+	public Task<UnityWaterImportResult> ImportUnityWaterAsync(
+		string exportFolder,
+		string unityProjectPath,
+		string targetFolder,
+		string scenePath,
+		CancellationToken cancellationToken) =>
+		EnqueueAsync(async () =>
+		{
+			if (_playSession.State != EditorPlayState.Edit)
+			{
+				throw new InvalidOperationException("Stop Play mode before importing water.");
+			}
+
+			var scene = ResolveSceneAsset(scenePath);
+			var report = _unitySceneImporter.ImportWater(new UnityWaterImportRequest(
+				exportFolder,
+				targetFolder,
+				scene.Id,
+				unityProjectPath));
+			await _commandService.LoadSceneForAutomationAsync(report.SceneId, cancellationToken).ConfigureAwait(false);
+
+			return new UnityWaterImportResult(
+				report,
+				_editorFrameCoordinator.CompletedSequence,
+				_renderFrameCoordinator.CompletedSequence);
+		}, cancellationToken);
 
 	public Task<SceneLoadResult> LoadSceneAsync(string scenePath, CancellationToken cancellationToken) =>
 		EnqueueAsync(async () =>
@@ -756,6 +1105,58 @@ public sealed partial class EditorRemoteAutomationController
 				_editorFrameCoordinator.CompletedSequence,
 				_renderFrameCoordinator.CompletedSequence);
 		}, cancellationToken);
+
+	/// <summary>
+	/// Creates a project and switches the editor to it through the File menu's New Project path. The switch is
+	/// queued as a scene replacement, so this waits on completed render frames until the new project is open.
+	/// A failed creation is reported to the editor's notifications and leaves the old project open, which this
+	/// reports as a timeout.
+	/// </summary>
+	public async Task<string> CreateProjectAsync(string parentFolder, string projectName, CancellationToken cancellationToken)
+	{
+		if (string.IsNullOrWhiteSpace(parentFolder))
+		{
+			throw new InvalidOperationException("parent_folder is required.");
+		}
+
+		if (string.IsNullOrWhiteSpace(projectName))
+		{
+			throw new InvalidOperationException("project_name is required.");
+		}
+
+		var fullParentFolder = Path.GetFullPath(parentFolder);
+		var expectedProjectRoot = Path.GetFullPath(Path.Combine(fullParentFolder, projectName.Trim()));
+
+		var queued = await Enqueue(
+			() => _commandService.RequestCreateProject(fullParentFolder, projectName),
+			cancellationToken).ConfigureAwait(false);
+
+		if (queued == false)
+		{
+			throw new InvalidOperationException("The editor could not queue the project switch. Stop Play mode and wait for other operations to finish.");
+		}
+
+		const int maxFramesToWait = 600;
+
+		for (var frame = 0; frame < maxFramesToWait; frame++)
+		{
+			await WaitForRenderFramesAsync(1, cancellationToken).ConfigureAwait(false);
+
+			var isOpen = await Enqueue(
+				() => string.Equals(_projectService.ProjectRootPath, expectedProjectRoot, StringComparison.Ordinal) &&
+					_commandService.LoadingSceneAssetId.HasValue == false,
+				cancellationToken).ConfigureAwait(false);
+
+			if (isOpen)
+			{
+				return expectedProjectRoot;
+			}
+		}
+
+		throw new TimeoutException(
+			$"Project '{expectedProjectRoot}' was not open after {maxFramesToWait} render frames. " +
+			"If the folder already existed or could not be written, the editor reported the error as a notification.");
+	}
 
 	/// <summary>
 	/// Builds the open project into a runnable game, as the Build menu does. Building compiles gameplay code and
@@ -868,19 +1269,19 @@ public sealed partial class EditorRemoteAutomationController
 		{
 			var viewport = _viewportStateBus.GetUiState(RenderViewId.Primary);
 			if (!viewport.Visible) throw new InvalidOperationException("The Scene viewport is not visible.");
-			if (focused.HasValue) _inputSystem.SetPointerFocus(focused.Value);
+			if (focused.HasValue) _inputFeed.SetPointerFocus(focused.Value);
 			var windowPosition = viewport.ImageMin + position;
-			_inputSystem.SetAxis2D(InputActionBinding.MousePosition, windowPosition);
+			_inputFeed.SetAxis2D(InputActionBinding.MousePosition, windowPosition);
 			_imguiInput.SetMousePosition(windowPosition);
 			if (pressed.HasValue) _imguiInput.SetMouseButton(0, pressed.Value);
-			if (pressed.HasValue) _inputSystem.SetButton(InputActionBinding.MouseButtonLeft, pressed.Value);
+			if (pressed.HasValue) _inputFeed.SetButton(InputActionBinding.MouseButtonLeft, pressed.Value);
 		}, cancellationToken);
 
 	public Task<string> GetScenePointerStateAsync(CancellationToken cancellationToken) => Enqueue(() =>
 	{
 		var state = _viewportStateBus.GetUiState(RenderViewId.Primary);
 		return System.Text.Json.JsonSerializer.Serialize(new { state.Visible, state.Focused, state.PointerAvailable, state.PointerCaptured,
-			NativeFocused = _inputSystem.PointerFocused, Origin = new[] { state.ImageMin.X, state.ImageMin.Y }, Size = new[] { state.ImageMax.X - state.ImageMin.X, state.ImageMax.Y - state.ImageMin.Y } });
+			NativeFocused = _inputFeed.PointerFocused, Origin = new[] { state.ImageMin.X, state.ImageMin.Y }, Size = new[] { state.ImageMax.X - state.ImageMin.X, state.ImageMax.Y - state.ImageMin.Y } });
 	}, cancellationToken);
 
 	public Task SetEditorPointerAsync(
@@ -940,6 +1341,17 @@ public sealed partial class EditorRemoteAutomationController
 				subAssetSearch);
 		}, cancellationToken);
 
+	public Task<EntitiesWindowState> GetEntitiesWindowStateAsync(CancellationToken cancellationToken) =>
+		Enqueue(() => ((EntitiesWindow)_windows.Get(EditorWindowIds.Entities).Window).GetState(), cancellationToken);
+
+	public Task SetEntitiesSearchAsync(string search, CancellationToken cancellationToken) =>
+		Enqueue(() =>
+		{
+			_workspaces.Activate(EditorWorkspaceService.SceneWorkspaceId);
+			_workspaces.OpenWindow(EditorWindowIds.Entities);
+			((EntitiesWindow)_windows.Get(EditorWindowIds.Entities).Window).SetSearch(search);
+		}, cancellationToken);
+
 	public Task SetEditorKeyAsync(string key, bool pressed, CancellationToken cancellationToken) =>
 		Enqueue(() =>
 		{
@@ -968,7 +1380,7 @@ public sealed partial class EditorRemoteAutomationController
 				throw new InvalidOperationException($"Unknown input button binding '{binding}'.");
 			}
 
-			_inputSystem.SetButton(parsed, pressed);
+			_inputFeed.SetButton(parsed, pressed);
 		}, cancellationToken);
 
 	/// <summary>Injects a two-dimensional axis binding through the gameplay input system.</summary>
@@ -988,7 +1400,7 @@ public sealed partial class EditorRemoteAutomationController
 				throw new InvalidOperationException($"Unknown input axis binding '{binding}'.");
 			}
 
-			_inputSystem.SetAxis2D(parsed, value);
+			_inputFeed.SetAxis2D(parsed, value);
 		}, cancellationToken);
 
 	public Task<RenderFrameWaitResult> WaitForRenderFramesAsync(int frameCount, CancellationToken cancellationToken) =>
@@ -1070,9 +1482,179 @@ public sealed partial class EditorRemoteAutomationController
 				_renderFrameCoordinator.CompletedSequence);
 		}, cancellationToken);
 
+	public Task<TerrainSculptResult> SculptTerrainAsync(
+		string? terrainEntityId,
+		float localX,
+		float localZ,
+		float radiusMeters,
+		float strength,
+		float falloff,
+		bool invert,
+		CancellationToken cancellationToken) =>
+		Enqueue(() =>
+		{
+			if (_playSession.State != EditorPlayState.Edit)
+			{
+				throw new InvalidOperationException("Terrain authoring is only available outside Play mode.");
+			}
+
+			ValidateFinite(localX, nameof(localX));
+			ValidateFinite(localZ, nameof(localZ));
+			ValidateFinite(radiusMeters, nameof(radiusMeters));
+			ValidateFinite(strength, nameof(strength));
+			ValidateFinite(falloff, nameof(falloff));
+			if (radiusMeters <= 0.0f) throw new InvalidOperationException("radius_meters must be positive.");
+			if (strength < 0.0f || strength > 1.0f) throw new InvalidOperationException("strength must be between 0 and 1.");
+			if (falloff <= 0.0f) throw new InvalidOperationException("falloff must be positive.");
+
+			var scene = _sceneWorkspace.CurrentScene;
+			var (entity, persistentId) = ResolveTerrainEntity(scene, terrainEntityId);
+			var request = new TerrainBrushStrokeRequest(
+				TerrainAuthoringSurfaceTarget.Heightmap,
+				TerrainBrushOperation.RaiseLower,
+				new TerrainBrushSettings(radiusMeters, strength, falloff, 0, null));
+			if (_terrainAuthoringService.BeginStroke(scene, entity, request) == false)
+			{
+				throw new InvalidOperationException($"Could not begin a sculpt stroke on terrain entity '{persistentId:D}'.");
+			}
+
+			try
+			{
+				_terrainAuthoringService.AppendStamp(
+					new Vector3(localX, 0.0f, localZ),
+					1.0f,
+					new TerrainBrushModifierState(invert));
+				if (_terrainAuthoringService.EndStroke() == false)
+				{
+					throw new InvalidOperationException($"Could not end the sculpt stroke on terrain entity '{persistentId:D}'.");
+				}
+			}
+			catch
+			{
+				_terrainAuthoringService.CancelStroke();
+				throw;
+			}
+
+			return new TerrainSculptResult(
+				persistentId,
+				localX,
+				localZ,
+				radiusMeters,
+				strength,
+				invert,
+				_editorFrameCoordinator.CompletedSequence,
+				_renderFrameCoordinator.CompletedSequence);
+		}, cancellationToken);
+
+	public Task<FoliageSnapResult> SnapFoliageToTerrainAsync(string? terrainEntityId, CancellationToken cancellationToken) =>
+		Enqueue(() =>
+		{
+			if (_playSession.State != EditorPlayState.Edit)
+			{
+				throw new InvalidOperationException("Foliage authoring is only available outside Play mode.");
+			}
+
+			var scene = _sceneWorkspace.CurrentScene;
+			var (entity, persistentId) = ResolveTerrainEntity(scene, terrainEntityId);
+			var moved = _foliageAuthoringService.SnapToTerrain(scene, entity);
+			var total = scene.World.GetComponent<TerrainComponent>(entity).TerrainAsset.Asset?.Foliage.InstanceCount ?? 0;
+
+			return new FoliageSnapResult(persistentId, moved, total);
+		}, cancellationToken);
+
+	public Task<FoliagePaintResult> PaintFoliageAsync(
+		string? terrainEntityId,
+		float localX,
+		float localZ,
+		float radiusMeters,
+		float density,
+		IReadOnlyList<string> foliageTypePaths,
+		bool erase,
+		int? seed,
+		CancellationToken cancellationToken) =>
+		Enqueue(() =>
+		{
+			if (_playSession.State != EditorPlayState.Edit)
+			{
+				throw new InvalidOperationException("Foliage authoring is only available outside Play mode.");
+			}
+
+			ValidateFinite(localX, nameof(localX));
+			ValidateFinite(localZ, nameof(localZ));
+			var settings = new FoliageBrushSettings { RadiusMeters = radiusMeters, Density = density };
+			var palette = foliageTypePaths.Distinct(StringComparer.OrdinalIgnoreCase)
+				.Select(ResolveFoliagePaletteEntry)
+				.ToArray();
+			var scene = _sceneWorkspace.CurrentScene;
+			var (entity, persistentId) = ResolveTerrainEntity(scene, terrainEntityId);
+			if (_foliageAuthoringService.BeginStroke(scene, entity, settings, palette, seed) == false)
+			{
+				throw new InvalidOperationException($"Could not begin a foliage stroke on terrain entity '{persistentId:D}'.");
+			}
+
+			try
+			{
+				var result = _foliageAuthoringService.AppendStamp(
+					new Vector2(localX, localZ),
+					new TerrainBrushModifierState(erase));
+				return new FoliagePaintResult(
+					persistentId,
+					_foliageAuthoringService.TerrainAssetId.GetValueOrDefault(),
+					result.Added,
+					result.Removed,
+					_foliageAuthoringService.InstanceCount,
+					(result.Tiles ?? []).Select(tile => tile.FileStem).ToArray());
+			}
+			finally
+			{
+				_foliageAuthoringService.EndStroke();
+			}
+		}, cancellationToken);
+
+	private FoliagePaletteEntry ResolveFoliagePaletteEntry(string path)
+	{
+		var projectRoot = _projectService.ProjectRootPath!;
+		var fullPath = Path.GetFullPath(path, projectRoot);
+		var relativePath = Normalize(Path.GetRelativePath(projectRoot, fullPath));
+		var asset = _projectService.CurrentAssetCatalog.Assets
+			.Select(mounted => mounted.Asset)
+			.FirstOrDefault(entry =>
+				string.Equals(entry.RelativeSourcePath, relativePath, StringComparison.OrdinalIgnoreCase) &&
+				FoliageAssetTypes.IsFoliageType(entry));
+		if (asset is null)
+		{
+			throw new InvalidOperationException($"Foliage type '{path}' was not found in the project asset catalog.");
+		}
+
+		return new FoliagePaletteEntry(new AssetRef<FoliageType> { NodeId = asset.Id });
+	}
+
+	public Task<EngineShaderReloadResult> ReloadEngineShadersAsync(CancellationToken cancellationToken) =>
+		Enqueue(() =>
+		{
+			var result = _commandService.ReloadEngineShaders();
+			var failures = result?.Failures
+				.Select(failure => $"{failure.Request}: {failure.Error}")
+				.ToArray() ?? [];
+
+			return new EngineShaderReloadResult(
+				result is not null,
+				result?.AppliedArtifactCount ?? 0,
+				failures,
+				_shaderProvider.Revision,
+				_editorFrameCoordinator.CompletedSequence,
+				_renderFrameCoordinator.CompletedSequence);
+		}, cancellationToken);
+
 	public Task<EditorUndoResult> UndoAsync(CancellationToken cancellationToken) =>
 		Enqueue(() => new EditorUndoResult(
 			_commandService.SceneDocument.Undo(),
+			_editorFrameCoordinator.CompletedSequence,
+			_renderFrameCoordinator.CompletedSequence), cancellationToken);
+
+	public Task<EditorUndoResult> RedoAsync(CancellationToken cancellationToken) =>
+		Enqueue(() => new EditorUndoResult(
+			_commandService.SceneDocument.Redo(),
 			_editorFrameCoordinator.CompletedSequence,
 			_renderFrameCoordinator.CompletedSequence), cancellationToken);
 
@@ -1102,6 +1684,48 @@ public sealed partial class EditorRemoteAutomationController
 				state.CompletedId,
 				_renderFrameCoordinator.CompletedSequence);
 		}, cancellationToken);
+
+	public Task<FoliageStateResult> GetFoliageStateAsync(CancellationToken cancellationToken) =>
+		Enqueue(() =>
+		{
+			var stats = _renderGraph.GetFoliageStats();
+			return new FoliageStateResult(
+				stats.SetCount,
+				stats.InstanceCount,
+				stats.RendererInstanceCount,
+				stats.ReservationCount,
+				stats.ReservedBatchSlots,
+				stats.ExpansionCapacity,
+				stats.DetailSetCount,
+				stats.DetailTypeCount,
+				stats.DetailCandidateCount,
+				stats.DetailDistanceScale,
+				_renderGraph.GetRayTracingSceneState().TopLevelInstanceCount,
+				_renderFrameCoordinator.CompletedSequence)
+			{
+				PlacedTiles = GetPlacedFoliageTiles(_sceneWorkspace.CurrentScene)
+			};
+		}, cancellationToken);
+
+	private static FoliageTileState[] GetPlacedFoliageTiles(EditorScene scene)
+	{
+		var tiles = new List<FoliageTileState>();
+		foreach (var entry in scene.World.View<TerrainComponent>())
+		{
+			if (entry.First.TerrainAsset.Asset is not { } terrainAsset ||
+			    scene.EntityIds.TryGetValue(entry.Entity, out var entityId) == false)
+			{
+				continue;
+			}
+
+			foreach (var tile in terrainAsset.Foliage.Tiles)
+			{
+				tiles.Add(new FoliageTileState(entityId, tile.Coordinate.FileStem, tile.InstanceCount, tile.Cells.Count));
+			}
+		}
+
+		return tiles.ToArray();
+	}
 
 	public Task<GpuFrameProfileResult> ProfileGpuFramesAsync(int frameCount, CancellationToken cancellationToken) =>
 		EnqueueAsync(async () =>
@@ -1237,11 +1861,13 @@ public sealed partial class EditorRemoteAutomationController
 			capture.RenderFrameSequence);
 	}
 
-	public Task SetEditorCameraAsync(Vector3 position, Vector3 target, CancellationToken cancellationToken) =>
+	public Task SetEditorCameraAsync(Vector3 position, Vector3 target, EditorCameraLens lens, CancellationToken cancellationToken) =>
 		Enqueue(() =>
 		{
-			if (!_cameraSystem.TrySetCameraPose(RenderViewId.Primary, position, target))
+			if (_cameraSystem.TrySetCameraPose(RenderViewId.Primary, position, target, lens) == false)
+			{
 				throw new InvalidOperationException("The editor camera is not ready; wait for render frames first.");
+			}
 		}, cancellationToken);
 
 	public Task ShutdownAsync(CancellationToken cancellationToken) => Enqueue(() => { ShutdownRequested = true; }, cancellationToken);
@@ -1256,11 +1882,6 @@ public sealed partial class EditorRemoteAutomationController
 		var world = runtimeScene.World;
 		foreach (var entry in world.View<Camera, WorldTransform>())
 		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
 			var name = world.HasComponent<NameComponent>(entry.Entity)
 				? world.GetComponent<NameComponent>(entry.Entity).Name
 				: string.Empty;
@@ -1347,22 +1968,17 @@ public sealed partial class EditorRemoteAutomationController
 				throw new InvalidOperationException("terrain_entity_id must be a GUID.");
 			}
 
-			foreach (var entry in scene.EntityIds)
+			if (scene.TryGetEntity(requestedId, out var requestedEntity) == false)
 			{
-				if (entry.Value != requestedId)
-				{
-					continue;
-				}
-
-				if (scene.World.IsAlive(entry.Key) == false || scene.World.HasComponent<TerrainComponent>(entry.Key) == false)
-				{
-					throw new InvalidOperationException($"Entity '{requestedId:D}' is not a terrain entity.");
-				}
-
-				return (entry.Key, requestedId);
+				throw new InvalidOperationException($"Terrain entity '{requestedId:D}' was not found in the authoring scene.");
 			}
 
-			throw new InvalidOperationException($"Terrain entity '{requestedId:D}' was not found in the authoring scene.");
+			if (scene.World.HasComponent<TerrainComponent>(requestedEntity) == false)
+			{
+				throw new InvalidOperationException($"Entity '{requestedId:D}' is not a terrain entity.");
+			}
+
+			return (requestedEntity, requestedId);
 		}
 
 		(Entity Entity, Guid PersistentId)? match = null;
@@ -1497,6 +2113,23 @@ public sealed partial class EditorRemoteAutomationController
                 case AnimationParameterType.Integer:
                     if (!float.IsFinite(value) || value != MathF.Truncate(value)) throw new InvalidOperationException("Integer parameter requires an integer value.");
                     instance.SetInteger(handle, checked((int)value)); break;
+
+                case AnimationParameterType.Trigger:
+                    if (value is not (0 or 1))
+                    {
+                        throw new InvalidOperationException("Trigger parameter requires 1 to set it or 0 to reset it.");
+                    }
+
+                    if (value == 1)
+                    {
+                        instance.SetTrigger(handle);
+                    }
+                    else
+                    {
+                        instance.ResetTrigger(handle);
+                    }
+
+                    break;
             }
             return InspectAnimation(instance, null);
         }, token);
@@ -1516,8 +2149,7 @@ public sealed partial class EditorRemoteAutomationController
     {
         if (entityId is null) return AnimationEditor.PreviewInstance ?? throw new InvalidOperationException("No animation preview is open.");
         var scene = _playSession.RuntimeScene ?? _sceneWorkspace.CurrentScene;
-        var entity = scene.EntityIds.FirstOrDefault(pair => pair.Value == entityId.Value).Key;
-        if (!entity.IsValid || !scene.World.HasComponent<Animator>(entity)) throw new InvalidOperationException("Animator entity was not found.");
+        if (scene.TryGetEntity(entityId.Value, out var entity) == false || scene.World.HasComponent<Animator>(entity) == false) throw new InvalidOperationException("Animator entity was not found.");
         ref var animator = ref scene.World.GetComponent<Animator>(entity);
         return animator.Instance ?? throw new InvalidOperationException(animator.Diagnostic ?? "Animator is unavailable.");
     }

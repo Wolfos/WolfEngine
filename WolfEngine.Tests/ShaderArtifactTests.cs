@@ -78,9 +78,19 @@ public sealed class ShaderArtifactTests
 		});
 	}
 
-	[TestCase(ShaderRequestKind.Compute)]
-	[TestCase(ShaderRequestKind.Graphics)]
-	public void Artifact_RoundTripsBytecodeReflectionAndThreadGroup(ShaderRequestKind kind)
+	[Test]
+	public void Artifact_RoundTripsBytecodeReflectionAndThreadGroup_Compute()
+	{
+		AssertArtifactRoundTripsBytecodeReflectionAndThreadGroup(ShaderRequestKind.Compute);
+	}
+
+	[Test]
+	public void Artifact_RoundTripsBytecodeReflectionAndThreadGroup_Graphics()
+	{
+		AssertArtifactRoundTripsBytecodeReflectionAndThreadGroup(ShaderRequestKind.Graphics);
+	}
+
+	private static void AssertArtifactRoundTripsBytecodeReflectionAndThreadGroup(ShaderRequestKind kind)
 	{
 		var fields = new Dictionary<string, ShaderConstantFieldLayout>
 		{

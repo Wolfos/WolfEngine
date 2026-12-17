@@ -1,6 +1,9 @@
 import "common_bindless.slang";
 import "draw_data.slang";
 import "packed_vertex.slang";
+import "rt_alpha_test.slang";
+import "foliage_shading.slang";
+import "../Terrain/terrain_height_sampling.slang";
 import "../Terrain/terrain_layer_blend.slang";
 
 // Resolves a hardware ray hit into the surface a diffuse bounce needs: position, shading and
@@ -11,8 +14,6 @@ import "../Terrain/terrain_layer_blend.slang";
 // Deliberately declares no registers. Each pass binds the scene tables to its own registers and
 // hands them over as an RtSceneTables value.
 
-static const uint RT_MAX_INSTANCE_COUNT = 1048576u;
-static const uint RT_MAX_MATERIAL_COUNT = 1048576u;
 static const uint RT_DRAW_KIND_TERRAIN = 2u;
 
 struct RtSceneTables
@@ -127,53 +128,17 @@ float RtTriplanarLod(Texture2D<float4> texture, float layerScale, float coneWidt
     return max(log2(coneWidth * texelsPerWorldUnit), 0.0f);
 }
 
-uint RtResolveMaterialIndex(uint materialHandle)
+/// The alpha test for these tables, to pass to WolfTraceClosestAlphaTested and WolfTraceAnyAlphaTested.
+RtAlphaTest RtCreateAlphaTest(RtSceneTables tables)
 {
-    if (!IsPackedHandleValid(materialHandle))
-    {
-        return 0u;
-    }
-
-    uint materialIndex = GetHandleIndex(materialHandle);
-    return materialIndex > 0u && materialIndex < RT_MAX_MATERIAL_COUNT ? materialIndex : 0u;
-}
-
-float RtTerrainCubicHermite(float a, float b, float c, float d, float t)
-{
-    return b + 0.5f * t * (c - a + t * (2.0f * a - 5.0f * b + 4.0f * c - d + t * (3.0f * (b - c) + d - a)));
-}
-
-float RtSampleTerrainHeight(float2 uv, GpuTerrainMaterialData terrainData)
-{
-    Texture2D<float4> heightmap = GetTexture(terrainData.heightmapHandle);
-    uint width = 1;
-    uint height = 1;
-    heightmap.GetDimensions(width, height);
-    if (width <= 1 || height <= 1)
-    {
-        return heightmap.Load(int3(0, 0, 0)).r * terrainData.heightScale;
-    }
-
-    float2 samplePosition = saturate(uv) * float2(width - 1, height - 1);
-    int2 baseTexel = int2(floor(samplePosition));
-    float2 fraction = samplePosition - float2(baseTexel);
-    float rows[4];
-    [unroll]
-    for (int row = 0; row < 4; row++)
-    {
-        int y = clamp(baseTexel.y + row - 1, 0, int(height) - 1);
-        float samples[4];
-        [unroll]
-        for (int column = 0; column < 4; column++)
-        {
-            int x = clamp(baseTexel.x + column - 1, 0, int(width) - 1);
-            samples[column] = heightmap.Load(int3(x, y, 0)).r;
-        }
-
-        rows[row] = RtTerrainCubicHermite(samples[0], samples[1], samples[2], samples[3], fraction.x);
-    }
-
-    return saturate(RtTerrainCubicHermite(rows[0], rows[1], rows[2], rows[3], fraction.y)) * terrainData.heightScale;
+    RtAlphaTest alphaTest;
+    alphaTest.instances = tables.instances;
+    alphaTest.materials = tables.materials;
+    alphaTest.instanceIndexToInstanceHandle = tables.instanceIndexToInstanceHandle;
+    alphaTest.meshes = tables.meshes;
+    alphaTest.packedVertices = tables.packedVertices;
+    alphaTest.packedIndices = tables.packedIndices;
+    return alphaTest;
 }
 
 float2 RtGetTerrainWorldSize(GpuInstanceData instanceData)
@@ -187,34 +152,27 @@ float2 RtGetTerrainWorldSize(GpuInstanceData instanceData)
     return float2(max(sizeX, 0.001f), max(sizeZ, 0.001f));
 }
 
-float3 RtComputeTerrainLocalNormal(float2 uv, GpuInstanceData instanceData, GpuTerrainMaterialData terrainData)
+// The chunk's tile is the home tile of every height and layer sample of a hit on it.
+int2 RtGetTerrainHomeTile(GpuInstanceData instanceData, GpuTerrainMaterialData terrainData)
 {
-    Texture2D<float4> heightmap = GetTexture(terrainData.heightmapHandle);
-    uint width = 1;
-    uint height = 1;
-    heightmap.GetDimensions(width, height);
-    float2 texel = float2(
-        width > 1 ? 1.0f / (width - 1) : 0.0f,
-        height > 1 ? 1.0f / (height - 1) : 0.0f);
-    float left = RtSampleTerrainHeight(uv - float2(texel.x, 0.0f), terrainData);
-    float right = RtSampleTerrainHeight(uv + float2(texel.x, 0.0f), terrainData);
-    float down = RtSampleTerrainHeight(uv - float2(0.0f, texel.y), terrainData);
-    float up = RtSampleTerrainHeight(uv + float2(0.0f, texel.y), terrainData);
-    float2 terrainWorldSize = RtGetTerrainWorldSize(instanceData);
-    float spacingX = terrainWorldSize.x / max(width - 1, 1);
-    float spacingZ = terrainWorldSize.y / max(height - 1, 1);
-    float3 tangentX = float3(max(spacingX * 2.0f, 0.001f), right - left, 0.0f);
-    float3 tangentZ = float3(0.0f, up - down, max(spacingZ * 2.0f, 0.001f));
-    return RtSafeNormalize(cross(tangentZ, tangentX));
+    return GetTerrainChunkTile(terrainData, instanceData.terrainChunkOriginSize);
 }
 
-float3 RtGetTriplanarWeights(float3 worldNormal)
+float3 RtComputeTerrainLocalNormal(
+    RtSceneTables tables,
+    float2 uv,
+    GpuInstanceData instanceData,
+    GpuTerrainMaterialData terrainData)
 {
-    float3 weights = pow(abs(normalize(worldNormal)), 4.0f);
-    float sum = weights.x + weights.y + weights.z;
-    return sum > 1e-5f ? weights / sum : float3(0.0f, 1.0f, 0.0f);
+    TerrainHeightNeighborhood heights = LoadTerrainHeightNeighborhood(
+        tables.terrainLayers,
+        terrainData,
+        RtGetTerrainHomeTile(instanceData, terrainData));
+    float3 normal = ComputeTerrainNormalTiled(heights, uv, RtGetTerrainWorldSize(instanceData));
+    return RtSafeNormalize(normal);
 }
 
+// Same projection weights as the g-buffer pass, so dropped projections are skipped here too.
 float4 RtSampleTriplanarFloat4(
     uint textureHandle,
     SamplerState samplerState,
@@ -223,14 +181,27 @@ float4 RtSampleTriplanarFloat4(
     float layerScale,
     float coneWidth)
 {
-    float3 weights = RtGetTriplanarWeights(worldNormal);
+    float3 weights = ComputeTerrainTriplanarWeights(worldNormal);
     float safeScale = max(layerScale, 0.001f);
     Texture2D<float4> texture = GetTexture(textureHandle);
     float lod = RtTriplanarLod(texture, safeScale, coneWidth);
-    float4 sampleX = texture.SampleLevel(samplerState, worldPosition.zy / safeScale, lod);
-    float4 sampleY = texture.SampleLevel(samplerState, worldPosition.xz / safeScale, lod);
-    float4 sampleZ = texture.SampleLevel(samplerState, worldPosition.xy / safeScale, lod);
-    return sampleX * weights.x + sampleY * weights.y + sampleZ * weights.z;
+    float4 result = 0.0f.xxxx;
+    [branch]
+    if (weights.x > 0.0f)
+    {
+        result += texture.SampleLevel(samplerState, worldPosition.zy / safeScale, lod) * weights.x;
+    }
+    [branch]
+    if (weights.y > 0.0f)
+    {
+        result += texture.SampleLevel(samplerState, worldPosition.xz / safeScale, lod) * weights.y;
+    }
+    [branch]
+    if (weights.z > 0.0f)
+    {
+        result += texture.SampleLevel(samplerState, worldPosition.xy / safeScale, lod) * weights.z;
+    }
+    return result;
 }
 
 RtTerrainLayerSample RtSampleTerrainLayer(
@@ -263,6 +234,7 @@ RtTerrainLayerSample RtSampleTerrainLayer(
 
 float3 RtSampleTerrainAlbedo(
     RtSceneTables tables,
+    int2 homeTile,
     float2 uv,
     float3 worldPosition,
     float3 worldNormal,
@@ -271,13 +243,12 @@ float3 RtSampleTerrainAlbedo(
 {
     // Resolved exactly as the g-buffer pass does, terrain normal included, so a slope that renders
     // as cliff also bounces cliff albedo instead of whatever layer zero happens to be.
-    TerrainLayerBlend blend = SampleTerrainLayerBlend(
-        GetTexture(terrainData.layerIndexMapHandle),
-        GetTexture(terrainData.layerWeightMapHandle),
+    TerrainLayerBlend blend = SampleTerrainLayerBlendTiled(
         tables.terrainLayers,
+        terrainData,
+        homeTile,
         uv,
-        worldNormal,
-        terrainData);
+        worldNormal);
     blend.weights = MaskInactiveTerrainLayers(blend.weights, terrainData.layerCount);
 
     RtTerrainLayerSample layerSamples[4];
@@ -368,10 +339,13 @@ bool RtTryResolveTerrainHitSurface(
 
     uint materialIndex = RtResolveMaterialIndex(instanceData.materialHandle);
     GpuTerrainMaterialData terrainData = tables.terrainMaterials[materialIndex];
-    if (terrainData.heightmapHandle == tables.errorTextureHandle ||
+    int2 homeTile = RtGetTerrainHomeTile(instanceData, terrainData);
+    TerrainTileEntry homeEntry = LoadTerrainTileEntry(tables.terrainLayers, terrainData, homeTile);
+    if (homeEntry.present == false ||
+        homeEntry.heightmapHandle == tables.errorTextureHandle ||
         (terrainData.hasLayerMaps != 0u &&
-            (terrainData.layerIndexMapHandle == tables.errorTextureHandle ||
-             terrainData.layerWeightMapHandle == tables.errorTextureHandle)))
+            (homeEntry.layerIndexMapHandle == tables.errorTextureHandle ||
+             homeEntry.layerWeightMapHandle == tables.errorTextureHandle)))
     {
         return false;
     }
@@ -387,7 +361,7 @@ bool RtTryResolveTerrainHitSurface(
         }
     }
 
-    float3 localNormal = RtComputeTerrainLocalNormal(surface.uv, instanceData, terrainData);
+    float3 localNormal = RtComputeTerrainLocalNormal(tables, surface.uv, instanceData, terrainData);
     surface.worldPosition = rayOrigin + rayDirection * fallbackRayT;
     surface.worldNormal = RtSafeNormalize(mul(float4(localNormal, 0.0f), instanceData.world).xyz);
     if (length(surface.worldNormal) <= 1e-4f)
@@ -397,6 +371,7 @@ bool RtTryResolveTerrainHitSurface(
     surface.worldGeometricNormal = surface.worldNormal;
     surface.albedo = RtSampleTerrainAlbedo(
         tables,
+        homeTile,
         surface.uv,
         surface.worldPosition,
         surface.worldNormal,
@@ -455,7 +430,7 @@ bool RtTryResolveGeometricNormal(
 
         uint materialIndex = RtResolveMaterialIndex(instanceData.materialHandle);
         GpuTerrainMaterialData terrainData = tables.terrainMaterials[materialIndex];
-        float3 localNormal = RtComputeTerrainLocalNormal(uv, instanceData, terrainData);
+        float3 localNormal = RtComputeTerrainLocalNormal(tables, uv, instanceData, terrainData);
         worldGeometricNormal = RtSafeNormalize(mul(float4(localNormal, 0.0f), instanceData.world).xyz);
         return length(worldGeometricNormal) > 1e-4f;
     }
@@ -598,6 +573,24 @@ bool RtTryResolveHitSurface(
     uint materialIndex = RtResolveMaterialIndex(instanceData.materialHandle);
 
     GpuMaterialData material = tables.materials[materialIndex];
+
+    // Rasterisation flips the normal of a double-sided material's back face, so do the same for a ray that
+    // reaches the back. Otherwise the back reads as the inside of a closed surface: DDGI counts it as a
+    // backface hit and gives it no radiance.
+    if (IsMaterialDoubleSided(material) && dot(surface.worldGeometricNormal, rayDirection) > 0.0f)
+    {
+        surface.worldGeometricNormal = -surface.worldGeometricNormal;
+        surface.worldNormal = -surface.worldNormal;
+    }
+
+    // Foliage bends its shading normal and tints its albedo per instance exactly as gbuffer.slang does, so a
+    // leaf bounces and reflects the colour it is drawn with.
+    surface.worldNormal = ApplyFoliageNormalMode(
+        material,
+        surface.worldNormal,
+        surface.worldPosition - instanceData.boundsCenterRadius.xyz,
+        GetFoliageInstanceUp(instanceData.world));
+
     SamplerState materialSampler = GetSampler(material.samplerHandle);
     float2 materialUv = surface.uv * material.uvOffsetScale.zw + material.uvOffsetScale.xy;
     Texture2D<float4> albedoTexture = GetTexture(material.albedoHandle);
@@ -619,6 +612,7 @@ bool RtTryResolveHitSurface(
         .SampleLevel(materialSampler, materialUv, RtTextureLod(emissiveTexture, triangleLodBias, coneWidth))
         .rgb;
     surface.albedo = max(material.baseColor.rgb * albedoSample, 0.0f.xxx);
+    surface.albedo *= EvaluateFoliageTint(material, instanceData.world[3].xyz);
     surface.emissive =
         emissiveSample *
         material.emissiveFactorIntensity.rgb *

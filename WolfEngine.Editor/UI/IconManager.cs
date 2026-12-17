@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class IconManager : IIconManager
+internal sealed class IconManager : IIconManager
 {
 	private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
 	{

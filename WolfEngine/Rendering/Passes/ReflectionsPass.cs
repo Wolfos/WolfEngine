@@ -10,43 +10,164 @@ namespace WolfEngine.Rendering.Passes;
 /// consume as part of its specular term. Runs ahead of deferred lighting, so shaded hit color
 /// comes from the previous frame's color pyramid.
 /// </summary>
-public sealed class ReflectionsPass
+internal sealed class ReflectionsPass
 {
 	/// <summary>Matches REFLECTION_MAX_COLOR_PYRAMID_LEVELS in reflections_common.slang.</summary>
 	public const int MaxColorPyramidLevels = 8;
 
-	private readonly IShaderProvider _shaderProvider;
+	private readonly ComputeKernel _screenSpace;
+	private readonly ComputeKernel _rayTraced;
 	private readonly BindlessResourceRegistry _bindlessRegistry;
-	private IGfxPipeline? _screenSpacePipeline;
-	private IGfxPipeline? _rayTracedPipeline;
-	private ReadOnlyMemory<byte> _screenSpaceShader;
-	private ReadOnlyMemory<byte> _rayTracedShader;
-	private ComputeThreadGroupSize? _screenSpaceThreadGroupSize;
-	private ComputeThreadGroupSize? _rayTracedThreadGroupSize;
-	private GraphicsBackendKind? _screenSpaceBackendKind;
-	private GraphicsBackendKind? _rayTracedBackendKind;
-	private ShaderPropertyWriter? _screenSpaceBindlessWriter;
-	private ShaderPropertyWriter? _screenSpaceCameraWriter;
-	private ShaderPropertyWriter? _screenSpaceSettingsWriter;
-	private ShaderPropertyWriter? _rayTracedBindlessWriter;
-	private ShaderPropertyWriter? _rayTracedCameraWriter;
-	private ShaderPropertyWriter? _rayTracedSettingsWriter;
 	private DescriptorHandle _linearSampler = DescriptorHandle.Invalid;
+	private uint _frameIndex;
+	private readonly IRenderer _renderer;
+	private readonly GpuDrawResources _gpuDrawResources;
+	private readonly RayTracingScene _rayTracingScene;
+	private readonly ShadowMapPass _shadowMapPass;
+	private readonly Action<RenderGraphContext> _execute;
+	private readonly Action<RenderGraphContext> _executeTransparent;
 
-	public ReflectionsPass(IShaderProvider shaderProvider, BindlessResourceRegistry bindlessRegistry)
+	internal ReflectionsPass(
+		ShaderSource shaderSource,
+		BindlessResourceRegistry bindlessRegistry,
+		IRenderer renderer,
+		GpuDrawResources gpuDrawResources,
+		RayTracingScene rayTracingScene,
+		ShadowMapPass shadowMapPass)
 	{
-		_shaderProvider = shaderProvider ?? throw new ArgumentNullException(nameof(shaderProvider));
+		ArgumentNullException.ThrowIfNull(shaderSource);
+
+		_screenSpace = new ComputeKernel(shaderSource, EngineShaderPrograms.ReflectionsScreenSpace, "ReflectionsScreenSpaceCS");
+		_rayTraced = new ComputeKernel(shaderSource, EngineShaderPrograms.ReflectionsRayTraced, "ReflectionsRayTracedCS");
 		_bindlessRegistry = bindlessRegistry ?? throw new ArgumentNullException(nameof(bindlessRegistry));
+		_renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
+		_gpuDrawResources = gpuDrawResources ?? throw new ArgumentNullException(nameof(gpuDrawResources));
+		_rayTracingScene = rayTracingScene ?? throw new ArgumentNullException(nameof(rayTracingScene));
+		_shadowMapPass = shadowMapPass ?? throw new ArgumentNullException(nameof(shadowMapPass));
+		_execute = Execute;
+		_executeTransparent = ExecuteTransparent;
 	}
 
-	public ReflectionsPassConfig BuildConfig(
+	/// <summary>
+	/// Adds the reflection trace. It runs before deferred lighting so its radiance can feed the specular term
+	/// directly, which is why shaded hit colour comes from the previous frame's colour pyramid.
+	/// </summary>
+	internal void AddNodes(
+		RenderGraph graph,
+		in RenderViewResources resources,
+		in RenderFrameSharedResources sharedResources)
+	{
+		var reflectionsBuilder = graph.AddPass(
+				resources.Config.Reflections.Mode == ReflectionMode.RayTraced
+					? "Reflections (Ray Traced)"
+					: "Reflections (Screen Space)",
+				PassKind.Compute)
+			.ReadTexture(resources.GBufferNormal, ResourceState.ShaderResource)
+			.ReadTexture(resources.GBufferMaterial, ResourceState.ShaderResource)
+			.ReadTexture(resources.GBufferEmissive, ResourceState.ShaderResource)
+			.ReadTexture(resources.GBufferVelocity, ResourceState.ShaderResource)
+			.ReadTexture(resources.GBufferDepth, ResourceState.ShaderResource)
+			.WriteTexture(resources.ReflectionsTrace, ResourceState.UnorderedAccess);
+		if (resources.ReflectionsRayData.IsValid)
+		{
+			reflectionsBuilder.WriteTexture(resources.ReflectionsRayData, ResourceState.UnorderedAccess);
+		}
+
+		foreach (var colorPyramidLevel in resources.ColorPyramidLevels)
+		{
+			reflectionsBuilder.ReadTexture(colorPyramidLevel, ResourceState.ShaderResource);
+		}
+		reflectionsBuilder.ReadSkyLighting(resources, sharedResources);
+		if (resources.Config.Reflections.Mode == ReflectionMode.RayTraced)
+		{
+			reflectionsBuilder.ReadDdgiProbes(resources);
+			ReadShadowCascades(reflectionsBuilder, resources);
+		}
+
+		reflectionsBuilder.SetExecute(_execute);
+	}
+
+	/// <summary>
+	/// Adds the trace from transparent surfaces whose materials ask for traced reflections: the same kernel, tracing
+	/// from the reflection prepass's targets, so only pixels with such a surface do any work. Ray
+	/// traced mode only. See docs/transparent-reflections.md.
+	/// </summary>
+	internal void AddTransparentNodes(
+		RenderGraph graph,
+		in RenderViewResources resources,
+		in RenderFrameSharedResources sharedResources,
+		TransparentReflectionTargets targets)
+	{
+		var builder = graph.AddPass("Reflections (Transparent)", PassKind.Compute)
+			.ReadTexture(targets.Depth, ResourceState.ShaderResource)
+			.ReadTexture(targets.Normal, ResourceState.ShaderResource)
+			.ReadTexture(targets.Material, ResourceState.ShaderResource)
+			.ReadTexture(resources.GBufferDepth, ResourceState.ShaderResource)
+			.ReadTexture(resources.GBufferVelocity, ResourceState.ShaderResource)
+			.ReadTexture(resources.GBufferEmissive, ResourceState.ShaderResource)
+			.WriteTexture(targets.Radiance, ResourceState.UnorderedAccess);
+		foreach (var colorPyramidLevel in resources.ColorPyramidLevels)
+		{
+			builder.ReadTexture(colorPyramidLevel, ResourceState.ShaderResource);
+		}
+
+		builder.ReadSkyLighting(resources, sharedResources);
+		builder.ReadDdgiProbes(resources);
+		ReadShadowCascades(builder, resources);
+		builder.SetExecute(_executeTransparent);
+	}
+
+	private static void ReadShadowCascades(RenderGraphBuilder builder, in RenderViewResources resources)
+	{
+		if (resources.Config.ShadowMaps.Enabled)
+		{
+			builder
+				.ReadTexture(resources.ShadowMapDepth0, ResourceState.ShaderResource)
+				.ReadTexture(resources.ShadowMapDepth1, ResourceState.ShaderResource)
+				.ReadTexture(resources.ShadowMapDepth2, ResourceState.ShaderResource);
+		}
+	}
+
+	private void Execute(RenderGraphContext context)
+	{
+		var resources = context.ViewState.FrameResources;
+		var isRayTraced = resources.Config.Reflections.Mode == ReflectionMode.RayTraced;
+		var config = BuildConfig(
+			context,
+			resources,
+			context.SharedResources,
+			context.Device,
+			_renderer,
+			_gpuDrawResources,
+			isRayTraced ? _rayTracingScene.Resources : null,
+			transparentTargets: null);
+		Record(context, in config, context.SceneData);
+		_frameIndex++;
+	}
+
+	private void ExecuteTransparent(RenderGraphContext context)
+	{
+		var config = BuildConfig(
+			context,
+			context.ViewState.FrameResources,
+			context.SharedResources,
+			context.Device,
+			_renderer,
+			_gpuDrawResources,
+			_rayTracingScene.Resources,
+			context.ViewState.TransparentReflections);
+		Record(context, in config, context.SceneData);
+	}
+
+	private ReflectionsPassConfig BuildConfig(
 		RenderGraphContext context,
 		RenderViewResources resources,
 		RenderFrameSharedResources sharedResources,
 		IGfxDevice device,
 		IRenderer renderer,
 		GpuDrawResources gpuDrawResources,
-		IRayTracingSceneResources? rayTracingSceneResources)
+		IRayTracingSceneResources? rayTracingSceneResources,
+		TransparentReflectionTargets? transparentTargets)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(device);
@@ -56,8 +177,8 @@ public sealed class ReflectionsPass
 		var settings = resources.Config.Reflections;
 		var pipeline = settings.Mode switch
 		{
-			ReflectionMode.ScreenSpace => EnsureScreenSpacePipeline(device),
-			ReflectionMode.RayTraced => EnsureRayTracedPipeline(device),
+			ReflectionMode.ScreenSpace => _screenSpace.GetPipeline(device),
+			ReflectionMode.RayTraced => GetRayTracedPipeline(device),
 			_ => throw new InvalidOperationException($"Unsupported reflection mode '{settings.Mode}'.")
 		};
 
@@ -69,9 +190,6 @@ public sealed class ReflectionsPass
 		}
 
 		var emissiveFallback = context.GetTexture(resources.GBufferEmissive);
-		var environment = resources.SkyboxEnvironment.IsValid
-			? context.GetTexture(resources.SkyboxEnvironment)
-			: emissiveFallback;
 		var irradiance = resources.SkyboxIrradiance.IsValid
 			? context.GetTexture(resources.SkyboxIrradiance)
 			: emissiveFallback;
@@ -99,16 +217,26 @@ public sealed class ReflectionsPass
 				: _bindlessRegistry.GetTextureHandle(emissiveFallback);
 		}
 
-		var outputTexture = context.GetTexture(resources.ReflectionsTrace);
+		// Transparent surfaces keep mirror rays: their trace has no resolve behind it.
+		var stochasticSampling =
+			isRayTraced &&
+			transparentTargets is null &&
+			resources.ReflectionsRayData.IsValid;
+		var sceneDepth = _bindlessRegistry.RegisterDepthTexture(context.GetTexture(resources.GBufferDepth));
+		var outputTexture = context.GetTexture(transparentTargets?.Radiance ?? resources.ReflectionsTrace);
 		return new ReflectionsPassConfig
 		{
 			Pipeline = pipeline,
 			Mode = settings.Mode,
-			Depth = _bindlessRegistry.RegisterDepthTexture(context.GetTexture(resources.GBufferDepth)),
-			Normal = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.GBufferNormal)),
-			Material = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.GBufferMaterial)),
+			Depth = transparentTargets is null
+				? sceneDepth
+				: _bindlessRegistry.RegisterDepthTexture(context.GetTexture(transparentTargets.Depth)),
+			SceneDepth = sceneDepth,
+			Normal = _bindlessRegistry.GetTextureHandle(
+				context.GetTexture(transparentTargets?.Normal ?? resources.GBufferNormal)),
+			Material = _bindlessRegistry.GetTextureHandle(
+				context.GetTexture(transparentTargets?.Material ?? resources.GBufferMaterial)),
 			Velocity = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.GBufferVelocity)),
-			Environment = _bindlessRegistry.GetTextureHandle(environment),
 			Irradiance = _bindlessRegistry.GetTextureHandle(irradiance),
 			PrefilteredEnvironment = _bindlessRegistry.GetTextureHandle(prefiltered),
 			BrdfLut = _bindlessRegistry.GetTextureHandle(brdfLut),
@@ -136,6 +264,14 @@ public sealed class ReflectionsPass
 			ScreenReuseFalloff = Math.Clamp(rayTraced.ScreenReuseFalloff, 0.0f, 1.0f),
 			ReprojectionStrength = Math.Clamp(settings.ReprojectionStrength, 0.0f, 1.0f),
 			Intensity = Math.Max(isRayTraced ? rayTraced.Intensity : screenSpace.Intensity, 0.0f),
+			StochasticSampling = stochasticSampling,
+			RayData = stochasticSampling
+				? _bindlessRegistry.RegisterRwTexture(context.GetTexture(resources.ReflectionsRayData))
+				: DescriptorHandle.Invalid,
+			FrameIndex = _frameIndex,
+			DdgiProbes = isRayTraced
+				? DdgiProbeSamplingBinding.Resolve(context, resources, _bindlessRegistry)
+				: DdgiProbeSamplingBinding.None,
 			TopLevelAccelerationStructure = isRayTraced ? rayTracingSceneResources?.TopLevelAccelerationStructure : null,
 			InstanceBuffer = isRayTraced ? gpuDrawResources.InstanceBuffer : null,
 			MaterialBuffer = isRayTraced ? gpuDrawResources.MaterialBuffer : null,
@@ -143,22 +279,31 @@ public sealed class ReflectionsPass
 				isRayTraced ? rayTracingSceneResources?.InstanceIndexToInstanceHandleBuffer : null,
 			MeshBuffer = isRayTraced ? gpuDrawResources.MeshBuffer : null,
 			PackedMeshVertexBuffer = isRayTraced ? renderer.GetPackedMeshVertexBuffer() : null,
-			PackedMeshIndexBuffer = isRayTraced ? renderer.GetPackedMeshIndexBuffer() : null
+			PackedMeshIndexBuffer = isRayTraced ? renderer.GetPackedMeshIndexBuffer() : null,
+			TerrainMaterialBuffer = isRayTraced ? gpuDrawResources.TerrainMaterialBuffer : null,
+			TerrainLayerBuffer = isRayTraced ? gpuDrawResources.TerrainLayerBuffer : null,
+			InstanceIndexToTerrainRayTracingResolutionBuffer =
+				isRayTraced ? rayTracingSceneResources?.InstanceIndexToTerrainRayTracingResolutionBuffer : null,
+			ErrorTexture = _bindlessRegistry.ErrorTextureHandle
 		};
 	}
 
-	public void Record(RenderGraphContext context, in ReflectionsPassConfig config, SceneDrawData sceneData)
+	private void Record(RenderGraphContext context, in ReflectionsPassConfig config, SceneDrawData sceneData)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(sceneData);
 
+		var kernel = config.Mode == ReflectionMode.RayTraced
+			? _rayTraced
+			: _screenSpace;
+		var resources = context.ViewState.FrameResources;
+		var shadow = config.Mode == ReflectionMode.RayTraced
+			? _shadowMapPass.GetFrameData(resources.Config.ShadowMaps)
+			: default;
 		var commandList = context.CommandList;
 		commandList.BindPipeline(config.Pipeline);
 
-		var bindlessWriter = (config.Mode == ReflectionMode.RayTraced
-			? _rayTracedBindlessWriter
-			: _screenSpaceBindlessWriter)
-			?? throw new InvalidOperationException("Reflections bindless writer was not initialized.");
+		var bindlessWriter = kernel.Writer("BindlessHandles");
 		bindlessWriter.Clear();
 		bindlessWriter.SetUInt("depthHandle", config.Depth.Value);
 		bindlessWriter.SetUInt("normalHandle", config.Normal.Value);
@@ -166,19 +311,27 @@ public sealed class ReflectionsPass
 		bindlessWriter.SetUInt("velocityHandle", config.Velocity.Value);
 		if (config.Mode == ReflectionMode.RayTraced)
 		{
-			bindlessWriter.SetUInt("environmentHandle", config.Environment.Value);
 			bindlessWriter.SetUInt("irradianceHandle", config.Irradiance.Value);
 			bindlessWriter.SetUInt("prefilteredHandle", config.PrefilteredEnvironment.Value);
 			bindlessWriter.SetUInt("brdfLutHandle", config.BrdfLut.Value);
+			bindlessWriter.SetUInt("errorTextureHandle", config.ErrorTexture.Value);
+			bindlessWriter.SetUInt("sceneDepthHandle", config.SceneDepth.Value);
+			bindlessWriter.SetUInt("rayDataHandle", config.RayData.Value);
+			if (shadow.Enabled)
+			{
+				bindlessWriter.SetUInt("shadowMapHandle0",
+					_bindlessRegistry.RegisterDepthTexture(context.GetTexture(resources.ShadowMapDepth0)).Value);
+				bindlessWriter.SetUInt("shadowMapHandle1",
+					_bindlessRegistry.RegisterDepthTexture(context.GetTexture(resources.ShadowMapDepth1)).Value);
+				bindlessWriter.SetUInt("shadowMapHandle2",
+					_bindlessRegistry.RegisterDepthTexture(context.GetTexture(resources.ShadowMapDepth2)).Value);
+			}
 		}
 		bindlessWriter.SetUInt("outputHandle", config.Output.Value);
 		bindlessWriter.SetUInt("samplerHandle", config.LinearSampler.Value);
 		commandList.SetComputeConstants(bindlessWriter.RegisterIndex, bindlessWriter.AsBytes());
 
-		var cameraWriter = (config.Mode == ReflectionMode.RayTraced
-			? _rayTracedCameraWriter
-			: _screenSpaceCameraWriter)
-			?? throw new InvalidOperationException("Reflections camera writer was not initialized.");
+		var cameraWriter = kernel.Writer("CameraParams");
 		cameraWriter.Clear();
 		cameraWriter.SetMatrix4x4("camera.invProjection", sceneData.InverseProjection);
 		cameraWriter.SetMatrix4x4("camera.invViewProjection", sceneData.InverseViewProjection);
@@ -191,10 +344,7 @@ public sealed class ReflectionsPass
 		cameraWriter.SetMatrix4x4("viewProjection", sceneData.ViewProjection);
 		commandList.SetComputeConstants(cameraWriter.RegisterIndex, cameraWriter.AsBytes());
 
-		var settingsWriter = (config.Mode == ReflectionMode.RayTraced
-			? _rayTracedSettingsWriter
-			: _screenSpaceSettingsWriter)
-			?? throw new InvalidOperationException("Reflections settings writer was not initialized.");
+		var settingsWriter = kernel.Writer("ReflectionSettings");
 		settingsWriter.Clear();
 		settingsWriter.SetUInt("framebufferSizeX", (uint)Math.Max(config.FramebufferSize.X, 1));
 		settingsWriter.SetUInt("framebufferSizeY", (uint)Math.Max(config.FramebufferSize.Y, 1));
@@ -211,12 +361,15 @@ public sealed class ReflectionsPass
 		settingsWriter.SetUInt("colorPyramidValid", config.ColorPyramidValid ? 1u : 0u);
 		for (var level = 0; level < config.ColorPyramidLevels.Length; level++)
 		{
-			settingsWriter.SetUInt($"colorPyramidHandles[{level}]", config.ColorPyramidLevels[level].Value);
+			settingsWriter.SetUInt(CachedNames.Indexed("colorPyramidHandles", level), config.ColorPyramidLevels[level].Value);
 		}
 
 		if (config.Mode == ReflectionMode.RayTraced)
 		{
 			settingsWriter.SetFloat("screenReuseFalloff", config.ScreenReuseFalloff);
+			settingsWriter.SetUInt("shadowedDirectionalLightIndex",
+				shadow.Enabled ? (uint)shadow.ShadowedDirectionalLightIndex : uint.MaxValue);
+			shadow.WriteRayHitCascadeSettings(settingsWriter, sceneData.UnjitteredViewProjection);
 			settingsWriter.SetUInt("outputSizeX", (uint)Math.Max(config.DispatchSize.X, 1));
 			settingsWriter.SetUInt("outputSizeY", (uint)Math.Max(config.DispatchSize.Y, 1));
 			var directionalLightCount = 0;
@@ -237,20 +390,23 @@ public sealed class ReflectionsPass
 				{
 					forward = new Vector3(0, -1, 0);
 				}
-				var intensityScale = DirectionalLightUtility.GetIntensityScale(light, forward);
+				var colorScale = sceneData.SunLightAttenuation.GetColorScale(light, forward);
 				settingsWriter.SetColorRGBA(
-					$"directionalLights[{directionalLightCount}].colorIntensity",
+					CachedNames.Indexed("directionalLights", directionalLightCount, ".colorIntensity"),
 					new ColorRGBA(
-						light.Color.R,
-						light.Color.G,
-						light.Color.B,
-						light.Intensity * intensityScale));
+						light.Color.R * colorScale.X,
+						light.Color.G * colorScale.Y,
+						light.Color.B * colorScale.Z,
+						light.Intensity));
 				settingsWriter.SetVector4(
-					$"directionalLights[{directionalLightCount}].directionAndType",
+					CachedNames.Indexed("directionalLights", directionalLightCount, ".directionAndType"),
 					new Vector4(forward, 0.0f));
 				directionalLightCount++;
 			}
 			settingsWriter.SetUInt("directionalLightCount", (uint)directionalLightCount);
+			config.DdgiProbes.Write(settingsWriter, "ddgiProbes");
+			settingsWriter.SetUInt("stochasticSampling", config.StochasticSampling ? 1u : 0u);
+			settingsWriter.SetUInt("frameIndex", config.FrameIndex);
 		}
 
 		commandList.SetComputeConstants(settingsWriter.RegisterIndex, settingsWriter.AsBytes());
@@ -273,108 +429,28 @@ public sealed class ReflectionsPass
 				?? throw new InvalidOperationException("Ray traced reflections packed vertex buffer missing."));
 			commandList.SetComputeReadOnlyBuffer(9, config.PackedMeshIndexBuffer
 				?? throw new InvalidOperationException("Ray traced reflections packed index buffer missing."));
+			commandList.SetComputeReadOnlyBuffer(10, config.TerrainMaterialBuffer
+				?? throw new InvalidOperationException("Ray traced reflections terrain material buffer missing."));
+			commandList.SetComputeReadOnlyBuffer(11, config.TerrainLayerBuffer
+				?? throw new InvalidOperationException("Ray traced reflections terrain layer buffer missing."));
+			commandList.SetComputeReadOnlyBuffer(12, config.InstanceIndexToTerrainRayTracingResolutionBuffer
+				?? throw new InvalidOperationException("Ray traced reflections terrain resolution sidecar missing."));
 		}
 
-		var threadGroupSize = config.Mode == ReflectionMode.RayTraced
-			? _rayTracedThreadGroupSize
-			: _screenSpaceThreadGroupSize;
-		var size = threadGroupSize
-			?? throw new InvalidOperationException("Reflections threadgroup size was not initialized.");
+		var size = kernel.ThreadGroupSize;
 		var (dispatchX, dispatchY, dispatchZ) = size.GetDispatchGroupCount(
 			(uint)Math.Max(config.DispatchSize.X, 1),
 			(uint)Math.Max(config.DispatchSize.Y, 1));
 		commandList.Dispatch(dispatchX, dispatchY, dispatchZ);
 	}
 
-	private IGfxPipeline EnsureScreenSpacePipeline(IGfxDevice device)
+	private IGfxPipeline GetRayTracedPipeline(IGfxDevice device)
 	{
-		if (_screenSpacePipeline is not null)
-		{
-			ValidateBackend(_screenSpaceBackendKind, device.BackendKind, "screen-space");
-			return _screenSpacePipeline;
-		}
-
-		var compiled = _shaderProvider.GetComputeShaderWithReflection(
-			EngineShaderPrograms.ReflectionsScreenSpace,
-			"ReflectionsScreenSpaceCS",
-			device.BackendKind);
-		_screenSpaceShader = compiled.Bytecode;
-		_screenSpaceThreadGroupSize = compiled.ThreadGroupSize;
-		_screenSpaceBindlessWriter = new(compiled.ReflectionLayout.GetConstantBuffer("BindlessHandles"));
-		_screenSpaceCameraWriter = new(compiled.ReflectionLayout.GetConstantBuffer("CameraParams"));
-		_screenSpaceSettingsWriter = new(compiled.ReflectionLayout.GetConstantBuffer("ReflectionSettings"));
-		_screenSpaceBackendKind = device.BackendKind;
-		_screenSpacePipeline = CreatePipeline(
-			device,
-			"ReflectionsScreenSpaceCS",
-			"reflections_ssr.compute.slang",
-			_screenSpaceShader,
-			_screenSpaceThreadGroupSize);
-		return _screenSpacePipeline;
-	}
-
-	private IGfxPipeline EnsureRayTracedPipeline(IGfxDevice device)
-	{
-		if (_rayTracedPipeline is not null)
-		{
-			ValidateBackend(_rayTracedBackendKind, device.BackendKind, "ray-traced");
-			return _rayTracedPipeline;
-		}
 		if (device.SupportsRayTracing == false)
 		{
 			throw new NotSupportedException("Ray traced reflections require a ray-tracing capable graphics device.");
 		}
 
-		var compiled = _shaderProvider.GetComputeShaderWithReflection(
-			EngineShaderPrograms.ReflectionsRayTraced,
-			"ReflectionsRayTracedCS",
-			device.BackendKind);
-		_rayTracedShader = compiled.Bytecode;
-		_rayTracedThreadGroupSize = compiled.ThreadGroupSize;
-		_rayTracedBindlessWriter = new(compiled.ReflectionLayout.GetConstantBuffer("BindlessHandles"));
-		_rayTracedCameraWriter = new(compiled.ReflectionLayout.GetConstantBuffer("CameraParams"));
-		_rayTracedSettingsWriter = new(compiled.ReflectionLayout.GetConstantBuffer("ReflectionSettings"));
-		_rayTracedBackendKind = device.BackendKind;
-		_rayTracedPipeline = CreatePipeline(
-			device,
-			"ReflectionsRayTracedCS",
-			"reflections_rt.compute.slang",
-			_rayTracedShader,
-			_rayTracedThreadGroupSize);
-		return _rayTracedPipeline;
-	}
-
-	private static IGfxPipeline CreatePipeline(
-		IGfxDevice device,
-		string entryPoint,
-		string variant,
-		ReadOnlyMemory<byte> shader,
-		ComputeThreadGroupSize? threadGroupSize)
-	{
-		var key = new PipelineKey(
-			PassKind.Compute,
-			vertexEntryPoint: null,
-			pixelEntryPoint: null,
-			computeEntryPoint: entryPoint,
-			renderTargets: new RenderTargetFormats(Array.Empty<TextureFormat>()),
-			depthStencil: new DepthStencilFormat(TextureFormat.Unknown),
-			renderState: default,
-			shaderVariant: variant);
-		return device.GetOrCreatePipeline(
-			key,
-			new ShaderBytecodeSet(compute: shader, computeThreadGroupSize: threadGroupSize));
-	}
-
-	private static void ValidateBackend(
-		GraphicsBackendKind? compiledBackend,
-		GraphicsBackendKind requestedBackend,
-		string mode)
-	{
-		if (compiledBackend.HasValue && compiledBackend.Value != requestedBackend)
-		{
-			throw new InvalidOperationException(
-				$"ReflectionsPass {mode} pipeline is already compiled for backend '{compiledBackend.Value}', " +
-				$"but was requested for '{requestedBackend}'.");
-		}
+		return _rayTraced.GetPipeline(device);
 	}
 }

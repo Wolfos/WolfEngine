@@ -15,4 +15,20 @@
         <ProjectReference Include="..\WolfEngine.Profiling\WolfEngine.Profiling.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <InternalsVisibleTo Include="WolfEngine" />
+        <InternalsVisibleTo Include="WolfEngine.Editor" />
+        <InternalsVisibleTo Include="WolfEngine.Physics" />
+        <InternalsVisibleTo Include="WolfEngine.Runtime" />
+        <InternalsVisibleTo Include="WolfEngine.Runtime.Desktop" />
+        <InternalsVisibleTo Include="$(WolfEngineGameName)" Condition="'$(WolfEngineGameName)' != ''" />
+        <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
+        <InternalsVisibleTo Include="WolfEngine.Testing" />
+        <InternalsVisibleTo Include="WolfEngine.Audio.Tests" />
+        <InternalsVisibleTo Include="WolfEngine.ECS.Tests" />
+        <InternalsVisibleTo Include="WolfEngine.Editor.Tests" />
+        <InternalsVisibleTo Include="WolfEngine.Physics.Tests" />
+        <InternalsVisibleTo Include="WolfEngine.Tests" />
+    </ItemGroup>
+
 </Project>

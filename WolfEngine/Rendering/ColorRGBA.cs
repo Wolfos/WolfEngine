@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace WolfEngine.Rendering;
 
 [StructLayout(LayoutKind.Sequential)]
-public struct ColorRGBA
+public struct ColorRGBA : IEquatable<ColorRGBA>
 {
 	public ColorRGBA(Vector4 value)
 		: this(value.X, value.Y, value.Z, value.W)
@@ -30,6 +30,34 @@ public struct ColorRGBA
 	public static ColorRGBA FromVector4(Vector4 value)
 	{
 		return new ColorRGBA(r: value.X, g: value.Y, b: value.Z, a: value.W);
+	}
+
+	public readonly bool Equals(ColorRGBA other)
+	{
+		return R.Equals(other.R) &&
+		       G.Equals(other.G) &&
+		       B.Equals(other.B) &&
+		       A.Equals(other.A);
+	}
+
+	public override readonly bool Equals(object? obj)
+	{
+		return obj is ColorRGBA other && Equals(other);
+	}
+
+	public override readonly int GetHashCode()
+	{
+		return HashCode.Combine(R, G, B, A);
+	}
+
+	public static bool operator ==(ColorRGBA left, ColorRGBA right)
+	{
+		return left.Equals(right);
+	}
+
+	public static bool operator !=(ColorRGBA left, ColorRGBA right)
+	{
+		return left.Equals(right) == false;
 	}
 
 	public static implicit operator Vector4(ColorRGBA value) => value.ToVector4();

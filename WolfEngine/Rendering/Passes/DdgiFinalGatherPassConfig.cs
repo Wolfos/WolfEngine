@@ -8,23 +8,18 @@ namespace WolfEngine.Rendering.Passes;
 /// API-agnostic parameters for the DDGI final gather trace. It reads the G-buffer, the integrated probe atlases
 /// and the scene's ray tracing tables, and writes one traced diffuse sample per trace pixel.
 /// </summary>
-public readonly struct DdgiFinalGatherPassConfig
+internal readonly struct DdgiFinalGatherPassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 	public required DescriptorHandle Depth { get; init; }
 	public required DescriptorHandle Normal { get; init; }
 	public required DescriptorHandle Output { get; init; }
-	public required DescriptorHandle Environment { get; init; }
+	public required SkyEnvironmentBinding SkyEnvironment { get; init; }
 	public required DescriptorHandle Irradiance { get; init; }
 	public required DescriptorHandle LinearSampler { get; init; }
 	public required DescriptorHandle ErrorTexture { get; init; }
-	public required DescriptorHandle DdgiIrradianceL0 { get; init; }
-	public required DescriptorHandle DdgiIrradianceLy { get; init; }
-	public required DescriptorHandle DdgiIrradianceLz { get; init; }
-	public required DescriptorHandle DdgiIrradianceLx { get; init; }
+	public required DescriptorHandle DdgiProbeSample { get; init; }
 	public required DescriptorHandle DdgiVisibility { get; init; }
-	public required DescriptorHandle DdgiProbeState { get; init; }
-	public required DescriptorHandle DdgiProbeActivity { get; init; }
 	public required DescriptorHandle DdgiProbeRelocationDecision { get; init; }
 	public required Int2 FramebufferSize { get; init; }
 	public required Int2 DispatchSize { get; init; }
@@ -44,7 +39,6 @@ public readonly struct DdgiFinalGatherPassConfig
 	public required float DdgiViewBias { get; init; }
 	public required float DdgiHorizontalBlendDistance { get; init; }
 	public required float DdgiVerticalBlendDistance { get; init; }
-	public required bool DdgiProbeRelocationEnabled { get; init; }
 	public required DescriptorHandle ShadowMap0 { get; init; }
 	public required DescriptorHandle ShadowMap1 { get; init; }
 	public required DescriptorHandle ShadowMap2 { get; init; }

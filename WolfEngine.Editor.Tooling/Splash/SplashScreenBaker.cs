@@ -19,7 +19,7 @@ namespace WolfEngine.Editor.Tooling.Splash;
 /// traces, from its first point both ways round to the point halfway along. Paths in another colour are the
 /// highlight, and later paths in the silhouette colour are details painted over the highlight.
 /// </remarks>
-public static class SplashScreenBaker
+internal static class SplashScreenBaker
 {
 	public const string LogoFileName = "WolfEngineLogo.svg";
 	public const string FontFileName = "Exo2-VariableFont_wght.ttf";

@@ -3,7 +3,7 @@ using System.Runtime.ExceptionServices;
 
 namespace WolfEngine.Utility;
 
-public interface IMainThreadDispatcher
+internal interface IMainThreadDispatcher
 {
 	bool IsMainThread { get; }
 	void ExecutePending();
@@ -11,7 +11,7 @@ public interface IMainThreadDispatcher
 	T Invoke<T>(Func<T> action);
 }
 
-public sealed class MainThreadDispatcher : IMainThreadDispatcher
+internal sealed class MainThreadDispatcher : IMainThreadDispatcher
 {
 	private sealed class WorkItem
 	{

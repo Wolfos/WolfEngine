@@ -8,12 +8,12 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Shaders;
 
-public sealed class EngineShaderOptions
+internal sealed class EngineShaderOptions
 {
 	public required string EngineContentRoot { get; init; }
 }
 
-public sealed class DevelopmentShaderProvider : IShaderProvider
+internal sealed class DevelopmentShaderProvider : IShaderProvider
 {
 	private const string CompilerIdentity = "Slangc.NET/2026.7.0";
 	private readonly object _sync = new();

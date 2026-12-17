@@ -8,7 +8,7 @@ namespace WolfEngine.Rendering;
 /// <summary>
 /// Reusable frame data handed from the game thread to the render thread.
 /// </summary>
-public sealed class RenderViewSnapshot
+internal sealed class RenderViewSnapshot
 {
 	private static readonly Vector3 DefaultSunDirection = Vector3.Normalize(new Vector3(0.2f, 0.9f, 0.3f));
 
@@ -28,7 +28,7 @@ public sealed class RenderViewSnapshot
 		SkinningPackets = new List<SkinningPacket>(8);
 		OutlinePackets = new List<OutlinePacket>(8);
 		SunDirection = DefaultSunDirection;
-		SunIntensityScale = 1.0f;
+		SunIlluminance = Vector3.One;
 		Config = new();
 		GpuDrawDatabase = new GpuDrawDatabase(drawTransformHistory, drawHandles);
 	}
@@ -58,13 +58,17 @@ public sealed class RenderViewSnapshot
 	/// </summary>
 	internal VfxWorldFrame? VfxFrame { get; set; }
 
+	/// <summary>The view's worlds' water, or null when they have none. See docs/water.md.</summary>
+	public WaterFrame? Water { get; private set; }
+
 	/// <summary>The render features of this view's world and what their <c>Extract</c> captured.</summary>
 	internal IReadOnlyList<Features.RenderFeatureFrame> RenderFeatureFrames => _renderFeatureFrames;
 
 	/// <summary>Packed current and previous bone matrices for this frame.</summary>
 	public ReadOnlySpan<Matrix4x4> BoneMatrices => _boneMatrixArena.AsSpan(0, _boneMatrixArenaUsed);
 	public Vector3 SunDirection { get; private set; }
-	public float SunIntensityScale { get; private set; }
+	/// <summary>The sun light's color times intensity: the illuminance the Procedural sky is lit with.</summary>
+	public Vector3 SunIlluminance { get; private set; }
 	public RenderConfig Config { get; private set; }
 
 	/// <summary>
@@ -72,6 +76,12 @@ public sealed class RenderViewSnapshot
 	/// touches the asset database. Null when no table is assigned.
 	/// </summary>
 	public ColorLookupTable? ColorGradingLookupTable { get; private set; }
+
+	/// <summary>
+	/// <see cref="HdriSkyConfig.Texture"/> in HDRI mode, resolved on the game thread so the render thread never
+	/// touches the asset database. Null in other modes or when no texture is assigned.
+	/// </summary>
+	public Texture? SkyHdri { get; private set; }
 	public GpuDrawDatabase GpuDrawDatabase { get; }
 	private bool _hasCameraState;
 	private Matrix4x4[] _boneMatrixArena = new Matrix4x4[512];
@@ -147,10 +157,11 @@ public sealed class RenderViewSnapshot
 		SkinningPackets.Clear();
 		OutlinePackets.Clear();
 		VfxFrame = null;
+		Water = null;
 		ClearRenderFeatureFrames();
 		_boneMatrixArenaUsed = 0;
 		SunDirection = DefaultSunDirection;
-		SunIntensityScale = 1.0f;
+		SunIlluminance = Vector3.One;
 		HasPreviousCameraState = false;
 		GpuDrawDatabase.ResetForSnapshotWrite();
 	}
@@ -269,12 +280,12 @@ public sealed class RenderViewSnapshot
 		FogVolumePackets.Add(new FogVolumePacket(volume, transform));
 	}
 
-	public void SetSun(Vector3 sunDirection, float sunIntensityScale)
+	public void SetSun(Vector3 sunDirection, Vector3 sunIlluminance)
 	{
 		SunDirection = sunDirection == Vector3.Zero
 			? DefaultSunDirection
 			: Vector3.Normalize(sunDirection);
-		SunIntensityScale = Math.Clamp(sunIntensityScale, 0.0f, 1.0f);
+		SunIlluminance = Vector3.Max(sunIlluminance, Vector3.Zero);
 	}
 
 	/// <summary>
@@ -291,18 +302,32 @@ public sealed class RenderViewSnapshot
 		Config.Lighting = config.Lighting;
 		Config.ShadowMaps = config.ShadowMaps;
 		Config.VolumetricFog = config.VolumetricFog;
-		Config.SkyboxConfig = config.SkyboxConfig;
+		Config.Sky = config.Sky;
+		Config.Clouds = config.Clouds;
+		Config.Wind = config.Wind;
 		Config.AntiAliasing = config.AntiAliasing;
 		Config.Tonemapping = config.Tonemapping;
+		Config.AutoExposure = config.AutoExposure;
 		Config.ColorGrading = config.ColorGrading;
 		Config.Bloom = config.Bloom;
 		Config.Decals = config.Decals;
+		Config.MeshLod = config.MeshLod;
 		Config.MotionVectorDebug = config.MotionVectorDebug;
 	}
 
 	public void SetColorGradingLookupTable(ColorLookupTable? lookupTable)
 	{
 		ColorGradingLookupTable = lookupTable;
+	}
+
+	public void SetWater(WaterFrame? water)
+	{
+		Water = water;
+	}
+
+	public void SetSkyHdri(Texture? hdri)
+	{
+		SkyHdri = hdri;
 	}
 
 	public readonly struct LightPacket
@@ -325,7 +350,7 @@ public sealed class RenderViewSnapshot
 /// The parameterless members are a compatibility facade for the primary view. New multi-view code should
 /// enumerate <see cref="Views"/> or address an entry through <see cref="GetOrCreateView"/>.
 /// </remarks>
-public sealed class FrameSnapshot
+internal sealed class FrameSnapshot
 {
 	private readonly GpuDrawTransformHistory _drawTransformHistory;
 	private readonly GpuDrawHandleRegistry _drawHandles;
@@ -387,7 +412,7 @@ public sealed class FrameSnapshot
 			snapshot.SeedPreviousCameraFrom(previous);
 		}
 
-		var insertIndex = _viewEntries.FindIndex(candidate => candidate.View.CompareTo(view) > 0);
+		var insertIndex = FindInsertIndex(_viewEntries, view);
 		if (insertIndex < 0)
 		{
 			_viewEntries.Add(snapshot);
@@ -401,6 +426,23 @@ public sealed class FrameSnapshot
 		return snapshot;
 	}
 
+	/// <summary>
+	/// The index of the first view ordered after <paramref name="view"/>, or -1. A loop rather than a lambda: a
+	/// lambda capturing a parameter allocates its closure on every call, and this is asked for every frame.
+	/// </summary>
+	private static int FindInsertIndex(List<RenderViewSnapshot> views, RenderViewId view)
+	{
+		for (var i = 0; i < views.Count; i++)
+		{
+			if (views[i].View.CompareTo(view) > 0)
+			{
+				return i;
+			}
+		}
+
+		return -1;
+	}
+
 	private void Activate(RenderViewSnapshot snapshot)
 	{
 		if (_views.Contains(snapshot))
@@ -408,7 +450,7 @@ public sealed class FrameSnapshot
 			return;
 		}
 
-		var insertIndex = _views.FindIndex(candidate => candidate.View.CompareTo(snapshot.View) > 0);
+		var insertIndex = FindInsertIndex(_views, snapshot.View);
 		if (insertIndex < 0)
 		{
 			_views.Add(snapshot);
@@ -448,7 +490,7 @@ public sealed class FrameSnapshot
 	public List<SkinningPacket> SkinningPackets => Primary.SkinningPackets;
 	public ReadOnlySpan<Matrix4x4> BoneMatrices => Primary.BoneMatrices;
 	public Vector3 SunDirection => Primary.SunDirection;
-	public float SunIntensityScale => Primary.SunIntensityScale;
+	public Vector3 SunIlluminance => Primary.SunIlluminance;
 	public RenderConfig Config => Primary.Config;
 	public ColorLookupTable? ColorGradingLookupTable => Primary.ColorGradingLookupTable;
 	public GpuDrawDatabase GpuDrawDatabase => Primary.GpuDrawDatabase;
@@ -465,7 +507,7 @@ public sealed class FrameSnapshot
 	public void AddOutline(Mesh mesh, Matrix4x4 transform, ColorRGBA color, float thicknessPixels) =>
 		Primary.AddOutline(mesh, transform, color, thicknessPixels);
 	public void AddFogVolume(FogVolume volume, Matrix4x4 transform) => Primary.AddFogVolume(volume, transform);
-	public void SetSun(Vector3 sunDirection, float sunIntensityScale) => Primary.SetSun(sunDirection, sunIntensityScale);
+	public void SetSun(Vector3 sunDirection, Vector3 sunIlluminance) => Primary.SetSun(sunDirection, sunIlluminance);
 	public void SetConfig(RenderConfig config) => Primary.SetConfig(config);
 	public void SetColorGradingLookupTable(ColorLookupTable? lookupTable) =>
 		Primary.SetColorGradingLookupTable(lookupTable);
@@ -531,7 +573,7 @@ public sealed class FrameSnapshot
 	}
 }
 
-public sealed class FrameSnapshotBuffer
+internal sealed class FrameSnapshotBuffer
 {
 	private readonly FrameSnapshot[] _buffers;
 	private readonly object _lock = new();

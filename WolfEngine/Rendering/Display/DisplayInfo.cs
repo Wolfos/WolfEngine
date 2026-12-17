@@ -33,7 +33,7 @@ public sealed record DisplayInfo(
 }
 
 /// <summary>The fullscreen resolutions offered for a display.</summary>
-public static class DisplayResolutions
+internal static class DisplayResolutions
 {
 	/// <summary>
 	/// Common output heights. Fullscreen scales the image to cover the display, so every resolution offered keeps the

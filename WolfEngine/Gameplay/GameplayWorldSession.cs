@@ -4,12 +4,16 @@ using WolfEngine.Rendering.Features;
 namespace WolfEngine.Gameplay;
 
 /// <summary>Owns one runtime world and the gameplay systems bound to it. Called only between host frames.</summary>
-public sealed class GameplayWorldSession(
+/// <param name="stopSceneAudio">
+/// Stops the outgoing world's sounds when it is torn down, normally <c>IAudioRuntime.StopSceneAudio</c>, which leaves
+/// music playing through the scene change.
+/// </param>
+internal sealed class GameplayWorldSession(
 	IWorldManager manager,
 	IGameplayModule gameplay,
 	IServiceProvider services,
 	Action<World> bindView,
-	Action stopAudio)
+	Action stopSceneAudio)
 {
 	private readonly List<ISystem> _systems = [];
 	public World? World { get; private set; }
@@ -23,6 +27,7 @@ public sealed class GameplayWorldSession(
 		Stop();
 		World = next;
 		manager.RegisterWorld(next);
+		(services.GetService(typeof(CoroutineService)) as CoroutineService)?.Bind(next);
 		// Modules can keep system references in fields; unload must precede CreateSystems overwriting them.
 		foreach (var system in gameplay.CreateSystems(services))
 		{
@@ -42,10 +47,13 @@ public sealed class GameplayWorldSession(
 			try { action(); }
 			catch (Exception exception) { failures.Add(exception); }
 		}
+		// Cancelled first, so coroutines' finally blocks run before OnUnloading and never against a world being torn down.
+		Clean(old.Coroutines.CancelAll);
+		Clean(() => (services.GetService(typeof(CoroutineService)) as CoroutineService)?.Bind(null));
 		Clean(() => gameplay.OnUnloading(old));
 		// Features the module forgot to unregister must not keep running against a world that is gone.
-		Clean(() => (services.GetService(typeof(IRenderFeatureRegistry)) as IRenderFeatureRegistry)?.UnregisterWorld(old));
-		Clean(stopAudio);
+		Clean(() => (services.GetService(typeof(RenderFeatureRegistry)) as RenderFeatureRegistry)?.UnregisterWorld(old));
+		Clean(stopSceneAudio);
 		// Removal listeners must run before gameplay systems are detached.
 		Clean(() => manager.RemoveWorld(old));
 		foreach (var system in _systems) Clean(() => manager.RemoveSystem(system));

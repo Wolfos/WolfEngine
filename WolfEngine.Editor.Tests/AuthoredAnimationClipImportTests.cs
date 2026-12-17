@@ -12,7 +12,7 @@ namespace WolfEngine.Editor.Tests;
 public sealed class AuthoredAnimationClipImportTests
 {
 	private string _root = string.Empty;
-	private AssetPipelineIndex _index = null!;
+	private IAssetPipelineIndex _index = null!;
 	private AssetMetadataStore _metadata = null!;
 	private IThreeDFileImporter _modelImporter = null!;
 	private ProjectAssetPipelineService _pipeline = null!;
@@ -137,7 +137,7 @@ public sealed class AuthoredAnimationClipImportTests
 			[BoneTransform.Identity, BoneTransform.Identity],
 			[Matrix4x4.Identity, Matrix4x4.Identity]);
 		_modelImporter
-			.Import(Arg.Is<string>(path => path.EndsWith("Rig.fbx")), Arg.Any<ModelImportSettings>())
+			.Import(Arg.Is<string>(path => path.EndsWith("Rig.fbx")), Arg.Any<float>())
 			.Returns(new ImportedScene("rig", [], [], [new("root", Matrix4x4.Identity, [], -1)], [rig], []));
 
 		File.WriteAllText(Path.Combine(_root, "Assets/Rig.fbx"), "model");

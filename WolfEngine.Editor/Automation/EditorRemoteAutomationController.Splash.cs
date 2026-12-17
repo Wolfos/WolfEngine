@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Splash;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed record SplashScreenPreviewResult(
+internal sealed record SplashScreenPreviewResult(
 	bool Showing,
 	float? TimeSeconds,
 	long EditorFrameSequence,
@@ -13,7 +13,7 @@ public sealed record SplashScreenPreviewResult(
 /// Splash screen automation. Runtime builds show the splash while they load; in the editor it can only be held at
 /// one moment of its animation, which covers the window until it is hidden.
 /// </summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	private SplashScreenContent? _splashScreenContent;
 

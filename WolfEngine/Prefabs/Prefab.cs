@@ -56,13 +56,13 @@ public sealed class Prefab
 	public Guid AssetId { get; }
 
 	/// <summary>Number of entities every instance creates, the root included.</summary>
-	public int EntityCount => _entities.Length;
+	internal int EntityCount => _entities.Length;
 
 	/// <summary>
 	/// Reads a prefab cooked by <see cref="CookedPrefab.Write"/>. Component data refers into <paramref name="data"/>,
 	/// which must not be modified while the prefab is in use.
 	/// </summary>
-	public static Prefab LoadCooked(Guid assetId, byte[] data)
+	internal static Prefab LoadCooked(Guid assetId, byte[] data)
 	{
 		var entities = CookedPrefab.Read(assetId, data);
 		var localIndices = new Dictionary<Guid, int>(entities.Count);
@@ -337,9 +337,10 @@ public sealed class Prefab
 
 			try
 			{
-				templates.Add((ComponentTemplate)CreateComponentTemplateMethod
+				var template = (ComponentTemplate)CreateComponentTemplateMethod
 					.MakeGenericMethod(componentType)
-					.Invoke(null, [component.Data, localIndices])!);
+					.Invoke(null, [component.Data, localIndices])!;
+				templates.Add(component.Enabled ? template : new DisabledComponentTemplate(template, componentType));
 			}
 			catch (TargetInvocationException exception) when (exception.InnerException is not null)
 			{
@@ -509,8 +510,18 @@ public sealed class Prefab
 		public override void Add(World world, Entity entity, Entity[] instance, IEntityReferenceDecoder? references)
 		{
 			var reader = new BinaryAssetReader(component.Data.Span, references);
-			component.Type.ReadAndAdd(ref reader, world, entity);
+			component.ReadAndAdd(ref reader, world, entity);
 			CookedSceneCell.EnsureFullyRead(ref reader, component, entityId);
+		}
+	}
+
+	/// <summary>A component saved disabled: added as its template adds it, then switched off.</summary>
+	private sealed class DisabledComponentTemplate(ComponentTemplate template, Type componentType) : ComponentTemplate
+	{
+		public override void Add(World world, Entity entity, Entity[] instance, IEntityReferenceDecoder? references)
+		{
+			template.Add(world, entity, instance, references);
+			world.SetComponentEnabled(entity, componentType, false);
 		}
 	}
 
@@ -638,41 +649,5 @@ public sealed class Prefab
 
 		public override void Write(Utf8JsonWriter writer, Entity value, JsonSerializerOptions options) =>
 			throw new NotSupportedException();
-	}
-}
-
-public static class PrefabWorldExtensions
-{
-	/// <summary>Spawns an instance of <paramref name="prefab"/> at the pose its root was authored with.</summary>
-	/// <returns>The instance's root entity.</returns>
-	public static Entity Instantiate(this World world, AssetRef<Prefab> prefab)
-	{
-		return Resolve(prefab).Instantiate(world);
-	}
-
-	/// <summary>
-	/// Spawns an instance of <paramref name="prefab"/> with its root at <paramref name="position"/> and
-	/// <paramref name="rotation"/>, relative to <paramref name="parent"/> when one is given.
-	/// </summary>
-	/// <returns>The instance's root entity.</returns>
-	public static Entity Instantiate(
-		this World world,
-		AssetRef<Prefab> prefab,
-		Vector3 position,
-		Quaternion rotation,
-		Entity parent = default)
-	{
-		return Resolve(prefab).Instantiate(world, position, rotation, parent);
-	}
-
-	private static Prefab Resolve(AssetRef<Prefab> prefab)
-	{
-		if (prefab.IsValid == false)
-		{
-			throw new ArgumentException("The prefab reference is empty.", nameof(prefab));
-		}
-
-		return prefab.Asset
-		       ?? throw new InvalidOperationException($"Prefab asset '{prefab.NodeId}' could not be resolved.");
 	}
 }

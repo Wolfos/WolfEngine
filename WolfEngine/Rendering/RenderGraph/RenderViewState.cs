@@ -2,6 +2,7 @@ using System.Numerics;
 using WolfEngine.ECS;
 using WolfEngine.Mathematics;
 using WolfEngine.Rendering.Abstraction;
+using WolfEngine.Rendering.Clouds;
 using WolfEngine.Rendering.Passes;
 using WolfEngine.Rendering.UI;
 
@@ -43,6 +44,24 @@ internal sealed class RenderViewState
 	/// <summary>Changes whenever this slot is bound to a new view, even if the same world is rebound.</summary>
 	public long BindingGeneration;
 
+	private readonly Dictionary<Type, object> _passStates = new();
+
+	/// <summary>
+	/// A pass's own state for this view, created on first use: typically the handles of its private
+	/// intermediates, which the pass creates when it adds its graph nodes and reads again when they execute.
+	/// One pass records nodes for several views, so the state is kept per view rather than in the pass.
+	/// </summary>
+	public T GetPassState<T>() where T : class, new()
+	{
+		if (_passStates.TryGetValue(typeof(T), out var state) == false)
+		{
+			state = new T();
+			_passStates.Add(typeof(T), state);
+		}
+
+		return (T)state;
+	}
+
 	/// <summary>
 	/// The binding generation this view's temporal history was built for. Render thread only: when it differs
 	/// from <see cref="BindingGeneration"/> the view was rebound to another world, and history accumulated
@@ -59,13 +78,16 @@ internal sealed class RenderViewState
 	{
 		ReleaseTemporalHistoryResources();
 		ReleaseFogHistoryResources();
+		ReleaseCloudHistoryResources();
 		ReleaseColorPyramidResources();
 		ReleaseDdgiHistoryResources();
 		ReleaseFinalGatherHistoryResources();
+		ReleaseReflectionHistoryResources();
 		HasPreviousFrameShape = false;
 		HasPreviousResolvedProjection = false;
 		PreviousResolvedProjection = Matrix4x4.Identity;
 		PreviousJitterPhaseCount = 0;
+		HasPreviousWind = false;
 		HistoryBindingGeneration = BindingGeneration;
 	}
 
@@ -133,7 +155,7 @@ internal sealed class RenderViewState
 	public RenderViewResources FrameResources;
 
 	/// <summary>This view's procedural sky, built from its own sun and sky settings.</summary>
-	public readonly ProceduralSky Sky = new();
+	public readonly ViewSky Sky = new();
 	public readonly List<RenderGraphFrameBuilder.SceneDebugViewRegistration> SceneDebugViews = [];
 	public SceneDebugViewOption[] SceneDebugViewOptions = Array.Empty<SceneDebugViewOption>();
 	public string RequestedSceneDebugViewId = SceneDebugViewIds.FinalColor;
@@ -171,6 +193,16 @@ internal sealed class RenderViewState
 	public bool HasPreviousResolvedProjection;
 
 	public int PreviousJitterPhaseCount;
+
+	/// <summary>The wind this view last rendered with, which motion vectors evaluate previous positions in.</summary>
+	public WindFrameState PreviousWind = WindFrameState.Calm;
+
+	/// <summary>The view's water map window and this frame's water copies; see docs/water.md.</summary>
+	public readonly WaterViewState Water = new();
+
+	/// <summary>This frame's targets for traced transparent reflections; see docs/transparent-reflections.md.</summary>
+	public readonly TransparentReflectionTargets TransparentReflections = new();
+	public bool HasPreviousWind;
 	public bool SceneDataPreviousTaaEnabled;
 	public AntiAliasingMode SceneDataPreviousAntiAliasingMode;
 
@@ -206,6 +238,13 @@ internal sealed class RenderViewState
 	// Volumetric fog froxel history. The grid is camera-frustum aligned, so it is per view by construction.
 	public readonly ViewHistory<FogHistoryShape> FogHistory = new("Volumetric fog", 1, DescribeFogHistory);
 
+	/// <summary>
+	/// Accumulated volumetric clouds at their trace resolution, one slot per <see cref="CloudHistorySlot"/>, and the
+	/// wind and environment state the view's clouds carry between frames.
+	/// </summary>
+	public readonly ViewHistory<CloudHistoryShape> CloudHistory = new("Volumetric clouds", CloudHistorySlot.Count, DescribeCloudHistory);
+	public readonly ViewClouds Clouds = new();
+
 	// Colour pyramid.
 	public IGfxDevice? ColorPyramidDevice;
 	public GraphicsBackendKind? ColorPyramidBackendKind;
@@ -224,8 +263,6 @@ internal sealed class RenderViewState
 	public Vector3 DdgiCommittedRuntimeOrigin;
 	public Int3 DdgiCommittedStorageOffset;
 	public bool DdgiCommittedPlacementValid;
-	public DdgiPassConfig CurrentDdgiConfig;
-	public bool CurrentDdgiConfigValid;
 
 	/// <summary>
 	/// Ping-pong history of the DDGI final gather's SVGF denoiser at its trace resolution, one slot per
@@ -237,6 +274,25 @@ internal sealed class RenderViewState
 		DescribeFinalGatherHistory);
 
 	/// <summary>
+	/// Ping-pong history of stochastic ray traced reflections' temporal accumulation at full resolution, one slot per
+	/// <see cref="ReflectionHistorySlot"/>.
+	/// </summary>
+	public readonly ViewHistory<Int2> ReflectionHistory = new(
+		"Reflections",
+		ReflectionHistorySlot.Count,
+		DescribeReflectionHistory);
+
+	/// <summary>
+	/// The view's exposure, 1x1: last frame's is what auto exposure adapts from. It is the viewer's adaptation rather
+	/// than anything of the world's, so it survives a resize and a rebind to another world: stepping out of a dungeon
+	/// scene into a daylight one eases into the light. See docs/auto-exposure.md.
+	/// </summary>
+	public readonly ViewHistory<AutoExposurePass.HistoryShape> ExposureHistory = new(
+		"Exposure",
+		1,
+		AutoExposurePass.DescribeHistory);
+
+	/// <summary>
 	/// Ends the frame for every history: those this frame imported swap, the rest become invalid. Companion state a
 	/// family keeps beside its history is committed by the caller first, while <see cref="ViewHistory.IsImported"/>
 	/// still says whether this frame ran the effect.
@@ -246,8 +302,11 @@ internal sealed class RenderViewState
 		TemporalHistory.Complete(resources);
 		Fsr3History.Complete(resources);
 		FogHistory.Complete(resources);
+		CloudHistory.Complete(resources);
 		DdgiHistory.Complete(resources);
 		FinalGatherHistory.Complete(resources);
+		ReflectionHistory.Complete(resources);
+		ExposureHistory.Complete(resources);
 	}
 
 	/// <summary>
@@ -259,7 +318,9 @@ internal sealed class RenderViewState
 		TemporalHistory.Invalidate();
 		Fsr3History.Invalidate();
 		FogHistory.Invalidate();
+		CloudHistory.Invalidate();
 		FinalGatherHistory.Invalidate();
+		ReflectionHistory.Invalidate();
 	}
 
 	/// <summary>
@@ -273,17 +334,22 @@ internal sealed class RenderViewState
 	/// </param>
 	public void ReleaseAll(IGfxDevice? device)
 	{
+		Water.Release(device);
 		ReleaseTemporalHistoryResources();
 		ReleaseFogHistoryResources();
+		ReleaseCloudHistoryResources();
 		ReleaseColorPyramidResources();
 		ReleaseDdgiHistoryResources();
 		ReleaseFinalGatherHistoryResources();
+		ReleaseReflectionHistoryResources();
+		ExposureHistory.Release();
 		Sky.Release();
 		SceneRenderTarget.Release(device);
 		PresentedSceneTarget.Release(device);
 		SceneRenderSize = Int2.Zero;
 		SceneDisplaySize = Int2.Zero;
 		PreviousJitterPhaseCount = 0;
+		HasPreviousWind = false;
 		ResolvedProjection = Matrix4x4.Identity;
 		PreviousResolvedProjection = Matrix4x4.Identity;
 		HasPreviousResolvedProjection = false;
@@ -293,6 +359,11 @@ internal sealed class RenderViewState
 	public void ReleaseFogHistoryResources()
 	{
 		FogHistory.Release();
+	}
+
+	public void ReleaseCloudHistoryResources()
+	{
+		CloudHistory.Release();
 	}
 
 	public void ReleaseColorPyramidResources()
@@ -335,6 +406,11 @@ internal sealed class RenderViewState
 	public void ReleaseFinalGatherHistoryResources()
 	{
 		FinalGatherHistory.Release();
+	}
+
+	public void ReleaseReflectionHistoryResources()
+	{
+		ReflectionHistory.Release();
 	}
 
 	public void ReleaseDdgiHistoryResources()
@@ -398,6 +474,21 @@ internal sealed class RenderViewState
 		return RenderGraphFrameBuilder.CreateFogTextureDescriptor(shape.Grid);
 	}
 
+	private static TextureDescriptor DescribeCloudHistory(CloudHistoryShape shape, int slot)
+	{
+		return CloudViewResources.DescribeTraceTexture(shape.TraceSize, CloudHistorySlot.GetFormat(slot));
+	}
+
+	private static TextureDescriptor DescribeReflectionHistory(Int2 size, int slot)
+	{
+		return new TextureDescriptor(
+			size.X,
+			size.Y,
+			ReflectionHistorySlot.GetFormat(slot),
+			TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
+			new ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f));
+	}
+
 	private static TextureDescriptor DescribeFinalGatherHistory(Int2 traceSize, int slot)
 	{
 		return new TextureDescriptor(
@@ -457,6 +548,31 @@ internal readonly record struct Fsr3HistoryShape(Int2 RenderSize, Int2 UpscaleSi
 /// rescales the slices, so last frame's froxels no longer line up.
 /// </summary>
 internal readonly record struct FogHistoryShape(Int3 Grid, float MaxDistance);
+
+/// <summary>
+/// What volumetric cloud history is only valid against. Quality changes the trace resolution, and with it which
+/// scene pixel each trace pixel stands for.
+/// </summary>
+internal readonly record struct CloudHistoryShape(Int2 TraceSize, CloudQuality Quality);
+
+/// <summary>The slots of <see cref="RenderViewState.CloudHistory"/>.</summary>
+internal static class CloudHistorySlot
+{
+	/// <summary>rgb: radiance with aerial perspective folded in. a: transmittance.</summary>
+	public const int Color = 0;
+
+	/// <summary>x: cloud distance (km). y: the scene distance the trace pixel was clipped to (km).</summary>
+	public const int Depth = 1;
+
+	public const int Count = 2;
+
+	public static TextureFormat GetFormat(int slot)
+	{
+		return slot == Depth
+			? TextureFormat.Rg16Float
+			: TextureFormat.Rgba16Float;
+	}
+}
 
 /// <summary>
 /// What the DDGI probe volume is only valid against. The anchor and spacing do not change the textures, but they

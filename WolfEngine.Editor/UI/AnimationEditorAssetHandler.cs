@@ -5,7 +5,7 @@ using WolfEngine.Editor.Projects;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class AnimationEditorAssetHandler(AssetType type, AnimationWindow window, IEditorProjectService project, IProjectAssetPipelineService pipeline) : IEditorAssetHandler
+internal sealed class AnimationEditorAssetHandler(AssetType type, AnimationWindow window, IEditorProjectService project, IProjectAssetPipelineService pipeline) : IEditorAssetHandler
 {
     public AssetType AssetType => type;
     public string DisplayName => "Animation Graph";

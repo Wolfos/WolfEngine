@@ -7,7 +7,7 @@ using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor.UI;
 
-public class SceneWindow: EditorWindow
+internal class SceneWindow: EditorWindow
 {
     private static readonly SceneDebugViewOption[] FallbackDebugViews =
     [
@@ -18,6 +18,9 @@ public class SceneWindow: EditorWindow
     private readonly IWorldManager _worldManager;
     private readonly IEditorPlaySession _playSession;
     private readonly IGizmoLineRenderer _gizmoLineRenderer;
+    private readonly EntityIconGizmoDrawer _entityIconGizmoDrawer;
+    private readonly PhysicsColliderGizmoOverlay _colliderGizmoOverlay;
+    private readonly EditorCameraContext _cameraContext;
     private readonly IIconManager _icons;
     private readonly TerrainToolSettingsOverlay _terrainToolSettingsOverlay;
     private readonly TerrainToolController _terrainToolController;
@@ -39,23 +42,29 @@ public class SceneWindow: EditorWindow
         IWorldManager worldManager,
         IEditorPlaySession playSession,
         IGizmoLineRenderer gizmoLineRenderer,
+        EntityIconGizmoDrawer entityIconGizmoDrawer,
         IIconManager icons,
         TerrainToolSettingsOverlay terrainToolSettingsOverlay,
         TerrainToolController terrainToolController,
         TransformGizmoController transformGizmoController,
         SceneSelectionController sceneSelectionController,
-        SelectionOutlineController selectionOutlineController)
+        SelectionOutlineController selectionOutlineController,
+        PhysicsColliderGizmoOverlay colliderGizmoOverlay,
+        EditorCameraContext cameraContext)
     {
         _viewportStateBus = viewportStateBus;
         _worldManager = worldManager;
         _playSession = playSession;
         _gizmoLineRenderer = gizmoLineRenderer;
+        _entityIconGizmoDrawer = entityIconGizmoDrawer;
         _icons = icons;
         _terrainToolSettingsOverlay = terrainToolSettingsOverlay;
         _terrainToolController = terrainToolController;
         _transformGizmoController = transformGizmoController;
         _sceneSelectionController = sceneSelectionController;
         _selectionOutlineController = selectionOutlineController;
+        _colliderGizmoOverlay = colliderGizmoOverlay;
+        _cameraContext = cameraContext;
 
         _sceneViewportScale = Math.Clamp(EditorPreferences.GetSceneViewportResolutionScale(), 0.5f, 1.0f);
     }
@@ -110,6 +119,9 @@ public class SceneWindow: EditorWindow
 
             ImGui.EndCombo();
         }
+
+        ImGui.SameLine();
+        DrawGizmosMenu();
 
         ImGui.SameLine();
         var renderState = _viewportStateBus.GetRenderState(RenderViewId.Primary);
@@ -230,16 +242,27 @@ public class SceneWindow: EditorWindow
 
         if (_sceneToolMode == SceneToolMode.Terrain)
         {
+            // The terrain tools work on the selected terrain, so picking a tree must not leave them without one.
+            if (EditorGui.TryGetSelectedFoliage(scene, out var foliageOnTerrain))
+            {
+                EditorGui.SelectEntity(foliageOnTerrain.Terrain, world, requestFocus: false);
+            }
+
             TerrainLayerSet? layerSet = null;
             if (EditorGui.HasSelectedEntity &&
                 world.IsAlive(EditorGui.SelectedEntity) &&
                 world.HasComponent<TerrainComponent>(EditorGui.SelectedEntity))
             {
-                layerSet = world.GetComponent<TerrainComponent>(EditorGui.SelectedEntity).LayerSetAsset.Asset;
+                layerSet = world.GetComponent<TerrainComponent>(EditorGui.SelectedEntity).ResolveLayerSet().Asset;
             }
 
-            _terrainToolSettingsOverlay.Draw(_terrainTool, _terrainToolController.Settings, layerSet, imageMin, imageMax);
+			_terrainToolSettingsOverlay.Draw(scene, _terrainTool, _terrainToolController, layerSet, imageMin, imageMax);
         }
+
+		if (_sceneToolMode != SceneToolMode.Terrain || _playSession.State != EditorPlayState.Edit)
+		{
+			_terrainToolController.FinishFoliageStroke();
+		}
 
         _viewportStateBus.PublishUiState(RenderViewId.Primary, new SceneViewportUiState(
             visible,
@@ -255,6 +278,7 @@ public class SceneWindow: EditorWindow
             imageMax));
 
         _gizmoLineRenderer.BeginFrame();
+        DrawDebugGizmos(world);
 
         // Follows the gizmo rule rather than the tool mode: the outline marks what
         // is selected, which stays meaningful in the terrain tool but must not
@@ -266,33 +290,121 @@ public class SceneWindow: EditorWindow
         if (ShouldDrawGizmos(_playSession.State))
         {
             _worldManager.OnDrawGizmos(WorldTag.Authoring);
+            _entityIconGizmoDrawer.Draw(scene);
 
             switch (_sceneToolMode)
             {
                 case SceneToolMode.Transform:
                     _terrainToolController.ClearPreview();
-                    _transformGizmoController.DrawAndHandle(
-                        scene,
-                        world,
-                        EditorGui.SelectedEntities,
-                        _gizmoMode,
-                        _transformSpace,
-                        _pivotMode);
+                    if (EditorGui.TryGetSelectedFoliage(scene, out var selectedFoliage))
+                    {
+                        _transformGizmoController.DrawAndHandleFoliage(
+                            selectedFoliage,
+                            _gizmoMode,
+                            _transformSpace,
+                            _pivotMode);
+                    }
+                    else
+                    {
+                        _transformGizmoController.DrawAndHandle(
+                            scene,
+                            world,
+                            EditorGui.SelectedEntities,
+                            _gizmoMode,
+                            _transformSpace,
+                            _pivotMode);
+                    }
 
                     // After the gizmo, so a press it claimed for a drag does not also change the
                     // selection out from under that drag.
-                    _sceneSelectionController.Update(scene);
+                    _sceneSelectionController.Update(scene, canSelectFoliage: _playSession.State == EditorPlayState.Edit);
                     break;
                 case SceneToolMode.Terrain:
-                    _terrainToolController.DrawAndHandle(scene, _terrainTool);
-                    break;
+					if (_terrainTool == TerrainTool.Foliage && _playSession.State != EditorPlayState.Edit)
+					{
+						_terrainToolController.ClearPreview();
+					}
+					else
+					{
+						_terrainToolController.DrawAndHandle(scene, _terrainTool);
+					}
+
+					break;
                 default:
                     _terrainToolController.ClearPreview();
                     break;
             }
         }
 
+        _selectionOutlineController.SyncFoliage(
+            ShouldDrawGizmos(_playSession.State) && EditorGui.TryGetSelectedFoliage(scene, out var outlinedFoliage)
+                ? outlinedFoliage
+                : null);
+
         ImGui.End();
+    }
+
+    private static void DrawGizmosMenu()
+    {
+        ImGui.SetNextItemWidth(80.0f);
+        if (ImGui.BeginCombo("##Gizmos", "Gizmos") == false)
+        {
+            return;
+        }
+
+        var showEntityIcons = EditorPreferences.GetShowEntityIconGizmos();
+        if (ImGui.Checkbox("Entity icons", ref showEntityIcons))
+        {
+            EditorPreferences.SetShowEntityIconGizmos(showEntityIcons);
+        }
+
+        var showAllColliders = EditorPreferences.GetShowAllColliderGizmos();
+        if (ImGui.Checkbox("All physics colliders", ref showAllColliders))
+        {
+            EditorPreferences.SetShowAllColliderGizmos(showAllColliders);
+        }
+
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip("Every collider near the camera, not only the selection. Also shown in Play mode.");
+        }
+
+        var showGameplayGizmos = EditorPreferences.GetShowGameplayGizmos();
+        if (ImGui.Checkbox("Gameplay", ref showGameplayGizmos))
+        {
+            EditorPreferences.SetShowGameplayGizmos(showGameplayGizmos);
+        }
+
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip("What gameplay systems draw in OnDrawGizmos, in Play mode.");
+        }
+
+        ImGui.EndCombo();
+    }
+
+    /// <summary>
+    /// Debug drawing that is not tied to the selection or the tools: the all-colliders overlay, in every mode, and
+    /// gameplay systems' gizmos, in Play mode. Both are drawn against the world the scene view shows.
+    /// </summary>
+    private void DrawDebugGizmos(World world)
+    {
+        if (EditorPreferences.GetShowAllColliderGizmos() &&
+            _cameraContext.TryGet(out _, out var cameraWorldTransform))
+        {
+            _colliderGizmoOverlay.Draw(world, cameraWorldTransform.LocalToWorld.Translation);
+        }
+
+        if (EditorPreferences.GetShowGameplayGizmos() &&
+            ShouldDrawGameplayGizmos(_playSession.State))
+        {
+            _worldManager.OnDrawGizmos(WorldTag.Game, SystemExecutionGroup.Gameplay);
+        }
+    }
+
+    internal static bool ShouldDrawGameplayGizmos(EditorPlayState playState)
+    {
+        return playState is EditorPlayState.Playing or EditorPlayState.Paused;
     }
 
     internal static bool ShouldDrawGizmos(EditorPlayState playState)
@@ -351,7 +463,58 @@ public class SceneWindow: EditorWindow
         DrawTerrainToolButton("Eyedropper", "eyedropper", TerrainTool.Eyedropper);
         ImGui.SameLine();
         DrawTerrainToolButton("Pen", "pen", TerrainTool.Pen);
+		ImGui.SameLine();
+		var foliageSelected = _terrainTool == TerrainTool.Foliage;
+		if (foliageSelected)
+		{
+			var selectedColor = ImGui.GetStyle().Colors[(int)ImGuiCol.ButtonActive];
+			ImGui.PushStyleColor(ImGuiCol.Button, selectedColor);
+			ImGui.PushStyleColor(ImGuiCol.ButtonHovered, selectedColor);
+			ImGui.PushStyleColor(ImGuiCol.ButtonActive, selectedColor);
+		}
+
+		if (ImGui.Button("Foliage"))
+		{
+			_terrainTool = TerrainTool.Foliage;
+		}
+
+		if (foliageSelected)
+		{
+			ImGui.PopStyleColor(3);
+		}
+
+		ImGui.SameLine();
+		DrawTerrainTextToolButton("Tiles", TerrainTool.Tiles);
     }
+
+	private void DrawTerrainTextToolButton(string label, TerrainTool tool)
+	{
+		var selected = _terrainTool == tool;
+		if (selected)
+		{
+			var selectedColor = ImGui.GetStyle().Colors[(int)ImGuiCol.ButtonActive];
+			ImGui.PushStyleColor(ImGuiCol.Button, selectedColor);
+			ImGui.PushStyleColor(ImGuiCol.ButtonHovered, selectedColor);
+			ImGui.PushStyleColor(ImGuiCol.ButtonActive, selectedColor);
+		}
+
+		if (ImGui.Button(label))
+		{
+			_terrainTool = tool;
+		}
+
+		if (selected)
+		{
+			ImGui.PopStyleColor(3);
+		}
+	}
+
+	/// <summary>Switches the scene view to the terrain tools with one tool chosen, as the toolbar does.</summary>
+	internal void SelectTerrainTool(TerrainTool tool)
+	{
+		_sceneToolMode = SceneToolMode.Terrain;
+		_terrainTool = tool;
+	}
 
     private bool DrawTerrainToolButton(string buttonId, string iconName, TerrainTool tool)
     {

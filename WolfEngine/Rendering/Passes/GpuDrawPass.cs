@@ -6,11 +6,33 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering.Passes;
 
-public sealed class GpuDrawPass
+internal sealed partial class GpuDrawPass
 {
-	private readonly IShaderProvider _shaderCompiler;
+	private static readonly RenderTargetFormats GBufferRenderTargets = new(new[]
+	{
+		TextureFormat.Bgra8Unorm,
+		TextureFormat.Rgba16Float,
+		TextureFormat.Rgba8Unorm,
+		TextureFormat.Rgba16Float,
+		TextureFormat.Rgba16Float
+	});
+
+	private readonly ShaderSource _shaderSource;
+	private readonly ComputeKernel _instanceUpdate;
+	private readonly ComputeKernel _meshUpdate;
+	private readonly ComputeKernel _materialUpdate;
+	private readonly ComputeKernel _terrainMaterialUpdate;
+	private readonly ComputeKernel _terrainLayerUpdate;
+	private readonly ComputeKernel _cull;
+	private readonly ComputeKernel _prepareBatchArgs;
+	private readonly ComputeKernel _compact;
+	private readonly ComputeKernel _foliageCull;
+	private readonly ComputeKernel _detailGenerate;
 	private readonly BindlessResourceRegistry _bindlessRegistry;
 	private readonly GpuDrawResources _gpuDrawResources;
+	private readonly Dictionary<string, IGfxBuffer?> _gbufferPassResources = new(StringComparer.Ordinal);
+	private readonly GraphicsPassBindingSetCache _gbufferPassBindingSets = new();
+	private readonly ScratchList<GBufferExecutionBucket> _gbufferBuckets = new();
 	private readonly GpuDrawHardeningStats _hardeningStats;
 	private readonly IRenderer _renderer;
 	private readonly IndirectDrawRecords _records;
@@ -20,41 +42,7 @@ public sealed class GpuDrawPass
 	private DescriptorHandle _terrainLayerSampler = DescriptorHandle.Invalid;
 	private DescriptorHandle _terrainControlSampler = DescriptorHandle.Invalid;
 	private DescriptorHandle _terrainHeightSampler = DescriptorHandle.Invalid;
-	private IGfxPipeline? _instanceUpdatePipeline;
-	private IGfxPipeline? _meshUpdatePipeline;
-	private IGfxPipeline? _materialUpdatePipeline;
-	private IGfxPipeline? _terrainMaterialUpdatePipeline;
-	private IGfxPipeline? _terrainLayerUpdatePipeline;
-	private IGfxPipeline? _prepareBatchArgsPipeline;
-	private IGfxPipeline? _cullPipeline;
-	private IGfxPipeline? _compactPipeline;
-	private GraphicsBackendKind? _computeReflectionBackendKind;
-	private ReadOnlyMemory<byte> _instanceUpdateShaderBytecode;
-	private ReadOnlyMemory<byte> _meshUpdateShaderBytecode;
-	private ReadOnlyMemory<byte> _materialUpdateShaderBytecode;
-	private ReadOnlyMemory<byte> _terrainMaterialUpdateShaderBytecode;
-	private ReadOnlyMemory<byte> _terrainLayerUpdateShaderBytecode;
-	private ReadOnlyMemory<byte> _prepareBatchArgsShaderBytecode;
-	private ReadOnlyMemory<byte> _cullShaderBytecode;
-	private ReadOnlyMemory<byte> _compactShaderBytecode;
-	private ComputeThreadGroupSize? _instanceUpdateThreadGroupSize;
-	private ComputeThreadGroupSize? _meshUpdateThreadGroupSize;
-	private ComputeThreadGroupSize? _materialUpdateThreadGroupSize;
-	private ComputeThreadGroupSize? _terrainMaterialUpdateThreadGroupSize;
-	private ComputeThreadGroupSize? _terrainLayerUpdateThreadGroupSize;
-	private ComputeThreadGroupSize? _prepareBatchArgsThreadGroupSize;
-	private ComputeThreadGroupSize? _cullThreadGroupSize;
-	private ComputeThreadGroupSize? _compactThreadGroupSize;
 	private uint[]? _executionRangeReset;
-	private ComputeResourceBindings? _terrainMaterialUpdateBindings;
-	private ComputeResourceBindings? _terrainLayerUpdateBindings;
-	private ShaderPropertyWriter? _instanceUpdateParamsWriter;
-	private ShaderPropertyWriter? _meshUpdateParamsWriter;
-	private ShaderPropertyWriter? _materialUpdateParamsWriter;
-	private ShaderPropertyWriter? _terrainMaterialUpdateParamsWriter;
-	private ShaderPropertyWriter? _terrainLayerUpdateParamsWriter;
-	private ShaderPropertyWriter? _cullParamsWriter;
-	private ShaderPropertyWriter? _compactParamsWriter;
 	private readonly List<GpuDrawUpdate> _updates = new();
 	// Parallel to _updates: the view that owns each update's draw, and the database it came from.
 	private readonly List<RenderViewId> _updateOwners = new();
@@ -78,17 +66,18 @@ public sealed class GpuDrawPass
 	private readonly List<uint> _materialGenerations = new();
 	// The batch table version each frame slot's batch buffer was last uploaded at.
 	private readonly ulong[] _uploadedBatchTableVersions = new ulong[GpuDrawResources.MaxFramesInFlight];
+	private readonly LodThresholdSets _lodThresholdSets = new();
+	private readonly ulong[] _uploadedLodThresholdSetVersions = new ulong[GpuDrawResources.MaxFramesInFlight];
 	private ulong _uploadedTableGeneration;
 	private readonly uint[] _lastGpuDiagnosticCounters = new uint[GpuDrawResources.HardeningCounterCount];
-	private readonly IGfxPipeline?[] _gbufferPipelines = new IGfxPipeline?[GpuDrawExecutionLanes.ExecutionLaneCount];
-	private readonly SharedDrawGraphicsBufferBindings?[] _gbufferBufferBindings = new SharedDrawGraphicsBufferBindings?[GpuDrawExecutionLanes.ExecutionLaneCount];
-	private readonly ShaderReflectionLayout?[] _gbufferReflections = new ShaderReflectionLayout?[GpuDrawExecutionLanes.ExecutionLaneCount];
+	// One per lane, built on demand. Its generation is the lanes' binding generation, so records encoded against
+	// replaced pipelines re-encode.
+	private readonly ShaderVariantSet<GpuDrawExecutionKey, GBufferLane> _gbufferLanes;
 	private readonly PerViewIndirectCommandSets _gbufferIndirectCommandSets;
-	// Raised whenever a GBuffer lane pipeline is created, so records encoded against the previous pipelines re-encode.
-	private ulong _gbufferLaneBindingGeneration;
 	private bool _gbufferCompactionActive;
 	private readonly Dictionary<uint, MaterialDrawState> _materialDrawStates = new();
 	private readonly Dictionary<uint, TerrainDrawSurface> _terrainMaterialStates = new();
+	private readonly Dictionary<TerrainDrawTileSet, TerrainTileRows> _terrainTileRowsThisBatch = new(ReferenceEqualityComparer.Instance);
 	private readonly Dictionary<uint, TerrainMaterialAllocation> _terrainMaterialAllocations = new();
 	private int _nextTerrainLayerSlot = 1;
 	private int _terrainLogHealthyBudget;
@@ -112,9 +101,22 @@ public sealed class GpuDrawPass
 
 	private readonly record struct TerrainMaterialAllocation(uint LayerStart, uint LayerCount, bool Reallocated);
 
-	private readonly record struct ComputeResourceBindings(params uint[] Slots);
+	/// <summary>
+	/// A terrain's indirection table as uploaded: one row per cell of its tile grid's bounding rectangle, row by row,
+	/// with the bindless handles of the cell's textures or nothing for a missing tile.
+	/// </summary>
+	private sealed record TerrainTileRows(TerrainDrawTileSet TileSet, TerrainTileRow[] Rows, bool Ready);
 
-	internal GpuDrawPass(IShaderProvider shaderCompiler,
+	private readonly record struct TerrainTileRow(
+		uint HeightmapHandle,
+		uint LayerIndexMapHandle,
+		uint LayerWeightMapHandle,
+		uint ResidentMip,
+		bool Present,
+		uint HoleMaskHandle,
+		bool HasHoles);
+
+	internal GpuDrawPass(ShaderSource shaderSource,
 		BindlessResourceRegistry bindlessRegistry, GpuDrawResources gpuDrawResources,
 		GpuDrawHardeningStats hardeningStats, IRenderer renderer,
 		IndirectDrawRecords records,
@@ -122,7 +124,19 @@ public sealed class GpuDrawPass
 		IDrawRecordStalenessInputSource stalenessInputs,
 		IGpuDrawDiagnosticsSampler diagnosticsSampler)
 	{
-		_shaderCompiler = shaderCompiler ?? throw new ArgumentNullException(nameof(shaderCompiler));
+		_shaderSource = shaderSource ?? throw new ArgumentNullException(nameof(shaderSource));
+		var diagnosticsDefine = GpuDrawDiagnosticsEnabled ? "WOLF_GPU_DRAW_DIAGNOSTICS" : string.Empty;
+		_instanceUpdate = new ComputeKernel(shaderSource, EngineShaderPrograms.GpuDrawInstanceUpdate, "CSUpdateInstance");
+		_meshUpdate = new ComputeKernel(shaderSource, EngineShaderPrograms.GpuDrawMeshUpdate, "CSUpdateMesh");
+		_materialUpdate = new ComputeKernel(shaderSource, EngineShaderPrograms.GpuDrawMaterialUpdate, "CSUpdateMaterial");
+		_terrainMaterialUpdate = new ComputeKernel(shaderSource, EngineShaderPrograms.GpuDrawTerrainMaterialUpdate, "CSUpdateTerrainMaterial");
+		_terrainLayerUpdate = new ComputeKernel(shaderSource, EngineShaderPrograms.GpuDrawTerrainLayerUpdate, "CSUpdateTerrainLayer");
+		_cull = new ComputeKernel(shaderSource, EngineShaderPrograms.GpuDrawCull, "CSCull", diagnosticsDefine);
+		_prepareBatchArgs = new ComputeKernel(shaderSource, EngineShaderPrograms.GpuDrawCull, "CSPrepareBatchArgs", diagnosticsDefine);
+		_compact = new ComputeKernel(shaderSource, EngineShaderPrograms.GpuDrawCompact, "CSCompact");
+		_foliageCull = new ComputeKernel(shaderSource, EngineShaderPrograms.FoliageCull, "CSCullFoliage");
+		_detailGenerate = new ComputeKernel(shaderSource, EngineShaderPrograms.FoliageDetailGenerate, "CSGenerateDetail");
+		_gbufferLanes = new ShaderVariantSet<GpuDrawExecutionKey, GBufferLane>(shaderSource, BuildGBufferLane);
 		_bindlessRegistry = bindlessRegistry ?? throw new ArgumentNullException(nameof(bindlessRegistry));
 		_gpuDrawResources = gpuDrawResources ?? throw new ArgumentNullException(nameof(gpuDrawResources));
 		_hardeningStats = hardeningStats ?? throw new ArgumentNullException(nameof(hardeningStats));
@@ -257,6 +271,7 @@ public sealed class GpuDrawPass
 		_terrainMaterialUpdateData.Clear();
 		_terrainMaterialUpdateIndices.Clear();
 		_terrainLayerUpdateData.Clear();
+		_terrainTileRowsThisBatch.Clear();
 
 		var forceGpuRefresh = _gpuStateBootstrapPending || requireFullGpuStateRefresh;
 		if (forceGpuRefresh)
@@ -346,9 +361,7 @@ public sealed class GpuDrawPass
 			uint normalHandle = _bindlessRegistry.ErrorTextureHandle.Value;
 			uint emissiveHandle = _bindlessRegistry.ErrorTextureHandle.Value;
 			uint samplerHandle = _bindlessRegistry.ErrorSamplerHandle.Value;
-			uint heightmapHandle = _bindlessRegistry.ErrorTextureHandle.Value;
-			uint layerIndexMapHandle = _bindlessRegistry.ErrorTextureHandle.Value;
-			uint layerWeightMapHandle = _bindlessRegistry.ErrorTextureHandle.Value;
+			TerrainTileRows? terrainTileRows = null;
 			uint hasLayerMaps = 0;
 			uint heightmapSamplerHandle = _terrainHeightSampler.Value;
 			uint layerSamplerHandle = _terrainLayerSampler.Value;
@@ -362,6 +375,10 @@ public sealed class GpuDrawPass
 			var metallicRoughness = Vector4.One;
 			var emissiveFactorIntensity = Vector4.Zero;
 			var uvOffsetScale = new Vector4(0.0f, 0.0f, 1.0f, 1.0f);
+			var materialFlags = 0u;
+			var shadingBlock = default(GpuShadingModelBlock);
+			var windMode = 0u;
+			var windScales = 0u;
 			var bucketId = GpuDrawBucketId.Opaque;
 			var sidedness = GpuDrawSidedness.SingleSided;
 			var executionLaneIndex = 0;
@@ -380,27 +397,9 @@ public sealed class GpuDrawPass
 				heightBlendSharpness = pendingTerrainSurface.HeightBlendSharpness;
 				autoMaterialBlendDegrees = pendingTerrainSurface.AutoMaterialBlendDegrees;
 				terrainHeightScale = pendingTerrainSurface.HeightScale;
-				if (pendingTerrainSurface.Heightmap is { } heightmap)
-				{
-					heightmapHandle = RegisterTerrainTexture(heightmap);
-				}
-
-				if (pendingTerrainSurface.LayerIndexMap is { } layerIndexMap)
-				{
-					layerIndexMapHandle = RegisterTerrainTexture(layerIndexMap);
-				}
-
-				if (pendingTerrainSurface.LayerWeightMap is { } layerWeightMap)
-				{
-					layerWeightMapHandle = RegisterTerrainTexture(layerWeightMap);
-				}
-
-				if (pendingTerrainSurface.LayerIndexMap is not null && pendingTerrainSurface.LayerWeightMap is not null)
-				{
-					hasLayerMaps = 1;
-				}
-
-				terrainSurfaceReady = heightmapHandle != _bindlessRegistry.ErrorTextureHandle.Value;
+				terrainTileRows = ResolveTerrainTileRows(pendingTerrainSurface.TileSet);
+				hasLayerMaps = pendingTerrainSurface.TileSet.HasLayerMaps ? 1u : 0u;
+				terrainSurfaceReady = terrainTileRows.Ready;
 			}
 
 			var materialReady = drawKind switch
@@ -458,6 +457,11 @@ public sealed class GpuDrawPass
 				executionLaneIndex = cachedState.ExecutionIndex;
 			}
 
+			if (drawKind == GpuDrawKind.Terrain)
+			{
+				bucketId = GpuDrawClassification.ResolveTerrainChunkBucketId(bucketId, update.TerrainInstanceData);
+			}
+
 			var executionKey = GpuDrawClassification.ResolveExecutionKey(
 				drawKind,
 				bucketId,
@@ -475,7 +479,9 @@ public sealed class GpuDrawPass
 
 			// Every update carries the instance's batch, because the update shader rewrites the whole command.
 			var batchIndex = 0u;
-			if (update.Type == GpuDrawUpdateType.Remove || drawFlags == 0u)
+			if (update.Type == GpuDrawUpdateType.Remove ||
+			    drawFlags == 0u ||
+			    update.Role != GpuDrawRole.Draw)
 			{
 				_batches.Remove(update.InstanceHandle);
 			}
@@ -518,6 +524,10 @@ public sealed class GpuDrawPass
 				metallicRoughness = new Vector4(material.MetallicFactor, material.RoughnessFactor, alphaCutoff, material.NormalScale);
 				emissiveFactorIntensity = new Vector4(material.EmissiveFactor, material.EmissiveIntensity);
 				uvOffsetScale = material.UvOffsetScale;
+				materialFlags = GpuMaterialFlags.FromMaterial(material);
+				shadingBlock = GpuShadingModelBlock.FromMaterial(material);
+				windMode = GpuMaterialWind.PackMode(material);
+				windScales = GpuMaterialWind.PackScales(material);
 			}
 			else if (material is not null && GpuDrawClassification.SupportsUnlitTintMaterialInterpretation(drawKind))
 			{
@@ -540,7 +550,9 @@ public sealed class GpuDrawPass
 				update.MaterialHandle.Value,
 				// The owner is applied here rather than cached with the material's draw state: materials are
 				// shared across views, so a cached owner would stamp one view's ownership on another's draws.
-				drawFlags == 0u ? 0u : drawFlags | ownerFlags));
+				drawFlags == 0u ? 0u : drawFlags | ownerFlags,
+				update.Lod.WorldSphere,
+				PackLodParams(update.Lod)));
 
 			if (update.Type is GpuDrawUpdateType.Add or GpuDrawUpdateType.UpdateMesh)
 			{
@@ -566,35 +578,59 @@ public sealed class GpuDrawPass
 					ormHandle,
 					normalHandle,
 					emissiveHandle,
-					samplerHandle));
+					samplerHandle,
+					materialFlags,
+					shadingBlock,
+					windMode,
+					windScales));
 
 				if (GpuDrawClassification.SupportsTerrainMaterialInterpretation(drawKind) &&
 				    update.TerrainSurface is { } terrainSurface)
 				{
-					var allocation = EnsureTerrainMaterialAllocation(device, update.MaterialHandle.Value, layerCount);
+					var tileRows = terrainTileRows ?? ResolveTerrainTileRows(terrainSurface.TileSet);
+					var allocation = EnsureTerrainMaterialAllocation(device, update.MaterialHandle.Value, layerCount + (uint)tileRows.Rows.Length);
 					layerStart = allocation.LayerStart;
+					var tileSet = terrainSurface.TileSet;
+					var tileTableStart = layerStart + layerCount;
+					var tileGridWidth = (uint)tileSet.GridWidth;
+					var tileGridHeight = (uint)tileSet.GridHeight;
 					if (layerStart == 0)
 					{
+						// The layer table is full: draw with the fallback layer and no tiles rather than read another
+						// terrain's rows.
 						layerCount = 1;
+						tileTableStart = 0;
+						tileGridWidth = 0;
+						tileGridHeight = 0;
 					}
+
 					// Every chunk sharing a material queues an update, and the update shader writes
 					// g_TerrainMaterialTable[materialIndex] with one thread per entry. Left uncoalesced
 					// that is several threads racing for one slot, so keep a single entry per material.
+					var layout = tileSet.Layout;
 					AddOrReplaceTerrainMaterialUpdate(new GpuTerrainMaterialUpdateData(
 						update.MaterialHandle.Value,
-						heightmapHandle,
-						layerIndexMapHandle,
-						layerWeightMapHandle,
-						hasLayerMaps,
-						heightmapSamplerHandle,
-						layerSamplerHandle,
-						layerMapSamplerHandle,
-						layerStart,
-						layerCount,
-						heightBlendSharpness,
-						terrainHeightScale,
-						autoMaterialBlendDegrees));
-
+						new GpuTerrainMaterialData(
+							tileTableStart,
+							tileGridWidth,
+							tileGridHeight,
+							hasLayerMaps,
+							heightmapSamplerHandle,
+							layerSamplerHandle,
+							layerMapSamplerHandle,
+							layerStart,
+							layerCount,
+							heightBlendSharpness,
+							terrainHeightScale,
+							autoMaterialBlendDegrees,
+							tileSet.GridMin.X,
+							tileSet.GridMin.Y,
+							layout.TileSizeMeters.X,
+							layout.TileSizeMeters.Y,
+							(uint)layout.HeightmapWidth,
+							(uint)layout.HeightmapHeight,
+							(uint)layout.LayerMapWidth,
+							(uint)layout.LayerMapHeight)));
 
 					if (layerStart != 0)
 					{
@@ -604,6 +640,13 @@ public sealed class GpuDrawPass
 							? default(TerrainDrawSurface?)
 							: uploadedSurface;
 						AppendTerrainLayerUpdates(update.MaterialHandle.Value, layerStart, terrainSurface, previousTerrainState, forceGpuRefresh || allocation.Reallocated);
+						var tileTableMoved = previousTerrainState is null ||
+						                     Math.Max(previousTerrainState.Value.LayerCount, 1) != Math.Max(terrainSurface.LayerCount, 1);
+						if (tileTableMoved ||
+						    ReferenceEquals(previousTerrainState.Value.TileSet, tileSet) == false)
+						{
+							AppendTerrainTileRowUpdates(update.MaterialHandle.Value, tileTableStart, tileRows);
+						}
 					}
 					_terrainMaterialStates[update.MaterialHandle.Value] = terrainSurface;
 				}
@@ -612,9 +655,7 @@ public sealed class GpuDrawPass
 			LogTerrainDrawDataIfEnabled(
 				in update,
 				drawKind,
-				heightmapHandle,
-				layerIndexMapHandle,
-				layerWeightMapHandle,
+				terrainTileRows,
 				layerStart,
 				layerCount,
 				terrainHeightScale,
@@ -626,40 +667,46 @@ public sealed class GpuDrawPass
 		_gpuDrawResources.PackedMeshVertexBuffer = _renderer.GetPackedMeshVertexBuffer();
 		_gpuDrawResources.PackedMeshIndexBuffer = _renderer.GetPackedMeshIndexBuffer();
 
+		PrepareFoliage(sources, device, activeSlot);
+
 		_batches.PublishStructuralChanges(_records);
 		_gpuDrawResources.ActiveDrawCommandUpperBound = _batches.ActiveBatchUpperBound;
 		UploadBatchTable(activeSlot);
+		UploadLodThresholdSets(activeSlot);
 
-		if (_instanceUpdateData.Count == 0 &&
-		    _meshUpdateData.Count == 0 &&
-		    _materialUpdateData.Count == 0 &&
-		    _terrainMaterialUpdateData.Count == 0 &&
-		    _terrainLayerUpdateData.Count == 0)
+		var hasUpdates = _instanceUpdateData.Count > 0 ||
+		                 _meshUpdateData.Count > 0 ||
+		                 _materialUpdateData.Count > 0 ||
+		                 _terrainMaterialUpdateData.Count > 0 ||
+		                 _terrainLayerUpdateData.Count > 0;
+		if (hasUpdates)
 		{
-			return;
+			_gpuDrawResources.EnsureUpdateBufferCapacity(
+				device,
+				_instanceUpdateData.Count,
+				_meshUpdateData.Count,
+				_materialUpdateData.Count,
+				_terrainMaterialUpdateData.Count,
+				_terrainLayerUpdateData.Count);
+
+			DispatchInstanceUpdates(context, device);
+			DispatchMeshUpdates(context, device);
+			DispatchMaterialUpdates(context, device);
+			DispatchTerrainMaterialUpdates(context, device);
+			DispatchTerrainLayerUpdates(context, device);
 		}
 
-		_gpuDrawResources.EnsureUpdateBufferCapacity(
-			device,
-			_instanceUpdateData.Count,
-			_meshUpdateData.Count,
-			_materialUpdateData.Count,
-			_terrainMaterialUpdateData.Count,
-			_terrainLayerUpdateData.Count);
+		// Detail is generated every frame, whether or not the tables changed, since it follows the camera.
+		RecordDetailGeneration(context, device);
 
-		DispatchInstanceUpdates(context, device);
-		DispatchMeshUpdates(context, device);
-		DispatchMaterialUpdates(context, device);
-		DispatchTerrainMaterialUpdates(context, device);
-		DispatchTerrainLayerUpdates(context, device);
-
-		if (GpuDrawDiagnosticsEnabled)
+		if (hasUpdates && GpuDrawDiagnosticsEnabled)
 		{
 			PublishSubmittedBucketDiagnostics(drawDatabase);
 		}
 	}
 
-	public void RecordCull(RenderGraphContext context, SceneDrawData sceneData)
+	/// <summary>Culls for the camera, which also decides each instance's level of detail for the frame.</summary>
+	public void RecordCull(RenderGraphContext context, SceneDrawData sceneData, in MeshLodConfig meshLod)
 	{
 		ArgumentNullException.ThrowIfNull(sceneData);
 		Span<Matrix4x4> viewProjections = stackalloc Matrix4x4[1];
@@ -669,20 +716,8 @@ public sealed class GpuDrawPass
 			viewProjections,
 			sceneData.CameraOrigin,
 			useShadowBuffers: false,
-			DrawPassParticipation.None);
-	}
-
-	public void RecordCullForView(RenderGraphContext context, Matrix4x4 viewProjection, Vector3 cameraOrigin,
-		bool useShadowBuffers = false)
-	{
-		Span<Matrix4x4> viewProjections = stackalloc Matrix4x4[1];
-		viewProjections[0] = viewProjection;
-		RecordCullForViews(
-			context,
-			viewProjections,
-			cameraOrigin,
-			useShadowBuffers,
-			useShadowBuffers ? DrawPassParticipation.ShadowCaster : DrawPassParticipation.None);
+			DrawPassParticipation.None,
+			MeshLodCullSettings.ForCamera(sceneData, meshLod));
 	}
 
 	public void RecordCullForViews(
@@ -691,6 +726,7 @@ public sealed class GpuDrawPass
 		Vector3 cameraOrigin,
 		bool useShadowBuffers,
 		DrawPassParticipation participation,
+		in MeshLodCullSettings meshLod,
 		ReadOnlySpan<Vector4> cullingPlanes = default,
 		ReadOnlySpan<int> cullingPlaneCounts = default)
 	{
@@ -762,35 +798,14 @@ public sealed class GpuDrawPass
 			WriteBuffer<uint>(drawExecutionRangePerBucketBuffer!, resetRanges, "DrawExecutionRangePerBucketBuffer");
 		}
 
-		var preparePipeline = EnsurePrepareBatchArgsPipeline(device);
-		var cullPipeline = EnsureCullPipeline(device);
+		var preparePipeline = _prepareBatchArgs.GetPipeline(device);
+		var cullPipeline = _cull.GetPipeline(device);
 		var commandList = context.CommandList;
 		using (FrameProfiler.Instance.Measure("GpuDraw.Cull"))
 		{
-			Span<Vector4> planes = stackalloc Vector4[6];
-			var cullParamsWriter = _cullParamsWriter
-			                       ?? throw new InvalidOperationException(
-				                       "GpuDraw cull reflection writer was not initialized.");
+			var cullParamsWriter = _cull.Writer("CullParams");
 			cullParamsWriter.Clear();
-			for (var viewIndex = 0; viewIndex < outputViewCount; viewIndex++)
-			{
-				scoped ReadOnlySpan<Vector4> viewPlanes;
-				if (cullingPlanes.IsEmpty)
-				{
-					FrustumCulling.ExtractPlanes(viewProjections[viewIndex], planes);
-					viewPlanes = planes;
-				}
-				else
-				{
-					viewPlanes = cullingPlanes.Slice(viewIndex * FrustumCulling.MaxPlaneCount, cullingPlaneCounts[viewIndex]);
-				}
-				cullParamsWriter.SetUInt($"planeCounts[{viewIndex}]", (uint)viewPlanes.Length);
-				for (var planeIndex = 0; planeIndex < viewPlanes.Length; planeIndex++)
-				{
-					var flattenedPlaneIndex = (viewIndex * FrustumCulling.MaxPlaneCount) + planeIndex;
-					cullParamsWriter.SetVector4($"planes[{flattenedPlaneIndex}]", viewPlanes[planeIndex]);
-				}
-			}
+			WriteCullPlanes(cullParamsWriter, viewProjections, cullingPlanes, cullingPlaneCounts);
 
 			cullParamsWriter.SetVector4(
 				"cameraPositionAndMaxDrawCount",
@@ -806,7 +821,14 @@ public sealed class GpuDrawPass
 			cullParamsWriter.SetUInt("participatingLaneMask", BuildParticipatingLaneMask(participation));
 			cullParamsWriter.SetUInt("ownerViewIndex", (uint)context.View.Index);
 			cullParamsWriter.SetUInt("maxInstanceCount", _gpuDrawResources.ActiveInstanceUpperBound);
-			cullParamsWriter.SetUInt("visibleInstanceStride", (uint)_gpuDrawResources.InstanceCapacity);
+			cullParamsWriter.SetUInt("visibleInstanceStride", (uint)_gpuDrawResources.VisibleInstanceCapacity);
+			cullParamsWriter.SetVector4(
+				"lodProjection",
+				new Vector4(meshLod.ProjectionScale, meshLod.PerspectiveW, meshLod.ConstantW, meshLod.Bias));
+			cullParamsWriter.SetFloat("lodHysteresis", meshLod.Hysteresis);
+			cullParamsWriter.SetUInt("lodEnabled", meshLod.Enabled ? 1u : 0u);
+			cullParamsWriter.SetUInt("lodWriteState", meshLod.WriteState ? 1u : 0u);
+			cullParamsWriter.SetUInt("lodThresholdSetBase", (uint)_gpuDrawResources.InstanceCapacity);
 
 			// Every batch's args are reset to an empty slice of the visible list first, then each visible instance
 			// is appended to its batch. The appends count through the args the reset wrote, so it has to land first.
@@ -818,9 +840,7 @@ public sealed class GpuDrawPass
 				visibleInstanceBuffer!,
 				drawCountPerBucketBuffer!,
 				drawExecutionRangePerBucketBuffer!);
-			var prepareThreadGroupSize = _prepareBatchArgsThreadGroupSize
-			                             ?? throw new InvalidOperationException(
-				                             "GpuDraw batch args threadgroup size was not initialized.");
+			var prepareThreadGroupSize = _prepareBatchArgs.ThreadGroupSize;
 			var (prepareGroupCountX, prepareGroupCountY, prepareGroupCountZ) =
 				prepareThreadGroupSize.GetDispatchGroupCount(_gpuDrawResources.ActiveDrawCommandUpperBound);
 			commandList.Dispatch(prepareGroupCountX, prepareGroupCountY, prepareGroupCountZ);
@@ -835,13 +855,24 @@ public sealed class GpuDrawPass
 				visibleInstanceBuffer!,
 				drawCountPerBucketBuffer!,
 				drawExecutionRangePerBucketBuffer!);
-			var cullThreadGroupSize = _cullThreadGroupSize
-			                          ?? throw new InvalidOperationException(
-				                          "GpuDraw cull threadgroup size was not initialized.");
+			var cullThreadGroupSize = _cull.ThreadGroupSize;
 			var (cullGroupCountX, cullGroupCountY, cullGroupCountZ) =
 				cullThreadGroupSize.GetDispatchGroupCount(_gpuDrawResources.ActiveInstanceUpperBound);
 			commandList.Dispatch(cullGroupCountX, cullGroupCountY, cullGroupCountZ);
 		}
+
+		RecordFoliageCull(
+			context,
+			device,
+			viewProjections,
+			cullingPlanes,
+			cullingPlaneCounts,
+			cameraOrigin,
+			useShadowBuffers,
+			participation,
+			meshLod,
+			drawArgsBuffer!,
+			visibleInstanceBuffer!);
 	}
 
 	/// <summary>Binds what both cull entry points read and write; each declares only the part it uses.</summary>
@@ -858,6 +889,7 @@ public sealed class GpuDrawPass
 		commandList.SetComputeBuffer(6, visibleInstanceBuffer);
 		commandList.SetComputeBuffer(7, _gpuDrawResources.InstanceGenerationBuffer!);
 		commandList.SetComputeBuffer(11, _gpuDrawResources.BatchBuffer!);
+		commandList.SetComputeBuffer(2, _gpuDrawResources.BatchLodBuffer!);
 		if (GpuDrawDiagnosticsEnabled)
 		{
 			commandList.SetComputeBuffer(4, drawCountPerBucketBuffer);
@@ -972,6 +1004,76 @@ public sealed class GpuDrawPass
 			}
 
 			AppendTerrainLayerUpdates(materialHandle, allocation.LayerStart, surface, null, forceAllLayers: true);
+			AppendTerrainTileRowUpdates(
+				materialHandle,
+				allocation.LayerStart + (uint)Math.Max(surface.LayerCount, 1),
+				ResolveTerrainTileRows(surface.TileSet));
+		}
+	}
+
+	/// <summary>
+	/// A terrain's indirection table: registers every tile's textures and lays the tiles out over the grid's bounding
+	/// rectangle. Computed once per tile set per batch, however many chunks share it.
+	/// </summary>
+	private TerrainTileRows ResolveTerrainTileRows(TerrainDrawTileSet tileSet)
+	{
+		if (_terrainTileRowsThisBatch.TryGetValue(tileSet, out var cached))
+		{
+			return cached;
+		}
+
+		var rows = new TerrainTileRow[tileSet.GridWidth * tileSet.GridHeight];
+		var ready = tileSet.Tiles.Count > 0;
+		var errorHandle = _bindlessRegistry.ErrorTextureHandle.Value;
+		for (var i = 0; i < tileSet.Tiles.Count; i++)
+		{
+			var tile = tileSet.Tiles[i];
+			var heightmapHandle = RegisterTerrainTexture(tile.Heightmap);
+			var layerIndexMapHandle = RegisterTerrainTexture(tile.LayerIndexMap);
+			var layerWeightMapHandle = RegisterTerrainTexture(tile.LayerWeightMap);
+			// A tile without holes leaves its mask handle at 0, which can also be the error texture's handle, so only a
+			// mask the tile has can hold it back.
+			var hasHoles = tile.HoleMask is not null;
+			var holeMaskHandle = hasHoles ? RegisterTerrainTexture(tile.HoleMask) : 0u;
+			if (heightmapHandle == errorHandle ||
+			    (hasHoles && holeMaskHandle == errorHandle))
+			{
+				ready = false;
+			}
+
+			var column = tile.Coordinate.X - tileSet.GridMin.X;
+			var row = tile.Coordinate.Y - tileSet.GridMin.Y;
+			rows[row * tileSet.GridWidth + column] = new TerrainTileRow(
+				heightmapHandle,
+				layerIndexMapHandle,
+				layerWeightMapHandle,
+				(uint)tile.ResidentMip,
+				true,
+				holeMaskHandle,
+				hasHoles);
+		}
+
+		var result = new TerrainTileRows(tileSet, rows, ready);
+		_terrainTileRowsThisBatch[tileSet] = result;
+		return result;
+	}
+
+	private void AppendTerrainTileRowUpdates(uint materialHandle, uint tileTableStart, TerrainTileRows tileRows)
+	{
+		for (var i = 0; i < tileRows.Rows.Length; i++)
+		{
+			var row = tileRows.Rows[i];
+			_terrainLayerUpdateData.Add(GpuTerrainLayerUpdateData.ForTile(
+				materialHandle,
+				tileTableStart,
+				(uint)i,
+				row.HeightmapHandle,
+				row.LayerIndexMapHandle,
+				row.LayerWeightMapHandle,
+				row.ResidentMip,
+				row.Present,
+				row.HoleMaskHandle,
+				row.HasHoles));
 		}
 	}
 
@@ -1063,9 +1165,9 @@ public sealed class GpuDrawPass
 		WriteBuffer<GpuDrawInstanceUpdateData>(_gpuDrawResources.InstanceUpdateBuffer!, CollectionsMarshal.AsSpan(_instanceUpdateData), "InstanceUpdateBuffer");
 		DispatchUpdatePass(
 			context,
-			EnsureInstanceUpdatePipeline(device),
-			_instanceUpdateParamsWriter!,
-			_instanceUpdateThreadGroupSize!.Value,
+			_instanceUpdate.GetPipeline(device),
+			_instanceUpdate.Writer("UpdateParams"),
+			_instanceUpdate.ThreadGroupSize,
 			(uint)_instanceUpdateData.Count,
 			commandList =>
 			{
@@ -1087,9 +1189,9 @@ public sealed class GpuDrawPass
 		WriteBuffer<GpuDrawMeshUpdateData>(_gpuDrawResources.MeshUpdateBuffer!, CollectionsMarshal.AsSpan(_meshUpdateData), "MeshUpdateBuffer");
 		DispatchUpdatePass(
 			context,
-			EnsureMeshUpdatePipeline(device),
-			_meshUpdateParamsWriter!,
-			_meshUpdateThreadGroupSize!.Value,
+			_meshUpdate.GetPipeline(device),
+			_meshUpdate.Writer("UpdateParams"),
+			_meshUpdate.ThreadGroupSize,
 			(uint)_meshUpdateData.Count,
 			commandList =>
 			{
@@ -1110,9 +1212,9 @@ public sealed class GpuDrawPass
 		WriteBuffer<GpuDrawMaterialUpdateData>(_gpuDrawResources.MaterialUpdateBuffer!, CollectionsMarshal.AsSpan(_materialUpdateData), "MaterialUpdateBuffer");
 		DispatchUpdatePass(
 			context,
-			EnsureMaterialUpdatePipeline(device),
-			_materialUpdateParamsWriter!,
-			_materialUpdateThreadGroupSize!.Value,
+			_materialUpdate.GetPipeline(device),
+			_materialUpdate.Writer("UpdateParams"),
+			_materialUpdate.ThreadGroupSize,
 			(uint)_materialUpdateData.Count,
 			commandList =>
 			{
@@ -1133,14 +1235,13 @@ public sealed class GpuDrawPass
 		WriteBuffer<GpuTerrainMaterialUpdateData>(_gpuDrawResources.TerrainMaterialUpdateBuffer!, CollectionsMarshal.AsSpan(_terrainMaterialUpdateData), "TerrainMaterialUpdateBuffer");
 		DispatchUpdatePass(
 			context,
-			EnsureTerrainMaterialUpdatePipeline(device),
-			_terrainMaterialUpdateParamsWriter!,
-			_terrainMaterialUpdateThreadGroupSize!.Value,
+			_terrainMaterialUpdate.GetPipeline(device),
+			_terrainMaterialUpdate.Writer("UpdateParams"),
+			_terrainMaterialUpdate.ThreadGroupSize,
 			(uint)_terrainMaterialUpdateData.Count,
 			commandList =>
 			{
-				var slots = _terrainMaterialUpdateBindings?.Slots
-					?? throw new InvalidOperationException("Terrain material update bindings were not reflected.");
+				var slots = GetTerrainUpdateSlots(_terrainMaterialUpdate, "g_TerrainMaterialTable");
 				commandList.SetComputeBuffer(slots[0], _gpuDrawResources.TerrainMaterialUpdateBuffer!);
 				commandList.SetComputeBuffer(slots[1], _gpuDrawResources.TerrainMaterialBuffer!);
 				commandList.SetComputeBuffer(slots[2], _gpuDrawResources.MaterialGenerationBuffer!);
@@ -1159,15 +1260,14 @@ public sealed class GpuDrawPass
 		WriteBuffer<GpuTerrainLayerUpdateData>(_gpuDrawResources.TerrainLayerUpdateBuffer!, CollectionsMarshal.AsSpan(_terrainLayerUpdateData), "TerrainLayerUpdateBuffer");
 		DispatchUpdatePass(
 			context,
-			EnsureTerrainLayerUpdatePipeline(device),
-			_terrainLayerUpdateParamsWriter!,
-			_terrainLayerUpdateThreadGroupSize!.Value,
+			_terrainLayerUpdate.GetPipeline(device),
+			_terrainLayerUpdate.Writer("UpdateParams"),
+			_terrainLayerUpdate.ThreadGroupSize,
 			(uint)_terrainLayerUpdateData.Count,
 			writer => writer.SetUInt("layerTableCapacity", (uint)_gpuDrawResources.TerrainLayerCapacity),
 			commandList =>
 			{
-				var slots = _terrainLayerUpdateBindings?.Slots
-					?? throw new InvalidOperationException("Terrain layer update bindings were not reflected.");
+				var slots = GetTerrainUpdateSlots(_terrainLayerUpdate, "g_TerrainLayerTable");
 				commandList.SetComputeBuffer(slots[0], _gpuDrawResources.TerrainLayerUpdateBuffer!);
 				commandList.SetComputeBuffer(slots[1], _gpuDrawResources.TerrainLayerBuffer!);
 				commandList.SetComputeBuffer(slots[2], _gpuDrawResources.MaterialGenerationBuffer!);
@@ -1214,113 +1314,6 @@ public sealed class GpuDrawPass
 			var (groupCountX, groupCountY, groupCountZ) = threadGroupSize.GetDispatchGroupCount(updateCount);
 			commandList.Dispatch(groupCountX, groupCountY, groupCountZ);
 		}
-	}
-
-	private IGfxPipeline EnsureInstanceUpdatePipeline(IGfxDevice device)
-	{
-		if (_instanceUpdatePipeline is not null)
-		{
-			return _instanceUpdatePipeline;
-		}
-
-		EnsureComputeReflectionResources(device.BackendKind);
-		var pipelineKey = new PipelineKey(PassKind.Compute, null, null, "CSUpdateInstance", default, default, default);
-		_instanceUpdatePipeline = device.GetOrCreatePipeline(
-			pipelineKey,
-			new ShaderBytecodeSet(compute: _instanceUpdateShaderBytecode, computeThreadGroupSize: _instanceUpdateThreadGroupSize));
-		return _instanceUpdatePipeline;
-	}
-
-	private IGfxPipeline EnsureMeshUpdatePipeline(IGfxDevice device)
-	{
-		if (_meshUpdatePipeline is not null)
-		{
-			return _meshUpdatePipeline;
-		}
-
-		EnsureComputeReflectionResources(device.BackendKind);
-		var pipelineKey = new PipelineKey(PassKind.Compute, null, null, "CSUpdateMesh", default, default, default);
-		_meshUpdatePipeline = device.GetOrCreatePipeline(
-			pipelineKey,
-			new ShaderBytecodeSet(compute: _meshUpdateShaderBytecode, computeThreadGroupSize: _meshUpdateThreadGroupSize));
-		return _meshUpdatePipeline;
-	}
-
-	private IGfxPipeline EnsureMaterialUpdatePipeline(IGfxDevice device)
-	{
-		if (_materialUpdatePipeline is not null)
-		{
-			return _materialUpdatePipeline;
-		}
-
-		EnsureComputeReflectionResources(device.BackendKind);
-		var pipelineKey = new PipelineKey(PassKind.Compute, null, null, "CSUpdateMaterial", default, default, default);
-		_materialUpdatePipeline = device.GetOrCreatePipeline(
-			pipelineKey,
-			new ShaderBytecodeSet(compute: _materialUpdateShaderBytecode, computeThreadGroupSize: _materialUpdateThreadGroupSize));
-		return _materialUpdatePipeline;
-	}
-
-	private IGfxPipeline EnsureTerrainMaterialUpdatePipeline(IGfxDevice device)
-	{
-		if (_terrainMaterialUpdatePipeline is not null)
-		{
-			return _terrainMaterialUpdatePipeline;
-		}
-
-		EnsureComputeReflectionResources(device.BackendKind);
-		var pipelineKey = new PipelineKey(PassKind.Compute, null, null, "CSUpdateTerrainMaterial", default, default, default);
-		_terrainMaterialUpdatePipeline = device.GetOrCreatePipeline(
-			pipelineKey,
-			new ShaderBytecodeSet(compute: _terrainMaterialUpdateShaderBytecode, computeThreadGroupSize: _terrainMaterialUpdateThreadGroupSize));
-		return _terrainMaterialUpdatePipeline;
-	}
-
-	private IGfxPipeline EnsureTerrainLayerUpdatePipeline(IGfxDevice device)
-	{
-		if (_terrainLayerUpdatePipeline is not null)
-		{
-			return _terrainLayerUpdatePipeline;
-		}
-
-		EnsureComputeReflectionResources(device.BackendKind);
-		var pipelineKey = new PipelineKey(PassKind.Compute, null, null, "CSUpdateTerrainLayer", default, default, default);
-		_terrainLayerUpdatePipeline = device.GetOrCreatePipeline(
-			pipelineKey,
-			new ShaderBytecodeSet(compute: _terrainLayerUpdateShaderBytecode, computeThreadGroupSize: _terrainLayerUpdateThreadGroupSize));
-		return _terrainLayerUpdatePipeline;
-	}
-
-	private IGfxPipeline EnsurePrepareBatchArgsPipeline(IGfxDevice device)
-	{
-		if (_prepareBatchArgsPipeline is not null)
-		{
-			return _prepareBatchArgsPipeline;
-		}
-
-		EnsureComputeReflectionResources(device.BackendKind);
-		var pipelineKey = new PipelineKey(PassKind.Compute, null, null, "CSPrepareBatchArgs", default, default, default);
-		_prepareBatchArgsPipeline = device.GetOrCreatePipeline(
-			pipelineKey,
-			new ShaderBytecodeSet(
-				compute: _prepareBatchArgsShaderBytecode,
-				computeThreadGroupSize: _prepareBatchArgsThreadGroupSize));
-		return _prepareBatchArgsPipeline;
-	}
-
-	private IGfxPipeline EnsureCullPipeline(IGfxDevice device)
-	{
-		if (_cullPipeline is not null)
-		{
-			return _cullPipeline;
-		}
-
-		EnsureComputeReflectionResources(device.BackendKind);
-		var pipelineKey = new PipelineKey(PassKind.Compute, null, null, "CSCull", default, default, default);
-		_cullPipeline = device.GetOrCreatePipeline(
-			pipelineKey,
-			new ShaderBytecodeSet(compute: _cullShaderBytecode, computeThreadGroupSize: _cullThreadGroupSize));
-		return _cullPipeline;
 	}
 
 	/// <summary>
@@ -1387,7 +1380,7 @@ public sealed class GpuDrawPass
 					executionRangeBuffer,
 					RentExecutionRangeReset(commandSet),
 					"SharedDrawCompactedExecutionRanges");
-				commandList.BindPipeline(EnsureCompactPipeline(device));
+				commandList.BindPipeline(_compact.GetPipeline(device));
 			}
 			else
 			{
@@ -1450,12 +1443,8 @@ public sealed class GpuDrawPass
 			return;
 		}
 
-		var compactParamsWriter = _compactParamsWriter
-		                          ?? throw new InvalidOperationException(
-			                          "GpuDraw compaction reflection writer was not initialized.");
-		var threadGroupSize = _compactThreadGroupSize
-		                      ?? throw new InvalidOperationException(
-			                      "GpuDraw compaction threadgroup size was not initialized.");
+		var compactParamsWriter = _compact.Writer("CompactParams");
+		var threadGroupSize = _compact.ThreadGroupSize;
 
 		compactParamsWriter.Clear();
 		compactParamsWriter.SetUInt("pageStartCommandIndex", request.PageStartCommandIndex);
@@ -1538,225 +1527,91 @@ public sealed class GpuDrawPass
 		return resolved;
 	}
 
-	private IGfxPipeline EnsureCompactPipeline(IGfxDevice device)
-	{
-		if (_compactPipeline is not null)
-		{
-			return _compactPipeline;
-		}
-
-		EnsureComputeReflectionResources(device.BackendKind);
-		var pipelineKey = new PipelineKey(PassKind.Compute, null, null, "CSCompact", default, default, default);
-		_compactPipeline = device.GetOrCreatePipeline(
-			pipelineKey,
-			new ShaderBytecodeSet(compute: _compactShaderBytecode, computeThreadGroupSize: _compactThreadGroupSize));
-		return _compactPipeline;
-	}
-
-	private void EnsureComputeReflectionResources(GraphicsBackendKind backendKind)
-	{
-		if (_computeReflectionBackendKind.HasValue &&
-		    _computeReflectionBackendKind.Value == backendKind &&
-		    _instanceUpdateParamsWriter is not null &&
-		    _meshUpdateParamsWriter is not null &&
-		    _materialUpdateParamsWriter is not null &&
-		    _terrainMaterialUpdateParamsWriter is not null &&
-		    _terrainLayerUpdateParamsWriter is not null &&
-		    _cullParamsWriter is not null &&
-		    _instanceUpdateThreadGroupSize.HasValue &&
-		    _meshUpdateThreadGroupSize.HasValue &&
-		    _materialUpdateThreadGroupSize.HasValue &&
-		    _terrainMaterialUpdateThreadGroupSize.HasValue &&
-		    _terrainLayerUpdateThreadGroupSize.HasValue &&
-		    _cullThreadGroupSize.HasValue &&
-		    _prepareBatchArgsThreadGroupSize.HasValue &&
-		    _prepareBatchArgsShaderBytecode.IsEmpty == false &&
-		    _compactThreadGroupSize.HasValue &&
-		    _compactParamsWriter is not null &&
-		    _compactShaderBytecode.IsEmpty == false &&
-		    _instanceUpdateShaderBytecode.IsEmpty == false &&
-		    _meshUpdateShaderBytecode.IsEmpty == false &&
-		    _materialUpdateShaderBytecode.IsEmpty == false &&
-		    _terrainMaterialUpdateShaderBytecode.IsEmpty == false &&
-		    _terrainLayerUpdateShaderBytecode.IsEmpty == false &&
-		    _cullShaderBytecode.IsEmpty == false)
-		{
-			return;
-		}
-
-		var instanceUpdateCompiled = _shaderCompiler.GetComputeShaderWithReflection(
-			EngineShaderPrograms.GpuDrawInstanceUpdate,
-			"CSUpdateInstance",
-			backendKind);
-		_instanceUpdateShaderBytecode = instanceUpdateCompiled.Bytecode;
-		_instanceUpdateThreadGroupSize = instanceUpdateCompiled.ThreadGroupSize;
-		_instanceUpdateParamsWriter =
-			new ShaderPropertyWriter(instanceUpdateCompiled.ReflectionLayout.GetConstantBuffer("UpdateParams"));
-
-		var meshUpdateCompiled = _shaderCompiler.GetComputeShaderWithReflection(
-			EngineShaderPrograms.GpuDrawMeshUpdate,
-			"CSUpdateMesh",
-			backendKind);
-		_meshUpdateShaderBytecode = meshUpdateCompiled.Bytecode;
-		_meshUpdateThreadGroupSize = meshUpdateCompiled.ThreadGroupSize;
-		_meshUpdateParamsWriter =
-			new ShaderPropertyWriter(meshUpdateCompiled.ReflectionLayout.GetConstantBuffer("UpdateParams"));
-
-		var materialUpdateCompiled = _shaderCompiler.GetComputeShaderWithReflection(
-			EngineShaderPrograms.GpuDrawMaterialUpdate,
-			"CSUpdateMaterial",
-			backendKind);
-		_materialUpdateShaderBytecode = materialUpdateCompiled.Bytecode;
-		_materialUpdateThreadGroupSize = materialUpdateCompiled.ThreadGroupSize;
-		_materialUpdateParamsWriter =
-			new ShaderPropertyWriter(materialUpdateCompiled.ReflectionLayout.GetConstantBuffer("UpdateParams"));
-
-		var terrainMaterialUpdateCompiled = _shaderCompiler.GetComputeShaderWithReflection(
-			EngineShaderPrograms.GpuDrawTerrainMaterialUpdate,
-			"CSUpdateTerrainMaterial",
-			backendKind);
-		_terrainMaterialUpdateShaderBytecode = terrainMaterialUpdateCompiled.Bytecode;
-		_terrainMaterialUpdateThreadGroupSize = terrainMaterialUpdateCompiled.ThreadGroupSize;
-		_terrainMaterialUpdateParamsWriter =
-			new ShaderPropertyWriter(terrainMaterialUpdateCompiled.ReflectionLayout.GetConstantBuffer("UpdateParams"));
-		_terrainMaterialUpdateBindings = new ComputeResourceBindings(
-			terrainMaterialUpdateCompiled.ReflectionLayout.GetResource("g_Updates").RegisterIndex,
-			terrainMaterialUpdateCompiled.ReflectionLayout.GetResource("g_TerrainMaterialTable").RegisterIndex,
-			terrainMaterialUpdateCompiled.ReflectionLayout.GetResource("g_MaterialGenerations").RegisterIndex,
-			terrainMaterialUpdateCompiled.ReflectionLayout.GetResource("g_Diagnostics").RegisterIndex);
-
-		var terrainLayerUpdateCompiled = _shaderCompiler.GetComputeShaderWithReflection(
-			EngineShaderPrograms.GpuDrawTerrainLayerUpdate,
-			"CSUpdateTerrainLayer",
-			backendKind);
-		_terrainLayerUpdateShaderBytecode = terrainLayerUpdateCompiled.Bytecode;
-		_terrainLayerUpdateThreadGroupSize = terrainLayerUpdateCompiled.ThreadGroupSize;
-		_terrainLayerUpdateParamsWriter =
-			new ShaderPropertyWriter(terrainLayerUpdateCompiled.ReflectionLayout.GetConstantBuffer("UpdateParams"));
-		_terrainLayerUpdateBindings = new ComputeResourceBindings(
-			terrainLayerUpdateCompiled.ReflectionLayout.GetResource("g_Updates").RegisterIndex,
-			terrainLayerUpdateCompiled.ReflectionLayout.GetResource("g_TerrainLayerTable").RegisterIndex,
-			terrainLayerUpdateCompiled.ReflectionLayout.GetResource("g_MaterialGenerations").RegisterIndex,
-			terrainLayerUpdateCompiled.ReflectionLayout.GetResource("g_Diagnostics").RegisterIndex);
-
-		var cullCompiled = _shaderCompiler.GetComputeShaderWithReflection(
-			EngineShaderPrograms.GpuDrawCull,
-			"CSCull",
-			backendKind,
-			GpuDrawDiagnosticsEnabled ? "WOLF_GPU_DRAW_DIAGNOSTICS" : string.Empty);
-		_cullShaderBytecode = cullCompiled.Bytecode;
-		_cullThreadGroupSize = cullCompiled.ThreadGroupSize;
-		_cullParamsWriter = new ShaderPropertyWriter(cullCompiled.ReflectionLayout.GetConstantBuffer("CullParams"));
-
-		var prepareBatchArgsCompiled = _shaderCompiler.GetComputeShaderWithReflection(
-			EngineShaderPrograms.GpuDrawCull,
-			"CSPrepareBatchArgs",
-			backendKind,
-			GpuDrawDiagnosticsEnabled ? "WOLF_GPU_DRAW_DIAGNOSTICS" : string.Empty);
-		_prepareBatchArgsShaderBytecode = prepareBatchArgsCompiled.Bytecode;
-		_prepareBatchArgsThreadGroupSize = prepareBatchArgsCompiled.ThreadGroupSize;
-
-		var compactCompiled = _shaderCompiler.GetComputeShaderWithReflection(
-			EngineShaderPrograms.GpuDrawCompact,
-			"CSCompact",
-			backendKind);
-		_compactShaderBytecode = compactCompiled.Bytecode;
-		_compactThreadGroupSize = compactCompiled.ThreadGroupSize;
-		_compactParamsWriter = new ShaderPropertyWriter(compactCompiled.ReflectionLayout.GetConstantBuffer("CompactParams"));
-
-		_computeReflectionBackendKind = backendKind;
-	}
-
 	private void EnsureGBufferPipelines(IGfxDevice device)
 	{
 		var laneDefinitions = GpuDrawExecutionLanes.GetDefinitionsForPass(DrawPassParticipation.GBuffer);
-		var allPipelinesReady = true;
 		for (var i = 0; i < laneDefinitions.Length; i++)
 		{
-			var lane = laneDefinitions[i];
-			if (GetGBufferPipeline(lane) is null)
-			{
-				allPipelinesReady = false;
-				break;
-			}
+			_gbufferLanes.Get(laneDefinitions[i].Key, device);
 		}
+	}
 
-		if (allPipelinesReady)
+	private GBufferLane BuildGBufferLane(GpuDrawExecutionKey key, IGfxDevice device)
+	{
+		if (GpuDrawExecutionLanes.TryGetDefinition(key, out var lane) == false)
 		{
-			return;
+			throw new InvalidOperationException($"No G-buffer execution lane is defined for '{key}'.");
 		}
 
-		for (var i = 0; i < laneDefinitions.Length; i++)
-		{
-			var lane = laneDefinitions[i];
-			if (GetGBufferPipeline(lane) is not null)
-			{
-				continue;
-			}
+		var renderState = new RenderStateDescriptor(
+			FillMode.Solid,
+			lane.ResolveCullMode(CullMode.Back),
+			depthTestEnabled: true,
+			depthWriteEnabled: true,
+			BlendMode.Opaque,
+			reverseWinding: lane.ReverseWinding);
+		var state = new GraphicsPipelineState(
+			GBufferRenderTargets,
+			new DepthStencilFormat(TextureFormat.D32Float),
+			renderState,
+			GraphicsLayoutKind.Material,
+			$"GBuffer:{lane.ShaderVariant}");
+		var shader = new GraphicsShader(
+			_shaderSource,
+			lane.BucketId == GpuDrawBucketId.Impostor ? EngineShaderPrograms.ImpostorGBuffer : GetGBufferShaderPath(lane.DrawKind),
+			"vertexShader",
+			"fragmentShader",
+			lane.PreprocessorDefine,
+			lane.IsSkinned ? "WOLF_GBUFFER_SKINNED" : string.Empty);
+		var pipeline = shader.GetPipeline(device, state);
+		var reflection = shader.ReflectionLayout;
 
-			var renderState = new RenderStateDescriptor(
-				FillMode.Solid,
-				lane.ResolveCullMode(CullMode.Back),
-				depthTestEnabled: true,
-				depthWriteEnabled: true,
-				BlendMode.Opaque,
-				reverseWinding: lane.ReverseWinding);
-			var compiled = GraphicsShaderCompiler.CompileWithReflection(
-				_shaderCompiler,
-				device.BackendKind,
-				GetGBufferShaderPath(lane.DrawKind),
-				"vertexShader",
-				"fragmentShader",
-				lane.PreprocessorDefine,
-                lane.IsSkinned ? "WOLF_GBUFFER_SKINNED" : string.Empty);
-			var shaderSet = compiled.Bytecode;
-			var pipelineKey = new PipelineKey(
-				PassKind.Graphics,
-				vertexEntryPoint: "vertexShader",
-				pixelEntryPoint: "fragmentShader",
-				computeEntryPoint: null,
-				renderTargets: new(new[]
-				{
-					TextureFormat.Bgra8Unorm,
-					TextureFormat.Rgba16Float,
-					TextureFormat.Rgba8Unorm,
-					TextureFormat.Rgba16Float,
-					TextureFormat.Rgba16Float
-				}),
-				depthStencil: new DepthStencilFormat(TextureFormat.D32Float),
-				renderState: renderState,
-				layout: GraphicsLayoutKind.Material,
-				shaderVariant: $"GBuffer:{lane.ShaderVariant}");
-			_gbufferPipelines[lane.ExecutionIndex] = device.GetOrCreatePipeline(pipelineKey, shaderSet);
-			var bindings = SharedDrawGraphicsBufferBindings.FromGBufferReflection(compiled.ReflectionLayout);
-			_gbufferBufferBindings[lane.ExecutionIndex] = bindings;
-			_gbufferReflections[lane.ExecutionIndex] = compiled.ReflectionLayout;
-			_gbufferLaneBindingGeneration++;
-		}
+		return new GBufferLane(
+			pipeline,
+			SharedDrawGraphicsBufferBindings.FromGBufferReflection(reflection),
+			reflection);
+	}
+
+	/// <summary>
+	/// The register slots a terrain table update binds: its update list, the table it writes, the material
+	/// generations and the diagnostics counters, as reflected from the current shader.
+	/// </summary>
+	private static uint[] GetTerrainUpdateSlots(ComputeKernel kernel, string tableName)
+	{
+		var reflection = kernel.ReflectionLayout;
+
+		return
+		[
+			reflection.GetResource("g_Updates").RegisterIndex,
+			reflection.GetResource(tableName).RegisterIndex,
+			reflection.GetResource("g_MaterialGenerations").RegisterIndex,
+			reflection.GetResource("g_Diagnostics").RegisterIndex
+		];
 	}
 
 	private GraphicsPassBindingSet? CreateGBufferPassBindingSet(GpuDrawExecutionLaneDefinition lane)
 	{
-		var reflection = _gbufferReflections[lane.ExecutionIndex];
-		if (reflection is null)
+		if (_gbufferLanes.TryGet(lane.Key, out var variant) == false)
 		{
 			return null;
 		}
 
-		return GraphicsPassBindingSet.FromReflection(reflection,
-			new Dictionary<string, IGfxBuffer?>(StringComparer.Ordinal)
-			{
-				["CameraParams"] = _gpuDrawResources.CameraBuffer,
-				["g_TerrainMaterialTable"] = _gpuDrawResources.TerrainMaterialBuffer,
-				["g_TerrainLayerTable"] = _gpuDrawResources.TerrainLayerBuffer,
-				["g_SkinVertices"] = _gpuDrawResources.SkinVertexBuffer,
-				["g_BoneMatrices"] = _gpuDrawResources.BoneMatrixBuffer,
-				["g_SkinnedInstances"] = _gpuDrawResources.SkinnedInstanceBuffer
-			},
-			SharedDrawPerDrawBindings.ResourceNames);
+		// Refilled in place each time: the cache compares buffers, so replaced ones still rebuild the set.
+		var resources = _gbufferPassResources;
+		resources["CameraParams"] = _gpuDrawResources.CameraBuffer;
+		resources["g_TerrainMaterialTable"] = _gpuDrawResources.TerrainMaterialBuffer;
+		resources["g_TerrainLayerTable"] = _gpuDrawResources.TerrainLayerBuffer;
+		resources["g_SkinVertices"] = _gpuDrawResources.SkinVertexBuffer;
+		resources["g_BoneMatrices"] = _gpuDrawResources.BoneMatrixBuffer;
+		resources["g_SkinnedInstances"] = _gpuDrawResources.SkinnedInstanceBuffer;
+		return _gbufferPassBindingSets.Get(variant.Reflection, resources, SharedDrawPerDrawBindings.ResourceNames);
 	}
 
-	private IGfxPipeline? GetGBufferPipeline(GpuDrawExecutionLaneDefinition lane) => _gbufferPipelines[lane.ExecutionIndex];
+	private IGfxPipeline? GetGBufferPipeline(GpuDrawExecutionLaneDefinition lane) =>
+		_gbufferLanes.TryGet(lane.Key, out var variant) ? variant.Pipeline : null;
+
+	private SharedDrawGraphicsBufferBindings? GetGBufferBufferBindings(GpuDrawExecutionLaneDefinition lane) =>
+		_gbufferLanes.TryGet(lane.Key, out var variant) ? variant.BufferBindings : null;
 
 	private static void WriteBuffer<T>(IGfxBuffer buffer, ReadOnlySpan<T> data, string bufferName) where T : unmanaged
 	{
@@ -1778,9 +1633,7 @@ public sealed class GpuDrawPass
 	private void LogTerrainDrawDataIfEnabled(
 		in GpuDrawUpdate update,
 		GpuDrawKind drawKind,
-		uint heightmapHandle,
-		uint layerIndexMapHandle,
-		uint layerWeightMapHandle,
+		TerrainTileRows? tileRows,
 		uint layerStart,
 		uint layerCount,
 		float heightScale,
@@ -1841,7 +1694,7 @@ public sealed class GpuDrawPass
 
 		if (update.Type != GpuDrawUpdateType.Remove && update.TerrainSurface is not null && surfaceReady == false)
 		{
-			problems.Add("heightmap is not bound yet, so the draw is held back");
+			problems.Add("a tile heightmap is not bound yet, so the draw is held back");
 		}
 
 		if (baseVertex < 0)
@@ -1864,7 +1717,7 @@ public sealed class GpuDrawPass
 			$"[terrain draw] instance={update.InstanceHandle.Value} material={update.MaterialHandle.Value} type={update.Type} " +
 			$"chunkOrigin=({chunk.X}, {chunk.Y}) chunkSize=({chunk.Z}, {chunk.W}) " +
 			$"uvScaleOffset=({uv.X}, {uv.Y}, {uv.Z}, {uv.W}) heightScale={heightScale} " +
-			$"heightmapHandle={heightmapHandle} layerMapHandles=({layerIndexMapHandle},{layerWeightMapHandle}) " +
+			$"tiles={tileRows?.TileSet.Tiles.Count ?? 0} grid={tileRows?.TileSet.GridWidth ?? 0}x{tileRows?.TileSet.GridHeight ?? 0} " +
 			$"layers={layerStart}+{layerCount} " +
 			$"indexCount={indexCount} baseVertex={baseVertex} {verdict}");
 	}
@@ -1895,7 +1748,15 @@ public sealed class GpuDrawPass
 			materialSlots = Math.Max(materialSlots, database.MaterialSlotCount);
 		}
 
-		_gpuDrawResources.EnsureTableCapacity(device, instanceSlots, meshSlots, materialSlots);
+		// Membership changes later this frame. A level of detail chain that outgrows the visible lists then is
+		// bounds-checked by the cull and drawn once the lists have grown next frame.
+		_gpuDrawResources.EnsureTableCapacity(
+			device,
+			instanceSlots,
+			meshSlots,
+			materialSlots,
+			checked((int)_batches.TotalCapacity),
+			GetFoliageExpansionSlots(sources));
 	}
 
 	/// <summary>
@@ -1908,6 +1769,7 @@ public sealed class GpuDrawPass
 		if (_uploadedTableGeneration != _gpuDrawResources.TableGeneration)
 		{
 			Array.Clear(_uploadedBatchTableVersions);
+			Array.Clear(_uploadedLodThresholdSetVersions);
 			_uploadedTableGeneration = _gpuDrawResources.TableGeneration;
 		}
 
@@ -1917,7 +1779,99 @@ public sealed class GpuDrawPass
 		}
 
 		WriteBuffer<GpuDrawBatchData>(_gpuDrawResources.BatchBuffer!, _batches.GetBatchTable(), "BatchBuffer");
+		WriteBuffer<GpuDrawBatchLodData>(_gpuDrawResources.BatchLodBuffer!, _batches.GetBatchLodTable(), "BatchLodBuffer");
 		_uploadedBatchTableVersions[frameSlot] = _batches.Version;
+	}
+
+	/// <summary>
+	/// Uploads the <see cref="LodGroup"/> threshold sets into the level table's reserved region, after its batch
+	/// entries, when a set was added since this slot last uploaded them.
+	/// </summary>
+	private void UploadLodThresholdSets(int frameSlot)
+	{
+		if (_lodThresholdSets.Count == 0 ||
+		    _uploadedLodThresholdSetVersions[frameSlot] == _lodThresholdSets.Version)
+		{
+			return;
+		}
+
+		if (_gpuDrawResources.BatchLodBuffer is not IWritableGpuBuffer writable)
+		{
+			return;
+		}
+
+		writable.Write<GpuDrawBatchLodData>(
+			_lodThresholdSets.Entries,
+			(ulong)_gpuDrawResources.InstanceCapacity);
+		_uploadedLodThresholdSetVersions[frameSlot] = _lodThresholdSets.Version;
+	}
+
+	private uint PackLodParams(in GpuDrawLod lod)
+	{
+		if (lod.IsGrouped == false)
+		{
+			return 0u;
+		}
+
+		var thresholdSetIndex = _lodThresholdSets.GetOrAdd(lod.ScreenSizes!);
+		if (thresholdSetIndex < 0)
+		{
+			// The reserved region is full: the instance falls back to its own mesh's levels.
+			return 0u;
+		}
+
+		var lastLevel = lod.LastLevel < 0 ? GpuDrawLod.MaxLevel : lod.LastLevel;
+		return GpuDrawLodParams.Pack(thresholdSetIndex, lod.FirstLevel, lastLevel);
+	}
+
+	/// <summary>
+	/// The distinct <see cref="LodGroup"/> threshold sets in use, each stored as a level table entry whose screen sizes
+	/// are the group's thresholds. Sets are only added, so an instance's index stays valid; groups that share
+	/// thresholds share a set.
+	/// </summary>
+	private sealed class LodThresholdSets
+	{
+		private readonly Dictionary<float[], int> _indicesByArray = new(ReferenceEqualityComparer.Instance);
+		private readonly Dictionary<string, int> _indicesByValue = new(StringComparer.Ordinal);
+		private readonly List<GpuDrawBatchLodData> _entries = new();
+
+		public int Count => _entries.Count;
+		public ulong Version { get; private set; } = 1;
+		public ReadOnlySpan<GpuDrawBatchLodData> Entries => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_entries);
+
+		/// <returns>The set's index, or -1 when the reserved region is full.</returns>
+		public int GetOrAdd(float[] screenSizes)
+		{
+			if (_indicesByArray.TryGetValue(screenSizes, out var index))
+			{
+				return index;
+			}
+
+			var key = string.Join(",", screenSizes.Select(value => BitConverter.SingleToInt32Bits(value)));
+			if (_indicesByValue.TryGetValue(key, out index) == false)
+			{
+				if (_entries.Count >= GpuDrawLodParams.MaxThresholdSetCount)
+				{
+					return -1;
+				}
+
+				var entry = new GpuDrawBatchLodData();
+				var levelCount = Math.Min(screenSizes.Length, GpuDrawBatchLodData.MaxLevelCount - 1);
+				for (var i = 0; i < levelCount; i++)
+				{
+					entry.ScreenSizes[i] = screenSizes[i];
+				}
+
+				entry.LevelCount = (uint)levelCount + 1;
+				index = _entries.Count;
+				_entries.Add(entry);
+				_indicesByValue.Add(key, index);
+				Version++;
+			}
+
+			_indicesByArray[screenSizes] = index;
+			return index;
+		}
 	}
 
 	/// <summary>
@@ -1987,12 +1941,12 @@ public sealed class GpuDrawPass
 			_pass = pass;
 		}
 
-		public ulong Generation => _pass._gbufferLaneBindingGeneration;
+		public ulong Generation => _pass._gbufferLanes.Generation;
 
 		public bool IsLaneDrawn(GpuDrawExecutionLaneDefinition lane) => true;
 
 		public SharedDrawGraphicsBufferBindings? GetBufferBindings(GpuDrawExecutionLaneDefinition lane) =>
-			_pass._gbufferBufferBindings[lane.ExecutionIndex];
+			_pass.GetGBufferBufferBindings(lane);
 
 		public GraphicsPassBindingSet? GetPassBindings(GpuDrawExecutionLaneDefinition lane) =>
 			_pass.CreateGBufferPassBindingSet(lane);
@@ -2000,16 +1954,18 @@ public sealed class GpuDrawPass
 		public IGfxPipeline? GetPipeline(GpuDrawExecutionLaneDefinition lane) => _pass.GetGBufferPipeline(lane);
 	}
 
-	public List<GBufferExecutionBucket> BuildGBufferBuckets()
+	/// <remarks>The buckets are valid only until the next call, which reuses their storage.</remarks>
+	public ReadOnlyMemory<GBufferExecutionBucket> BuildGBufferBuckets()
 	{
 		var laneDefinitions = GpuDrawExecutionLanes.GetDefinitionsForPass(DrawPassParticipation.GBuffer);
-		var buckets = new List<GBufferExecutionBucket>(laneDefinitions.Length);
+		var buckets = _gbufferBuckets;
+		buckets.Clear();
 		var activeIndirectSlot = _gpuDrawResources.ActiveIndirectCommandSlot;
 		for (var i = 0; i < laneDefinitions.Length; i++)
 		{
 			var laneDefinition = laneDefinitions[i];
 			var pipeline = GetGBufferPipeline(laneDefinition);
-			var bufferBindings = _gbufferBufferBindings[laneDefinition.ExecutionIndex];
+			var bufferBindings = GetGBufferBufferBindings(laneDefinition);
 			var passBindings = CreateGBufferPassBindingSet(laneDefinition);
 			if (pipeline is null || bufferBindings is null || passBindings is null)
 			{
@@ -2027,7 +1983,7 @@ public sealed class GpuDrawPass
 				GBufferCommandSet.GetAllocatedPages(activeIndirectSlot, laneDefinition.ExecutionIndex)));
 		}
 
-		return buckets;
+		return buckets.AsMemory();
 	}
 
 	internal static bool ShouldApplyInstanceUpdate(
@@ -2093,7 +2049,7 @@ public sealed class GpuDrawPass
 				entry.Mesh,
 				entry.Material,
 				entry.TerrainInstanceData,
-				entry.TerrainSurface));
+				entry.TerrainSurface).WithLod(entry.Lod).WithRole(entry.Role));
 		}
 
 		return destination.Count - initialCount;
@@ -2269,19 +2225,28 @@ public sealed class GpuDrawPass
 			_bindlessRegistry.ErrorTextureHandle.Value,
 			_bindlessRegistry.ErrorTextureHandle.Value,
 			_bindlessRegistry.ErrorSamplerHandle.Value);
-			var fallbackTerrainMaterialData = new GpuTerrainMaterialData(
-				_bindlessRegistry.ErrorTextureHandle.Value,
-				_bindlessRegistry.ErrorTextureHandle.Value,
-				_bindlessRegistry.ErrorTextureHandle.Value,
-				0,
-				_terrainHeightSampler.Value,
-				_terrainLayerSampler.Value,
+		// No tiles: every height reads the fallback layer row, which no terrain's indirection table points at.
+		var fallbackTerrainMaterialData = new GpuTerrainMaterialData(
+			0,
+			0,
+			0,
+			0,
+			_terrainHeightSampler.Value,
+			_terrainLayerSampler.Value,
 			_terrainControlSampler.Value,
 			0,
 			1,
 			4.0f,
 			64.0f,
-			12.0f);
+			12.0f,
+			0,
+			0,
+			1.0f,
+			1.0f,
+			2,
+			2,
+			1,
+			1);
 		WriteBufferElement(_gpuDrawResources.MeshBuffer!, fallbackMeshData, 0, "MeshBuffer");
 		WriteBufferElement(_gpuDrawResources.MaterialBuffer!, fallbackMaterialData, 0, "MaterialBuffer");
 		WriteBufferElement(_gpuDrawResources.TerrainMaterialBuffer!, fallbackTerrainMaterialData, 0, "TerrainMaterialBuffer");
@@ -2359,5 +2324,77 @@ public sealed class GpuDrawPass
 		Span<T> tmp = stackalloc T[1];
 		tmp[0] = data;
 		writableBuffer.Write<T>(tmp, elementOffset);
+	}
+
+	/// <summary>What a G-buffer lane's draws need from its shader variant.</summary>
+	private sealed record GBufferLane(
+		IGfxPipeline Pipeline,
+		SharedDrawGraphicsBufferBindings BufferBindings,
+		ShaderReflectionLayout Reflection);
+}
+
+/// <summary>
+/// What the cull needs to pick a level of detail: the camera the screen size is measured from, the bias, and whether
+/// this cull records the result as the instances' level for the frame. Shadow culls measure from the main camera too,
+/// so shadows draw the level the camera does, and only read the level state. See docs/mesh-lod.md.
+/// </summary>
+internal readonly struct MeshLodCullSettings
+{
+	private MeshLodCullSettings(
+		bool enabled,
+		float projectionScale,
+		float perspectiveW,
+		float constantW,
+		float bias,
+		float hysteresis,
+		bool writeState)
+	{
+		Enabled = enabled;
+		ProjectionScale = projectionScale;
+		PerspectiveW = perspectiveW;
+		ConstantW = constantW;
+		Bias = bias;
+		Hysteresis = hysteresis;
+		WriteState = writeState;
+	}
+
+	public bool Enabled { get; }
+
+	/// <summary>The projection's vertical scale, which turns a radius over a distance into a fraction of screen height.</summary>
+	public float ProjectionScale { get; }
+
+	/// <summary>Clip W per unit of distance: one for a perspective projection, zero for an orthographic one.</summary>
+	public float PerspectiveW { get; }
+
+	/// <summary>Clip W at distance zero: zero for a perspective projection, one for an orthographic one.</summary>
+	public float ConstantW { get; }
+
+	public float Bias { get; }
+	public float Hysteresis { get; }
+	public bool WriteState { get; }
+
+	public static MeshLodCullSettings ForCamera(SceneDrawData sceneData, in MeshLodConfig config)
+	{
+		return Create(sceneData, config, config.Bias, writeState: true);
+	}
+
+	public static MeshLodCullSettings ForShadows(SceneDrawData sceneData, in MeshLodConfig config)
+	{
+		return Create(sceneData, config, config.Bias * config.ShadowBias, writeState: false);
+	}
+
+	private static MeshLodCullSettings Create(SceneDrawData sceneData, in MeshLodConfig config, float bias, bool writeState)
+	{
+		ArgumentNullException.ThrowIfNull(sceneData);
+		var projection = sceneData.UnjitteredProjection;
+
+		return new MeshLodCullSettings(
+			config.Enabled,
+			MathF.Abs(projection.M22),
+			projection.M34,
+			projection.M44,
+			bias,
+			config.Hysteresis,
+			writeState);
 	}
 }

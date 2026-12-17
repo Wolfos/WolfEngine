@@ -7,7 +7,7 @@ using WolfEngine.Editor.Projects;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>Addresses one dopesheet key: every transform channel of a bone on a frame.</summary>
-public readonly record struct AnimationKeyRef(string Bone, int Frame);
+internal readonly record struct AnimationKeyRef(string Bone, int Frame);
 
 /// <summary>
 /// An authored clip or an imported take's annotations open for editing, with its own undo history.
@@ -17,7 +17,7 @@ public readonly record struct AnimationKeyRef(string Bone, int Frame);
 /// continuously. Edits grouped with <see cref="BeginTransaction"/> become a single undo step.
 /// </para>
 /// </summary>
-public sealed class AnimationClipDocument
+internal sealed class AnimationClipDocument
 {
 	private readonly Stack<ClipChange> _undo = new();
 	private readonly Stack<ClipChange> _redo = new();

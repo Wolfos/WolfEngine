@@ -1,0 +1,10 @@
+#nullable enable
+WolfEngine.Profiling.IFrameProfiler
+WolfEngine.Profiling.IFrameProfiler.BeginFrame(string! name = "Frame") -> void
+WolfEngine.Profiling.IFrameProfiler.EndFrame() -> void
+WolfEngine.Profiling.IFrameProfiler.Measure(string! name) -> WolfEngine.Profiling.ProfilerScope
+WolfEngine.Profiling.IFrameProfiler.RecordElapsed(string! name, long elapsedTicks) -> void
+WolfEngine.Profiling.ProfilerScope
+WolfEngine.Profiling.ProfilerScope.Dispose() -> void
+WolfEngine.Profiling.ProfilerScope.ProfilerScope() -> void
+WolfEngine.Profiling.ProfilerScope.ProfilerScope(System.Action? end) -> void

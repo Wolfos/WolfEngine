@@ -6,12 +6,12 @@ using WolfEngine.Editor.UI;
 
 namespace WolfEngine.Editor.Projects;
 
-public interface IMaterialExtractionService
+internal interface IMaterialExtractionService
 {
 	EditorAssetCreationResult Extract(AssetDatabaseEntry material);
 }
 
-public sealed class MaterialExtractionService(
+internal sealed class MaterialExtractionService(
 	IEditorProjectService projectService,
 	IMaterialAssetStore materialStore,
 	IAssetMetadataStore metadataStore,

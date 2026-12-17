@@ -6,6 +6,9 @@ namespace WolfEngine;
 
 internal sealed class TerrainRuntimeCache
 {
+	// Reused every frame: a terrain has thousands of chunks, so a new list each time is large-object-heap garbage.
+	private readonly List<TerrainChunkDrawRecord> _records = new();
+
 	public void CollectSharedTerrain(
 		RenderGraph renderGraph,
 		World world,
@@ -27,7 +30,8 @@ internal sealed class TerrainRuntimeCache
 		}
 
 		var material = ResolveTerrainMaterial(ref component, renderGraph);
-		var records = new List<TerrainChunkDrawRecord>(runtime.Chunks.Count);
+		var records = _records;
+		records.Clear();
 		runtime.CollectChunkDrawRecords(renderGraph, material, cameraOrigin, transform.LocalToWorld, records);
 		for (var i = 0; i < records.Count; i++)
 		{
@@ -43,6 +47,8 @@ internal sealed class TerrainRuntimeCache
 				record.RayTracingChunk,
 				record.WorldTransform);
 		}
+
+		records.Clear();
 	}
 
 	private static Material ResolveTerrainMaterial(ref TerrainComponent component, RenderGraph renderGraph)

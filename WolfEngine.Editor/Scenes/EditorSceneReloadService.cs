@@ -1,11 +1,13 @@
+using System.Runtime.CompilerServices;
 using WolfEngine.ECS;
 using WolfEngine.Editor.Projects;
 using WolfEngine.Editor.UI;
+using WolfEngine.Gameplay;
 using WolfEngine.Mathematics;
 
 namespace WolfEngine.Editor;
 
-public sealed class EditorSceneReloadSnapshot
+internal sealed class EditorSceneReloadSnapshot
 {
 	public required Guid AssetId { get; init; }
 	public required string Name { get; init; }
@@ -14,39 +16,81 @@ public sealed class EditorSceneReloadSnapshot
 	public required Cell GlobalCell { get; init; }
 	public required Dictionary<Int2, Guid> SpatialCellIds { get; init; }
 	public required Dictionary<Int2, Cell> SpatialCells { get; init; }
+	public float SpatialCellSizeMeters { get; init; }
+	public bool StreamCells { get; init; }
+	public int CellStreamingRadius { get; init; }
+
+	/// <summary>
+	/// Whether each entity holds its whole state, as Play mode captures it, rather than its prefab overrides. A resolved
+	/// snapshot is restored as it is, without reading or merging prefab files, and can't be saved.
+	/// </summary>
+	public bool IsResolved { get; init; }
 }
 
-public sealed class EditorSceneGameplayReloadSnapshot
+internal sealed class EditorSceneGameplayReloadSnapshot
 {
 	public required List<EditorSceneGameplayEntitySnapshot> Entities { get; init; }
 }
 
-public sealed class EditorSceneGameplayEntitySnapshot
+internal sealed class EditorSceneGameplayEntitySnapshot
 {
 	public required Guid EntityId { get; init; }
 	public required List<SavedComponent> Components { get; init; }
 }
 
-public interface IEditorSceneReloadService
+internal interface IEditorSceneReloadService
 {
 	EditorSceneReloadSnapshot Capture(EditorScene scene);
+
+	/// <summary>
+	/// Captures <paramref name="scene"/> to start Play mode from: every entity as it is in the world, without working out
+	/// how prefab instances differ from their prefabs. Restoring it copies the world rather than rebuilding it from
+	/// prefabs. Not for saving, since it records no prefab overrides.
+	/// </summary>
+	EditorSceneReloadSnapshot CaptureForPlay(EditorScene scene);
+
 	EditorScene Restore(EditorSceneReloadSnapshot snapshot, WorldTag worldTag = WorldTag.Authoring);
 	EditorSceneGameplayReloadSnapshot CaptureGameplayComponents(EditorScene scene);
 	void RestoreGameplayComponents(EditorScene scene, EditorSceneGameplayReloadSnapshot snapshot);
 }
 
-	public sealed class EditorSceneReloadService : IEditorSceneReloadService
+	internal sealed class EditorSceneReloadService : IEditorSceneReloadService
 	{
+		/// <summary>
+		/// Whether each component type is saved with a scene, asked for every component of every entity a capture writes.
+		/// Weak, so a gameplay assembly that was rebuilt can still unload.
+		/// </summary>
+		private static readonly ConditionalWeakTable<Type, StrongBox<bool>> PersistableTypes = new();
+
+		private static readonly IReadOnlyDictionary<Guid, EditorPrefabUtility.PrefabInstanceEntityIdMap> NoPrefabInstanceMaps =
+			new Dictionary<Guid, EditorPrefabUtility.PrefabInstanceEntityIdMap>();
+
 		private readonly IProjectTypeResolver _typeResolver;
 		private readonly IEditorProjectService? _projectService;
+		private readonly CellStreamingService? _streaming;
 
-		public EditorSceneReloadService(IProjectTypeResolver typeResolver, IEditorProjectService? projectService = null)
+		/// <param name="streaming">Streams runtime scenes that ask for it. Without it, every cell is restored at once.</param>
+		public EditorSceneReloadService(
+			IProjectTypeResolver typeResolver,
+			IEditorProjectService? projectService = null,
+			CellStreamingService? streaming = null)
 		{
+			_streaming = streaming;
 			_typeResolver = typeResolver ?? throw new ArgumentNullException(nameof(typeResolver));
 			_projectService = projectService;
 		}
 
 	public EditorSceneReloadSnapshot Capture(EditorScene scene)
+	{
+		return Capture(scene, resolved: false);
+	}
+
+	public EditorSceneReloadSnapshot CaptureForPlay(EditorScene scene)
+	{
+		return Capture(scene, resolved: true);
+	}
+
+	private EditorSceneReloadSnapshot Capture(EditorScene scene, bool resolved)
 	{
 		ArgumentNullException.ThrowIfNull(scene);
 		ArgumentNullException.ThrowIfNull(scene.World);
@@ -69,7 +113,10 @@ public interface IEditorSceneReloadService
 			EnsureEntityId(scene, entities[i]);
 		}
 
-		var prefabInstanceMaps = EditorPrefabUtility.BuildPrefabInstanceEntityIdMaps(scene);
+		var prefabInstanceMaps = resolved
+			? NoPrefabInstanceMaps
+			: EditorPrefabUtility.BuildPrefabInstanceEntityIdMaps(scene);
+		var prefabSources = new PrefabSourceCache();
 		for (var i = 0; i < entities.Count; i++)
 		{
 			var entity = entities[i];
@@ -81,7 +128,12 @@ public interface IEditorSceneReloadService
 				cellKey = SceneCellKey.Global;
 			}
 
-			var serializedEntity = SerializeEntity(scene, entity, scene.EntityIds[entity], prefabInstanceMaps);
+			var serializedEntity = SerializeEntity(
+				scene,
+				entity,
+				scene.EntityIds[entity],
+				resolved ? null : prefabInstanceMaps,
+				prefabSources);
 			if (cellKey.IsGlobal)
 			{
 				serializedGlobalCell.Entities.Add(serializedEntity);
@@ -100,7 +152,11 @@ public interface IEditorSceneReloadService
 			GlobalCellId = scene.GlobalCellId,
 			GlobalCell = serializedGlobalCell,
 			SpatialCellIds = new Dictionary<Int2, Guid>(scene.SpatialCellIds),
-			SpatialCells = serializedSpatialCells
+			SpatialCells = serializedSpatialCells,
+			SpatialCellSizeMeters = scene.SpatialCellSizeMeters,
+			StreamCells = scene.StreamCells,
+			CellStreamingRadius = scene.CellStreamingRadius,
+			IsResolved = resolved
 		};
 	}
 
@@ -119,6 +175,9 @@ public interface IEditorSceneReloadService
 				GlobalCell = CloneCell(snapshot.GlobalCell),
 				SpatialCellIds = new Dictionary<Int2, Guid>(snapshot.SpatialCellIds),
 				SpatialCells = snapshot.SpatialCells.ToDictionary(entry => entry.Key, entry => CloneCell(entry.Value)),
+				SpatialCellSizeMeters = snapshot.SpatialCellSizeMeters,
+				StreamCells = snapshot.StreamCells,
+				CellStreamingRadius = snapshot.CellStreamingRadius,
 				EntityCellKeys = new Dictionary<Entity, SceneCellKey>(),
 				EntityIds = new Dictionary<Entity, Guid>(),
 				EntityPrefabSourcePaths = new Dictionary<Entity, List<SavedPrefabLink>>()
@@ -128,19 +187,52 @@ public interface IEditorSceneReloadService
 		{
 			(SceneCellKey.Global, scene.GlobalCell)
 		};
-		foreach (var spatialCell in scene.SpatialCells)
+
+		// Only the game's world streams; the authoring scene always has every cell.
+		var streams = _streaming is not null &&
+		              worldTag == WorldTag.Game &&
+		              SceneManifestDocument.StreamsCells(scene.StreamCells, scene.CellStreamingRadius, scene.SpatialCellSizeMeters);
+		if (streams == false)
 		{
-			loadedCells.Add((SceneCellKey.Spatial(spatialCell.Key), spatialCell.Value));
+			foreach (var spatialCell in scene.SpatialCells)
+			{
+				loadedCells.Add((SceneCellKey.Spatial(spatialCell.Key), spatialCell.Value));
+			}
 		}
 
+		// A resolved snapshot already holds what merging would give.
+		Func<SavedEntity, SavedEntity> merge = static savedEntity => savedEntity;
+		if (snapshot.IsResolved == false)
+		{
+			var prefabInstanceMaps = EditorPrefabUtility.BuildPrefabInstanceEntityIdMaps(
+				scene.SpatialCells.Values.Prepend(scene.GlobalCell).SelectMany(cell => cell.Entities));
+			var prefabSources = new PrefabSourceCache();
+			merge = savedEntity => MergePrefabSourceEntity(savedEntity, prefabInstanceMaps, prefabSources);
+		}
 
-		var prefabInstanceMaps = EditorPrefabUtility.BuildPrefabInstanceEntityIdMaps(
-			loadedCells.SelectMany(loadedCell => loadedCell.Cell.Entities));
-		var entitiesById = CreateEntities(scene, loadedCells, prefabInstanceMaps);
+		// Creating an entity and applying its state both need it merged; merge each loaded entity once.
+		var merged = new Dictionary<Guid, SavedEntity>();
+		SavedEntity MergeOnce(SavedEntity savedEntity)
+		{
+			if (merged.TryGetValue(savedEntity.EntityId, out var mergedEntity) == false)
+			{
+				mergedEntity = merge(savedEntity);
+				merged.Add(savedEntity.EntityId, mergedEntity);
+			}
 
+			return mergedEntity;
+		}
 
-		ApplyEntityState(scene, loadedCells, entitiesById, prefabInstanceMaps);
+		var entitiesById = CreateEntities(scene, loadedCells, MergeOnce);
+
+		ApplyEntityState(scene, loadedCells, entitiesById, MergeOnce);
 		RestoreHierarchy(scene.World, loadedCells, entitiesById);
+		scene.World.SceneId = scene.AssetId;
+		EditorSceneEntityTargets.Register(scene);
+		if (streams)
+		{
+			AttachStreamer(scene, entitiesById, merge);
+		}
 
 		return scene;
 	}
@@ -225,11 +317,15 @@ public interface IEditorSceneReloadService
 		}
 	}
 
+	/// <param name="prefabInstanceMaps">
+	/// The scene's prefab instances, to work out the entity's prefab overrides; null to record none, as Play mode does.
+	/// </param>
 	private SavedEntity SerializeEntity(
 		EditorScene scene,
 		Entity entity,
 		Guid entityId,
-		IReadOnlyDictionary<Guid, EditorPrefabUtility.PrefabInstanceEntityIdMap> prefabInstanceMaps)
+		IReadOnlyDictionary<Guid, EditorPrefabUtility.PrefabInstanceEntityIdMap>? prefabInstanceMaps,
+		PrefabSourceCache prefabSources)
 	{
 		var world = scene.World;
 		var hasName = world.HasComponent<NameComponent>(entity);
@@ -265,8 +361,9 @@ public interface IEditorSceneReloadService
 			savedEntity.Components.Add(SerializeComponent(scene, entity, componentType));
 		}
 
-			if (_projectService is not null &&
-			    EditorPrefabUtility.TryResolvePrefabSourceEntity(_projectService, savedEntity, out var sourceEntity))
+			if (prefabInstanceMaps is not null &&
+			    _projectService is not null &&
+			    EditorPrefabUtility.TryResolvePrefabSourceEntity(_projectService, savedEntity, prefabSources, out var sourceEntity))
 			{
 				// Both sides have to speak scene ids, or every component holding a reference into the prefab
 				// would read as an override.
@@ -291,6 +388,7 @@ public interface IEditorSceneReloadService
 		{
 			Type = _typeResolver.GetTypeName(componentType),
 			TypeId = _typeResolver.GetStableTypeId(componentType),
+			Enabled = scene.World.IsComponentEnabled(entity, componentType),
 			Data = EditorEntityReferenceUtility.SerializeComponentData(
 				scene,
 				componentType,
@@ -302,7 +400,7 @@ public interface IEditorSceneReloadService
 		EditorScene scene,
 		List<(SceneCellKey CellKey, Cell Cell)> loadedCells,
 		Dictionary<Guid, Entity> entitiesById,
-		IReadOnlyDictionary<Guid, EditorPrefabUtility.PrefabInstanceEntityIdMap> prefabInstanceMaps)
+		Func<SavedEntity, SavedEntity> merge)
 	{
 		for (var i = 0; i < loadedCells.Count; i++)
 		{
@@ -311,26 +409,65 @@ public interface IEditorSceneReloadService
 			{
 					var savedEntity = cell.Entities[entityIndex];
 					var entity = entitiesById[savedEntity.EntityId];
-					var mergedEntity = MergePrefabSourceEntity(savedEntity, prefabInstanceMaps);
+					var mergedEntity = merge(savedEntity);
 					scene.World.SetEnabled(entity, mergedEntity.Enabled);
 					for (var componentIndex = 0; componentIndex < mergedEntity.Components.Count; componentIndex++)
 					{
-						ApplyComponent(scene, entity, mergedEntity.Components[componentIndex]);
+						ApplyComponent(
+							scene.World,
+							entity,
+							mergedEntity.Components[componentIndex],
+							id => entitiesById.TryGetValue(id, out var reference) ? reference : null);
 					}
 				}
 			}
 	}
 
-	private void ApplyComponent(EditorScene scene, Entity entity, SavedComponent component)
+	private void AttachStreamer(
+		EditorScene scene,
+		IReadOnlyDictionary<Guid, Entity> globalEntities,
+		Func<SavedEntity, SavedEntity> merge)
+	{
+		var source = new EditorCellSource(
+			this,
+			scene,
+			globalEntities,
+			merge);
+		var cells = new List<StreamingCell>();
+		foreach (var coordinates in scene.SpatialCells.Keys)
+		{
+			// A cell that was never saved has no id yet, and the streamer forgets targets by their cell's id.
+			var cellId = scene.SpatialCellIds.TryGetValue(coordinates, out var savedId) && savedId != Guid.Empty
+				? savedId
+				: Guid.NewGuid();
+			cells.Add(new StreamingCell(coordinates.X, coordinates.Y, cellId));
+		}
+
+		var streamer = new CellStreamer(
+			scene.World,
+			scene.AssetId,
+			cells,
+			scene.SpatialCellSizeMeters,
+			scene.CellStreamingRadius,
+			source);
+		_streaming!.Attach(scene.World, streamer);
+	}
+
+	internal void ApplyComponent(
+		World world,
+		Entity entity,
+		SavedComponent component,
+		Func<Guid, Entity?> entityResolver)
 	{
 		if (TryResolveComponentType(component, out var componentType) == false || IsPersistableComponentType(componentType) == false)
 		{
 			return;
 		}
 
-		var deserialized = EditorEntityReferenceUtility.DeserializeComponentData(scene, component.Data, componentType)
+		var deserialized = EditorEntityReferenceUtility.DeserializeValue(component.Data, componentType, entityResolver)
 		                   ?? ProjectTypeStateTransferUtility.CreateDefaultValue(componentType);
-		RuntimeComponentAccessor.WriteBoxed(scene.World, entity, componentType, deserialized);
+		RuntimeComponentAccessor.WriteBoxed(world, entity, componentType, deserialized);
+		world.SetComponentEnabled(entity, componentType, component.Enabled);
 	}
 
 	private void ApplyGameplayComponent(EditorScene scene, Entity entity, SavedComponent component)
@@ -344,6 +481,7 @@ public interface IEditorSceneReloadService
 		var deserialized = EditorEntityReferenceUtility.DeserializeComponentData(scene, component.Data, componentType)
 		                   ?? ProjectTypeStateTransferUtility.CreateDefaultValue(componentType);
 		RuntimeComponentAccessor.WriteBoxed(scene.World, entity, componentType, deserialized);
+		scene.World.SetComponentEnabled(entity, componentType, component.Enabled);
 	}
 
 	private bool TryResolveComponentType(SavedComponent component, out Type componentType)
@@ -361,10 +499,10 @@ public interface IEditorSceneReloadService
 		return ProjectTypeResolverUtility.TryResolveFromLoadedAssemblies(component.Type, out componentType);
 	}
 
-	private Dictionary<Guid, Entity> CreateEntities(
+	private static Dictionary<Guid, Entity> CreateEntities(
 		EditorScene scene,
 		List<(SceneCellKey CellKey, Cell Cell)> loadedCells,
-		IReadOnlyDictionary<Guid, EditorPrefabUtility.PrefabInstanceEntityIdMap> prefabInstanceMaps)
+		Func<SavedEntity, SavedEntity> merge)
 	{
 		var entitiesById = new Dictionary<Guid, Entity>();
 		for (var i = 0; i < loadedCells.Count; i++)
@@ -373,24 +511,30 @@ public interface IEditorSceneReloadService
 			for (var entityIndex = 0; entityIndex < cell.Entities.Count; entityIndex++)
 			{
 				var savedEntity = cell.Entities[entityIndex];
-					var mergedEntity = MergePrefabSourceEntity(savedEntity, prefabInstanceMaps);
+					var mergedEntity = merge(savedEntity);
 					var entity = CreateEntity(scene.World, mergedEntity);
 					entitiesById[savedEntity.EntityId] = entity;
-					scene.EntityIds[entity] = savedEntity.EntityId;
-					scene.EntityCellKeys[entity] = cellKey;
-					if (savedEntity.PrefabSourcePath.Count > 0)
-					{
-						scene.EntityPrefabSourcePaths[entity] = EditorPrefabUtility.ClonePrefabSourcePath(savedEntity.PrefabSourcePath);
-					}
-
-					if (string.IsNullOrWhiteSpace(savedEntity.Icon) == false)
-					{
-						scene.EntityIcons[entity] = savedEntity.Icon;
-				}
+					RecordEntity(scene, entity, savedEntity, cellKey);
 			}
 		}
 
 		return entitiesById;
+	}
+
+	/// <summary>Records what the editor knows about an entity besides its components.</summary>
+	internal static void RecordEntity(EditorScene scene, Entity entity, SavedEntity savedEntity, SceneCellKey cellKey)
+	{
+		scene.EntityIds[entity] = savedEntity.EntityId;
+		scene.EntityCellKeys[entity] = cellKey;
+		if (savedEntity.PrefabSourcePath.Count > 0)
+		{
+			scene.EntityPrefabSourcePaths[entity] = EditorPrefabUtility.ClonePrefabSourcePath(savedEntity.PrefabSourcePath);
+		}
+
+		if (string.IsNullOrWhiteSpace(savedEntity.Icon) == false)
+		{
+			scene.EntityIcons[entity] = savedEntity.Icon;
+		}
 	}
 
 	private static Dictionary<Guid, Entity> CreateEntitiesById(EditorScene scene)
@@ -442,6 +586,13 @@ public interface IEditorSceneReloadService
 
 	private static bool IsPersistableComponentType(Type componentType)
 	{
+		return PersistableTypes.GetValue(
+			componentType,
+			static type => new StrongBox<bool>(ComputeIsPersistableComponentType(type))).Value;
+	}
+
+	private static bool ComputeIsPersistableComponentType(Type componentType)
+	{
 		return componentType == typeof(NameComponent) == false
 		       && componentType.IsValueType
 		       && typeof(IEntityComponent).IsAssignableFrom(componentType)
@@ -487,6 +638,20 @@ public interface IEditorSceneReloadService
 		return entity;
 	}
 
+	/// <summary>Gives <paramref name="entity"/> the name and transform <paramref name="savedEntity"/> has.</summary>
+	internal static void InitializeEntity(World world, Entity entity, SavedEntity savedEntity)
+	{
+		if (savedEntity.HasName)
+		{
+			world.AddComponent(entity, new NameComponent { Name = savedEntity.Name });
+		}
+
+		if (savedEntity.LocalTransform is { } transform)
+		{
+			world.AddTransform(entity, transform);
+		}
+	}
+
 	private static Cell CloneCell(Cell source)
 	{
 		return new Cell
@@ -502,10 +667,11 @@ public interface IEditorSceneReloadService
 
 	private SavedEntity MergePrefabSourceEntity(
 		SavedEntity savedEntity,
-		IReadOnlyDictionary<Guid, EditorPrefabUtility.PrefabInstanceEntityIdMap> prefabInstanceMaps)
+		IReadOnlyDictionary<Guid, EditorPrefabUtility.PrefabInstanceEntityIdMap> prefabInstanceMaps,
+		PrefabSourceCache prefabSources)
 	{
 		if (_projectService is null ||
-		    EditorPrefabUtility.TryResolvePrefabSourceEntity(_projectService, savedEntity, out var sourceEntity) == false)
+		    EditorPrefabUtility.TryResolvePrefabSourceEntity(_projectService, savedEntity, prefabSources, out var sourceEntity) == false)
 		{
 			return savedEntity;
 		}

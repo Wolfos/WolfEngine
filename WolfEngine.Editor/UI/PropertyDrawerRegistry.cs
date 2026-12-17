@@ -5,12 +5,13 @@ using ImGuiNET;
 using WolfEngine.AssetPipeline;
 using WolfEngine.ECS;
 using WolfEngine.Editor.Projects;
+using WolfEngine.Logging;
 using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.UI;
 
 
-public readonly record struct PropertyDrawerContext(
+internal readonly record struct PropertyDrawerContext(
 	string Label,
 	Type ValueType,
 	object? Value,
@@ -18,15 +19,16 @@ public readonly record struct PropertyDrawerContext(
 	Entity? OwnerEntity = null,
 	MemberInfo? Member = null,
 	AssetLinkSelectionButton? AssetLinkSelectionButton = null,
-	bool IsMixedValue = false);
+	bool IsMixedValue = false,
+	bool IsReadOnly = false);
 
-public readonly record struct PropertyDrawerResult(bool Handled, bool Changed, object? Value);
+internal readonly record struct PropertyDrawerResult(bool Handled, bool Changed, object? Value);
 
-public readonly record struct AssetLinkSelectionButton(
+internal readonly record struct AssetLinkSelectionButton(
 	nint IconTextureId,
 	Action<Guid> SelectAsset);
 
-public interface IPropertyDrawerRegistry
+internal interface IPropertyDrawerRegistry
 {
 	PropertyDrawerResult Draw(PropertyDrawerContext context);
 
@@ -43,8 +45,23 @@ public interface IPropertyDrawerRegistry
 		AssetLinkSelectionButton? selectionButton = null);
 }
 
-public static class PropertyDrawerRegistryExtensions
+internal static class PropertyDrawerRegistryExtensions
 {
+	/// <summary>Draws an asset field that names its asset and can select it, but not change it.</summary>
+	public static void DrawReadOnlyAssetRef<T>(
+		this IPropertyDrawerRegistry registry,
+		string label,
+		AssetRef<T> value,
+		AssetLinkSelectionButton? selectionButton = null)
+	{
+		registry.Draw(new PropertyDrawerContext(
+			label,
+			typeof(AssetRef<T>),
+			value,
+			AssetLinkSelectionButton: selectionButton,
+			IsReadOnly: true));
+	}
+
 	/// <summary>Draws a hand-placed asset field with the same picker the generic inspectors use.</summary>
 	public static bool DrawAssetRef<T>(
 		this IPropertyDrawerRegistry registry,
@@ -67,7 +84,7 @@ public static class PropertyDrawerRegistryExtensions
 	}
 }
 
-public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
+internal sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 {
 	private const string AssetLinkPickerPopupId = "AssetLinkPickerPopup";
 	private static readonly Vector2 AssetLinkPickerSize = new(420.0f, 320.0f);
@@ -75,11 +92,19 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 	private readonly IEditorProjectService _projectService;
 	private readonly IProjectTypeResolver _typeResolver;
 	private readonly Dictionary<uint, string> _assetLinkSearchTexts = new();
+	private readonly SceneEntityRefPropertyDrawer _sceneEntityRefs;
+	private readonly PhysicsLayerPropertyDrawer _physicsLayers;
 
-	public PropertyDrawerRegistry(IEditorProjectService projectService, IProjectTypeResolver typeResolver)
+	public PropertyDrawerRegistry(
+		IEditorProjectService projectService,
+		IProjectTypeResolver typeResolver,
+		IGameplayAssemblyHost? gameplay = null,
+		ILogService? log = null)
 	{
 		_projectService = projectService ?? throw new ArgumentNullException(nameof(projectService));
 		_typeResolver = typeResolver ?? throw new ArgumentNullException(nameof(typeResolver));
+		_sceneEntityRefs = new SceneEntityRefPropertyDrawer(projectService);
+		_physicsLayers = new PhysicsLayerPropertyDrawer(gameplay, log);
 	}
 
 	public PropertyDrawerResult Draw(PropertyDrawerContext context)
@@ -90,6 +115,16 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		}
 		var valueType = context.ValueType;
 		var value = context.Value;
+
+		if (_sceneEntityRefs.TryDraw(context, out var sceneEntityRefResult))
+		{
+			return sceneEntityRefResult;
+		}
+
+		if (_physicsLayers.TryDraw(context, out var physicsLayerResult))
+		{
+			return physicsLayerResult;
+		}
 
 		if (TryDrawEntityLink(context, out var entityLinkResult))
 		{
@@ -104,6 +139,11 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		if (valueType == typeof(float[]))
 		{
 			return DrawFloatArray(context.Label, value as float[]);
+		}
+
+		if (IsStructArray(valueType))
+		{
+			return DrawStructArray(context, value as Array);
 		}
 
 		if (valueType == typeof(string))
@@ -222,7 +262,7 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		var currentId = GetAssetLinkId(valueType, context.Value);
 		var authoringTypeName = descriptor.AuthoringType.AssemblyQualifiedName ?? string.Empty;
 		var authoringTypeId = _typeResolver.GetStableTypeId(descriptor.AuthoringType);
-		var candidates = _projectService.HasOpenProject
+		IReadOnlyList<AssetDatabaseEntry> GetCandidates() => _projectService.HasOpenProject
 			? AssetLinkPickerLogic.GetCandidates(
 				_projectService.CurrentAssetCatalog.Assets.Select(mounted => mounted.Asset).ToArray(),
 				descriptor, authoringTypeName, authoringTypeId)
@@ -235,8 +275,9 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 			context.Label,
 			AssetLinkPickerLogic.GetPreviewLabel(_projectService.HasOpenProject, currentId, currentAsset, descriptor, authoringTypeName, authoringTypeId),
 			currentId,
-			candidates,
+			GetCandidates,
 			context.AssetLinkSelectionButton,
+			context.IsReadOnly,
 			out var nextId);
 
 		result = changed
@@ -253,7 +294,7 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 	{
 		ArgumentNullException.ThrowIfNull(isCandidate);
 
-		var candidates = _projectService.HasOpenProject
+		IReadOnlyList<AssetDatabaseEntry> GetCandidates() => _projectService.HasOpenProject
 			? _projectService.CurrentAssetCatalog.Assets
 				.Select(mounted => mounted.Asset)
 				.Where(isCandidate)
@@ -270,7 +311,7 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 				: isCandidate(currentAsset)
 					? currentAsset.Name
 					: "Invalid";
-		if (DrawAssetPickerPopup(label, previewLabel, assetId, candidates, selectionButton, out var chosenId) == false)
+		if (DrawAssetPickerPopup(label, previewLabel, assetId, GetCandidates, selectionButton, isReadOnly: false, out var chosenId) == false)
 		{
 			return false;
 		}
@@ -284,8 +325,9 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		string label,
 		string previewLabel,
 		Guid currentId,
-		IReadOnlyList<AssetDatabaseEntry> candidates,
+		Func<IReadOnlyList<AssetDatabaseEntry>> getCandidates,
 		AssetLinkSelectionButton? selectionButton,
+		bool isReadOnly,
 		out Guid chosenId)
 	{
 		var selectedId = currentId;
@@ -297,6 +339,7 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 			AssetLinkPickerSize,
 			() =>
 		{
+			var candidates = getCandidates();
 			var popupStateId = ImGui.GetID(AssetLinkPickerPopupId);
 			if (_assetLinkSearchTexts.TryGetValue(popupStateId, out var searchText) == false || ImGui.IsWindowAppearing())
 			{
@@ -387,7 +430,8 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		},
 			selectionButton is { } button
 				? () => DrawAssetLinkSelectionButton(button, currentId)
-				: null);
+				: null,
+			isReadOnly: isReadOnly);
 
 		chosenId = selectedId;
 		return changed;
@@ -686,6 +730,139 @@ public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		}
 
 		return new PropertyDrawerResult(true, changed, next);
+	}
+
+	/// <summary>An array of structs with fields to edit, such as a water body's points.</summary>
+	private static bool IsStructArray(Type valueType)
+	{
+		if (valueType.IsSZArray == false)
+		{
+			return false;
+		}
+
+		var elementType = valueType.GetElementType()!;
+
+		return elementType.IsValueType &&
+		       elementType.IsPrimitive == false &&
+		       elementType.IsEnum == false &&
+		       GetStructElementFields(elementType).Length > 0;
+	}
+
+	private static FieldInfo[] GetStructElementFields(Type elementType)
+	{
+		return elementType
+			.GetFields(BindingFlags.Instance | BindingFlags.Public)
+			.Where(field => field.IsInitOnly == false &&
+			                Attribute.IsDefined(field, typeof(NotSerializedAttribute)) == false &&
+			                Attribute.IsDefined(field, typeof(HideFromEditorAttribute)) == false)
+			.OrderBy(field => field.MetadataToken)
+			.ToArray();
+	}
+
+	/// <summary>
+	/// A collapsible list with a collapsible entry per element, whose fields draw as any field does. Add appends a copy of
+	/// the last element, so a path grows from where it ends. Any change returns a new array, so undo keeps the old one.
+	/// </summary>
+	private PropertyDrawerResult DrawStructArray(PropertyDrawerContext context, Array? value)
+	{
+		var elementType = context.ValueType.GetElementType()!;
+		var fields = GetStructElementFields(elementType);
+		var current = value ?? Array.CreateInstance(elementType, 0);
+		Array? next = null;
+
+		ImGui.PushID(context.Label);
+		try
+		{
+			if (ImGui.TreeNode($"{context.Label} ({current.Length})") == false)
+			{
+				return new PropertyDrawerResult(true, false, current);
+			}
+
+			try
+			{
+				if (ImGui.SmallButton("Add"))
+				{
+					next = Array.CreateInstance(elementType, current.Length + 1);
+					Array.Copy(current, next, current.Length);
+					next.SetValue(
+						current.Length > 0 ? current.GetValue(current.Length - 1) : DataAssetArrayEditing.CreateElement(elementType),
+						current.Length);
+				}
+
+				var removeIndex = -1;
+				for (var i = 0; i < current.Length && next is null; i++)
+				{
+					ImGui.PushID(i);
+					try
+					{
+						var open = ImGui.TreeNode($"[{i}]");
+						ImGui.SameLine();
+						if (ImGui.SmallButton("Remove"))
+						{
+							removeIndex = i;
+						}
+
+						if (open == false)
+						{
+							continue;
+						}
+
+						try
+						{
+							var element = current.GetValue(i)!;
+							var elementChanged = false;
+							for (var f = 0; f < fields.Length; f++)
+							{
+								var field = fields[f];
+								var result = Draw(new PropertyDrawerContext(
+									field.Name,
+									field.FieldType,
+									field.GetValue(element),
+									context.Scene,
+									context.OwnerEntity,
+									field));
+								if (result.Handled && result.Changed)
+								{
+									field.SetValue(element, result.Value);
+									elementChanged = true;
+								}
+							}
+
+							if (elementChanged)
+							{
+								next = (Array)current.Clone();
+								next.SetValue(element, i);
+							}
+						}
+						finally
+						{
+							ImGui.TreePop();
+						}
+					}
+					finally
+					{
+						ImGui.PopID();
+					}
+				}
+
+				if (next is null && removeIndex >= 0)
+				{
+					next = DataAssetArrayEditing.RemoveElement(current, removeIndex);
+				}
+			}
+			finally
+			{
+				ImGui.TreePop();
+			}
+		}
+		finally
+		{
+			ImGui.PopID();
+		}
+
+		return next is null
+			? new PropertyDrawerResult(true, false, current)
+			: new PropertyDrawerResult(true, true, next);
 	}
 
 	private static bool TryGetRuntimeAssetDescriptor(Type runtimeType, out RuntimeAssetAttribute descriptor)

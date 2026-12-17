@@ -9,7 +9,7 @@ using InvalidOperationException = System.InvalidOperationException;
 
 namespace WolfEngine.Importing;
 
-public class ThreeDFileImporter : IThreeDFileImporter
+internal sealed class ThreeDFileImporter : IThreeDFileImporter
 {
     /// <summary>
     /// <c>aiProcess_GlobalScale</c>. Silk.NET's <see cref="PostProcessSteps"/> enum stops at
@@ -34,10 +34,13 @@ public class ThreeDFileImporter : IThreeDFileImporter
         _imageLoader = imageLoader ?? throw new ArgumentNullException(nameof(imageLoader));
     }
 
-    public unsafe ImportedScene Import(string filename, ModelImportSettings settings)
+    unsafe ImportedScene IThreeDFileImporter.Import(string filename, float scaleFactor)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filename);
-        ArgumentNullException.ThrowIfNull(settings);
+        if (float.IsFinite(scaleFactor) == false || scaleFactor <= 0.0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(scaleFactor), scaleFactor, "The import scale must be positive and finite.");
+        }
 
         var assimp = Assimp.GetApi();
 
@@ -66,7 +69,6 @@ public class ThreeDFileImporter : IThreeDFileImporter
                                                   | PostProcessSteps.FlipUVs
                                                   | PostProcessSteps.LimitBoneWeights;
         var postProcess = (uint)postProcessSteps | GlobalScalePostProcessStep;
-        var scaleFactor = settings.GetEffectiveScaleFactor();
 
         var scene = ImportWithProperties(assimp, fullPath, postProcess, scaleFactor, preserveFbxPivots: true);
         if (scene == null)
@@ -427,8 +429,6 @@ public class ThreeDFileImporter : IThreeDFileImporter
             assimp.ReleasePropertyStore(propertyStore);
         }
     }
-
-    private static bool IsSrgb(TextureSemantic semantic) => semantic is TextureSemantic.BaseColor or TextureSemantic.Emissive;
 
     private static unsafe float GetMaterialFloat(Assimp assimp, AssimpMaterial* material, string key, float defaultValue)
         => GetMaterialScalar(assimp, material, key, defaultValue, clampToUnitRange: true);

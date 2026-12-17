@@ -7,7 +7,7 @@ using WolfEngine.Mathematics;
 
 namespace WolfEngine.Rendering.UI;
 
-public interface IImGuiInputSink
+internal interface IImGuiInputSink
 {
 	void SetKey(ImGuiKey key, bool down);
 	void AddChar(char c);
@@ -17,7 +17,7 @@ public interface IImGuiInputSink
 	void AddMouseMagnification(float delta);
 }
 
-public interface IUiFrameProvider
+internal interface IUiFrameProvider
 {
 	bool TryConsumeLatest(out UiFrameData frame);
 	void DisableAutomaticIniPersistence();
@@ -29,7 +29,7 @@ public interface IUiFrameProvider
 /// <summary>
 /// Game-thread owner of ImGui context; produces UiFrameData snapshots for the render thread.
 /// </summary>
-public sealed unsafe class ImGuiUiSystem : IImGuiInputSink, IUiFrameProvider
+internal sealed unsafe class ImGuiUiSystem : IImGuiInputSink, IUiFrameProvider
 {
 	private static readonly string FontPath = Path.Combine(
 		AppContext.BaseDirectory,

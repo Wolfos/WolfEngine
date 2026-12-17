@@ -6,7 +6,7 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.Projects;
 
-public enum MaterialNormalMapFormat
+internal enum MaterialNormalMapFormat
 {
 	RgbYPlus,
 	RgbYMinus,
@@ -14,7 +14,7 @@ public enum MaterialNormalMapFormat
 	RgYMinus
 }
 
-public enum MaterialTextureChannel
+internal enum MaterialTextureChannel
 {
 	R,
 	G,
@@ -22,7 +22,7 @@ public enum MaterialTextureChannel
 	A
 }
 
-public sealed class MaterialImportRequest
+internal sealed class MaterialImportRequest
 {
 	public string MaterialName { get; set; } = string.Empty;
 	public MaterialAssetType MaterialType { get; set; } = MaterialAssetType.Opaque;
@@ -45,18 +45,18 @@ public sealed class MaterialImportRequest
 	public float AlphaCutoff { get; set; } = 0.5f;
 }
 
-public readonly record struct MaterialImportOperationResult(bool Success, string? ErrorMessage)
+internal readonly record struct MaterialImportOperationResult(bool Success, string? ErrorMessage)
 {
 	public static MaterialImportOperationResult Succeeded() => new(true, null);
 	public static MaterialImportOperationResult Failed(string errorMessage) => new(false, errorMessage);
 }
 
-public interface IMaterialImporter
+internal interface IMaterialImporter
 {
 	MaterialImportOperationResult ImportMaterial(MaterialImportRequest request);
 }
 
-public sealed class MaterialImporter : IMaterialImporter
+internal sealed class MaterialImporter : IMaterialImporter
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IMaterialAssetStore _materialAssetStore;
@@ -268,26 +268,7 @@ public sealed class MaterialImporter : IMaterialImporter
 
 	private Guid WriteTextureAsset(RgbaImage image, string relativeFolderPath, string fileName, TextureSemantic semantic)
 	{
-		var relativeTexturePath = $"{relativeFolderPath}/{fileName}";
-		var absoluteTexturePath = _projectService.GetAbsolutePath(relativeTexturePath);
-		var textureName = Path.GetFileNameWithoutExtension(fileName);
-		var nodeId = Guid.NewGuid();
-
-		image.SavePng(absoluteTexturePath);
-		_metadataStore.Save(
-			AssetFileExtensions.GetMetaPath(absoluteTexturePath),
-			CreateTextureMetadata(textureName, nodeId, semantic));
-		return nodeId;
-	}
-
-	private static AssetSourceMetaFile CreateTextureMetadata(string name, Guid nodeId, TextureSemantic semantic)
-	{
-		var metadata = CreateMetadata(AssetImporterIds.Texture, AssetType.Texture2D, name, nodeId);
-		metadata.SetImportSettings(new TextureImportSettings
-		{
-			TextureSemantic = semantic
-		});
-		return metadata;
+		return GeneratedTextureWriter.Write(_projectService, _metadataStore, image, $"{relativeFolderPath}/{fileName}", semantic);
 	}
 
 	private static TextureSemantic GetAlbedoSemantic(MaterialAssetType materialType)

@@ -3,7 +3,7 @@ using File = System.IO.File;
 
 namespace WolfEngine.Importing;
 
-public sealed class StbImageLoader : IImageLoader
+internal sealed class StbImageLoader : IImageLoader
 {
 	public ImportedTexture Load(string path, TextureSemantic semantic)
 	{
@@ -28,6 +28,11 @@ public sealed class StbImageLoader : IImageLoader
 
 	private static ImportedTexture Decode(byte[] data, TextureSemantic semantic, string nameHint)
 	{
+		if (HdrPixels.IsRadianceHdr(data))
+		{
+			return DecodeHdr(data, semantic, nameHint);
+		}
+
 		var image = ImageResult.FromMemory(data, ColorComponents.RedGreenBlueAlpha);
 
 		return new ImportedTexture(
@@ -39,6 +44,30 @@ public sealed class StbImageLoader : IImageLoader
 			[new Rendering.TextureMipData(image.Width, image.Height, image.Data)]);
 	}
 
+	/// <summary>
+	/// Decodes a Radiance HDR file to linear half floats. HDR content is always linear, whatever the semantic,
+	/// so it is never marked sRGB.
+	/// </summary>
+	private static ImportedTexture DecodeHdr(byte[] data, TextureSemantic semantic, string nameHint)
+	{
+		var image = ImageResultFloat.FromMemory(data, ColorComponents.RedGreenBlueAlpha);
+		var halfRgba = HdrPixels.PackHalfRgba(image.Data);
+
+		return new ImportedTexture(
+			nameHint,
+			image.Width,
+			image.Height,
+			IsSrgb: false,
+			semantic,
+			[new Rendering.TextureMipData(image.Width, image.Height, halfRgba)],
+			Rendering.TextureFormat.Rgba16Float);
+	}
+
+	/// <summary>
+	/// Whether a semantic holds colour, which is stored sRGB-encoded and decoded to linear when sampled. Albedo is colour
+	/// whether or not it carries alpha, so <see cref="TextureSemantic.BaseColorTransparent"/> is sRGB too; its alpha
+	/// stays linear, as sRGB formats only encode RGB.
+	/// </summary>
 	public static bool IsSrgb(TextureSemantic semantic) =>
-		semantic is TextureSemantic.BaseColor or TextureSemantic.Emissive;
+		semantic is TextureSemantic.BaseColor or TextureSemantic.BaseColorTransparent or TextureSemantic.Emissive;
 }

@@ -2,7 +2,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering;
 
-public enum MeshIndexStream
+internal enum MeshIndexStream
 {
     Main,
     ShadowOpaque,
@@ -39,6 +39,12 @@ internal sealed class ShadowIndexBuffers
             : ReferenceEquals(AlphaTest, Opaque) ? OpaqueOffsetBytes : end;
         if (!ReferenceEquals(AlphaTest, _main) && !ReferenceEquals(AlphaTest, Opaque)) end = checked(end + length);
         EndOffsetBytes = end;
+    }
+
+    /// <summary>How much of the index buffer a mesh takes.</summary>
+    internal static ulong GetSizeInBytes(Mesh mesh)
+    {
+        return new ShadowIndexBuffers(mesh, 0).EndOffsetBytes;
     }
 
     internal void Upload(IWritableGpuBuffer buffer)

@@ -4,9 +4,9 @@ using WolfEngine.Vfx;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed record VfxPlayResult(string AssetPath, Guid AssetId, bool Playing, VfxStateResult State);
+internal sealed record VfxPlayResult(string AssetPath, Guid AssetId, bool Playing, VfxStateResult State);
 
-public sealed record VfxPreviewStateResult(
+internal sealed record VfxPreviewStateResult(
 	bool Open,
 	float Time,
 	bool Playing,
@@ -15,7 +15,7 @@ public sealed record VfxPreviewStateResult(
 	int ReservedParticles,
 	int SelectedEmitter);
 
-public sealed record VfxStateResult(
+internal sealed record VfxStateResult(
 	bool PlayMode,
 	int ActiveEffects,
 	int ReservedParticles,
@@ -24,7 +24,7 @@ public sealed record VfxStateResult(
 	long RenderFrameSequence);
 
 /// <summary>Effect automation. Effects advance with the gameplay world, so they play in Play mode.</summary>
-public sealed partial class EditorRemoteAutomationController
+internal sealed partial class EditorRemoteAutomationController
 {
 	public Task<VfxPlayResult> PlayVfxAsync(
 		string assetPath,
@@ -53,8 +53,7 @@ public sealed partial class EditorRemoteAutomationController
 					throw new InvalidOperationException("attach_to_entity_id must be a GUID.");
 				}
 
-				var entity = scene.EntityIds.FirstOrDefault(entry => entry.Value == persistentId).Key;
-				if (entity.IsValid == false || scene.World.IsAlive(entity) == false)
+				if (scene.TryGetEntity(persistentId, out var entity) == false)
 				{
 					throw new InvalidOperationException($"Entity '{persistentId:D}' is not in the Play-mode scene.");
 				}

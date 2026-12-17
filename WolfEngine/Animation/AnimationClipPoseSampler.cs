@@ -5,7 +5,7 @@ namespace WolfEngine.Animation;
 /// exactly as authored; untracked bones and empty channels keep the bind pose, matching what a clip
 /// node produces at runtime.
 /// </summary>
-public static class AnimationClipPoseSampler
+internal static class AnimationClipPoseSampler
 {
 	public static void SampleBones(AnimationClip clip, Skeleton skeleton, float time, Pose pose)
 	{

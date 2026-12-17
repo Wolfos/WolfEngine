@@ -20,6 +20,16 @@ internal sealed class UiDispatcher : Dispatcher
 		Interlocked.CompareExchange(ref _thread, Environment.CurrentManagedThreadId, 0);
 		if (!CheckAccess()) throw new InvalidOperationException("Gameplay UI must be updated on its owning gameplay thread.");
 	}
+
+	/// <summary>
+	/// Makes the calling thread the owner. Only for shutdown, once the gameplay thread has ended: Razor's disposal waits
+	/// for work it posts here, and nothing else would run it.
+	/// </summary>
+	public void TakeOver()
+	{
+		Interlocked.Exchange(ref _thread, Environment.CurrentManagedThreadId);
+	}
+
 	public override bool CheckAccess() => _thread == Environment.CurrentManagedThreadId;
 	public void Pump()
 	{

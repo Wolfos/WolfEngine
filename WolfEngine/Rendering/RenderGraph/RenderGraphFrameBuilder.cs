@@ -9,39 +9,32 @@ using WolfEngine.Rendering.Passes;
 using WolfEngine.Vfx;
 using WolfEngine.Rendering.UI;
 using WolfEngine.Rendering.Shaders;
+using WolfEngine.Rendering.Atmosphere;
+using WolfEngine.Rendering.Clouds;
 
 namespace WolfEngine.Rendering;
 
-public readonly struct Fsr3FrameResources
+/// <summary>
+/// FSR3's view resources: its history, its frame info and the transparency mask the transparent pass writes. Its
+/// other intermediates are FSR3's own.
+/// </summary>
+internal readonly struct Fsr3FrameResources
 {
 	public RenderGraphResourceHandle TransparencyMask { get; init; }
-	public RenderGraphResourceHandle DilatedMotionVectors { get; init; }
-	public RenderGraphResourceHandle DilatedDepth { get; init; }
-	public RenderGraphResourceHandle FarthestDepth { get; init; }
-	public RenderGraphResourceHandle ReconstructedPrevNearestDepth { get; init; }
 	public RenderGraphResourceHandle CurrentLumaRead { get; init; }
 	public RenderGraphResourceHandle CurrentLumaWrite { get; init; }
-	public RenderGraphResourceHandle FarthestDepthMip1 { get; init; }
 	public RenderGraphResourceHandle FrameInfo { get; init; }
-	public RenderGraphResourceHandle LumaSpdAtomic { get; init; }
-	public RenderGraphResourceHandle[] LumaSpdMips { get; init; }
-	public RenderGraphResourceHandle ShadingSpdAtomic { get; init; }
-	public RenderGraphResourceHandle[] ShadingSpdMips { get; init; }
-	public RenderGraphResourceHandle ShadingChange { get; init; }
 	public RenderGraphResourceHandle AccumulationRead { get; init; }
 	public RenderGraphResourceHandle AccumulationWrite { get; init; }
-	public RenderGraphResourceHandle DilatedReactiveMasks { get; init; }
-	public RenderGraphResourceHandle NewLocks { get; init; }
 	public RenderGraphResourceHandle LumaHistoryRead { get; init; }
 	public RenderGraphResourceHandle LumaHistoryWrite { get; init; }
-	public RenderGraphResourceHandle LumaInstability { get; init; }
 	public RenderGraphResourceHandle InternalHistoryRead { get; init; }
 	public RenderGraphResourceHandle InternalHistoryWrite { get; init; }
 	public bool HistoryValid { get; init; }
 }
 
 /// <summary>Transient and imported resources owned by one rendered view for the current frame.</summary>
-public readonly struct RenderViewResources
+internal readonly struct RenderViewResources
 {
 	public Int2 FramebufferSize { get; init; }
 	public Int2 SceneFramebufferSize { get; init; }
@@ -61,7 +54,6 @@ public readonly struct RenderViewResources
 	public RenderGraphResourceHandle GBufferVelocity { get; init; }
 	public RenderGraphResourceHandle MotionVectorDebugColor { get; init; }
 	public RenderGraphResourceHandle AmbientOcclusionRaw { get; init; }
-	public RenderGraphResourceHandle AmbientOcclusionTemp { get; init; }
 	public RenderGraphResourceHandle AmbientOcclusionFinal { get; init; }
 	public RenderGraphResourceHandle RayTracingHitMask { get; init; }
 	public RenderGraphResourceHandle RayTracingHitDistance { get; init; }
@@ -83,6 +75,9 @@ public readonly struct RenderViewResources
 	public RenderGraphResourceHandle DdgiProbeStateWrite { get; init; }
 	public RenderGraphResourceHandle DdgiProbeActivity { get; init; }
 	public RenderGraphResourceHandle DdgiProbeActivityMarks { get; init; }
+
+	/// <summary>This frame's probes packed for sampling; written at the end of the DDGI update.</summary>
+	public RenderGraphResourceHandle DdgiProbeSample { get; init; }
 	public Vector3 DdgiRuntimeOrigin { get; init; }
 	public Int3 DdgiStorageOffset { get; init; }
 	public Int3 DdgiScrollDelta { get; init; }
@@ -109,12 +104,6 @@ public readonly struct RenderViewResources
 	/// <summary>Temporally accumulated irradiance / PI in rgb, history length in alpha.</summary>
 	public RenderGraphResourceHandle DdgiFinalGatherIntegrated { get; init; }
 
-	/// <summary>The accumulated irradiance with its luminance variance in alpha: the a-trous filter's input.</summary>
-	public RenderGraphResourceHandle DdgiFinalGatherFilterInput { get; init; }
-
-	/// <summary>Intermediate targets the a-trous levels after the first ping-pong between.</summary>
-	public RenderGraphResourceHandle DdgiFinalGatherFilterA { get; init; }
-	public RenderGraphResourceHandle DdgiFinalGatherFilterB { get; init; }
 	public int DdgiFinalGatherFilterIterations { get; init; }
 
 	/// <summary>
@@ -132,8 +121,45 @@ public readonly struct RenderViewResources
 	public RenderGraphResourceHandle FogHistoryWrite { get; init; }
 	public RenderGraphResourceHandle FogIntegrated { get; init; }
 	public bool FogHistoryValid { get; init; }
+
+	/// <summary>
+	/// This frame's exposure, 1x1: the linear multiplier in x and the adapted EV100 in y. Tonemapping, the bloom
+	/// threshold and FSR3 read it. See docs/auto-exposure.md.
+	/// </summary>
+	public RenderGraphResourceHandle Exposure { get; init; }
+
+	/// <summary>Last frame's <see cref="Exposure"/>, which auto exposure adapts from. Unwritten unless history is valid.</summary>
+	public RenderGraphResourceHandle PreviousExposure { get; init; }
+	public bool ExposureHistoryValid { get; init; }
 	public RenderGraphResourceHandle ReflectionsTrace { get; init; }
+
+	/// <summary>
+	/// The ray behind each trace pixel when reflections sample the GGX lobe: octahedral direction, hit distance
+	/// (negative for a miss) and log2 of the sampling density, for the resolve to reweight. The density is stored as
+	/// a logarithm because a near-mirror lobe's runs far past half precision. Invalid in mirror sampling.
+	/// </summary>
+	public RenderGraphResourceHandle ReflectionsRayData { get; init; }
 	public RenderGraphResourceHandle ReflectionsRadiance { get; init; }
+
+	/// <summary>
+	/// With temporal accumulation: the resolve's full-resolution radiance, before accumulation writes
+	/// <see cref="ReflectionsRadiance"/>, with the lobe-weighted distance to what each pixel reflects in alpha
+	/// (negative where nothing resolved). Invalid otherwise, when the resolve writes the radiance directly.
+	/// </summary>
+	public RenderGraphResourceHandle ReflectionsResolved { get; init; }
+
+	/// <summary>
+	/// With denoising: accumulated radiance with its variance in alpha (negative where there is no reflection), which
+	/// the filter levels then ping-pong with <see cref="ReflectionsFilterScratch"/> until the last writes
+	/// <see cref="ReflectionsRadiance"/>. Invalid otherwise.
+	/// </summary>
+	public RenderGraphResourceHandle ReflectionsAccumulated { get; init; }
+	public RenderGraphResourceHandle ReflectionsFilterScratch { get; init; }
+
+	/// <summary>The reflection history slots, indexed by <see cref="ReflectionHistorySlot"/>; null without denoising.</summary>
+	public RenderGraphResourceHandle[]? ReflectionHistoryRead { get; init; }
+	public RenderGraphResourceHandle[]? ReflectionHistoryWrite { get; init; }
+	public bool ReflectionHistoryValid { get; init; }
 	public RenderGraphResourceHandle ResolvedSceneColor { get; init; }
 	/// <summary>
 	/// Mip chain of the resolved scene color, built at the end of the frame and read by the
@@ -151,10 +177,16 @@ public readonly struct RenderViewResources
 	public Fsr3FrameResources Fsr3 { get; init; }
 
 	/// <summary>
-	/// The sky this view draws and is lit by: its own procedural sky, built from its own sun and sky settings, or
-	/// the external skybox every view shares when one is set.
+	/// The sky this view draws and is lit by, from its own sky settings and sun: where its radiance is read
+	/// from, and the image-based lighting derived from it.
 	/// </summary>
-	public RenderGraphResourceHandle SkyboxEnvironment { get; init; }
+	internal SkyEnvironmentSource SkyEnvironment { get; init; }
+
+	/// <summary>The Procedural sky's atmosphere LUTs; invalid handles in other sky modes.</summary>
+	internal AtmosphereViewHandles Atmosphere { get; init; }
+
+	/// <summary>The volumetric cloud layer; disabled when clouds are off or the sky is not Procedural.</summary>
+	internal CloudViewResources Clouds { get; init; }
 	public RenderGraphResourceHandle SkyboxIrradiance { get; init; }
 	public RenderGraphResourceHandle SkyboxPrefilter { get; init; }
 	public RenderConfig Config { get; init; }
@@ -163,7 +195,7 @@ public readonly struct RenderViewResources
 /// <summary>
 /// Resources recorded once for the whole rendered frame, regardless of how many views it contains.
 /// </summary>
-public readonly struct RenderFrameSharedResources
+internal readonly struct RenderFrameSharedResources
 {
 	public Int2 FramebufferSize { get; init; }
 	public RenderGraphResourceHandle FinalColor { get; init; }
@@ -207,8 +239,12 @@ internal sealed class RenderGraphFrameBuilder
 	private readonly SelectionOutlinePass _selectionOutlinePass;
 	private readonly DeferredLightingPass _deferredLightingPass;
 	private readonly VolumetricFogPass _volumetricFogPass;
+	private readonly CloudPass _cloudPass;
 	private readonly ReflectionsPass _reflectionsPass;
 	private readonly ReflectionsUpsamplePass _reflectionsUpsamplePass;
+	private readonly ReflectionsResolvePass _reflectionsResolvePass;
+	private readonly ReflectionsTemporalPass _reflectionsTemporalPass;
+	private readonly ReflectionsFilterPass _reflectionsFilterPass;
 	private readonly DdgiFinalGatherPass _ddgiFinalGatherPass;
 	private readonly DdgiFinalGatherSvgfPass _ddgiFinalGatherSvgfPass;
 	private readonly TemporalAntiAliasingPass _temporalAntiAliasingPass;
@@ -219,18 +255,17 @@ internal sealed class RenderGraphFrameBuilder
 	private readonly ColorPyramidPass _colorPyramidPass;
 	private readonly TonemappingPass _tonemappingPass;
 	private readonly CasSharpenPass _casSharpenPass;
+	private readonly WaterPass _waterPass;
 	private readonly CopyToFinalPass _copyToFinalPass;
 	private readonly MotionVectorDebugPass _motionVectorDebugPass;
 	private readonly ShadowMapPass _shadowMapPass;
 	private readonly GpuDrawPass _gpuDrawPass;
 	private readonly GpuDrawResources _gpuDrawResources;
-	private RayTracingSceneResources _rayTracingSceneResources;
-	private readonly IShaderProvider _rayTracingShaderProvider;
+	private readonly RayTracingScene _rayTracingScene;
 	private readonly SkinningPass _skinningPass;
     public int LastSkinningDispatchCount => _skinningPass.LastDispatchedInstanceCount;
 	private readonly SkyboxPass _skyboxPass;
 	private readonly GameplayUiGpuRenderer _gameplayUiRenderer;
-	private SkyboxResources? _externalSkybox;
 	private RenderFrameSharedResources _sharedResources;
 
 	/// <summary>
@@ -267,40 +302,8 @@ internal sealed class RenderGraphFrameBuilder
 	private RenderViewState _view;
 	
 	private readonly Action<RenderGraphContext> _gbufferExecute;
-	private readonly Action<RenderGraphContext> _ambientOcclusionExecute;
-	private readonly Action<RenderGraphContext> _ambientOcclusionBlurHorizontalExecute;
-	private readonly Action<RenderGraphContext> _ambientOcclusionBlurVerticalExecute;
-	private readonly Action<RenderGraphContext> _ambientOcclusionUpsampleExecute;
-	private readonly Action<RenderGraphContext> _ddgiClassifyExecute;
-	private readonly Action<RenderGraphContext> _ddgiTraceExecute;
-	private readonly Action<RenderGraphContext> _ddgiIrradianceIntegrateExecute;
-	private readonly Action<RenderGraphContext> _ddgiVisibilityIntegrateExecute;
-	private readonly Action<RenderGraphContext> _clusteredLightingBuildExecute;
-	private readonly Action<RenderGraphContext> _clusteredLightingWriteExecute;
-	private readonly Action<RenderGraphContext> _gBufferDecalSeedExecute;
-	private readonly Action<RenderGraphContext> _screenSpaceDecalExecute;
-	private readonly Action<RenderGraphContext> _selectionOutlineExecute;
-	private readonly Action<RenderGraphContext> _deferredLightingExecute;
-	private readonly Action<RenderGraphContext> _volumetricFogInjectExecute;
-	private readonly Action<RenderGraphContext> _volumetricFogTemporalExecute;
-	private readonly Action<RenderGraphContext> _volumetricFogIntegrateExecute;
-	private readonly Action<RenderGraphContext> _reflectionsExecute;
-	private readonly Action<RenderGraphContext> _reflectionsUpsampleExecute;
-	private readonly Action<RenderGraphContext> _ddgiFinalGatherExecute;
-	private readonly Action<RenderGraphContext> _ddgiFinalGatherTemporalExecute;
-	private readonly Action<RenderGraphContext> _ddgiFinalGatherVarianceExecute;
-	private readonly Action<RenderGraphContext>[] _ddgiFinalGatherFilterExecutes;
-	private readonly Action<RenderGraphContext> _ddgiFinalGatherUpsampleExecute;
-	private readonly Action<RenderGraphContext> _taaResolveExecute;
-	private readonly Action<RenderGraphContext> _taaHistoryStoreExecute;
 	private readonly Action<RenderGraphContext> _transparentForwardExecute;
-	private readonly Action<RenderGraphContext> _vfxSimulateExecute;
-	private readonly Action<RenderGraphContext> _vfxExecute;
-	private readonly Action<RenderGraphContext> _bloomCompositeExecute;
-	private readonly Action<RenderGraphContext> _tonemappingExecute;
-	private readonly Action<RenderGraphContext> _casSharpenExecute;
-	private readonly Action<RenderGraphContext> _copyToFinalExecute;
-	private readonly Action<RenderGraphContext> _motionVectorDebugExecute;
+	private readonly Action<RenderGraphContext> _transparentReflectionPrepassExecute;
 	private readonly Action<RenderGraphContext> _gameplayScreenEncodedUiExecute;
 	private readonly Action<RenderGraphContext> _gameplayScreenFinalUiExecute;
 	private readonly Action<RenderGraphContext> _gpuDrawUpdateExecute;
@@ -308,14 +311,14 @@ internal sealed class RenderGraphFrameBuilder
 	private readonly Action<RenderGraphContext> _gpuDrawShadowCullExecute;
 	private readonly Action<RenderGraphContext> _shadowMapExecute;
 	private readonly Action<RenderGraphContext> _gpuDrawCameraCullExecute;
-	private readonly Action<RenderGraphContext> _skyboxEnvironmentExecute;
-	private readonly Action<RenderGraphContext> _skyboxIrradianceExecute;
-	private readonly Action<RenderGraphContext> _skyboxPrefilterExecute;
-	private readonly Action<RenderGraphContext> _skyboxBrdfExecute;
+
+	// The cloud noise is shared by every view, so it is imported, and generated, at most once a frame.
+	private bool _cloudNoiseImported;
+	private bool _cloudNoiseRecorded;
+	private RenderGraphResourceHandle _cloudWeather;
+	private RenderGraphResourceHandle _cloudShape;
+	private RenderGraphResourceHandle _cloudDetail;
 	private bool _recordProceduralSkyBrdf;
-	private RenderGraphResourceHandle _externalSkyboxEnvironment;
-	private RenderGraphResourceHandle _externalSkyboxIrradiance;
-	private RenderGraphResourceHandle _externalSkyboxPrefilter;
 	private readonly RenderFeatureHost _renderFeatureHost;
 
 
@@ -325,17 +328,16 @@ internal sealed class RenderGraphFrameBuilder
 		RenderGraphPassSet passSet,
 		GpuDrawResources gpuDrawResources,
 		GameplayUiGpuRenderer gameplayUiRenderer,
-		IShaderProvider shaderProvider,
+		ShaderSource shaderSource,
 		RenderViewRegistry viewRegistry)
 	{
 		_viewRegistry = viewRegistry ?? throw new ArgumentNullException(nameof(viewRegistry));
 		_passSet = passSet;
-		_rayTracingShaderProvider = shaderProvider;
-		_rayTracingSceneResources = new RayTracingSceneResources(shaderProvider);
-		_skinningPass = new SkinningPass(shaderProvider);
+		_rayTracingScene = passSet.RayTracingScene;
+		_skinningPass = new SkinningPass(shaderSource);
 		_resources = resources;
 		_renderer = renderer;
-		_renderFeatureHost = new RenderFeatureHost(resources, renderer, passSet.BindlessResourceRegistry);
+		_renderFeatureHost = new RenderFeatureHost(resources, renderer, passSet.BindlessResourceRegistry, shaderSource);
 		_ambientOcclusionPass = passSet.AmbientOcclusionPass;
 		_ambientOcclusionBlurPass = passSet.AmbientOcclusionBlurPass;
 		_ambientOcclusionUpsamplePass = passSet.AmbientOcclusionUpsamplePass;
@@ -346,8 +348,12 @@ internal sealed class RenderGraphFrameBuilder
 		_selectionOutlinePass = passSet.SelectionOutlinePass;
 		_deferredLightingPass = passSet.DeferredLightingPass;
 		_volumetricFogPass = passSet.VolumetricFogPass;
+		_cloudPass = passSet.CloudPass;
 		_reflectionsPass = passSet.ReflectionsPass;
 		_reflectionsUpsamplePass = passSet.ReflectionsUpsamplePass;
+		_reflectionsResolvePass = passSet.ReflectionsResolvePass;
+		_reflectionsTemporalPass = passSet.ReflectionsTemporalPass;
+		_reflectionsFilterPass = passSet.ReflectionsFilterPass;
 		_ddgiFinalGatherPass = passSet.DdgiFinalGatherPass;
 		_ddgiFinalGatherSvgfPass = passSet.DdgiFinalGatherSvgfPass;
 		_temporalAntiAliasingPass = passSet.TemporalAntiAliasingPass;
@@ -358,6 +364,7 @@ internal sealed class RenderGraphFrameBuilder
 		_colorPyramidPass = passSet.ColorPyramidPass;
 		_tonemappingPass = passSet.TonemappingPass;
 		_casSharpenPass = passSet.CasSharpenPass;
+		_waterPass = passSet.WaterPass;
 		_copyToFinalPass = passSet.CopyToFinalPass;
 		_motionVectorDebugPass = passSet.MotionVectorDebugPass;
 		_shadowMapPass = passSet.ShadowMapPass;
@@ -368,48 +375,8 @@ internal sealed class RenderGraphFrameBuilder
 		_view = GetOrCreateViewState(RenderViewId.Primary);
 
 		_gbufferExecute = ExecuteGBuffer;
-		_ambientOcclusionExecute = ExecuteAmbientOcclusion;
-		_ambientOcclusionBlurHorizontalExecute = ExecuteAmbientOcclusionBlurHorizontal;
-		_ambientOcclusionBlurVerticalExecute = ExecuteAmbientOcclusionBlurVertical;
-		_ambientOcclusionUpsampleExecute = ExecuteAmbientOcclusionUpsample;
-		_ddgiClassifyExecute = ExecuteDdgiClassify;
-		_ddgiTraceExecute = ExecuteDdgiTrace;
-		_ddgiIrradianceIntegrateExecute = ExecuteDdgiIrradianceIntegrate;
-		_ddgiVisibilityIntegrateExecute = ExecuteDdgiVisibilityIntegrate;
-		_clusteredLightingBuildExecute = ExecuteClusteredLightingBuild;
-		_clusteredLightingWriteExecute = ExecuteClusteredLightingWrite;
-		_gBufferDecalSeedExecute = ExecuteGBufferDecalSeed;
-		_screenSpaceDecalExecute = ExecuteScreenSpaceDecal;
-		_selectionOutlineExecute = ExecuteSelectionOutline;
-		_deferredLightingExecute = ExecuteDeferredLighting;
-		_volumetricFogInjectExecute = context => ExecuteVolumetricFog(context, VolumetricFogStage.Inject);
-		_volumetricFogTemporalExecute = context => ExecuteVolumetricFog(context, VolumetricFogStage.Temporal);
-		_volumetricFogIntegrateExecute = context => ExecuteVolumetricFog(context, VolumetricFogStage.Integrate);
-		_reflectionsExecute = ExecuteReflections;
-		_reflectionsUpsampleExecute = ExecuteReflectionsUpsample;
-		_ddgiFinalGatherExecute = ExecuteDdgiFinalGather;
-		_ddgiFinalGatherTemporalExecute = context => ExecuteDdgiFinalGatherSvgf(context, DdgiFinalGatherSvgfPass.Stage.Temporal, 0);
-		_ddgiFinalGatherVarianceExecute = context => ExecuteDdgiFinalGatherSvgf(context, DdgiFinalGatherSvgfPass.Stage.Variance, 0);
-		_ddgiFinalGatherFilterExecutes = new Action<RenderGraphContext>[DdgiUtilities.MaxFinalGatherFilterIterations];
-		for (var iteration = 0; iteration < _ddgiFinalGatherFilterExecutes.Length; iteration++)
-		{
-			var capturedIteration = iteration;
-			_ddgiFinalGatherFilterExecutes[iteration] = context => ExecuteDdgiFinalGatherSvgf(
-				context,
-				DdgiFinalGatherSvgfPass.Stage.Filter,
-				capturedIteration);
-		}
-		_ddgiFinalGatherUpsampleExecute = ExecuteDdgiFinalGatherUpsample;
-		_taaResolveExecute = ExecuteTemporalResolve;
-		_taaHistoryStoreExecute = ExecuteTemporalHistoryStore;
 		_transparentForwardExecute = ExecuteTransparentForward;
-		_vfxSimulateExecute = ExecuteVfxSimulate;
-		_vfxExecute = ExecuteVfx;
-		_bloomCompositeExecute = ExecuteBloomComposite;
-		_tonemappingExecute = ExecuteTonemapping;
-		_casSharpenExecute = ExecuteCasSharpen;
-		_copyToFinalExecute = ExecuteCopyToFinal;
-		_motionVectorDebugExecute = ExecuteMotionVectorDebug;
+		_transparentReflectionPrepassExecute = ExecuteTransparentReflectionPrepass;
 		_gameplayScreenEncodedUiExecute = ExecuteGameplayScreenEncodedUi;
 		_gameplayScreenFinalUiExecute = ExecuteGameplayScreenFinalUi;
 		_gpuDrawUpdateExecute = ExecuteGpuDrawUpdate;
@@ -417,33 +384,17 @@ internal sealed class RenderGraphFrameBuilder
 		_gpuDrawShadowCullExecute = ExecuteGpuDrawCullShadow;
 		_shadowMapExecute = ExecuteShadowMap;
 		_gpuDrawCameraCullExecute = ExecuteGpuDrawCullCamera;
-		_skyboxEnvironmentExecute = ExecuteSkyboxEnvironment;
-		_skyboxIrradianceExecute = ExecuteSkyboxIrradiance;
-		_skyboxPrefilterExecute = ExecuteSkyboxPrefilter;
-		_skyboxBrdfExecute = ExecuteSkyboxBrdf;
-	}
-
-	public void InvalidateShaderPipelines()
-	{
-		_passSet.InvalidateShaderPipelines();
-		ShaderPipelineInvalidation.Invalidate(_rayTracingSceneResources);
-		_skinningPass.InvalidateShaders();
 	}
 
 	public void ResetRayTracingScene()
 	{
 		// The replacement scene may have RT disabled, so waiting for its next RT pass leaks the old scene.
-		var previous = _rayTracingSceneResources;
-		_rayTracingSceneResources = new RayTracingSceneResources(_rayTracingShaderProvider);
-		_renderer.GetGfxDevice().Retire(previous, "Replaced scene ray tracing resources");
+		_rayTracingScene.Reset(_renderer.GetGfxDevice());
 	}
 
-	public RayTracingSceneState GetRayTracingSceneState() => _rayTracingSceneResources.GetState();
+	public RayTracingSceneState GetRayTracingSceneState() => _rayTracingScene.Resources.GetState();
 
-	public void SetSkybox(SkyboxResources skybox)
-	{
-		_externalSkybox = skybox;
-	}
+	public FoliageDrawStats GetFoliageStats() => _gpuDrawPass.GetFoliageStats();
 
 	/// <summary>
 	/// Single-view convenience: the shared frame setup followed by the primary view's.
@@ -455,7 +406,7 @@ internal sealed class RenderGraphFrameBuilder
 		bool sceneEnabled,
 		bool hasActiveDecals,
 		Vector3 sunDirection,
-		float sunIntensityScale,
+		Vector3 sunIlluminance,
 		RenderConfig config,
 		Vector3 cameraPosition)
 	{
@@ -470,18 +421,20 @@ internal sealed class RenderGraphFrameBuilder
 			config,
 			cameraPosition,
 			sunDirection,
-			sunIntensityScale);
+			sunIlluminance);
 	}
 
 	/// <summary>
-	/// Sets up what every view in the frame shares: gameplay UI texture targets, the external skybox or the shared
-	/// BRDF LUT, and the final presentation target. Once per frame, before any view. Each view's procedural sky is
-	/// set up by <see cref="BeginViewFrame"/>.
+	/// Sets up what every view in the frame shares: gameplay UI texture targets, the shared BRDF LUT, and the
+	/// final presentation target. Once per frame, before any view. Each view's sky is set up by
+	/// <see cref="BeginViewFrame"/>.
 	/// </summary>
 	public void BeginSharedFrame(Int2 framebufferSize)
 	{
 		_frameViews.Clear();
 		var device = _renderer.GetGfxDevice();
+		_cloudNoiseImported = false;
+		_cloudNoiseRecorded = false;
 		_gameplayTextureTargets.Clear();
 		for (var i = 0; i < _gameplayUiFrame.TextureSurfaces.Length; i++)
 		{
@@ -492,27 +445,12 @@ internal sealed class RenderGraphFrameBuilder
 		}
 		_gameplayUiRenderer.PruneTargets(device, _gameplayUiFrame);
 
-		_externalSkyboxEnvironment = default;
-		_externalSkyboxIrradiance = default;
-		_externalSkyboxPrefilter = default;
-		_recordProceduralSkyBrdf = false;
-		var skyboxBrdfHandle = default(RenderGraphResourceHandle);
-		if (_externalSkybox is { } external)
-		{
-			_externalSkyboxEnvironment = _resources.ImportTexture(external.EnvironmentTexture, takeOwnership: false, initialState: ResourceState.ShaderResource);
-			_externalSkyboxIrradiance = _resources.ImportTexture(external.IrradianceTexture, takeOwnership: false, initialState: ResourceState.ShaderResource);
-			_externalSkyboxPrefilter = _resources.ImportTexture(external.PrefilteredEnvironment, takeOwnership: false, initialState: ResourceState.ShaderResource);
-			skyboxBrdfHandle = _resources.ImportTexture(external.BrdfLut, takeOwnership: false, initialState: ResourceState.ShaderResource);
-		}
-		else
-		{
-			_skyboxPass.PrepareBrdfLut(device);
-			_recordProceduralSkyBrdf = _skyboxPass.ShouldRecordBrdfLutUpdate;
-			skyboxBrdfHandle = _resources.ImportTexture(
-				_skyboxPass.ProceduralBrdfLut,
-				takeOwnership: false,
-				initialState: _skyboxPass.BrdfLutInitialState);
-		}
+		_skyboxPass.PrepareBrdfLut(device);
+		_recordProceduralSkyBrdf = _skyboxPass.ShouldRecordBrdfLutUpdate;
+		var skyboxBrdfHandle = _resources.ImportTexture(
+			_skyboxPass.BrdfLut,
+			takeOwnership: false,
+			initialState: _skyboxPass.BrdfLutInitialState);
 
 		_sharedResources = new()
 		{
@@ -540,7 +478,8 @@ internal sealed class RenderGraphFrameBuilder
 		RenderConfig config,
 		Vector3 cameraPosition,
 		Vector3 sunDirection,
-		float sunIntensityScale)
+		Vector3 sunIlluminance,
+		Texture? skyHdri = null)
 	{
 		_view = GetOrCreateViewState(view);
 		if (sceneEnabled && _frameViews.Contains(view) == false)
@@ -568,7 +507,6 @@ internal sealed class RenderGraphFrameBuilder
 		_view.SceneDebugViews.Clear();
 		_view.SceneDebugViewOptions = Array.Empty<SceneDebugViewOption>();
 		_view.ResolvedSceneViewportState = SceneViewportRenderState.Empty;
-		_view.CurrentDdgiConfigValid = false;
 		_view.ResetTaaHistoryThisFrame = frameShapeChanged || (taaEnabled &&
 			(!_view.PreviousTaaEnabled || _view.PreviousAntiAliasingMode != config.AntiAliasing.Mode));
 		_view.PreviousAntiAliasingMode = config.AntiAliasing.Mode;
@@ -585,13 +523,28 @@ internal sealed class RenderGraphFrameBuilder
 		{
 			_view.ReleaseFogHistoryResources();
 		}
+		if (UsesClouds(config) == false || sceneEnabled == false)
+		{
+			_view.ReleaseCloudHistoryResources();
+		}
 		if (DdgiUtilities.IsFinalGatherDenoiseEnabled(config) == false || sceneEnabled == false)
 		{
 			_view.ReleaseFinalGatherHistoryResources();
 		}
+		if (HasReflections(config) == false || UsesReflectionDenoising(config.Reflections) == false || sceneEnabled == false)
+		{
+			_view.ReleaseReflectionHistoryResources();
+		}
 		_view.PreviousTaaEnabled = taaEnabled;
 		var lightingHandle = default(RenderGraphResourceHandle);
 		var reflectionsTraceHandle = default(RenderGraphResourceHandle);
+		var reflectionsRayDataHandle = default(RenderGraphResourceHandle);
+		var reflectionsResolvedHandle = default(RenderGraphResourceHandle);
+		var reflectionsAccumulatedHandle = default(RenderGraphResourceHandle);
+		var reflectionsFilterScratchHandle = default(RenderGraphResourceHandle);
+		var reflectionHistoryReadHandles = default(RenderGraphResourceHandle[]);
+		var reflectionHistoryWriteHandles = default(RenderGraphResourceHandle[]);
+		var reflectionHistoryValid = false;
 		var reflectionsRadianceHandle = default(RenderGraphResourceHandle);
 		var colorPyramidLevelHandles = Array.Empty<RenderGraphResourceHandle>();
 		var colorPyramidHistoryValid = false;
@@ -610,7 +563,6 @@ internal sealed class RenderGraphFrameBuilder
 		var shadowMapHandle1 = default(RenderGraphResourceHandle);
 		var shadowMapHandle2 = default(RenderGraphResourceHandle);
 		var ambientOcclusionRawHandle = default(RenderGraphResourceHandle);
-		var ambientOcclusionTempHandle = default(RenderGraphResourceHandle);
 		var ambientOcclusionFinalHandle = default(RenderGraphResourceHandle);
 		var rayTracingHitMaskHandle = default(RenderGraphResourceHandle);
 		var rayTracingHitDistanceHandle = default(RenderGraphResourceHandle);
@@ -632,6 +584,7 @@ internal sealed class RenderGraphFrameBuilder
 		var ddgiProbeStateWriteHandle = default(RenderGraphResourceHandle);
 		var ddgiProbeActivityHandle = default(RenderGraphResourceHandle);
 		var ddgiProbeActivityMarksHandle = default(RenderGraphResourceHandle);
+		var ddgiProbeSampleHandle = default(RenderGraphResourceHandle);
 		var ddgiRuntimeOrigin = config.DiffuseGlobalIllumination.Origin;
 		var ddgiStorageOffset = default(Int3);
 		var ddgiScrollDelta = default(Int3);
@@ -648,9 +601,6 @@ internal sealed class RenderGraphFrameBuilder
 		var ddgiFinalGatherHistoryWriteHandles = default(RenderGraphResourceHandle[]);
 		var ddgiFinalGatherHistoryValid = false;
 		var ddgiFinalGatherIntegratedHandle = default(RenderGraphResourceHandle);
-		var ddgiFinalGatherFilterInputHandle = default(RenderGraphResourceHandle);
-		var ddgiFinalGatherFilterAHandle = default(RenderGraphResourceHandle);
-		var ddgiFinalGatherFilterBHandle = default(RenderGraphResourceHandle);
 		var ddgiFinalGatherFilterIterations = 0;
 		var ddgiFinalGatherDenoisedHandle = default(RenderGraphResourceHandle);
 		var ddgiFinalGatherIrradianceHandle = default(RenderGraphResourceHandle);
@@ -667,6 +617,9 @@ internal sealed class RenderGraphFrameBuilder
 		var fogHistoryWriteHandle = default(RenderGraphResourceHandle);
 		var fogIntegratedHandle = default(RenderGraphResourceHandle);
 		var fogHistoryValid = false;
+		var exposureHandle = default(RenderGraphResourceHandle);
+		var previousExposureHandle = default(RenderGraphResourceHandle);
+		var exposureHistoryValid = false;
 		var fsr3Resources = default(Fsr3FrameResources);
 		var resolvedSceneColorSize = GetResolvedSceneColorSize(config.AntiAliasing, framebufferSize, sceneFramebufferSize);
 		if (sceneEnabled)
@@ -806,9 +759,14 @@ internal sealed class RenderGraphFrameBuilder
 					TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
 					new ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f)));
 				var reflectionTraceSize = GetReflectionTraceSize(sceneFramebufferSize, config.Reflections);
+				var stochasticReflections = UsesStochasticReflections(config.Reflections);
+
+				// The stochastic resolve reads neighbouring trace pixels while writing radiance, so it needs its own
+				// trace target even at full resolution.
 				reflectionsTraceHandle =
 					reflectionTraceSize.X == sceneFramebufferSize.X &&
-					reflectionTraceSize.Y == sceneFramebufferSize.Y
+					reflectionTraceSize.Y == sceneFramebufferSize.Y &&
+					stochasticReflections == false
 						? reflectionsRadianceHandle
 						: _resources.CreateTransientTexture(new TextureDescriptor(
 							reflectionTraceSize.X,
@@ -816,6 +774,34 @@ internal sealed class RenderGraphFrameBuilder
 							TextureFormat.Rgba16Float,
 							TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
 							new ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f)));
+				if (stochasticReflections)
+				{
+					reflectionsRayDataHandle = _resources.CreateTransientTexture(new TextureDescriptor(
+						reflectionTraceSize.X,
+						reflectionTraceSize.Y,
+						TextureFormat.Rgba16Float,
+						TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
+						new ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f)));
+				}
+
+				if (UsesReflectionDenoising(config.Reflections))
+				{
+					reflectionsResolvedHandle = CreateReflectionDenoiseTexture(sceneFramebufferSize);
+					reflectionsAccumulatedHandle = CreateReflectionDenoiseTexture(sceneFramebufferSize);
+					reflectionsFilterScratchHandle = CreateReflectionDenoiseTexture(sceneFramebufferSize);
+					_view.ReflectionHistory.Ensure(_renderer.GetGfxDevice(), sceneFramebufferSize);
+					_view.ReflectionHistory.Import(_resources);
+					reflectionHistoryReadHandles = new RenderGraphResourceHandle[ReflectionHistorySlot.Count];
+					reflectionHistoryWriteHandles = new RenderGraphResourceHandle[ReflectionHistorySlot.Count];
+					for (var slot = 0; slot < ReflectionHistorySlot.Count; slot++)
+					{
+						reflectionHistoryReadHandles[slot] = _view.ReflectionHistory.Previous(slot);
+						reflectionHistoryWriteHandles[slot] = _view.ReflectionHistory.Current(slot);
+					}
+
+					reflectionHistoryValid = _view.ReflectionHistory.IsValid;
+				}
+
 				EnsureColorPyramidResources(_renderer.GetGfxDevice(), sceneFramebufferSize);
 				if (_view.ColorPyramidTextures.Length > 0)
 				{
@@ -852,6 +838,12 @@ internal sealed class RenderGraphFrameBuilder
 				_view.ReleaseFogHistoryResources();
 			}
 
+			_view.ExposureHistory.Ensure(device, new AutoExposurePass.HistoryShape(1));
+			_view.ExposureHistory.Import(_resources);
+			exposureHandle = _view.ExposureHistory.Current();
+			previousExposureHandle = _view.ExposureHistory.Previous();
+			exposureHistoryValid = _view.ExposureHistory.IsValid;
+
 			fsr3Resources = new Fsr3FrameResources { TransparencyMask = transparencyMaskHandle };
 			if (taaEnabled)
 			{
@@ -868,36 +860,17 @@ internal sealed class RenderGraphFrameBuilder
 						_view.Fsr3FrameInfoTexture ?? throw new InvalidOperationException("FSR3 frame info was not allocated."),
 						takeOwnership: false,
 						initialState: _view.Fsr3FrameInfoState);
-					var lumaSpdMips = CreateFsr3SpdMips(sceneFramebufferSize);
-					var shadingSpdMips = CreateFsr3SpdMips(new Int2(
-						Math.Max(sceneFramebufferSize.X / 2, 1), Math.Max(sceneFramebufferSize.Y / 2, 1)));
+					// FSR3 creates its own intermediates when it adds its nodes; these are the ones it shares.
 					fsr3Resources = new Fsr3FrameResources
 					{
 						TransparencyMask = transparencyMaskHandle,
-						DilatedMotionVectors = CreateFsr3Texture(sceneFramebufferSize),
-						DilatedDepth = CreateFsr3Texture(sceneFramebufferSize),
-						FarthestDepth = CreateFsr3Texture(sceneFramebufferSize),
-						ReconstructedPrevNearestDepth = CreateFsr3UintTexture(sceneFramebufferSize),
 						CurrentLumaRead = _view.Fsr3History.Previous(Fsr3HistorySlot.CurrentLuma),
 						CurrentLumaWrite = _view.Fsr3History.Current(Fsr3HistorySlot.CurrentLuma),
-						FarthestDepthMip1 = CreateFsr3Texture(new Int2(
-							Math.Max(sceneFramebufferSize.X / 2, 1), Math.Max(sceneFramebufferSize.Y / 2, 1))),
 						FrameInfo = frameInfoHandle,
-						LumaSpdAtomic = CreateFsr3UintTexture(new Int2(1, 1)),
-						LumaSpdMips = lumaSpdMips,
-						ShadingSpdAtomic = CreateFsr3UintTexture(new Int2(1, 1)),
-						ShadingSpdMips = shadingSpdMips,
-						// This target is physically half-resolution. Allocating it at full resolution makes
-						// FSR3's half-resolution UV clamp sample the unwritten portion of the resource.
-						ShadingChange = CreateFsr3Texture(GetFsr3ShadingChangeSize(sceneFramebufferSize)),
 						AccumulationRead = _view.Fsr3History.Previous(Fsr3HistorySlot.Accumulation),
 						AccumulationWrite = _view.Fsr3History.Current(Fsr3HistorySlot.Accumulation),
-						DilatedReactiveMasks = CreateFsr3Texture(sceneFramebufferSize),
-						// Prepare Reactivity writes new locks at the display pixel each jittered sample lands on.
-						NewLocks = CreateFsr3Texture(framebufferSize),
 						LumaHistoryRead = _view.Fsr3History.Previous(Fsr3HistorySlot.LumaHistory),
 						LumaHistoryWrite = _view.Fsr3History.Current(Fsr3HistorySlot.LumaHistory),
-						LumaInstability = CreateFsr3Texture(sceneFramebufferSize),
 						InternalHistoryRead = _view.Fsr3History.Previous(Fsr3HistorySlot.InternalUpscaled),
 						InternalHistoryWrite = _view.Fsr3History.Current(Fsr3HistorySlot.InternalUpscaled),
 						HistoryValid = _view.Fsr3History.IsValid
@@ -925,12 +898,6 @@ internal sealed class RenderGraphFrameBuilder
 			{
 				var aoSize = GetAmbientOcclusionInternalSize(sceneFramebufferSize, config.AmbientOcclusion.Resolution);
 				ambientOcclusionRawHandle = _resources.CreateTransientTexture(new TextureDescriptor(
-					aoSize.X,
-					aoSize.Y,
-					TextureFormat.Rgba16Float,
-					TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
-					new ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f)));
-				ambientOcclusionTempHandle = _resources.CreateTransientTexture(new TextureDescriptor(
 					aoSize.X,
 					aoSize.Y,
 					TextureFormat.Rgba16Float,
@@ -1035,6 +1002,13 @@ internal sealed class RenderGraphFrameBuilder
 					TextureFormat.R32Uint,
 					TextureUsage.UnorderedAccess,
 					new ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f)));
+				var probeSampleTextureSize = DdgiUtilities.GetProbeSampleTextureSize(ddgiGridShape);
+				ddgiProbeSampleHandle = _resources.CreateTransientTexture(new TextureDescriptor(
+					probeSampleTextureSize.X,
+					probeSampleTextureSize.Y,
+					TextureFormat.Rgba16Float,
+					TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
+					new ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f)));
 				ddgiFinalContributionHandle = _resources.CreateTransientTexture(new TextureDescriptor(
 					sceneFramebufferSize.X,
 					sceneFramebufferSize.Y,
@@ -1077,19 +1051,10 @@ internal sealed class RenderGraphFrameBuilder
 						}
 						ddgiFinalGatherHistoryValid = _view.FinalGatherHistory.IsValid;
 						ddgiFinalGatherIntegratedHandle = CreateFinalGatherTexture(finalGatherTraceSize);
-						ddgiFinalGatherFilterInputHandle = CreateFinalGatherTexture(finalGatherTraceSize);
 
-						// The first a-trous level writes the color history; later levels ping-pong between two
-						// intermediates and the last writes the finished target.
+						// The first a-trous level writes the color history; later levels ping-pong between the
+						// denoiser's own intermediates and the last writes the finished target.
 						ddgiFinalGatherFilterIterations = DdgiUtilities.GetFinalGatherFilterIterations(ddgiConfig.FinalGather);
-						if (ddgiFinalGatherFilterIterations >= 3)
-						{
-							ddgiFinalGatherFilterAHandle = CreateFinalGatherTexture(finalGatherTraceSize);
-						}
-						if (ddgiFinalGatherFilterIterations >= 4)
-						{
-							ddgiFinalGatherFilterBHandle = CreateFinalGatherTexture(finalGatherTraceSize);
-						}
 						ddgiFinalGatherDenoisedHandle = ddgiFinalGatherFilterIterations > 1
 							? CreateFinalGatherTexture(finalGatherTraceSize)
 							: ddgiFinalGatherHistoryWriteHandles[DdgiFinalGatherHistorySlot.Color];
@@ -1104,21 +1069,12 @@ internal sealed class RenderGraphFrameBuilder
 
 		if (sceneEnabled && config.Bloom.Enabled)
 		{
-			// Bloom runs on the resolved image, which an upscaler has already brought to display size.
-			var levelCount = GetBloomLevelCount(resolvedSceneColorSize, config.Bloom.Quality);
-			bloomDownsampleLevels = new RenderGraphResourceHandle[levelCount];
-			bloomUpsampleLevels = new RenderGraphResourceHandle[Math.Max(levelCount - 1, 0)];
-			var levelSize = new Int2(Math.Max(1, (resolvedSceneColorSize.X + 1) / 2), Math.Max(1, (resolvedSceneColorSize.Y + 1) / 2));
-			for (var level = 0; level < levelCount; level++)
-			{
-				bloomDownsampleLevels[level] = CreateBloomTexture(levelSize);
-				if (level < bloomUpsampleLevels.Length)
-				{
-					bloomUpsampleLevels[level] = CreateBloomTexture(levelSize);
-				}
-				levelSize = new Int2(Math.Max(1, (levelSize.X + 1) / 2), Math.Max(1, (levelSize.Y + 1) / 2));
-			}
-			bloomCompositeSceneColorHandle = CreateBloomTexture(resolvedSceneColorSize);
+			// Bloom runs on the resolved image, which an upscaler has already brought to display size. Its levels
+			// are view resources rather than bloom's own, because the debug views show them.
+			var bloomLevels = BloomPass.CreateLevels(_resources, resolvedSceneColorSize, config.Bloom.Quality);
+			bloomDownsampleLevels = bloomLevels.Downsample;
+			bloomUpsampleLevels = bloomLevels.Upsample;
+			bloomCompositeSceneColorHandle = bloomLevels.Composite;
 		}
 
 		var tonemappedLinearSceneColorHandle = sceneEnabled
@@ -1143,13 +1099,18 @@ internal sealed class RenderGraphFrameBuilder
 			? CreateEncodedSceneColor(framebufferSize)
 			: default;
 
-		var (skyboxEnvironmentHandle, skyboxIrradianceHandle, skyboxPrefilterHandle) = sceneEnabled
-			? ImportViewSky(sunDirection, sunIntensityScale, config.SkyboxConfig)
+		var (skyEnvironment, skyboxIrradianceHandle, skyboxPrefilterHandle, atmosphereHandles) = sceneEnabled
+			? ImportViewSky(sunDirection, sunIlluminance, cameraPosition, config.Sky, skyHdri)
+			: default;
+		var cloudResources = sceneEnabled
+			? PrepareViewClouds(device, config, cameraPosition, sceneFramebufferSize, atmosphereHandles, skyEnvironment)
 			: default;
 
 		_view.FrameResources = new()
 		{
-			SkyboxEnvironment = skyboxEnvironmentHandle,
+			SkyEnvironment = skyEnvironment,
+			Atmosphere = atmosphereHandles,
+			Clouds = cloudResources,
 			SkyboxIrradiance = skyboxIrradianceHandle,
 			SkyboxPrefilter = skyboxPrefilterHandle,
 			FramebufferSize = framebufferSize,
@@ -1170,7 +1131,6 @@ internal sealed class RenderGraphFrameBuilder
 			GBufferVelocity = gbufferVelocityHandle,
 			MotionVectorDebugColor = motionVectorDebugHandle,
 			AmbientOcclusionRaw = ambientOcclusionRawHandle,
-			AmbientOcclusionTemp = ambientOcclusionTempHandle,
 			AmbientOcclusionFinal = ambientOcclusionFinalHandle,
 			RayTracingHitMask = rayTracingHitMaskHandle,
 			RayTracingHitDistance = rayTracingHitDistanceHandle,
@@ -1192,6 +1152,7 @@ internal sealed class RenderGraphFrameBuilder
 			DdgiProbeStateWrite = ddgiProbeStateWriteHandle,
 			DdgiProbeActivity = ddgiProbeActivityHandle,
 			DdgiProbeActivityMarks = ddgiProbeActivityMarksHandle,
+			DdgiProbeSample = ddgiProbeSampleHandle,
 			DdgiRuntimeOrigin = ddgiRuntimeOrigin,
 			DdgiStorageOffset = ddgiStorageOffset,
 			DdgiScrollDelta = ddgiScrollDelta,
@@ -1219,9 +1180,6 @@ internal sealed class RenderGraphFrameBuilder
 			DdgiFinalGatherHistoryWrite = ddgiFinalGatherHistoryWriteHandles,
 			DdgiFinalGatherHistoryValid = ddgiFinalGatherHistoryValid,
 			DdgiFinalGatherIntegrated = ddgiFinalGatherIntegratedHandle,
-			DdgiFinalGatherFilterInput = ddgiFinalGatherFilterInputHandle,
-			DdgiFinalGatherFilterA = ddgiFinalGatherFilterAHandle,
-			DdgiFinalGatherFilterB = ddgiFinalGatherFilterBHandle,
 			DdgiFinalGatherFilterIterations = ddgiFinalGatherFilterIterations,
 			DdgiFinalGatherDenoised = ddgiFinalGatherDenoisedHandle,
 			DdgiFinalGatherIrradiance = ddgiFinalGatherIrradianceHandle,
@@ -1234,8 +1192,18 @@ internal sealed class RenderGraphFrameBuilder
 			FogHistoryWrite = fogHistoryWriteHandle,
 			FogIntegrated = fogIntegratedHandle,
 			FogHistoryValid = fogHistoryValid,
+			Exposure = exposureHandle,
+			PreviousExposure = previousExposureHandle,
+			ExposureHistoryValid = exposureHistoryValid,
 			ReflectionsTrace = reflectionsTraceHandle,
+			ReflectionsRayData = reflectionsRayDataHandle,
 			ReflectionsRadiance = reflectionsRadianceHandle,
+			ReflectionsResolved = reflectionsResolvedHandle,
+			ReflectionsAccumulated = reflectionsAccumulatedHandle,
+			ReflectionsFilterScratch = reflectionsFilterScratchHandle,
+			ReflectionHistoryRead = reflectionHistoryReadHandles,
+			ReflectionHistoryWrite = reflectionHistoryWriteHandles,
+			ReflectionHistoryValid = reflectionHistoryValid,
 			ResolvedSceneColor = resolvedSceneColorHandle,
 			ColorPyramidLevels = colorPyramidLevelHandles,
 			ColorPyramidHistoryValid = colorPyramidHistoryValid,
@@ -1347,6 +1315,69 @@ internal sealed class RenderGraphFrameBuilder
 
 	internal void SetViewVfx(VfxWorldFrame? frame) => _view.VfxFrame = frame;
 
+	/// <summary>
+	/// Creates the bound view's targets for traced transparent reflections when it traces reflections with rays; the
+	/// screen-space tracer has no transparent layer. See docs/transparent-reflections.md.
+	/// </summary>
+	internal void SetViewTransparentReflections()
+	{
+		var targets = _view.TransparentReflections;
+		var resources = _view.FrameResources;
+		if (resources.SceneEnabled == false ||
+		    resources.ReflectionsRadiance.IsValid == false ||
+		    resources.Config.Reflections.Mode != ReflectionMode.RayTraced ||
+		    resources.GBufferDepth.IsValid == false)
+		{
+			targets.Deactivate();
+			return;
+		}
+
+		var depth = _resources.GetTextureDescriptor(resources.GBufferDepth);
+		var trace = _resources.GetTextureDescriptor(resources.ReflectionsTrace);
+		targets.Create(_resources, new Int2(depth.Width, depth.Height), new Int2(trace.Width, trace.Height));
+		RegisterSceneDebugView(
+			SceneDebugViewIds.TransparentReflections,
+			"Transparent Reflection Radiance",
+			targets.Radiance,
+			SceneDebugViewKind.Color);
+		RegisterSceneDebugView(
+			SceneDebugViewIds.TransparentReflectionNormal,
+			"Transparent Reflection Normal",
+			targets.Normal,
+			SceneDebugViewKind.Color);
+	}
+
+	/// <summary>
+	/// Sets up the bound view's water for this frame: moves and refills its water map window if needed, and creates the
+	/// scene copies the water lane reads. A view that draws no scene, or a frame without water, runs no water passes.
+	/// </summary>
+	internal void SetViewWater(WaterFrame? water, Vector3 cameraPosition)
+	{
+		var viewWater = _view.Water;
+		viewWater.BeginFrame(
+			_renderer.GetGfxDevice(),
+			_view.FrameResources.SceneEnabled && _view.FrameResources.LightingBuffer.IsValid ? water : null,
+			cameraPosition);
+		if (viewWater.Active == false)
+		{
+			return;
+		}
+
+		viewWater.HeightHandle = _resources.ImportTexture(
+			viewWater.HeightTexture!,
+			takeOwnership: false,
+			initialState: viewWater.HeightState);
+		viewWater.SurfaceHandle = _resources.ImportTexture(
+			viewWater.SurfaceTexture!,
+			takeOwnership: false,
+			initialState: viewWater.SurfaceState);
+
+		var lighting = _resources.GetTextureDescriptor(_view.FrameResources.LightingBuffer);
+		var size = new Int2(lighting.Width, lighting.Height);
+		viewWater.RefractionColor = _resources.CreateTransientTexture(WaterPass.CreateRefractionColorDescriptor(size));
+		viewWater.RefractionDepth = _resources.CreateTransientTexture(WaterPass.CreateRefractionDepthDescriptor(size));
+	}
+
 	/// <summary>Once per frame, after execution and before the resource registry ends the frame.</summary>
 	internal void CompleteRenderFeatures() => _renderFeatureHost.CompleteFrame();
 
@@ -1411,9 +1442,7 @@ internal sealed class RenderGraphFrameBuilder
 
 		if (_recordProceduralSkyBrdf)
 		{
-			graph.AddPass("Skybox BRDF LUT", PassKind.Compute)
-				.WriteTexture(_sharedResources.SkyboxBrdfLut, ResourceState.UnorderedAccess)
-				.SetExecute(_skyboxBrdfExecute);
+			_skyboxPass.AddBrdfLutNodes(graph, _sharedResources);
 		}
 
 		// The draw tables are shared by every view, so they are updated once, from every view's database,
@@ -1425,580 +1454,312 @@ internal sealed class RenderGraphFrameBuilder
 		}
 	}
 
-	[SuppressMessage("ReSharper", "RedundantArgumentDefaultValue")]
-	/// <summary>Regenerates the bound view's procedural sky when its sun or settings changed since it was built.</summary>
+	/// <summary>
+	/// Regenerates the bound view's sky when what it is built from changed since it was last built: its settings,
+	/// its sun in Procedural mode, or its HDRI texture in HDRI mode.
+	/// </summary>
 	private void RecordViewSkyUpdate(RenderGraph graph)
 	{
-		if (_externalSkybox is not null || _view.Sky.ShouldRecordLightingUpdate == false)
+		if (_view.FrameResources.Atmosphere.Transmittance.IsValid)
+		{
+			_skyboxPass.Atmosphere.AddNodes(graph, _view);
+		}
+
+		RecordCloudNoise(graph);
+
+		if (_view.Sky.ShouldRecordLightingUpdate == false)
 		{
 			return;
 		}
 
-		graph.AddPass("Skybox Environment", PassKind.Compute)
-			.WriteTexture(_view.FrameResources.SkyboxEnvironment, ResourceState.UnorderedAccess)
-			.SetExecute(_skyboxEnvironmentExecute);
+		if (_view.FrameResources.SkyEnvironment.ViewEnvironment.IsValid)
+		{
+			_skyboxPass.AddEnvironmentNodes(graph, _view.FrameResources);
 
-		graph.AddPass("Skybox Irradiance", PassKind.Compute)
-			.ReadTexture(_view.FrameResources.SkyboxEnvironment, ResourceState.ShaderResource)
-			.WriteTexture(_view.FrameResources.SkyboxIrradiance, ResourceState.UnorderedAccess)
-			.SetExecute(_skyboxIrradianceExecute);
+			var clouds = _view.FrameResources.Clouds;
+			if (clouds.Enabled && clouds.RecordsEnvironment)
+			{
+				_cloudPass.AddEnvironmentNodes(graph, _view.FrameResources);
+			}
+		}
 
-		graph.AddPass("Skybox Prefilter", PassKind.Compute)
-			.ReadTexture(_view.FrameResources.SkyboxEnvironment, ResourceState.ShaderResource)
-			.WriteTexture(_view.FrameResources.SkyboxPrefilter, ResourceState.UnorderedAccess)
-			.SetExecute(_skyboxPrefilterExecute);
+		_skyboxPass.AddImageLightingNodes(graph, _view.FrameResources);
 	}
+
 
 	private void RecordViewPasses(RenderGraph graph)
 	{
-		if (_view.FrameResources.SceneEnabled)
+		if (_view.FrameResources.SceneEnabled == false) return;
+		
+		RecordViewSkyUpdate(graph);
+
+		graph.AddPass("GpuDraw View Update", PassKind.Compute)
+			.SetExecute(_gpuDrawViewUpdateExecute);
+
+		if (_view.FrameResources.Config.ShadowMaps.Enabled)
 		{
-			RecordViewSkyUpdate(graph);
+			graph.AddPass("GpuDraw Cull (Shadow View)", PassKind.Compute)
+				.SetExecute(_gpuDrawShadowCullExecute);
 
-			graph.AddPass("GpuDraw View Update", PassKind.Compute)
-				.SetExecute(_gpuDrawViewUpdateExecute);
+			graph.AddPass("Shadow Map", PassKind.Graphics)
+				.WriteTexture(_view.FrameResources.ShadowMapDepth0, ResourceState.DepthWrite)
+				.WriteTexture(_view.FrameResources.ShadowMapDepth1, ResourceState.DepthWrite)
+				.WriteTexture(_view.FrameResources.ShadowMapDepth2, ResourceState.DepthWrite)
+				.SetExecute(_shadowMapExecute);
+		}
 
-			if (_view.FrameResources.Config.ShadowMaps.Enabled)
+		graph.AddPass("GpuDraw Cull (Camera View)", PassKind.Compute)
+			.SetExecute(_gpuDrawCameraCullExecute);
+
+		if (_view.Water.Active)
+		{
+			_waterPass.AddUploadNodes(graph, _view.Water);
+		}
+
+		var gbufferBuilder = graph.AddPass("GBuffer", PassKind.Graphics)
+			.WriteTexture(_view.FrameResources.DecalSourceGBufferAlbedo.IsValid ? _view.FrameResources.DecalSourceGBufferAlbedo : _view.FrameResources.GBufferAlbedo, ResourceState.RenderTarget)
+			.WriteTexture(_view.FrameResources.DecalSourceGBufferNormal.IsValid ? _view.FrameResources.DecalSourceGBufferNormal : _view.FrameResources.GBufferNormal, ResourceState.RenderTarget)
+			.WriteTexture(_view.FrameResources.DecalSourceGBufferMaterial.IsValid ? _view.FrameResources.DecalSourceGBufferMaterial : _view.FrameResources.GBufferMaterial, ResourceState.RenderTarget)
+			.WriteTexture(_view.FrameResources.DecalSourceGBufferEmissive.IsValid ? _view.FrameResources.DecalSourceGBufferEmissive : _view.FrameResources.GBufferEmissive, ResourceState.RenderTarget)
+			.WriteTexture(_view.FrameResources.GBufferVelocity, ResourceState.RenderTarget)
+			.WriteTexture(_view.FrameResources.GBufferDepth, ResourceState.DepthWrite);
+		
+		for (var i = 0; i < _gameplayTextureTargets.Count; i++)
+		{
+			gbufferBuilder.ReadTexture(_gameplayTextureTargets[i].Handle, ResourceState.ShaderResource);
+		}
+		
+		gbufferBuilder.SetExecute(_gbufferExecute);
+
+		if (_view.FrameResources.DecalSourceGBufferAlbedo.IsValid)
+		{
+			_gBufferDecalSeedPass.AddNodes(graph, _view.FrameResources);
+			_screenSpaceDecalPass.AddNodes(graph, _view.FrameResources);
+		}
+
+		if (_view.FrameResources.AmbientOcclusionRaw.IsValid)
+		{
+			_ambientOcclusionPass.AddNodes(graph, _view.FrameResources);
+			_ambientOcclusionBlurPass.AddNodes(graph, _view);
+			if (_view.FrameResources.Config.AmbientOcclusion.Resolution == AmbientOcclusionResolution.Half)
 			{
-				graph.AddPass("GpuDraw Cull (Shadow View)", PassKind.Compute)
-					.SetExecute(_gpuDrawShadowCullExecute);
-
-				graph.AddPass("Shadow Map", PassKind.Graphics)
-					.WriteTexture(_view.FrameResources.ShadowMapDepth0, ResourceState.DepthWrite)
-					.WriteTexture(_view.FrameResources.ShadowMapDepth1, ResourceState.DepthWrite)
-					.WriteTexture(_view.FrameResources.ShadowMapDepth2, ResourceState.DepthWrite)
-					.SetExecute(_shadowMapExecute);
+				_ambientOcclusionUpsamplePass.AddNodes(graph, _view.FrameResources);
 			}
+		}
 
-			graph.AddPass("GpuDraw Cull (Camera View)", PassKind.Compute)
-				.SetExecute(_gpuDrawCameraCullExecute);
+		if (_view.FrameResources.Clouds.Enabled)
+		{
+			_cloudPass.AddNodes(graph, _view.FrameResources);
+		}
 
-			var gbufferBuilder = graph.AddPass("GBuffer", PassKind.Graphics)
-				.WriteTexture(_view.FrameResources.DecalSourceGBufferAlbedo.IsValid ? _view.FrameResources.DecalSourceGBufferAlbedo : _view.FrameResources.GBufferAlbedo, ResourceState.RenderTarget)
-				.WriteTexture(_view.FrameResources.DecalSourceGBufferNormal.IsValid ? _view.FrameResources.DecalSourceGBufferNormal : _view.FrameResources.GBufferNormal, ResourceState.RenderTarget)
-				.WriteTexture(_view.FrameResources.DecalSourceGBufferMaterial.IsValid ? _view.FrameResources.DecalSourceGBufferMaterial : _view.FrameResources.GBufferMaterial, ResourceState.RenderTarget)
-				.WriteTexture(_view.FrameResources.DecalSourceGBufferEmissive.IsValid ? _view.FrameResources.DecalSourceGBufferEmissive : _view.FrameResources.GBufferEmissive, ResourceState.RenderTarget)
-				.WriteTexture(_view.FrameResources.GBufferVelocity, ResourceState.RenderTarget)
-				.WriteTexture(_view.FrameResources.GBufferDepth, ResourceState.DepthWrite);
-			for (var i = 0; i < _gameplayTextureTargets.Count; i++)
+		if (_view.FrameResources.FogIntegrated.IsValid)
+		{
+			_volumetricFogPass.AddNodes(graph, _view.FrameResources);
+		}
+
+		if (_view.FrameResources.DdgiTraceIrradiance.IsValid &&
+		    _view.FrameResources.DdgiTraceVisibility.IsValid &&
+		    _view.FrameResources.DdgiIrradianceEstimator.IsValid &&
+		    _view.FrameResources.DdgiIrradianceL0HistoryRead.IsValid &&
+		    _view.FrameResources.DdgiIrradianceL0HistoryWrite.IsValid &&
+		    _view.FrameResources.DdgiIrradianceLyHistoryRead.IsValid &&
+		    _view.FrameResources.DdgiIrradianceLyHistoryWrite.IsValid &&
+		    _view.FrameResources.DdgiIrradianceLzHistoryRead.IsValid &&
+		    _view.FrameResources.DdgiIrradianceLzHistoryWrite.IsValid &&
+		    _view.FrameResources.DdgiIrradianceLxHistoryRead.IsValid &&
+		    _view.FrameResources.DdgiIrradianceLxHistoryWrite.IsValid &&
+		    _view.FrameResources.DdgiVisibilityHistoryRead.IsValid &&
+		    _view.FrameResources.DdgiVisibilityHistoryWrite.IsValid &&
+		    _view.FrameResources.DdgiProbeStateRead.IsValid &&
+		    _view.FrameResources.DdgiProbeStateWrite.IsValid &&
+		    _view.FrameResources.DdgiProbeActivity.IsValid &&
+		    _view.FrameResources.DdgiProbeActivityMarks.IsValid &&
+		    _view.FrameResources.DdgiProbeSample.IsValid)
+		{
+			_ddgiPass.AddNodes(graph, _view);
+
+			if (_view.FrameResources.DdgiFinalGatherTrace.IsValid)
 			{
-				gbufferBuilder.ReadTexture(_gameplayTextureTargets[i].Handle, ResourceState.ShaderResource);
+				_ddgiFinalGatherPass.AddNodes(graph, _view.FrameResources, _sharedResources);
+
+				if (_view.FrameResources.DdgiFinalGatherHistoryWrite is not null)
+				{
+					_ddgiFinalGatherSvgfPass.AddNodes(graph, _view);
+				}
+
+				if (_view.FrameResources.DdgiFinalGatherDenoised.Id != _view.FrameResources.DdgiFinalGatherIrradiance.Id)
+				{
+					_reflectionsUpsamplePass.AddFinalGatherNodes(graph, _view.FrameResources);
+				}
 			}
-			gbufferBuilder.SetExecute(_gbufferExecute);
+		}
 
-			if (_view.FrameResources.DecalSourceGBufferAlbedo.IsValid)
+		_clusteredLightingPass.AddNodes(graph);
+
+		// Reflections run before deferred lighting so their radiance can feed the specular
+		// term directly. Shaded hit color therefore comes from the previous frame's pyramid.
+		if (_view.FrameResources.ReflectionsRadiance.IsValid)
+		{
+			if (_view.TransparentReflections.Active)
 			{
-				graph.AddPass("GBuffer Decal Seed", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.DecalSourceGBufferAlbedo, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DecalSourceGBufferNormal, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DecalSourceGBufferMaterial, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DecalSourceGBufferEmissive, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.GBufferAlbedo, ResourceState.UnorderedAccess)
-					.WriteTexture(_view.FrameResources.GBufferNormal, ResourceState.UnorderedAccess)
-					.WriteTexture(_view.FrameResources.GBufferMaterial, ResourceState.UnorderedAccess)
-					.WriteTexture(_view.FrameResources.GBufferEmissive, ResourceState.UnorderedAccess)
-					.SetExecute(_gBufferDecalSeedExecute);
-
-				graph.AddPass("ScreenSpaceDecal", PassKind.Graphics)
-					.ReadTexture(_view.FrameResources.DecalSourceGBufferAlbedo, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DecalSourceGBufferNormal, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DecalSourceGBufferMaterial, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DecalSourceGBufferEmissive, ResourceState.ShaderResource)
+				var prepassBuilder = graph.AddPass("Transparent Reflection Prepass", PassKind.Graphics)
 					.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.GBufferAlbedo, ResourceState.RenderTarget)
-					.WriteTexture(_view.FrameResources.GBufferNormal, ResourceState.RenderTarget)
-					.WriteTexture(_view.FrameResources.GBufferMaterial, ResourceState.RenderTarget)
-					.WriteTexture(_view.FrameResources.GBufferEmissive, ResourceState.RenderTarget)
-					.SetExecute(_screenSpaceDecalExecute);
+					.WriteTexture(_view.TransparentReflections.Normal, ResourceState.RenderTarget)
+					.WriteTexture(_view.TransparentReflections.Material, ResourceState.RenderTarget)
+					.WriteTexture(_view.TransparentReflections.Depth, ResourceState.DepthWrite);
+				if (_view.Water.Active)
+				{
+					prepassBuilder
+						.ReadTexture(_view.Water.HeightHandle, ResourceState.ShaderResource)
+						.ReadTexture(_view.Water.SurfaceHandle, ResourceState.ShaderResource);
+				}
+
+				prepassBuilder.SetExecute(_transparentReflectionPrepassExecute);
+				_reflectionsPass.AddTransparentNodes(graph, _view.FrameResources, _sharedResources, _view.TransparentReflections);
 			}
 
-			if (_view.FrameResources.AmbientOcclusionRaw.IsValid)
+			_reflectionsPass.AddNodes(graph, _view.FrameResources, _sharedResources);
+
+			if (_view.FrameResources.ReflectionsRayData.IsValid)
 			{
-				var ambientOcclusionEvaluateBuilder = graph.AddPass("Ambient Occlusion Evaluate", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.GBufferNormal, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.AmbientOcclusionRaw, ResourceState.UnorderedAccess);
-				if (_view.FrameResources.RayTracingHitMask.IsValid)
+				_reflectionsResolvePass.AddNodes(graph, _view.FrameResources);
+				if (_view.FrameResources.ReflectionsResolved.IsValid)
 				{
-					ambientOcclusionEvaluateBuilder.WriteTexture(_view.FrameResources.RayTracingHitMask, ResourceState.UnorderedAccess);
-				}
-				if (_view.FrameResources.RayTracingHitDistance.IsValid)
-				{
-					ambientOcclusionEvaluateBuilder.WriteTexture(_view.FrameResources.RayTracingHitDistance, ResourceState.UnorderedAccess);
-				}
-				if (_view.FrameResources.RayTracingAlbedo.IsValid)
-				{
-					ambientOcclusionEvaluateBuilder.WriteTexture(_view.FrameResources.RayTracingAlbedo, ResourceState.UnorderedAccess);
-				}
-				ambientOcclusionEvaluateBuilder.SetExecute(_ambientOcclusionExecute);
-
-				graph.AddPass("Ambient Occlusion Blur X", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.GBufferNormal, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.AmbientOcclusionRaw, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.AmbientOcclusionTemp, ResourceState.UnorderedAccess)
-					.SetExecute(_ambientOcclusionBlurHorizontalExecute);
-
-				var blurVerticalBuilder = graph.AddPass("Ambient Occlusion Blur Y", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.GBufferNormal, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.AmbientOcclusionTemp, ResourceState.ShaderResource);
-				if (_view.FrameResources.Config.AmbientOcclusion.Resolution == AmbientOcclusionResolution.Half)
-				{
-					blurVerticalBuilder
-						.WriteTexture(_view.FrameResources.AmbientOcclusionRaw, ResourceState.UnorderedAccess)
-						.SetExecute(_ambientOcclusionBlurVerticalExecute);
-
-					graph.AddPass("Ambient Occlusion Upsample", PassKind.Compute)
-						.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.GBufferNormal, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.AmbientOcclusionRaw, ResourceState.ShaderResource)
-						.WriteTexture(_view.FrameResources.AmbientOcclusionFinal, ResourceState.UnorderedAccess)
-						.SetExecute(_ambientOcclusionUpsampleExecute);
-				}
-				else
-				{
-					blurVerticalBuilder
-						.WriteTexture(_view.FrameResources.AmbientOcclusionFinal, ResourceState.UnorderedAccess)
-						.SetExecute(_ambientOcclusionBlurVerticalExecute);
+					_reflectionsTemporalPass.AddNodes(graph, _view.FrameResources);
+					_reflectionsFilterPass.AddNodes(graph, _view.FrameResources);
 				}
 			}
-
-			if (_view.FrameResources.FogIntegrated.IsValid)
+			else if (_view.FrameResources.Config.Reflections.Mode == ReflectionMode.RayTraced &&
+			    _view.FrameResources.Config.Reflections.RayTracedSettings.Resolution !=
+			    RayTracedReflectionResolution.Full)
 			{
-				graph.AddPass("Volumetric Fog Inject", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.SkyboxIrradiance, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.ShadowMapDepth0, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.ShadowMapDepth1, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.ShadowMapDepth2, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.FogCurrent, ResourceState.UnorderedAccess)
-					.SetExecute(_volumetricFogInjectExecute);
-				graph.AddPass("Volumetric Fog Temporal", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.FogCurrent, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.FogHistoryRead, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.FogHistoryWrite, ResourceState.UnorderedAccess)
-					.SetExecute(_volumetricFogTemporalExecute);
-				graph.AddPass("Volumetric Fog Integrate", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.FogHistoryWrite, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.FogIntegrated, ResourceState.UnorderedAccess)
-					.SetExecute(_volumetricFogIntegrateExecute);
+				_reflectionsUpsamplePass.AddReflectionNodes(graph, _view.FrameResources);
 			}
+		}
+		_deferredLightingPass.AddNodes(graph, _view.FrameResources, _sharedResources);
 
-			if (_view.FrameResources.DdgiTraceIrradiance.IsValid &&
-			    _view.FrameResources.DdgiTraceVisibility.IsValid &&
-			    _view.FrameResources.DdgiIrradianceEstimator.IsValid &&
-			    _view.FrameResources.DdgiIrradianceL0HistoryRead.IsValid &&
-				    _view.FrameResources.DdgiIrradianceL0HistoryWrite.IsValid &&
-				    _view.FrameResources.DdgiIrradianceLyHistoryRead.IsValid &&
-				    _view.FrameResources.DdgiIrradianceLyHistoryWrite.IsValid &&
-				    _view.FrameResources.DdgiIrradianceLzHistoryRead.IsValid &&
-				    _view.FrameResources.DdgiIrradianceLzHistoryWrite.IsValid &&
-				    _view.FrameResources.DdgiIrradianceLxHistoryRead.IsValid &&
-				    _view.FrameResources.DdgiIrradianceLxHistoryWrite.IsValid &&
-				    _view.FrameResources.DdgiVisibilityHistoryRead.IsValid &&
-				    _view.FrameResources.DdgiVisibilityHistoryWrite.IsValid &&
-				    _view.FrameResources.DdgiProbeStateRead.IsValid &&
-				    _view.FrameResources.DdgiProbeStateWrite.IsValid &&
-				    _view.FrameResources.DdgiProbeActivity.IsValid &&
-				    _view.FrameResources.DdgiProbeActivityMarks.IsValid)
-			{
-				graph.AddPass("DDGI Probe Classify", PassKind.Compute)
-					.WriteTexture(_view.FrameResources.DdgiProbeActivityMarks, ResourceState.UnorderedAccess)
-					.WriteTexture(_view.FrameResources.DdgiProbeActivity, ResourceState.UnorderedAccess)
-					.SetExecute(_ddgiClassifyExecute);
+		if (_view.Water.Active)
+		{
+			_waterPass.AddBeforeTransparentNodes(graph, _view.FrameResources, _view.Water);
+		}
 
-				if (DdgiUtilities.IsRelocationTraceEnabled(_view.FrameResources.Config))
-				{
-					graph.AddPass("DDGI Relocation Trace", PassKind.Compute)
-						.ReadTexture(_view.FrameResources.DdgiProbeActivity, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.DdgiProbeStateRead, ResourceState.ShaderResource)
-						.WriteTexture(_view.FrameResources.DdgiTraceVisibility, ResourceState.UnorderedAccess)
-						.SetExecute(context => ExecuteDdgiRelocationTrace(context, 0));
-				}
-
-				var relocationSolveBuilder = graph.AddPass("DDGI Relocation Solve", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.DdgiProbeActivity, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiProbeStateRead, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.DdgiProbeStateWrite, ResourceState.UnorderedAccess)
-					.WriteTexture(_view.FrameResources.DdgiProbeRelocationDecision, ResourceState.UnorderedAccess);
-				if (DdgiUtilities.IsRelocationTraceEnabled(_view.FrameResources.Config))
-				{
-					relocationSolveBuilder.ReadTexture(
-						_view.FrameResources.DdgiTraceVisibility,
-						ResourceState.ShaderResource);
-				}
-				relocationSolveBuilder.SetExecute(context => ExecuteDdgiRelocate(context, 0));
-
-				var ddgiTraceBuilder = graph.AddPass("DDGI Probe Trace", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.DdgiProbeActivity, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiProbeStateRead, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiProbeStateWrite, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiIrradianceL0HistoryRead, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiIrradianceLyHistoryRead, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiIrradianceLzHistoryRead, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiIrradianceLxHistoryRead, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiVisibilityHistoryRead, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.DdgiTraceIrradiance, ResourceState.UnorderedAccess)
-					.WriteTexture(_view.FrameResources.DdgiTraceVisibility, ResourceState.UnorderedAccess);
-				if (_view.FrameResources.SkyboxEnvironment.IsValid)
-				{
-					ddgiTraceBuilder.ReadTexture(_view.FrameResources.SkyboxEnvironment, ResourceState.ShaderResource);
-				}
-				ddgiTraceBuilder.SetExecute(_ddgiTraceExecute);
-
-				graph.AddPass("DDGI Irradiance Integrate", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.DdgiProbeActivity, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiProbeStateRead, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiProbeStateWrite, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiTraceIrradiance, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiIrradianceL0HistoryRead, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiIrradianceLyHistoryRead, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiIrradianceLzHistoryRead, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiIrradianceLxHistoryRead, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.DdgiIrradianceL0HistoryWrite, ResourceState.UnorderedAccess)
-					.WriteTexture(_view.FrameResources.DdgiIrradianceLyHistoryWrite, ResourceState.UnorderedAccess)
-					.WriteTexture(_view.FrameResources.DdgiIrradianceLzHistoryWrite, ResourceState.UnorderedAccess)
-					.WriteTexture(_view.FrameResources.DdgiIrradianceLxHistoryWrite, ResourceState.UnorderedAccess)
-					.WriteBuffer(_view.FrameResources.DdgiIrradianceEstimator, ResourceState.UnorderedAccess)
-					.SetExecute(_ddgiIrradianceIntegrateExecute);
-
-				graph.AddPass("DDGI Visibility Integrate", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.DdgiProbeActivity, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiProbeStateRead, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiProbeStateWrite, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiTraceVisibility, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiVisibilityHistoryRead, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.DdgiVisibilityHistoryWrite, ResourceState.UnorderedAccess)
-					.SetExecute(_ddgiVisibilityIntegrateExecute);
-
-				if (_view.FrameResources.DdgiFinalGatherTrace.IsValid)
-				{
-					var finalGatherBuilder = graph.AddPass("DDGI Final Gather", PassKind.Compute)
-						.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.GBufferNormal, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.DdgiIrradianceL0HistoryWrite, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.DdgiIrradianceLyHistoryWrite, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.DdgiIrradianceLzHistoryWrite, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.DdgiIrradianceLxHistoryWrite, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.DdgiVisibilityHistoryWrite, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.DdgiProbeStateWrite, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.DdgiProbeActivity, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.DdgiProbeRelocationDecision, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.ShadowMapDepth0, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.ShadowMapDepth1, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.ShadowMapDepth2, ResourceState.ShaderResource)
-						.WriteTexture(_view.FrameResources.DdgiFinalGatherTrace, ResourceState.UnorderedAccess);
-					ReadSkyboxTextures(finalGatherBuilder);
-					finalGatherBuilder.SetExecute(_ddgiFinalGatherExecute);
-
-					if (_view.FrameResources.DdgiFinalGatherHistoryWrite is not null)
-					{
-						AddFinalGatherSvgfPasses(graph);
-					}
-
-					if (_view.FrameResources.DdgiFinalGatherDenoised.Id != _view.FrameResources.DdgiFinalGatherIrradiance.Id)
-					{
-						graph.AddPass("DDGI Final Gather Upsample", PassKind.Compute)
-							.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
-							.ReadTexture(_view.FrameResources.GBufferNormal, ResourceState.ShaderResource)
-							.ReadTexture(_view.FrameResources.DdgiFinalGatherDenoised, ResourceState.ShaderResource)
-							.WriteTexture(_view.FrameResources.DdgiFinalGatherIrradiance, ResourceState.UnorderedAccess)
-							.SetExecute(_ddgiFinalGatherUpsampleExecute);
-					}
-				}
-			}
-
-			graph.AddPass("Clustered Lighting Build", PassKind.Compute)
-				.SetExecute(_clusteredLightingBuildExecute);
-			graph.AddPass("Clustered Lighting Write", PassKind.Compute)
-				.SetExecute(_clusteredLightingWriteExecute);
-
-			// Reflections run before deferred lighting so their radiance can feed the specular
-			// term directly. Shaded hit color therefore comes from the previous frame's pyramid.
-			if (_view.FrameResources.ReflectionsRadiance.IsValid)
-			{
-				var reflectionsBuilder = graph.AddPass(
-						_view.FrameResources.Config.Reflections.Mode == ReflectionMode.RayTraced
-							? "Reflections (Ray Traced)"
-							: "Reflections (Screen Space)",
-						PassKind.Compute)
-					.ReadTexture(_view.FrameResources.GBufferNormal, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.GBufferMaterial, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.GBufferVelocity, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.ReflectionsTrace, ResourceState.UnorderedAccess);
-				foreach (var colorPyramidLevel in _view.FrameResources.ColorPyramidLevels)
-				{
-					reflectionsBuilder.ReadTexture(colorPyramidLevel, ResourceState.ShaderResource);
-				}
-				ReadSkyboxTextures(reflectionsBuilder);
-				reflectionsBuilder.SetExecute(_reflectionsExecute);
-
-				if (_view.FrameResources.Config.Reflections.Mode == ReflectionMode.RayTraced &&
-				    _view.FrameResources.Config.Reflections.RayTracedSettings.Resolution !=
-				    RayTracedReflectionResolution.Full)
-				{
-					graph.AddPass("Reflections Upsample", PassKind.Compute)
-						.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.GBufferNormal, ResourceState.ShaderResource)
-						.ReadTexture(_view.FrameResources.ReflectionsTrace, ResourceState.ShaderResource)
-						.WriteTexture(_view.FrameResources.ReflectionsRadiance, ResourceState.UnorderedAccess)
-						.SetExecute(_reflectionsUpsampleExecute);
-				}
-			}
-			var deferredLightingBuilder = graph.AddPass("Deferred Lighting", PassKind.Compute)
-				.ReadTexture(_view.FrameResources.GBufferAlbedo, ResourceState.ShaderResource)
-				.ReadTexture(_view.FrameResources.GBufferNormal, ResourceState.ShaderResource)
-				.ReadTexture(_view.FrameResources.GBufferMaterial, ResourceState.ShaderResource)
-				.ReadTexture(_view.FrameResources.GBufferEmissive, ResourceState.ShaderResource)
-				.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
-				.ReadTexture(_view.FrameResources.ShadowMapDepth0, ResourceState.ShaderResource)
-				.ReadTexture(_view.FrameResources.ShadowMapDepth1, ResourceState.ShaderResource)
-				.ReadTexture(_view.FrameResources.ShadowMapDepth2, ResourceState.ShaderResource);
-			if (_view.FrameResources.AmbientOcclusionFinal.IsValid)
-			{
-				deferredLightingBuilder.ReadTexture(_view.FrameResources.AmbientOcclusionFinal, ResourceState.ShaderResource);
-			}
-			if (_view.FrameResources.ReflectionsRadiance.IsValid)
-			{
-				deferredLightingBuilder.ReadTexture(_view.FrameResources.ReflectionsRadiance, ResourceState.ShaderResource);
-			}
-			if (_view.FrameResources.DdgiFinalGatherIrradiance.IsValid)
-			{
-				deferredLightingBuilder.ReadTexture(_view.FrameResources.DdgiFinalGatherIrradiance, ResourceState.ShaderResource);
-			}
-			if (_view.FrameResources.FogIntegrated.IsValid)
-			{
-				deferredLightingBuilder.ReadTexture(_view.FrameResources.FogIntegrated, ResourceState.ShaderResource);
-			}
-			if (_view.FrameResources.DdgiIrradianceL0HistoryWrite.IsValid &&
-			    _view.FrameResources.DdgiIrradianceLyHistoryWrite.IsValid &&
-			    _view.FrameResources.DdgiIrradianceLzHistoryWrite.IsValid &&
-			    _view.FrameResources.DdgiIrradianceLxHistoryWrite.IsValid &&
-			    _view.FrameResources.DdgiVisibilityHistoryWrite.IsValid &&
-			    _view.FrameResources.DdgiProbeStateWrite.IsValid &&
-			    _view.FrameResources.DdgiProbeActivity.IsValid &&
-			    _view.FrameResources.DdgiProbeRelocationDecision.IsValid)
-			{
-				deferredLightingBuilder
-					.ReadTexture(_view.FrameResources.DdgiIrradianceL0HistoryWrite, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiIrradianceLyHistoryWrite, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiIrradianceLzHistoryWrite, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiIrradianceLxHistoryWrite, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiVisibilityHistoryWrite, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiProbeStateWrite, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiProbeActivity, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.DdgiProbeRelocationDecision, ResourceState.ShaderResource);
-				if (_view.FrameResources.WriteDdgiFinalContributionDebug)
-				{
-					deferredLightingBuilder.WriteTexture(_view.FrameResources.DdgiFinalContribution, ResourceState.UnorderedAccess);
-				}
-				if (_view.FrameResources.WriteDdgiProbeDebug)
-				{
-					deferredLightingBuilder
-						.WriteTexture(_view.FrameResources.DdgiProbeBaseWeightDebug, ResourceState.UnorderedAccess)
-						.WriteTexture(_view.FrameResources.DdgiWeightedVisibilityDebug, ResourceState.UnorderedAccess)
-						.WriteTexture(_view.FrameResources.DdgiDominantProbeDebug, ResourceState.UnorderedAccess)
-						.WriteTexture(_view.FrameResources.DdgiDominantProbeCoordDebug, ResourceState.UnorderedAccess)
-						.WriteTexture(_view.FrameResources.DdgiProbeRelocationDebug, ResourceState.UnorderedAccess)
-						.WriteTexture(_view.FrameResources.DdgiProbeRelocationDecisionDebug, ResourceState.UnorderedAccess);
-				}
-			}
+		var transparentForwardBuilder = graph.AddPass("Transparent Forward", PassKind.Graphics)
+			.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.DepthWrite)
+			.ReadTexture(_view.FrameResources.ShadowMapDepth0, ResourceState.ShaderResource)
+			.ReadTexture(_view.FrameResources.ShadowMapDepth1, ResourceState.ShaderResource)
+			.ReadTexture(_view.FrameResources.ShadowMapDepth2, ResourceState.ShaderResource)
+			.WriteTexture(_view.FrameResources.LightingBuffer, ResourceState.RenderTarget);
+		if (_view.FrameResources.Fsr3.TransparencyMask.IsValid)
+		{
+			transparentForwardBuilder.WriteTexture(_view.FrameResources.Fsr3.TransparencyMask, ResourceState.RenderTarget);
+		}
+		if (_view.FrameResources.DdgiProbeStateWrite.IsValid)
+		{
+			transparentForwardBuilder.ReadTexture(
+				_view.FrameResources.DdgiProbeStateWrite,
+				ResourceState.ShaderResource);
+		}
+		if (_view.FrameResources.FogIntegrated.IsValid)
+		{
+			transparentForwardBuilder.ReadTexture(_view.FrameResources.FogIntegrated, ResourceState.ShaderResource);
+		}
 			
-			ReadSkyboxTextures(deferredLightingBuilder);
-			
-			deferredLightingBuilder
-				.WriteTexture(_view.FrameResources.LightingBuffer, ResourceState.UnorderedAccess)
-				.SetExecute(_deferredLightingExecute);
+		if (_view.Water.Active)
+		{
+			transparentForwardBuilder
+				.ReadTexture(_view.Water.RefractionColor, ResourceState.ShaderResource)
+				.ReadTexture(_view.Water.RefractionDepth, ResourceState.ShaderResource)
+				.ReadTexture(_view.Water.HeightHandle, ResourceState.ShaderResource)
+				.ReadTexture(_view.Water.SurfaceHandle, ResourceState.ShaderResource);
+		}
 
-			var transparentForwardBuilder = graph.AddPass("Transparent Forward", PassKind.Graphics)
-				.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.DepthWrite)
-				.ReadTexture(_view.FrameResources.ShadowMapDepth0, ResourceState.ShaderResource)
-				.ReadTexture(_view.FrameResources.ShadowMapDepth1, ResourceState.ShaderResource)
-				.ReadTexture(_view.FrameResources.ShadowMapDepth2, ResourceState.ShaderResource)
-				.WriteTexture(_view.FrameResources.LightingBuffer, ResourceState.RenderTarget);
-			if (_view.FrameResources.Fsr3.TransparencyMask.IsValid)
-			{
-				transparentForwardBuilder.WriteTexture(_view.FrameResources.Fsr3.TransparencyMask, ResourceState.RenderTarget);
-			}
-			if (_view.FrameResources.DdgiProbeStateWrite.IsValid)
-			{
-				transparentForwardBuilder.ReadTexture(
-					_view.FrameResources.DdgiProbeStateWrite,
-					ResourceState.ShaderResource);
-			}
-			if (_view.FrameResources.FogIntegrated.IsValid)
-			{
-				transparentForwardBuilder.ReadTexture(_view.FrameResources.FogIntegrated, ResourceState.ShaderResource);
-			}
-			
-			ReadSkyboxTextures(transparentForwardBuilder);
-			transparentForwardBuilder.SetExecute(_transparentForwardExecute);
+		if (_view.TransparentReflections.Active)
+		{
+			transparentForwardBuilder
+				.ReadTexture(_view.TransparentReflections.Depth, ResourceState.ShaderResource)
+				.ReadTexture(_view.TransparentReflections.Material, ResourceState.ShaderResource)
+				.ReadTexture(_view.TransparentReflections.Radiance, ResourceState.ShaderResource);
+		}
 
-			if (VfxPass.HasWork(_view.VfxFrame))
-			{
-				// Buffers are outside the graph's tracking; the pass orders its own particle writes and reads.
-				graph.AddPass("VFX Simulate", PassKind.Compute)
-					.SetExecute(_vfxSimulateExecute);
+		transparentForwardBuilder.ReadSkyLighting(_view.FrameResources, _sharedResources);
+		transparentForwardBuilder.ReadCloudShadow(_view.FrameResources);
+		transparentForwardBuilder.SetExecute(_transparentForwardExecute);
 
-				graph.AddPass("VFX", PassKind.Graphics)
-					.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.LightingBuffer, ResourceState.RenderTarget)
-					.SetExecute(_vfxExecute);
-			}
+		if (VfxPass.HasWork(_view.VfxFrame))
+		{
+			_vfxPass.AddNodes(graph, _view.FrameResources);
+		}
 
-			_renderFeatureHost.Record(
-				graph,
-				RenderInjectionPoint.BeforeTemporalResolve,
-				_view.RenderFeatureFrames,
-				_view.View,
-				_view.FrameResources.LightingBuffer,
-				_view.FrameResources.GBufferDepth);
+		if (_view.Water.Active)
+		{
+			_waterPass.AddUnderwaterNodes(graph, _view.FrameResources, _view.Water);
+		}
 
-			if (_view.FrameResources.Config.AntiAliasing.UsesFsr3 && _view.FrameResources.Fsr3.InternalHistoryWrite.IsValid)
-			{
-				AddFsr3Passes(graph);
-			}
-			else if (_view.FrameResources.Config.AntiAliasing.Enabled && _view.FrameResources.HistoryColorWrite.IsValid)
-			{
-				graph.AddPass("TAA Resolve", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.LightingBuffer, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.GBufferVelocity, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.GBufferNormal, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.GBufferMaterial, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.HistoryColorRead, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.HistoryDepthRead, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.ResolvedSceneColor, ResourceState.UnorderedAccess)
-					.SetExecute(_taaResolveExecute);
-				graph.AddPass("TAA History Store", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.ResolvedSceneColor, ResourceState.ShaderResource)
-					.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.HistoryColorWrite, ResourceState.UnorderedAccess)
-					.WriteTexture(_view.FrameResources.HistoryDepthWrite, ResourceState.UnorderedAccess)
-					.SetExecute(_taaHistoryStoreExecute);
-			}
+		_renderFeatureHost.Record(
+			graph,
+			RenderInjectionPoint.BeforeTemporalResolve,
+			_view.RenderFeatureFrames,
+			_view.View,
+			_view.FrameResources.LightingBuffer,
+			_view.FrameResources.GBufferDepth);
 
-			// Capture the finished HDR scene color so next frame's reflections have shaded,
-			// pre-filtered radiance to sample.
-			var colorPyramidLevels = _view.FrameResources.ColorPyramidLevels ?? [];
-			for (var level = 0; level < colorPyramidLevels.Length; level++)
-			{
-				var stage = level == 0 ? ColorPyramidPass.Stage.Copy : ColorPyramidPass.Stage.Downsample;
-				var source = level == 0
-					? _view.FrameResources.LightingBuffer
-					: colorPyramidLevels[level - 1];
-				var output = colorPyramidLevels[level];
-				graph.AddPass($"Color Pyramid {level}", PassKind.Compute)
-					.ReadTexture(source, ResourceState.ShaderResource)
-					.WriteTexture(output, ResourceState.UnorderedAccess)
-					.SetExecute(context => ExecuteColorPyramid(context, stage, source, output));
-			}
+		// Before temporal resolve, because FSR3 reads this frame's exposure.
+		_passSet.AutoExposurePass.AddNodes(graph, _view);
 
-			if (_view.FrameResources.BloomDownsampleLevels?.Length > 0)
-			{
-				graph.AddPass("Bloom Prefilter", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.ResolvedSceneColor, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.BloomDownsampleLevels[0], ResourceState.UnorderedAccess)
-					.SetExecute(context => ExecuteBloom(context, BloomPass.Stage.Prefilter,
-						_view.FrameResources.ResolvedSceneColor, _view.FrameResources.BloomDownsampleLevels[0], default));
+		if (_view.FrameResources.Config.AntiAliasing.UsesFsr3 && _view.FrameResources.Fsr3.InternalHistoryWrite.IsValid)
+		{
+			_passSet.Fsr3Pass.AddNodes(graph, _view);
+		}
+		else if (_view.FrameResources.Config.AntiAliasing.Enabled && _view.FrameResources.HistoryColorWrite.IsValid)
+		{
+			_temporalAntiAliasingPass.AddNodes(graph, _view.FrameResources);
+			_temporalHistoryStorePass.AddNodes(graph, _view.FrameResources);
+		}
 
-				for (var level = 1; level < _view.FrameResources.BloomDownsampleLevels.Length; level++)
-				{
-					var source = _view.FrameResources.BloomDownsampleLevels[level - 1];
-					var output = _view.FrameResources.BloomDownsampleLevels[level];
-					graph.AddPass($"Bloom Downsample {level}", PassKind.Compute)
-						.ReadTexture(source, ResourceState.ShaderResource)
-						.WriteTexture(output, ResourceState.UnorderedAccess)
-						.SetExecute(context => ExecuteBloom(context, BloomPass.Stage.Downsample, source, output, default));
-				}
+		// Capture the finished HDR scene color so next frame's reflections have shaded,
+		// pre-filtered radiance to sample.
+		_colorPyramidPass.AddNodes(graph, _view.FrameResources);
 
-				for (var level = _view.FrameResources.BloomUpsampleLevels.Length - 1; level >= 0; level--)
-				{
-					var small = level == _view.FrameResources.BloomUpsampleLevels.Length - 1
-						? _view.FrameResources.BloomDownsampleLevels[level + 1]
-						: _view.FrameResources.BloomUpsampleLevels[level + 1];
-					var large = _view.FrameResources.BloomDownsampleLevels[level];
-					var output = _view.FrameResources.BloomUpsampleLevels[level];
-					graph.AddPass($"Bloom Upsample {level}", PassKind.Compute)
-						.ReadTexture(small, ResourceState.ShaderResource)
-						.ReadTexture(large, ResourceState.ShaderResource)
-						.WriteTexture(output, ResourceState.UnorderedAccess)
-						.SetExecute(context => ExecuteBloom(context, BloomPass.Stage.Upsample, small, output, large));
-				}
+		if (_view.FrameResources.BloomDownsampleLevels?.Length > 0)
+		{
+			_bloomPass.AddNodes(graph, _view.FrameResources);
+		}
 
-				var bloomResult = _view.FrameResources.BloomUpsampleLevels.Length > 0
-					? _view.FrameResources.BloomUpsampleLevels[0]
-					: _view.FrameResources.BloomDownsampleLevels[0];
-				graph.AddPass("Bloom Composite", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.ResolvedSceneColor, ResourceState.ShaderResource)
-					.ReadTexture(bloomResult, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.BloomCompositeSceneColor, ResourceState.UnorderedAccess)
-					.SetExecute(_bloomCompositeExecute);
-			}
+		_tonemappingPass.AddNodes(graph, _view.FrameResources);
 
-			graph.AddPass("Tonemapping", PassKind.Compute)
-				.ReadTexture(_view.FrameResources.BloomCompositeSceneColor.IsValid ? _view.FrameResources.BloomCompositeSceneColor : _view.FrameResources.ResolvedSceneColor, ResourceState.ShaderResource)
-				.WriteTexture(_view.FrameResources.TonemappedLinearSceneColor, ResourceState.UnorderedAccess)
-				.SetExecute(_tonemappingExecute);
+		if (_view.FrameResources.Config.AntiAliasing.UsesCasSharpening)
+		{
+			_casSharpenPass.AddNodes(graph, _view.FrameResources);
+		}
 
-			if (_view.FrameResources.Config.AntiAliasing.UsesCasSharpening)
-			{
-				graph.AddPass("CAS Sharpen", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.TonemappedLinearSceneColor, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.DisplayLinearSceneColor, ResourceState.UnorderedAccess)
-					.SetExecute(_casSharpenExecute);
-			}
+		_copyToFinalPass.AddNodes(graph, _view.FrameResources, _sharedResources, _view.Output);
 
-			var copyToFinal = graph.AddPass("Copy To Final", PassKind.Compute)
-				.ReadTexture(_view.FrameResources.DisplayLinearSceneColor, ResourceState.ShaderResource)
-				.WriteTexture(_view.FrameResources.EncodedSceneColor, ResourceState.UnorderedAccess);
-			// Only a backbuffer view copies directly into the window. Editor views are
-			// displayed by ImGui from their independently sized encoded scene texture.
+		if (_view.FrameResources.GBufferDepth.IsValid)
+		{
+			_selectionOutlinePass.AddNodes(graph, _view.FrameResources);
+		}
+
+		// Gameplay screen UI belongs to the game's view, not to previews or documents.
+		if (_view.OwnsPresentation &&
+		    ReferenceEquals(_gameplayUiFrame.Screen, UiFrameData.Empty) == false &&
+		    _gameplayUiFrame.Screen.CommandCount > 0)
+		{
+			// Captures and the editor viewport use the encoded scene texture. Standalone
+			// also composites into the window target. CSS colors are in display space.
+			graph.AddPass("Gameplay UI Screen Capture", PassKind.Graphics)
+				.WriteTexture(_view.FrameResources.EncodedSceneColor, ResourceState.RenderTarget)
+				.SetExecute(_gameplayScreenEncodedUiExecute);
 			if (_view.Output == RenderViewOutput.Backbuffer)
 			{
-				copyToFinal.WriteTexture(_sharedResources.FinalColor, ResourceState.UnorderedAccess);
+				graph.AddPass("Gameplay UI Screen", PassKind.Graphics)
+					.WriteTexture(_sharedResources.FinalColor, ResourceState.RenderTarget)
+					.SetExecute(_gameplayScreenFinalUiExecute);
 			}
+		}
 
-			copyToFinal.SetExecute(_copyToFinalExecute);
-
-			// After tonemapping and upscaling so the outline colour reaches the
-			// viewport exactly as authored, and only on EncodedSceneColor so the
-			// presented game image and play mode stay clean. capture_frame reads
-			// this target, which is what makes the outline verifiable.
-			if (_view.FrameResources.GBufferDepth.IsValid)
-			{
-				graph.AddPass("Selection Outline", PassKind.Graphics)
-					.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.EncodedSceneColor, ResourceState.RenderTarget)
-					.SetExecute(_selectionOutlineExecute);
-			}
-
-			// Gameplay screen UI belongs to the game's view, not to previews or documents.
-			if (_view.OwnsPresentation &&
-			    ReferenceEquals(_gameplayUiFrame.Screen, UiFrameData.Empty) == false &&
-			    _gameplayUiFrame.Screen.CommandCount > 0)
-			{
-				// Captures and the editor viewport use the encoded scene texture. Standalone
-				// also composites into the window target. CSS colors are in display space.
-				graph.AddPass("Gameplay UI Screen Capture", PassKind.Graphics)
-					.WriteTexture(_view.FrameResources.EncodedSceneColor, ResourceState.RenderTarget)
-					.SetExecute(_gameplayScreenEncodedUiExecute);
-				if (_view.Output == RenderViewOutput.Backbuffer)
-				{
-					graph.AddPass("Gameplay UI Screen", PassKind.Graphics)
-						.WriteTexture(_sharedResources.FinalColor, ResourceState.RenderTarget)
-						.SetExecute(_gameplayScreenFinalUiExecute);
-				}
-			}
-
-			if (_view.FrameResources.MotionVectorDebugColor.IsValid)
-			{
-				graph.AddPass("Motion Vector Debug", PassKind.Compute)
-					.ReadTexture(_view.FrameResources.GBufferVelocity, ResourceState.ShaderResource)
-					.WriteTexture(_view.FrameResources.MotionVectorDebugColor, ResourceState.UnorderedAccess)
-					.SetExecute(_motionVectorDebugExecute);
-			}
+		if (_view.FrameResources.MotionVectorDebugColor.IsValid)
+		{
+			_motionVectorDebugPass.AddNodes(graph, _view.FrameResources);
 		}
 	}
 
@@ -2028,26 +1789,6 @@ internal sealed class RenderGraphFrameBuilder
 
 		_view = boundView;
 		handoffBuilder.SetExecute(static _ => { });
-	}
-
-	private void ReadSkyboxTextures(RenderGraphBuilder builder)
-	{
-		if (_view.FrameResources.SkyboxEnvironment.IsValid)
-		{
-			builder.ReadTexture(_view.FrameResources.SkyboxEnvironment, ResourceState.ShaderResource);
-		}
-		if (_view.FrameResources.SkyboxIrradiance.IsValid)
-		{
-			builder.ReadTexture(_view.FrameResources.SkyboxIrradiance, ResourceState.ShaderResource);
-		}
-		if (_view.FrameResources.SkyboxPrefilter.IsValid)
-		{
-			builder.ReadTexture(_view.FrameResources.SkyboxPrefilter, ResourceState.ShaderResource);
-		}
-		if (_sharedResources.SkyboxBrdfLut.IsValid)
-		{
-			builder.ReadTexture(_sharedResources.SkyboxBrdfLut, ResourceState.ShaderResource);
-		}
 	}
 
 	/// <summary>Starts resolving this frame's view outputs: every view begins the frame with none.</summary>
@@ -2166,28 +1907,163 @@ internal sealed class RenderGraphFrameBuilder
 	}
 
 	/// <summary>
-	/// The bound view's sky handles: the shared external skybox when one is set, otherwise the view's own
-	/// procedural sky, prepared from its sun and settings so it regenerates only when those change.
+	/// The bound view's sky, prepared from its sun, settings and HDRI so it regenerates only when those change:
+	/// where its radiance is read from, and its irradiance and prefilter handles.
 	/// </summary>
-	private (RenderGraphResourceHandle Environment, RenderGraphResourceHandle Irradiance, RenderGraphResourceHandle Prefilter) ImportViewSky(
-		Vector3 sunDirection,
-		float sunIntensityScale,
-		SkyboxPass.Config skyboxConfig)
+	/// <summary>Whether a config draws volumetric clouds: they are on and the sky is the Procedural atmosphere.</summary>
+	internal static bool UsesClouds(RenderConfig config)
 	{
-		if (_externalSkybox is not null)
+		return config.Clouds.Enabled && config.Sky.Mode == SkyConfigMode.Procedural;
+	}
+
+	/// <summary>
+	/// Advances the bound view's clouds by one frame and sets up their resources: the shared noise, the history at
+	/// trace resolution, the shadow map, and the cloud environment when the sky environment is redrawn. Also
+	/// requests that redraw when the clouds moved or changed, or when clouds were turned off and the environment
+	/// still shows them.
+	/// </summary>
+	private CloudViewResources PrepareViewClouds(
+		IGfxDevice device,
+		RenderConfig config,
+		Vector3 cameraPosition,
+		Int2 sceneFramebufferSize,
+		in AtmosphereViewHandles atmosphere,
+		in SkyEnvironmentSource skyEnvironment)
+	{
+		var viewClouds = _view.Clouds;
+		if (UsesClouds(config) == false || atmosphere.Transmittance.IsValid == false)
 		{
-			return (_externalSkyboxEnvironment, _externalSkyboxIrradiance, _externalSkyboxPrefilter);
+			_view.ReleaseCloudHistoryResources();
+			if (viewClouds.EnvironmentHasClouds)
+			{
+				_view.Sky.ShouldRecordLightingUpdate = true;
+				viewClouds.MarkEnvironmentCleared();
+			}
+
+			return default;
 		}
 
+		var settings = config.Clouds;
+		viewClouds.Advance(settings, _view.SceneFrameDeltaSeconds);
+		var frame = new CloudFrame(settings, atmosphere.Frame, cameraPosition, viewClouds);
+		var traceDivisor = frame.Quality.TraceDivisor;
+		var traceSize = CloudViewResources.GetTraceSize(sceneFramebufferSize, traceDivisor);
+
+		_view.CloudHistory.Ensure(device, new CloudHistoryShape(traceSize, settings.Quality));
+		_view.CloudHistory.Import(_resources);
+		ImportCloudNoise(device);
+
+		var environment = default(RenderGraphResourceHandle);
+		if (skyEnvironment.ViewEnvironment.IsValid &&
+		    (_view.Sky.ShouldRecordLightingUpdate || viewClouds.EnvironmentChanged(settings, cameraPosition)))
+		{
+			_view.Sky.ShouldRecordLightingUpdate = true;
+			viewClouds.MarkEnvironmentDrawn(settings, cameraPosition);
+			var environmentWidth = _view.Sky.Environment?.Descriptor.Width ?? frame.Quality.EnvironmentWidth;
+			var environmentSize = CloudPass.GetEnvironmentSize(environmentWidth, frame.Quality);
+			environment = _resources.CreateTransientTexture(
+				CloudViewResources.DescribeTraceTexture(environmentSize, TextureFormat.Rgba16Float));
+		}
+
+		var shadowMap = settings.CastShadows
+			? _resources.CreateTransientTexture(CloudViewResources.DescribeTraceTexture(
+				new Int2(CloudViewResources.ShadowMapSize, CloudViewResources.ShadowMapSize),
+				TextureFormat.Rgba16Float))
+			: default;
+
+		return new CloudViewResources
+		{
+			Enabled = true,
+			Frame = frame,
+			TraceSize = traceSize,
+			TraceDivisor = traceDivisor,
+			Weather = _cloudWeather,
+			Shape = _cloudShape,
+			Detail = _cloudDetail,
+			CurrentColor = _resources.CreateTransientTexture(
+				CloudViewResources.DescribeTraceTexture(traceSize, CloudHistorySlot.GetFormat(CloudHistorySlot.Color))),
+			CurrentDepth = _resources.CreateTransientTexture(
+				CloudViewResources.DescribeTraceTexture(traceSize, CloudHistorySlot.GetFormat(CloudHistorySlot.Depth))),
+			HistoryColorRead = _view.CloudHistory.Previous(CloudHistorySlot.Color),
+			HistoryDepthRead = _view.CloudHistory.Previous(CloudHistorySlot.Depth),
+			HistoryColorWrite = _view.CloudHistory.Current(CloudHistorySlot.Color),
+			HistoryDepthWrite = _view.CloudHistory.Current(CloudHistorySlot.Depth),
+			HistoryValid = _view.CloudHistory.IsValid,
+			ShadowMap = shadowMap,
+			ShadowMapCentre = CloudViewResources.GetShadowMapCentre(cameraPosition),
+			Environment = environment
+		};
+	}
+
+	private void ImportCloudNoise(IGfxDevice device)
+	{
+		if (_cloudNoiseImported)
+		{
+			return;
+		}
+
+		_cloudPass.EnsureNoiseTextures(device);
+		var state = _cloudPass.NoiseInitialState;
+		_cloudWeather = _resources.ImportTexture(_cloudPass.Weather, takeOwnership: false, initialState: state);
+		_cloudShape = _resources.ImportTexture(_cloudPass.Shape, takeOwnership: false, initialState: state);
+		_cloudDetail = _resources.ImportTexture(_cloudPass.Detail, takeOwnership: false, initialState: state);
+		_cloudNoiseImported = true;
+	}
+
+	/// <summary>Generates the shared cloud noise once, in the first view that draws clouds.</summary>
+	private void RecordCloudNoise(RenderGraph graph)
+	{
+		if (_view.FrameResources.Clouds.Enabled == false ||
+		    _cloudPass.ShouldRecordNoise == false ||
+		    _cloudNoiseRecorded)
+		{
+			return;
+		}
+
+		_cloudPass.AddNoiseNodes(graph, _view.FrameResources.Clouds);
+		_cloudNoiseRecorded = true;
+	}
+
+	/// <summary>The bound view's cloud shadow map, march and temporal accumulation, ahead of fog and lighting.</summary>
+	private (SkyEnvironmentSource Environment, RenderGraphResourceHandle Irradiance, RenderGraphResourceHandle Prefilter, AtmosphereViewHandles Atmosphere) ImportViewSky(
+		Vector3 sunDirection,
+		Vector3 sunIlluminance,
+		Vector3 cameraPosition,
+		SkyConfig skyConfig,
+		Texture? skyHdri)
+	{
 		var sky = _view.Sky;
-		_skyboxPass.PrepareSky(_renderer.GetGfxDevice(), sky, sunDirection, sunIntensityScale, skyboxConfig);
-		var initialState = sky.InitialState;
+		_skyboxPass.PrepareSky(_renderer.GetGfxDevice(), sky, sunDirection, sunIlluminance, cameraPosition, skyConfig, skyHdri);
+
+		var environment = sky.Environment is not null
+			? _resources.ImportTexture(sky.Environment, takeOwnership: false, initialState: sky.EnvironmentInitialState)
+			: default;
+		var lightingState = sky.LightingInitialState;
+
+		var atmosphere = default(AtmosphereViewHandles);
+		if (sky.UsesAtmosphere)
+		{
+			var lutState = sky.AtmosphereLutsInitialState;
+			var viewLutState = sky.AtmosphereViewLutsInitialState;
+			atmosphere = new AtmosphereViewHandles
+			{
+				Frame = sky.Atmosphere,
+				Transmittance = _resources.ImportTexture(sky.TransmittanceLut!, takeOwnership: false, initialState: lutState),
+				MultipleScattering = _resources.ImportTexture(sky.MultipleScatteringLut!, takeOwnership: false, initialState: lutState),
+				SkyView = _resources.ImportTexture(sky.SkyViewLut!, takeOwnership: false, initialState: viewLutState),
+				AerialPerspective = _resources.ImportTexture(sky.AerialPerspective!, takeOwnership: false, initialState: viewLutState)
+			};
+		}
 
 		return (
-			_resources.ImportTexture(sky.Environment!, takeOwnership: false, initialState: initialState),
-			_resources.ImportTexture(sky.Irradiance!, takeOwnership: false, initialState: initialState),
-			_resources.ImportTexture(sky.Prefilter!, takeOwnership: false, initialState: initialState));
+			SkyboxPass.GetEnvironmentSource(sky, environment),
+			_resources.ImportTexture(sky.Irradiance!, takeOwnership: false, initialState: lightingState),
+			_resources.ImportTexture(sky.Prefilter!, takeOwnership: false, initialState: lightingState),
+			atmosphere);
 	}
+
+	/// <summary>What every view in this frame shares; set by <see cref="BeginSharedFrame"/>.</summary>
+	internal RenderFrameSharedResources SharedResources => _sharedResources;
 
 	public RenderGraphResourceHandle GetFinalColorHandle() => _sharedResources.FinalColor;
 	public RenderGraphResourceHandle GetCaptureColorHandle() => _view.FrameResources.EncodedSceneColor;
@@ -2219,25 +2095,6 @@ internal sealed class RenderGraphFrameBuilder
 			TextureFormat.Rgba16Float,
 			TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
 			new ColorRGBA(0.0f, 0.0f, 0.0f, 1.0f)));
-	}
-
-	private RenderGraphResourceHandle CreateBloomTexture(Int2 size) => _resources.CreateTransientTexture(new TextureDescriptor(
-		size.X, size.Y, TextureFormat.Rgba16Float,
-		TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
-		new ColorRGBA(0.0f, 0.0f, 0.0f, 1.0f)));
-
-	private static int GetBloomLevelCount(Int2 size, BloomQuality quality)
-	{
-		var maximum = quality switch { BloomQuality.Low => 4, BloomQuality.Medium => 5, _ => 6 };
-		var count = 0;
-		var levelSize = new Int2(Math.Max(1, (size.X + 1) / 2), Math.Max(1, (size.Y + 1) / 2));
-		while (count < maximum)
-		{
-			count++;
-			if (levelSize.X == 1 && levelSize.Y == 1) break;
-			levelSize = new Int2(Math.Max(1, (levelSize.X + 1) / 2), Math.Max(1, (levelSize.Y + 1) / 2));
-		}
-		return count;
 	}
 
 	private SceneDebugViewOption[] BuildSceneDebugViewOptions()
@@ -2412,7 +2269,8 @@ internal sealed class RenderGraphFrameBuilder
 				command.Atlas,
 				command.DistanceRange,
 				command.Solid,
-				opaqueByViewIndex[view.Index]);
+				opaqueByViewIndex[view.Index],
+				textDilation: command.TextDilation);
 		}
 	}
 
@@ -2487,11 +2345,11 @@ internal sealed class RenderGraphFrameBuilder
 			for (var i = 0; i < skinningPackets.Count; i++)
 			{
 				if (_skinningPass.WasDeformed(skinningPackets[i].InstanceMesh))
-                    _rayTracingSceneResources.QueueSkinnedInstanceRebuild(skinningPackets[i].InstanceMesh);
+                    _rayTracingScene.Resources.QueueSkinnedInstanceRebuild(skinningPackets[i].InstanceMesh);
 			}
 
 			using var profile = FrameProfiler.Instance.Measure("Animation acceleration structures");
-            _rayTracingSceneResources.RecordUpdate(context, _renderer, _view.RayTracingUpdates);
+            _rayTracingScene.Resources.RecordUpdate(context, _renderer, _view.RayTracingUpdates);
 		}
 	}
 
@@ -2534,6 +2392,7 @@ internal sealed class RenderGraphFrameBuilder
 			sceneData.CameraOrigin,
 			useShadowBuffers: true,
 			DrawPassParticipation.ShadowCaster,
+			MeshLodCullSettings.ForShadows(sceneData, _view.FrameResources.Config.MeshLod),
 			casterPlanes[..(shadowData.CascadeCount * FrustumCulling.MaxPlaneCount)],
 			casterPlaneCounts[..shadowData.CascadeCount]);
 
@@ -2588,28 +2447,8 @@ internal sealed class RenderGraphFrameBuilder
 
 	private void ExecuteGpuDrawCullCamera(RenderGraphContext context)
 	{
-		_gpuDrawPass.RecordCull(context, context.SceneData);
+		_gpuDrawPass.RecordCull(context, context.SceneData, _view.FrameResources.Config.MeshLod);
 		_gpuDrawPass.RecordGBufferIndirectCompaction(context);
-	}
-
-	private void ExecuteSkyboxEnvironment(RenderGraphContext context)
-	{
-		_skyboxPass.RecordEnvironment(context, _view.Sky);
-	}
-
-	private void ExecuteSkyboxIrradiance(RenderGraphContext context)
-	{
-		_skyboxPass.RecordIrradiance(context, _view.Sky);
-	}
-
-	private void ExecuteSkyboxPrefilter(RenderGraphContext context)
-	{
-		_skyboxPass.RecordPrefilter(context, _view.Sky);
-	}
-
-	private void ExecuteSkyboxBrdf(RenderGraphContext context)
-	{
-		_skyboxPass.RecordBrdfLut(context);
 	}
 
 	private void ExecuteGBuffer(RenderGraphContext context)
@@ -2659,7 +2498,7 @@ internal sealed class RenderGraphFrameBuilder
 			DrawCountPerBucketBuffer = _gpuDrawResources.DrawCountPerBucketBuffer,
 			DrawExecutionRangePerBucketBuffer = _gpuDrawResources.DrawExecutionRangePerBucketBuffer,
 			MaterialGenerationBuffer = _gpuDrawResources.MaterialGenerationBuffer,
-			Buckets = bucketList.ToArray(),
+			Buckets = bucketList,
 			FallbackMaxCommandCount = _gpuDrawResources.ActiveDrawCommandUpperBound,
 			IndirectCommandSlot = _gpuDrawResources.ActiveIndirectCommandSlot,
 			CompactedExecutionRangeBuffer = _gpuDrawPass.GBufferCompactedExecutionRangeBuffer,
@@ -2667,393 +2506,13 @@ internal sealed class RenderGraphFrameBuilder
 			PackedIndexBuffer = _gpuDrawResources.PackedMeshIndexBuffer,
 			PackedVertexStride = _gpuDrawResources.PackedMeshVertexStride,
 			CameraLayout = _gpuDrawResources.GBufferCameraLayout,
-			CameraBuffer = _gpuDrawResources.CameraBuffer,
-			SkyboxEnvironment = DescriptorHandle.Invalid,
-			SkyboxSampler = DescriptorHandle.Invalid
+			CameraBuffer = _gpuDrawResources.CameraBuffer
 		};
 
 		GBufferPass.Record(context, gbufferConfig, context.SceneData);
 	}
 
-	private void ExecuteScreenSpaceDecal(RenderGraphContext context)
-	{
-		var config = _screenSpaceDecalPass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_renderer.GetGfxDevice(),
-			_gpuDrawResources,
-			context.SceneData);
-		_screenSpaceDecalPass.Record(context, in config, context.SceneData);
-	}
-
-	private void ExecuteSelectionOutline(RenderGraphContext context)
-	{
-		var config = _selectionOutlinePass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_renderer.GetGfxDevice());
-		_selectionOutlinePass.Record(context, in config, context.SceneData);
-	}
-
-	private void ExecuteGBufferDecalSeed(RenderGraphContext context)
-	{
-		var config = _gBufferDecalSeedPass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_renderer.GetGfxDevice());
-		_gBufferDecalSeedPass.Record(context, in config);
-	}
-
-	private void ExecuteDeferredLighting(RenderGraphContext context)
-	{
-		var config = _deferredLightingPass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_sharedResources,
-			_renderer.GetGfxDevice(),
-			_gpuDrawResources,
-			GetShadowFrameData(),
-			context.SceneData);
-		_deferredLightingPass.Record(context, ref config, context.SceneData);
-	}
-
-	private ShadowFrameData GetShadowFrameData() =>
-		_view.FrameResources.Config.ShadowMaps.Enabled
-			? _shadowMapPass.GetCurrentFrameData()
-			: ShadowMapPass.GetDisabledFrameData(_view.FrameResources.Config.ShadowMaps);
-
-	private void ExecuteVolumetricFog(RenderGraphContext context, VolumetricFogStage stage)
-	{
-		var device = _renderer.GetGfxDevice();
-		if (stage == VolumetricFogStage.Inject)
-		{
-			_volumetricFogPass.PrepareFrame(
-				context,
-				_view.FrameResources,
-				device,
-				_gpuDrawResources,
-				GetShadowFrameData(),
-				_view.FrameResources.FogHistoryValid);
-		}
-		var config = _volumetricFogPass.BuildConfig(
-			context,
-			_view.FrameResources,
-			device,
-			_gpuDrawResources,
-			stage);
-		_volumetricFogPass.Record(context, stage, in config);
-	}
-
-	private void ExecuteReflections(RenderGraphContext context)
-	{
-		var isRayTraced = _view.FrameResources.Config.Reflections.Mode == ReflectionMode.RayTraced;
-		var config = _reflectionsPass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_sharedResources,
-			_renderer.GetGfxDevice(),
-			_renderer,
-			_gpuDrawResources,
-			isRayTraced ? _rayTracingSceneResources : null);
-		_reflectionsPass.Record(context, in config, context.SceneData);
-	}
-
-	private void ExecuteReflectionsUpsample(RenderGraphContext context)
-	{
-		var config = _reflectionsUpsamplePass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_renderer.GetGfxDevice());
-		_reflectionsUpsamplePass.Record(context, in config, context.SceneData);
-	}
-
-	private void ExecuteDdgiFinalGather(RenderGraphContext context)
-	{
-		var config = _ddgiFinalGatherPass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_renderer.GetGfxDevice(),
-			_renderer,
-			_gpuDrawResources,
-			_rayTracingSceneResources,
-			context.SceneData,
-			GetShadowFrameData());
-		_ddgiFinalGatherPass.Record(context, in config, context.SceneData);
-	}
-
-	private void AddFinalGatherSvgfPasses(RenderGraph graph)
-	{
-		var resources = _view.FrameResources;
-		var historyRead = resources.DdgiFinalGatherHistoryRead
-			?? throw new InvalidOperationException("DDGI final gather history was not imported.");
-		var historyWrite = resources.DdgiFinalGatherHistoryWrite
-			?? throw new InvalidOperationException("DDGI final gather history was not imported.");
-		var guide = historyWrite[DdgiFinalGatherHistorySlot.Guide];
-		var moments = historyWrite[DdgiFinalGatherHistorySlot.Moments];
-
-		graph.AddPass("DDGI Final Gather SVGF Temporal", PassKind.Compute)
-			.ReadTexture(resources.GBufferDepth, ResourceState.ShaderResource)
-			.ReadTexture(resources.GBufferNormal, ResourceState.ShaderResource)
-			.ReadTexture(resources.GBufferVelocity, ResourceState.ShaderResource)
-			.ReadTexture(resources.DdgiFinalGatherTrace, ResourceState.ShaderResource)
-			.ReadTexture(historyRead[DdgiFinalGatherHistorySlot.Color], ResourceState.ShaderResource)
-			.ReadTexture(historyRead[DdgiFinalGatherHistorySlot.Moments], ResourceState.ShaderResource)
-			.ReadTexture(historyRead[DdgiFinalGatherHistorySlot.Guide], ResourceState.ShaderResource)
-			.WriteTexture(resources.DdgiFinalGatherIntegrated, ResourceState.UnorderedAccess)
-			.WriteTexture(moments, ResourceState.UnorderedAccess)
-			.WriteTexture(guide, ResourceState.UnorderedAccess)
-			.SetExecute(_ddgiFinalGatherTemporalExecute);
-
-		graph.AddPass("DDGI Final Gather SVGF Variance", PassKind.Compute)
-			.ReadTexture(resources.DdgiFinalGatherIntegrated, ResourceState.ShaderResource)
-			.ReadTexture(moments, ResourceState.ShaderResource)
-			.ReadTexture(guide, ResourceState.ShaderResource)
-			.WriteTexture(resources.DdgiFinalGatherFilterInput, ResourceState.UnorderedAccess)
-			.SetExecute(_ddgiFinalGatherVarianceExecute);
-
-		for (var iteration = 0; iteration < resources.DdgiFinalGatherFilterIterations; iteration++)
-		{
-			var (source, output) = GetFinalGatherFilterTargets(iteration);
-			graph.AddPass($"DDGI Final Gather SVGF Filter {iteration}", PassKind.Compute)
-				.ReadTexture(guide, ResourceState.ShaderResource)
-				.ReadTexture(source, ResourceState.ShaderResource)
-				.WriteTexture(output, ResourceState.UnorderedAccess)
-				.SetExecute(_ddgiFinalGatherFilterExecutes[iteration]);
-		}
-	}
-
-	private void ExecuteDdgiFinalGatherSvgf(RenderGraphContext context, DdgiFinalGatherSvgfPass.Stage stage, int iteration)
-	{
-		var source = default(RenderGraphResourceHandle);
-		var output = default(RenderGraphResourceHandle);
-		if (stage == DdgiFinalGatherSvgfPass.Stage.Variance)
-		{
-			output = _view.FrameResources.DdgiFinalGatherFilterInput;
-		}
-		else if (stage == DdgiFinalGatherSvgfPass.Stage.Filter)
-		{
-			(source, output) = GetFinalGatherFilterTargets(iteration);
-		}
-
-		var config = _ddgiFinalGatherSvgfPass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_renderer.GetGfxDevice(),
-			stage,
-			source,
-			output,
-			iteration);
-		_ddgiFinalGatherSvgfPass.Record(context, in config, context.SceneData);
-	}
-
-	/// <summary>
-	/// The first a-trous level reads the variance pass's output and writes the color history the next frame
-	/// accumulates into; the last writes the finished target; the ones between alternate over two intermediates.
-	/// </summary>
-	private (RenderGraphResourceHandle Source, RenderGraphResourceHandle Output) GetFinalGatherFilterTargets(int iteration)
-	{
-		var resources = _view.FrameResources;
-		var historyWrite = resources.DdgiFinalGatherHistoryWrite
-			?? throw new InvalidOperationException("DDGI final gather history was not imported.");
-		var colorHistory = historyWrite[DdgiFinalGatherHistorySlot.Color];
-		var lastIteration = resources.DdgiFinalGatherFilterIterations - 1;
-
-		var source = iteration == 0
-			? resources.DdgiFinalGatherFilterInput
-			: iteration == 1
-				? colorHistory
-				: GetFinalGatherFilterIntermediate(iteration - 1);
-		var output = iteration == 0
-			? colorHistory
-			: iteration == lastIteration
-				? resources.DdgiFinalGatherDenoised
-				: GetFinalGatherFilterIntermediate(iteration);
-		return (source, output);
-	}
-
-	/// <summary>Level 1 writes A, level 2 writes B, level 3 writes A again, and so on.</summary>
-	private RenderGraphResourceHandle GetFinalGatherFilterIntermediate(int iteration)
-	{
-		return iteration % 2 == 1
-			? _view.FrameResources.DdgiFinalGatherFilterA
-			: _view.FrameResources.DdgiFinalGatherFilterB;
-	}
-
-	private void ExecuteDdgiFinalGatherUpsample(RenderGraphContext context)
-	{
-		// The reflection upsample's depth- and normal-aware reconstruction suits any one-sample-per-trace-pixel
-		// signal. Its pipeline is shared; only the handles differ.
-		var config = _reflectionsUpsamplePass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_renderer.GetGfxDevice(),
-			_view.FrameResources.DdgiFinalGatherDenoised,
-			_view.FrameResources.DdgiFinalGatherIrradiance,
-			_view.FrameResources.Config.DiffuseGlobalIllumination.FinalGather.UpsampleSharpness);
-		_reflectionsUpsamplePass.Record(context, in config, context.SceneData);
-	}
-
-	private void ExecuteColorPyramid(
-		RenderGraphContext context,
-		ColorPyramidPass.Stage stage,
-		RenderGraphResourceHandle source,
-		RenderGraphResourceHandle output)
-	{
-		var config = _colorPyramidPass.BuildConfig(
-			context,
-			_renderer.GetGfxDevice(),
-			stage,
-			source,
-			output);
-		_colorPyramidPass.Record(context, stage, in config);
-	}
-
-	private void AddFsr3Passes(RenderGraph graph)
-	{
-		var fsr = _view.FrameResources.Fsr3;
-		var size = _view.FrameResources.SceneFramebufferSize;
-		var upscaleSize = _view.FrameResources.FramebufferSize;
-		AddFsr3Clear(graph, "FSR3 Clear Reconstructed Depth", fsr.ReconstructedPrevNearestDepth,
-			size, BitConverter.SingleToUInt32Bits(1.0f), true);
-		AddFsr3Clear(graph, "FSR3 Clear Luma SPD Counter", fsr.LumaSpdAtomic, new Int2(1, 1), 0u, true);
-		AddFsr3Clear(graph, "FSR3 Clear Shading SPD Counter", fsr.ShadingSpdAtomic, new Int2(1, 1), 0u, true);
-		for (var i = 0; i < fsr.LumaSpdMips.Length; i++)
-		{
-			var mipSize = GetFsr3MipSize(size, i);
-			AddFsr3Clear(graph, $"FSR3 Clear Luma Mip {i}", fsr.LumaSpdMips[i], mipSize, 0u, false);
-		}
-		var shadingSize = GetFsr3ShadingChangeSize(size);
-		for (var i = 0; i < fsr.ShadingSpdMips.Length; i++)
-		{
-			AddFsr3Clear(graph, $"FSR3 Clear Shading Mip {i}", fsr.ShadingSpdMips[i],
-				GetFsr3MipSize(shadingSize, i), 0u, false);
-		}
-		if (!fsr.HistoryValid || _view.ResetTaaHistoryThisFrame)
-		{
-			AddFsr3Clear(graph, "FSR3 Clear Frame Info", fsr.FrameInfo, new Int2(1, 1), 0u, false);
-			AddFsr3Clear(graph, "FSR3 Clear Internal History", fsr.InternalHistoryRead, upscaleSize, 0u, false);
-			AddFsr3Clear(graph, "FSR3 Clear Luma History", fsr.LumaHistoryRead, size, 0u, false);
-			AddFsr3Clear(graph, "FSR3 Clear Previous Luma", fsr.CurrentLumaRead, size, 0u, false);
-			AddFsr3Clear(graph, "FSR3 Clear Accumulation", fsr.AccumulationRead, size, 0u, false);
-		}
-
-		graph.AddPass("FSR3 Prepare Inputs", PassKind.Compute)
-			.ReadTexture(_view.FrameResources.LightingBuffer, ResourceState.ShaderResource)
-			.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
-			.ReadTexture(_view.FrameResources.GBufferVelocity, ResourceState.ShaderResource)
-			.WriteTexture(fsr.DilatedMotionVectors, ResourceState.UnorderedAccess)
-			.WriteTexture(fsr.DilatedDepth, ResourceState.UnorderedAccess)
-			.WriteTexture(fsr.FarthestDepth, ResourceState.UnorderedAccess)
-			.WriteTexture(fsr.CurrentLumaWrite, ResourceState.UnorderedAccess)
-			.WriteTexture(fsr.ReconstructedPrevNearestDepth, ResourceState.UnorderedAccess)
-			.SetExecute(ExecuteFsr3PrepareInputs);
-
-		var lumaPyramid = graph.AddPass("FSR3 Luma Pyramid", PassKind.Compute)
-			.ReadTexture(fsr.CurrentLumaWrite, ResourceState.ShaderResource)
-			.ReadTexture(fsr.FarthestDepth, ResourceState.ShaderResource)
-			.WriteTexture(fsr.FarthestDepthMip1, ResourceState.UnorderedAccess)
-			.WriteTexture(fsr.FrameInfo, ResourceState.UnorderedAccess)
-			.WriteTexture(fsr.LumaSpdAtomic, ResourceState.UnorderedAccess);
-		foreach (var mip in fsr.LumaSpdMips) lumaPyramid.WriteTexture(mip, ResourceState.UnorderedAccess);
-		lumaPyramid.SetExecute(ExecuteFsr3LumaPyramid);
-
-		var shadingPyramid = graph.AddPass("FSR3 Shading Change Pyramid", PassKind.Compute)
-			.ReadTexture(fsr.CurrentLumaWrite, ResourceState.ShaderResource)
-			.ReadTexture(fsr.CurrentLumaRead, ResourceState.ShaderResource)
-			.ReadTexture(fsr.DilatedMotionVectors, ResourceState.ShaderResource)
-			.ReadTexture(fsr.FrameInfo, ResourceState.ShaderResource)
-			.WriteTexture(fsr.ShadingSpdAtomic, ResourceState.UnorderedAccess);
-		foreach (var mip in fsr.ShadingSpdMips) shadingPyramid.WriteTexture(mip, ResourceState.UnorderedAccess);
-		shadingPyramid.SetExecute(ExecuteFsr3ShadingChangePyramid);
-
-		var shadingChange = graph.AddPass("FSR3 Shading Change", PassKind.Compute)
-			.WriteTexture(fsr.ShadingChange, ResourceState.UnorderedAccess);
-		foreach (var mip in fsr.ShadingSpdMips) shadingChange.ReadTexture(mip, ResourceState.ShaderResource);
-		shadingChange.SetExecute(ExecuteFsr3ShadingChange);
-
-		// Prepare Reactivity only writes pixels that acquire a new thin-feature lock. NewLocks is
-		// transient and may alias an earlier full-resolution FSR3 intermediate, so its untouched
-		// pixels are not implicitly zero even though its descriptor has a zero clear colour. Clear
-		// at the lifetime boundary, after those earlier intermediates have finished using the alias.
-		// Otherwise their depth/luma payload is read as a positive lock and stale colour history is
-		// protected from rectification, producing bright trails behind moving opaque geometry.
-		AddFsr3Clear(graph, "FSR3 Clear New Locks", fsr.NewLocks, upscaleSize, 0u, false);
-
-		graph.AddPass("FSR3 Prepare Reactivity", PassKind.Compute)
-			.ReadTexture(fsr.ReconstructedPrevNearestDepth, ResourceState.UnorderedAccess)
-			.ReadTexture(fsr.DilatedMotionVectors, ResourceState.ShaderResource)
-			.ReadTexture(fsr.DilatedDepth, ResourceState.ShaderResource)
-			.ReadTexture(_view.FrameResources.GBufferDepth, ResourceState.ShaderResource)
-			.ReadTexture(_view.FrameResources.GBufferVelocity, ResourceState.ShaderResource)
-			.ReadTexture(_view.FrameResources.GBufferMaterial, ResourceState.ShaderResource)
-			.ReadTexture(fsr.TransparencyMask, ResourceState.ShaderResource)
-			.ReadTexture(fsr.AccumulationRead, ResourceState.ShaderResource)
-			.ReadTexture(fsr.ShadingChange, ResourceState.ShaderResource)
-			.ReadTexture(fsr.CurrentLumaWrite, ResourceState.ShaderResource)
-			.ReadTexture(fsr.FrameInfo, ResourceState.ShaderResource)
-			.WriteTexture(fsr.AccumulationWrite, ResourceState.UnorderedAccess)
-			.WriteTexture(fsr.DilatedReactiveMasks, ResourceState.UnorderedAccess)
-			.WriteTexture(fsr.NewLocks, ResourceState.UnorderedAccess)
-			.SetExecute(ExecuteFsr3PrepareReactivity);
-
-		graph.AddPass("FSR3 Luma Instability", PassKind.Compute)
-			.ReadTexture(fsr.FrameInfo, ResourceState.ShaderResource)
-			.ReadTexture(fsr.DilatedReactiveMasks, ResourceState.ShaderResource)
-			.ReadTexture(fsr.DilatedMotionVectors, ResourceState.ShaderResource)
-			.ReadTexture(fsr.LumaHistoryRead, ResourceState.ShaderResource)
-			.ReadTexture(fsr.FarthestDepthMip1, ResourceState.ShaderResource)
-			.ReadTexture(fsr.CurrentLumaWrite, ResourceState.ShaderResource)
-			.WriteTexture(fsr.LumaHistoryWrite, ResourceState.UnorderedAccess)
-			.WriteTexture(fsr.LumaInstability, ResourceState.UnorderedAccess)
-			.SetExecute(ExecuteFsr3LumaInstability);
-
-		graph.AddPass("FSR3 Accumulate", PassKind.Compute)
-			.ReadTexture(fsr.FrameInfo, ResourceState.ShaderResource)
-			.ReadTexture(_view.FrameResources.LightingBuffer, ResourceState.ShaderResource)
-			.ReadTexture(fsr.DilatedMotionVectors, ResourceState.ShaderResource)
-			.ReadTexture(fsr.DilatedReactiveMasks, ResourceState.ShaderResource)
-			.ReadTexture(fsr.FarthestDepthMip1, ResourceState.ShaderResource)
-			.ReadTexture(fsr.LumaInstability, ResourceState.ShaderResource)
-			.ReadTexture(fsr.NewLocks, ResourceState.UnorderedAccess)
-			.ReadTexture(fsr.InternalHistoryRead, ResourceState.ShaderResource)
-			.WriteTexture(fsr.InternalHistoryWrite, ResourceState.UnorderedAccess)
-			.SetExecute(ExecuteFsr3Accumulate);
-
-		graph.AddPass("FSR3 RCAS", PassKind.Compute)
-			.ReadTexture(fsr.InternalHistoryWrite, ResourceState.ShaderResource)
-			.ReadTexture(fsr.FrameInfo, ResourceState.ShaderResource)
-			.WriteTexture(_view.FrameResources.ResolvedSceneColor, ResourceState.UnorderedAccess)
-			.SetExecute(ExecuteFsr3Rcas);
-
-		if (GraphicsConfig.Fsr3DebugViewEnabled)
-		{
-			graph.AddPass("FSR3 Debug View", PassKind.Compute)
-				.ReadTexture(fsr.DilatedReactiveMasks, ResourceState.ShaderResource)
-				.ReadTexture(fsr.DilatedMotionVectors, ResourceState.ShaderResource)
-				.ReadTexture(fsr.DilatedDepth, ResourceState.ShaderResource)
-				.ReadTexture(fsr.InternalHistoryWrite, ResourceState.ShaderResource)
-				.ReadTexture(fsr.CurrentLumaWrite, ResourceState.ShaderResource)
-				.ReadTexture(fsr.CurrentLumaRead, ResourceState.ShaderResource)
-				.ReadTexture(fsr.FrameInfo, ResourceState.ShaderResource)
-				.WriteTexture(_view.FrameResources.ResolvedSceneColor, ResourceState.UnorderedAccess)
-				.SetExecute(ExecuteFsr3DebugView);
-		}
-	}
-
-	private void AddFsr3Clear(RenderGraph graph, string name, RenderGraphResourceHandle texture,
-		Int2 size, uint valueBits, bool uintTexture)
-	{
-		graph.AddPass(name, PassKind.Compute)
-			.WriteTexture(texture, ResourceState.UnorderedAccess)
-			.SetExecute(context => _passSet.Fsr3ClearPass.Record(context, _renderer.GetGfxDevice(),
-				texture, size, valueBits, uintTexture));
-	}
-
-	private static Int2 GetFsr3MipSize(Int2 sourceSize, int mipIndex)
-	{
-		var divisor = 1 << Math.Min(mipIndex + 1, 30);
-		return new Int2(Math.Max(sourceSize.X / divisor, 1), Math.Max(sourceSize.Y / divisor, 1));
-	}
+	private ShadowFrameData GetShadowFrameData() => _shadowMapPass.GetFrameData(_view.FrameResources.Config.ShadowMaps);
 
 	/// <summary>
 	/// The size of the temporally resolved scene colour. FSR3 reconstructs at display size; TAA resolves at render
@@ -3066,272 +2525,18 @@ internal sealed class RenderGraphFrameBuilder
 			: renderSize;
 	}
 
-	internal static Int2 GetFsr3ShadingChangeSize(Int2 renderSize) => new(
-		Math.Max(renderSize.X / 2, 1),
-		Math.Max(renderSize.Y / 2, 1));
-
-	private Fsr3ConstantValues BuildFsr3Constants(RenderGraphContext context)
+	private void ExecuteTransparentReflectionPrepass(RenderGraphContext context)
 	{
-		var renderSize = _view.FrameResources.SceneFramebufferSize;
-		var upscaleSize = _view.FrameResources.FramebufferSize;
-		var camera = context.ViewSnapshot.Camera;
-		var verticalFov = float.DegreesToRadians(camera.Fov > 0.0f ? camera.Fov : 70.0f);
-		var depth = Fsr3Constants.BuildDeviceToViewDepth(context.SceneData.NearPlane,
-			context.SceneData.FarPlane, verticalFov, (float)Math.Max(renderSize.X, 1) / Math.Max(renderSize.Y, 1));
-		var reset = _view.ResetTaaHistoryThisFrame || context.SceneData.ResetHistory || !_view.FrameResources.Fsr3.HistoryValid;
-
-		// Any change to either size reallocates the history and resets accumulation, so whenever last frame's
-		// history is read it was produced at this frame's sizes.
-		return Fsr3Constants.Build(renderSize, upscaleSize, renderSize, upscaleSize, depth,
-			context.SceneData.JitterPixels, context.SceneData.PreviousJitterPixels, verticalFov,
-			Math.Max(_view.SceneFrameDeltaSeconds, 1.0f / 1000.0f), reset ? 0.0f : _view.Fsr3FrameIndex);
-	}
-
-	private void ExecuteFsr3PrepareInputs(RenderGraphContext context)
-	{
-		var fsr = _view.FrameResources.Fsr3;
-		var constants = BuildFsr3Constants(context);
-		var config = _passSet.Fsr3PrepareInputsPass.BuildConfig(context, _renderer.GetGfxDevice(),
-			_view.FrameResources.LightingBuffer, _view.FrameResources.GBufferDepth, _view.FrameResources.GBufferVelocity,
-			fsr.DilatedMotionVectors, fsr.DilatedDepth, fsr.FarthestDepth, fsr.CurrentLumaWrite,
-			fsr.ReconstructedPrevNearestDepth, in constants);
-		_passSet.Fsr3PrepareInputsPass.Record(context, in config);
-	}
-
-	private void ExecuteFsr3LumaPyramid(RenderGraphContext context)
-	{
-		var fsr = _view.FrameResources.Fsr3;
-		var constants = BuildFsr3Constants(context);
-		var config = _passSet.Fsr3LumaPyramidPass.BuildConfig(context, _renderer.GetGfxDevice(),
-			fsr.CurrentLumaWrite, fsr.FarthestDepth, fsr.FarthestDepthMip1, fsr.FrameInfo,
-			fsr.LumaSpdAtomic, fsr.LumaSpdMips, in constants);
-		_passSet.Fsr3LumaPyramidPass.Record(context, in config);
-	}
-
-	private void ExecuteFsr3ShadingChangePyramid(RenderGraphContext context)
-	{
-		var fsr = _view.FrameResources.Fsr3;
-		var constants = BuildFsr3Constants(context);
-		var config = _passSet.Fsr3ShadingChangePyramidPass.BuildConfig(context, _renderer.GetGfxDevice(),
-			fsr.CurrentLumaWrite, fsr.CurrentLumaRead, fsr.DilatedMotionVectors, fsr.FrameInfo,
-			fsr.ShadingSpdAtomic, fsr.ShadingSpdMips, in constants);
-		_passSet.Fsr3ShadingChangePyramidPass.Record(context, in config);
-	}
-
-	private void ExecuteFsr3ShadingChange(RenderGraphContext context)
-	{
-		var fsr = _view.FrameResources.Fsr3;
-		var constants = BuildFsr3Constants(context);
-		var config = _passSet.Fsr3ShadingChangePass.BuildConfig(context, _renderer.GetGfxDevice(),
-			fsr.ShadingSpdMips, fsr.ShadingChange, in constants);
-		_passSet.Fsr3ShadingChangePass.Record(context, in config);
-	}
-
-	private void ExecuteFsr3PrepareReactivity(RenderGraphContext context)
-	{
-		var fsr = _view.FrameResources.Fsr3;
-		var constants = BuildFsr3Constants(context);
-		var settings = _view.FrameResources.Config.AntiAliasing;
-		var config = _passSet.Fsr3PrepareReactivityPass.BuildConfig(context, _renderer.GetGfxDevice(),
-			fsr.ReconstructedPrevNearestDepth, fsr.DilatedMotionVectors, fsr.DilatedDepth,
-			_view.FrameResources.GBufferDepth,
-			_view.FrameResources.GBufferVelocity,
-			_view.FrameResources.GBufferMaterial, fsr.TransparencyMask, fsr.AccumulationRead, fsr.AccumulationWrite,
-			fsr.ShadingChange, fsr.CurrentLumaWrite, fsr.FrameInfo, fsr.DilatedReactiveMasks,
-			fsr.NewLocks, in constants,
-			settings.AlphaTestReactiveScale,
-			settings.TransparencyAndCompositionMaskScale);
-		_passSet.Fsr3PrepareReactivityPass.Record(context, in config);
-	}
-
-	private void ExecuteFsr3LumaInstability(RenderGraphContext context)
-	{
-		var fsr = _view.FrameResources.Fsr3;
-		var constants = BuildFsr3Constants(context);
-		var config = _passSet.Fsr3LumaInstabilityPass.BuildConfig(context, _renderer.GetGfxDevice(),
-			fsr.FrameInfo, fsr.DilatedReactiveMasks, fsr.DilatedMotionVectors, fsr.LumaHistoryRead,
-			fsr.LumaHistoryWrite, fsr.FarthestDepthMip1, fsr.CurrentLumaWrite, fsr.LumaInstability,
-			in constants);
-		_passSet.Fsr3LumaInstabilityPass.Record(context, in config);
-	}
-
-	private void ExecuteFsr3Accumulate(RenderGraphContext context)
-	{
-		var fsr = _view.FrameResources.Fsr3;
-		var constants = BuildFsr3Constants(context);
-		var config = _passSet.Fsr3AccumulatePass.BuildConfig(context, _renderer.GetGfxDevice(),
-			fsr.FrameInfo, _view.FrameResources.LightingBuffer, fsr.DilatedMotionVectors,
-			fsr.DilatedReactiveMasks, fsr.FarthestDepthMip1, fsr.LumaInstability, fsr.NewLocks,
-			fsr.InternalHistoryRead, fsr.InternalHistoryWrite, in constants);
-		_passSet.Fsr3AccumulatePass.Record(context, in config);
-	}
-
-	private void ExecuteFsr3Rcas(RenderGraphContext context)
-	{
-		var fsr = _view.FrameResources.Fsr3;
-		var constants = BuildFsr3Constants(context);
-		var settings = _view.FrameResources.Config.AntiAliasing;
-		var config = _passSet.Fsr3RcasPass.BuildConfig(context, _renderer.GetGfxDevice(),
-			fsr.InternalHistoryWrite, _view.FrameResources.ResolvedSceneColor, fsr.FrameInfo,
-			in constants, settings.Sharpness, settings.EnableSharpening);
-		_passSet.Fsr3RcasPass.Record(context, in config);
-	}
-
-	private void ExecuteFsr3DebugView(RenderGraphContext context)
-	{
-		var fsr = _view.FrameResources.Fsr3;
-		var constants = BuildFsr3Constants(context);
-		var config = _passSet.Fsr3DebugViewPass.BuildConfig(context, _renderer.GetGfxDevice(),
-			fsr.DilatedReactiveMasks, fsr.DilatedMotionVectors, fsr.DilatedDepth,
-			fsr.InternalHistoryWrite, fsr.CurrentLumaWrite, fsr.CurrentLumaRead,
-			_view.FrameResources.ResolvedSceneColor, fsr.FrameInfo, in constants);
-		_passSet.Fsr3DebugViewPass.Record(context, in config);
-	}
-
-	private void ExecuteClusteredLightingBuild(RenderGraphContext context)
-	{
-		var config = _clusteredLightingPass.BuildConfig(
-			_renderer.GetGfxDevice(),
-			_gpuDrawResources,
-			_view.FrameResources.SceneFramebufferSize);
-		_clusteredLightingPass.Record(context, in config, context.SceneData, ClusteredLightingPass.Stage.BuildClusters);
-	}
-
-	private void ExecuteClusteredLightingWrite(RenderGraphContext context)
-	{
-		var config = _clusteredLightingPass.BuildConfig(
-			_renderer.GetGfxDevice(),
-			_gpuDrawResources,
-			_view.FrameResources.SceneFramebufferSize);
-		_clusteredLightingPass.Record(context, in config, context.SceneData, ClusteredLightingPass.Stage.WriteLightIndices);
-	}
-
-	private void ExecuteTemporalResolve(RenderGraphContext context)
-	{
-		var config = _temporalAntiAliasingPass.BuildConfig(
+		var device = _renderer.GetGfxDevice();
+		_transparentForwardPass.EnsurePrepassIndirectResources(device, _gpuDrawResources.ActiveViewIndex);
+		_gpuDrawPass.EnsureIndirectCommands(
+			_transparentForwardPass.GetPrepassIndirectCommandSet(_gpuDrawResources.ActiveViewIndex),
+			SharedDrawIndirectEncodeResources.FromGpuDrawResources(_gpuDrawResources));
+		_transparentForwardPass.RecordReflectionPrepass(
 			context,
 			_view.FrameResources,
-			_renderer.GetGfxDevice(),
-			_view.TemporalHistory.IsValid,
-			_view.ResetTaaHistoryThisFrame || context.SceneData.ResetHistory);
-		_temporalAntiAliasingPass.Record(context, in config);
-	}
-
-	private void ExecuteTemporalHistoryStore(RenderGraphContext context)
-	{
-		var config = _temporalHistoryStorePass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_renderer.GetGfxDevice());
-		_temporalHistoryStorePass.Record(context, in config);
-	}
-
-	private void ExecuteAmbientOcclusion(RenderGraphContext context)
-	{
-		var config = _ambientOcclusionPass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_renderer.GetGfxDevice(),
-			_renderer,
-			_gpuDrawResources,
-			_view.FrameResources.Config.AmbientOcclusion.Mode == AmbientOcclusionMode.RayTraced
-				? _rayTracingSceneResources
-				: null);
-		_ambientOcclusionPass.Record(context, in config, context.SceneData);
-	}
-
-	private void ExecuteAmbientOcclusionBlurHorizontal(RenderGraphContext context)
-	{
-		var config = _ambientOcclusionBlurPass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_renderer.GetGfxDevice(),
-			blurHorizontally: true);
-		_ambientOcclusionBlurPass.Record(context, in config, context.SceneData);
-	}
-
-	private void ExecuteAmbientOcclusionBlurVertical(RenderGraphContext context)
-	{
-		var config = _ambientOcclusionBlurPass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_renderer.GetGfxDevice(),
-			blurHorizontally: false);
-		_ambientOcclusionBlurPass.Record(context, in config, context.SceneData);
-	}
-
-	private void ExecuteAmbientOcclusionUpsample(RenderGraphContext context)
-	{
-		var config = _ambientOcclusionUpsamplePass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_renderer.GetGfxDevice());
-		_ambientOcclusionUpsamplePass.Record(context, in config, context.SceneData);
-	}
-
-	private void ExecuteDdgiClassify(RenderGraphContext context)
-	{
-		_view.CurrentDdgiConfig = _ddgiPass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_renderer.GetGfxDevice(),
-			_renderer,
-			_gpuDrawResources,
-			_rayTracingSceneResources,
-			context.SceneData,
-			_view.DdgiHistory.IsValid);
-		_view.CurrentDdgiConfigValid = true;
-		_ddgiPass.RecordClassify(context, in _view.CurrentDdgiConfig);
-	}
-
-	private void ExecuteDdgiTrace(RenderGraphContext context)
-	{
-		if (_view.CurrentDdgiConfigValid == false)
-		{
-			throw new InvalidOperationException("DDGI trace executed before DDGI probe classification config was built.");
-		}
-
-		_ddgiPass.RecordTrace(context, in _view.CurrentDdgiConfig);
-	}
-
-	private void ExecuteDdgiIrradianceIntegrate(RenderGraphContext context)
-	{
-		if (_view.CurrentDdgiConfigValid == false)
-		{
-			throw new InvalidOperationException("DDGI irradiance integrate executed before DDGI trace config was built.");
-		}
-
-		_ddgiPass.RecordIrradianceIntegrate(context, in _view.CurrentDdgiConfig);
-	}
-
-	private void ExecuteDdgiVisibilityIntegrate(RenderGraphContext context)
-	{
-		if (_view.CurrentDdgiConfigValid == false)
-		{
-			throw new InvalidOperationException("DDGI visibility integrate executed before DDGI trace config was built.");
-		}
-
-		_ddgiPass.RecordVisibilityIntegrate(context, in _view.CurrentDdgiConfig);
-	}
-
-	private void ExecuteDdgiRelocationTrace(RenderGraphContext context, int iteration)
-	{
-		if (_view.CurrentDdgiConfigValid == false)
-		{
-			throw new InvalidOperationException("DDGI relocation trace executed before DDGI probe classification config was built.");
-		}
-
-		_ddgiPass.RecordRelocationTrace(context, in _view.CurrentDdgiConfig, iteration);
-	}
-
-	private void ExecuteDdgiRelocate(RenderGraphContext context, int iteration)
-	{
-		if (_view.CurrentDdgiConfigValid == false)
-		{
-			throw new InvalidOperationException("DDGI relocation solve executed before DDGI probe classification config was built.");
-		}
-
-		_ddgiPass.RecordRelocate(context, in _view.CurrentDdgiConfig, iteration);
+			_view.TransparentReflections,
+			context.SceneData);
 	}
 
 	private void ExecuteTransparentForward(RenderGraphContext context)
@@ -3350,89 +2555,6 @@ internal sealed class RenderGraphFrameBuilder
 			GetShadowFrameData(),
 			context.SceneData);
 		_transparentForwardPass.Record(context, in config, context.SceneData);
-	}
-
-	private void ExecuteVfxSimulate(RenderGraphContext context)
-	{
-		if (context.ViewSnapshot.VfxFrame is not { } frame)
-		{
-			return;
-		}
-
-		_vfxPass.Simulate(context, _renderer.GetGfxDevice(), frame);
-	}
-
-	private void ExecuteVfx(RenderGraphContext context)
-	{
-		if (context.ViewSnapshot.VfxFrame is not { } frame)
-		{
-			return;
-		}
-
-		_vfxPass.Draw(
-			context,
-			_renderer.GetGfxDevice(),
-			frame,
-			context.GetTexture(_view.FrameResources.LightingBuffer),
-			context.GetTexture(_view.FrameResources.GBufferDepth),
-			_view.FrameResources.SceneFramebufferSize);
-	}
-
-		private void ExecuteTonemapping(RenderGraphContext context)
-	{
-		var config = _tonemappingPass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_renderer.GetGfxDevice());
-		_tonemappingPass.Record(context, in config);
-	}
-
-	private void ExecuteBloom(RenderGraphContext context, BloomPass.Stage stage,
-		RenderGraphResourceHandle source, RenderGraphResourceHandle output, RenderGraphResourceHandle secondary)
-	{
-		var config = _bloomPass.BuildConfig(context, _renderer.GetGfxDevice(), stage, source, output, secondary, _view.FrameResources.Config.Bloom);
-		_bloomPass.Record(context, stage, in config);
-	}
-
-	private void ExecuteBloomComposite(RenderGraphContext context)
-	{
-		var bloomResult = _view.FrameResources.BloomUpsampleLevels.Length > 0
-			? _view.FrameResources.BloomUpsampleLevels[0]
-			: _view.FrameResources.BloomDownsampleLevels[0];
-		ExecuteBloom(context, BloomPass.Stage.Composite, _view.FrameResources.ResolvedSceneColor,
-			_view.FrameResources.BloomCompositeSceneColor, bloomResult);
-	}
-
-	private void ExecuteCasSharpen(RenderGraphContext context)
-	{
-		var config = _casSharpenPass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_renderer.GetGfxDevice());
-		_casSharpenPass.Record(context, in config);
-	}
-
-	private void ExecuteCopyToFinal(RenderGraphContext context)
-	{
-		var config = _copyToFinalPass.BuildConfig(
-			context,
-			_view.FrameResources,
-			_sharedResources,
-			_renderer.GetGfxDevice(),
-			_view.Output == RenderViewOutput.Backbuffer);
-		_copyToFinalPass.Record(context, in config);
-	}
-
-	private void ExecuteMotionVectorDebug(RenderGraphContext context)
-	{
-		var config = _motionVectorDebugPass.BuildConfig(
-			context,
-			_renderer.GetGfxDevice(),
-			_view.FrameResources.GBufferVelocity,
-			_view.FrameResources.MotionVectorDebugColor,
-			_view.FrameResources.SceneFramebufferSize,
-			_view.FrameResources.Config.MotionVectorDebug);
-		_motionVectorDebugPass.Record(context, in config);
 	}
 
 	private void ExecuteGameplayScreenEncodedUi(RenderGraphContext context) =>
@@ -3555,6 +2677,12 @@ internal sealed class RenderGraphFrameBuilder
 			_view.Fsr3FrameIndex++;
 		}
 
+		if (_view.Water.Active)
+		{
+			_view.Water.HeightState = _resources.GetResourceState(_view.Water.HeightHandle);
+			_view.Water.SurfaceState = _resources.GetResourceState(_view.Water.SurfaceHandle);
+		}
+
 		if (_view.DdgiHistory.IsImported)
 		{
 			_view.DdgiProbeActivityState = _resources.GetResourceState(_view.FrameResources.DdgiProbeActivity);
@@ -3584,29 +2712,6 @@ internal sealed class RenderGraphFrameBuilder
 			TextureFormat.Rgba16Float,
 			TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
 			new ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f)));
-	}
-
-	private RenderGraphResourceHandle CreateFsr3Texture(Int2 size) =>
-		_resources.CreateTransientTexture(new TextureDescriptor(
-			Math.Max(size.X, 1), Math.Max(size.Y, 1), TextureFormat.Rgba16Float,
-			TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
-			new ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f)));
-
-	private RenderGraphResourceHandle CreateFsr3UintTexture(Int2 size) =>
-		_resources.CreateTransientTexture(new TextureDescriptor(
-			Math.Max(size.X, 1), Math.Max(size.Y, 1), TextureFormat.R32Uint,
-			TextureUsage.ShaderResource | TextureUsage.UnorderedAccess));
-
-	private RenderGraphResourceHandle[] CreateFsr3SpdMips(Int2 sourceSize)
-	{
-		var result = new RenderGraphResourceHandle[Fsr3LumaPyramidPass.SpdMipCount];
-		var size = new Int2(Math.Max(sourceSize.X / 2, 1), Math.Max(sourceSize.Y / 2, 1));
-		for (var i = 0; i < result.Length; i++)
-		{
-			result[i] = CreateFsr3Texture(size);
-			size = new Int2(Math.Max(size.X / 2, 1), Math.Max(size.Y / 2, 1));
-		}
-		return result;
 	}
 
 	private static int GetColorPyramidLevelCount(Int2 sceneFramebufferSize)
@@ -3737,6 +2842,27 @@ internal sealed class RenderGraphFrameBuilder
 		         config.Reflections.ScreenSpaceSettings.MaxRayDistance > 0.0f));
 	}
 
+	private static bool UsesStochasticReflections(ReflectionConfig config)
+	{
+		return config.Mode == ReflectionMode.RayTraced &&
+		       config.RayTracedSettings.Sampling == RayTracedReflectionSampling.Stochastic;
+	}
+
+	private RenderGraphResourceHandle CreateReflectionDenoiseTexture(Int2 size)
+	{
+		return _resources.CreateTransientTexture(new TextureDescriptor(
+			size.X,
+			size.Y,
+			TextureFormat.Rgba16Float,
+			TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
+			new ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f)));
+	}
+
+	private static bool UsesReflectionDenoising(ReflectionConfig config)
+	{
+		return UsesStochasticReflections(config) && config.RayTracedSettings.Denoise;
+	}
+
 	private static Int2 GetReflectionTraceSize(Int2 fullSize, ReflectionConfig config)
 	{
 		if (config.Mode != ReflectionMode.RayTraced)
@@ -3795,4 +2921,15 @@ internal sealed class RenderGraphFrameBuilder
 				(sceneFramebufferSize.Y + 1) / 2)
 			: sceneFramebufferSize;
 	}
+}
+
+/// <summary>A view's Procedural-sky atmosphere LUTs for one frame.</summary>
+internal readonly struct AtmosphereViewHandles
+{
+	/// <summary>This frame's atmosphere: its medium, the camera's altitude and the sun.</summary>
+	public AtmosphereFrame Frame { get; init; }
+	public RenderGraphResourceHandle Transmittance { get; init; }
+	public RenderGraphResourceHandle MultipleScattering { get; init; }
+	public RenderGraphResourceHandle SkyView { get; init; }
+	public RenderGraphResourceHandle AerialPerspective { get; init; }
 }

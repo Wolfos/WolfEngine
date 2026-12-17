@@ -150,15 +150,25 @@ public sealed class TemporalAntiAliasingTests
 		int expectedWidth,
 		int expectedHeight)
 	{
-		var size = RenderGraphFrameBuilder.GetFsr3ShadingChangeSize(
+		var size = Fsr3Pass.GetShadingChangeSize(
 			new Int2(renderWidth, renderHeight));
 
 		Assert.That(size, Is.EqualTo(new Int2(expectedWidth, expectedHeight)));
 	}
 
-	[TestCase(GraphicsBackendKind.D3D12)]
-	[TestCase(GraphicsBackendKind.Metal)]
-	public void ResolveShaderCompilesWithFocusedBindings(GraphicsBackendKind backend)
+	[Test]
+	public void ResolveShaderCompilesWithFocusedBindingsD3D12()
+	{
+		AssertResolveShaderCompilesWithFocusedBindings(GraphicsBackendKind.D3D12);
+	}
+
+	[Test]
+	public void ResolveShaderCompilesWithFocusedBindingsMetal()
+	{
+		AssertResolveShaderCompilesWithFocusedBindings(GraphicsBackendKind.Metal);
+	}
+
+	private static void AssertResolveShaderCompilesWithFocusedBindings(GraphicsBackendKind backend)
 	{
 		if (backend == GraphicsBackendKind.D3D12 && !OperatingSystem.IsWindows() ||
 		    backend == GraphicsBackendKind.Metal && !OperatingSystem.IsMacOS())

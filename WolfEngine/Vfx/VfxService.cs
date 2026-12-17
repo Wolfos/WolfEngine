@@ -41,18 +41,12 @@ public interface IVfxService
 
 	void StopAll(World world, bool immediate = false);
 
-	/// <summary>
-	/// Advances a world's effects. <see cref="VfxSystem"/> does this for game worlds; private worlds, such as editor
-	/// previews, call it themselves after their transforms are up to date.
-	/// </summary>
-	void Update(World world, float deltaTime);
-
 	VfxStatistics GetStatistics(World world);
 }
 
 public readonly record struct VfxStatistics(int ActiveEffects, int ReservedParticles, int ParticleCapacity);
 
-public sealed class VfxService : IVfxService
+internal sealed class VfxService : IVfxService
 {
 	private readonly ConditionalWeakTable<World, VfxWorldRuntime> _runtimes = new();
 	private readonly ILogService? _log;
@@ -104,6 +98,10 @@ public sealed class VfxService : IVfxService
 		}
 	}
 
+	/// <summary>
+	/// Advances a world's effects. <see cref="VfxSystem"/> does this for game worlds; private worlds, such as editor
+	/// previews, call it themselves after their transforms are up to date.
+	/// </summary>
 	public void Update(World world, float deltaTime)
 	{
 		ArgumentNullException.ThrowIfNull(world);

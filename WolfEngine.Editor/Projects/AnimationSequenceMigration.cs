@@ -12,7 +12,7 @@ namespace WolfEngine.Editor.Projects;
 /// references and metadata conflicts are checked before any source is written. Writes precede
 /// deletions, so an interrupted migration can safely be run again.
 /// </summary>
-public static class AnimationSequenceMigration
+internal static class AnimationSequenceMigration
 {
 	private const string SequenceTypeName = "WolfEngine.Animation.AnimationSequence";
 	private const string SequenceExtension = ".animclip.json";

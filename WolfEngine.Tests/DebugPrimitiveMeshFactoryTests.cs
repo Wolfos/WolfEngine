@@ -4,7 +4,7 @@ using WolfEngine.Rendering;
 namespace WolfEngine.Tests;
 
 [TestFixture]
-public sealed class DebugPrimitiveMeshFactoryTests
+internal sealed class DebugPrimitiveMeshFactoryTests
 {
 	[Test]
 	public void GetMesh_ReusesCachedMeshPerPrimitiveType()

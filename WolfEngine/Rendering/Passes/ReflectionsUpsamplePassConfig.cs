@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct ReflectionsUpsamplePassConfig
+internal readonly struct ReflectionsUpsamplePassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 	public required DescriptorHandle DepthHandle { get; init; }

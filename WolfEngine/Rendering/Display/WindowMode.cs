@@ -21,4 +21,4 @@ public enum WindowMode
 /// For <see cref="WindowMode.Fullscreen"/>, the size in pixels to render at, where zero means the display's native
 /// resolution. For <see cref="WindowMode.Windowed"/>, the window's size in points, where zero keeps its current size.
 /// </param>
-public readonly record struct WindowConfiguration(WindowMode Mode, Int2 Resolution);
+internal readonly record struct WindowConfiguration(WindowMode Mode, Int2 Resolution);

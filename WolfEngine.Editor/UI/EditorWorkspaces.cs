@@ -2,7 +2,7 @@ using ImGuiNET;
 
 namespace WolfEngine.Editor.UI;
 
-public static class EditorWindowIds
+internal static class EditorWindowIds
 {
 	public const string Animation = "animation";
 	public const string AnimationClipViewport = "animation-clip-viewport";
@@ -19,11 +19,14 @@ public static class EditorWindowIds
 	public const string MaterialImporter = "material-importer";
 	public const string Preferences = "preferences";
 	public const string ProjectSettings = "project-settings";
+	public const string Navigation = "navigation";
+	public const string Coroutines = "coroutines";
+	public const string Console = "console";
 
 	public static readonly HashSet<string> All =
 	[
 		Animation, Scene, Entities, Components, Assets, AssetEditor, Log, Profiler,
-		MaterialImporter, Preferences, ProjectSettings,
+		MaterialImporter, Preferences, ProjectSettings, Navigation, Coroutines, Console,
 		AnimationClipViewport, AnimationClipBones, AnimationClipInspector, AnimationClipTimeline
 	];
 
@@ -37,7 +40,7 @@ public static class EditorWindowIds
 	];
 }
 
-public sealed class EditorWorkspace
+internal sealed class EditorWorkspace
 {
 	internal EditorWorkspace(Guid id, string name, EditorDocumentKind ownedDocument, IEnumerable<string> openWindowIds)
 	{
@@ -56,7 +59,7 @@ public sealed class EditorWorkspace
 	internal HashSet<string> OpenWindowIds { get; }
 }
 
-public interface IEditorWorkspaceService
+internal interface IEditorWorkspaceService
 {
 	IReadOnlyList<EditorWorkspace> Workspaces { get; }
 	EditorWorkspace ActiveWorkspace { get; }
@@ -79,7 +82,7 @@ public interface IEditorWorkspaceService
 	bool ConsumeAnimationDockLayoutReset();
 }
 
-public sealed class EditorWorkspaceService : IEditorWorkspaceService, IDisposable
+internal sealed class EditorWorkspaceService : IEditorWorkspaceService, IDisposable
 {
 	internal static readonly Guid SceneWorkspaceId = Guid.Parse("35cc1006-e127-405e-8368-e55b9a8b2531");
 	internal static readonly Guid AssetsWorkspaceId = Guid.Parse("ca584798-3557-40f4-a1ca-b6c334f4a62c");
@@ -263,9 +266,13 @@ public sealed class EditorWorkspaceService : IEditorWorkspaceService, IDisposabl
 		if (_workspaces.Count == 0)
 		{
 			_workspaces.Add(new EditorWorkspace(SceneWorkspaceId, "Scene", EditorDocumentKind.Scene,
-				[EditorWindowIds.Entities, EditorWindowIds.Scene, EditorWindowIds.Components, EditorWindowIds.AssetEditor, EditorWindowIds.Log]));
+				[EditorWindowIds.Entities, EditorWindowIds.Scene, EditorWindowIds.Components, EditorWindowIds.AssetEditor, EditorWindowIds.Log, EditorWindowIds.Console]));
 			_workspaces.Add(new EditorWorkspace(AssetsWorkspaceId, "Assets", EditorDocumentKind.Scene,
-				[EditorWindowIds.Assets, EditorWindowIds.Components, EditorWindowIds.AssetEditor, EditorWindowIds.Log]));
+				[EditorWindowIds.Assets, EditorWindowIds.Components, EditorWindowIds.AssetEditor, EditorWindowIds.Log, EditorWindowIds.Console]));
+		}
+		else if (preferences?.ConsoleWindowSeeded != true)
+		{
+			OpenConsoleBesideLog();
 		}
 		if (preferences?.AnimationGraphWorkspaceRenamed != true)
 		{
@@ -290,6 +297,21 @@ public sealed class EditorWorkspaceService : IEditorWorkspaceService, IDisposabl
 			: _workspaces[0].Id;
         if (preferences is not null) EditorPreferences.SetWorkspaceImGuiSettings(preferences.ImGuiSettings);
 		Persist(saveToDisk: false);
+	}
+
+	/// <summary>
+	/// The Console window came after workspaces were saved. Open it once in every workspace that shows the Log, where it
+	/// docks as a tab next to it, so closing it later is respected.
+	/// </summary>
+	private void OpenConsoleBesideLog()
+	{
+		foreach (var workspace in _workspaces)
+		{
+			if (workspace.OpenWindowIds.Contains(EditorWindowIds.Log))
+			{
+				workspace.OpenWindowIds.Add(EditorWindowIds.Console);
+			}
+		}
 	}
 
 	/// <summary>
@@ -355,6 +377,7 @@ public sealed class EditorWorkspaceService : IEditorWorkspaceService, IDisposabl
 			AnimationWorkspaceSeeded = true,
 			AnimationGraphWorkspaceRenamed = true,
 			AnimateWorkspaceSeeded = true,
+			ConsoleWindowSeeded = true,
 			ActiveWorkspaceId = _activeId,
 			ImGuiSettings = EditorPreferences.GetWorkspaceSettings()?.ImGuiSettings ?? string.Empty,
 			Workspaces = _workspaces.Select(workspace => new EditorWorkspacePreference

@@ -2,12 +2,12 @@ using WolfEngine.Utility;
 
 namespace WolfEngine.Editor.Projects;
 
-public interface IFontAssetImporter
+internal interface IFontAssetImporter
 {
 	TextureImportOperationResult ImportFont();
 }
 
-public sealed class FontAssetImporter(IFileDialogService dialogs, IEditorProjectService project,
+internal sealed class FontAssetImporter(IFileDialogService dialogs, IEditorProjectService project,
 	IProjectAssetPipelineService pipeline) : IFontAssetImporter
 {
 	public TextureImportOperationResult ImportFont()

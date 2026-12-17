@@ -3,11 +3,11 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Shaders;
 
-public interface IPackagedShaderProvider : IShaderProvider
+internal interface IPackagedShaderProvider : IShaderProvider
 {
 }
 
-public sealed class PackagedShaderProvider : IPackagedShaderProvider
+internal sealed class PackagedShaderProvider : IPackagedShaderProvider
 {
 	private readonly Dictionary<ShaderRequest, CompiledShaderArtifact> _artifacts = [];
 	private readonly HashSet<ShaderRequest> _requested = [];

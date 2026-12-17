@@ -5,7 +5,7 @@ using WolfEngine.Mathematics;
 
 namespace WolfEngine.Rendering;
 
-public sealed class GpuDrawDatabase
+internal sealed class GpuDrawDatabase
 {
 	/// <summary>
 	/// Pending updates kept across snapshot writes. Past this, replaying them costs more than rebuilding the GPU
@@ -17,7 +17,10 @@ public sealed class GpuDrawDatabase
 	private readonly Dictionary<DrawRecordKey, DrawRecord> _records = new();
 	private readonly Dictionary<Mesh, ResourceId> _meshHandles = new(new ReferenceComparer<Mesh>());
 	private readonly Dictionary<Material, ResourceId> _materialHandles = new(new ReferenceComparer<Material>());
+	private readonly List<Material> _newMaterials = new();
 	private readonly List<GpuDrawUpdate> _updates = new();
+	private readonly List<GpuFoliageSet> _foliageSets = new();
+	private readonly List<GpuDetailFoliageSet> _detailFoliageSets = new();
 	private readonly HashSet<DrawRecordKey> _persistentMeshKeys = new();
 	private readonly HashSet<DrawRecordKey> _transientKeys = new();
 	private readonly List<DrawRecordKey> _removeScratch = new();
@@ -48,6 +51,9 @@ public sealed class GpuDrawDatabase
 
 	public void BeginSync(bool reconcilePersistentMeshes = false)
 	{
+		_foliageSets.Clear();
+		_detailFoliageSets.Clear();
+		_newMaterials.Clear();
 		_syncStamp++;
 		_currentWorldId = 0;
 		_reconcilePersistentMeshes = reconcilePersistentMeshes;
@@ -93,13 +99,141 @@ public sealed class GpuDrawDatabase
 
 	public void TouchMesh(Entity entity, Mesh mesh, Material material, in Matrix4x4 worldTransform)
 	{
-		TouchMesh(entity, mesh, material, worldTransform, persistent: false);
+		TouchMesh(entity, mesh, material, worldTransform, persistent: false, default, GpuDrawRole.Draw, 0);
 	}
 
-	public void TouchPersistentMesh(Entity entity, Mesh mesh, Material material, in Matrix4x4 worldTransform)
+	/// <summary>
+	/// Draws a mesh this sync with culling bounds of its own, in the mesh's local space, instead of the mesh's: for a mesh
+	/// whose vertices move, such as a skinned instance, whose bind-pose bounds say little about where its pose is.
+	/// </summary>
+	public void TouchMesh(Entity entity, Mesh mesh, Material material, in Matrix4x4 worldTransform, in BoundingSphere localBounds)
 	{
-		TouchMesh(entity, mesh, material, worldTransform, persistent: true);
+		TouchMesh(entity, mesh, material, worldTransform, persistent: false, default, GpuDrawRole.Draw, 0, localBounds);
 	}
+
+	public void TouchPersistentMesh(
+		Entity entity,
+		Mesh mesh,
+		Material material,
+		in Matrix4x4 worldTransform,
+		in GpuDrawLod lod = default)
+	{
+		TouchMesh(entity, mesh, material, worldTransform, persistent: true, lod, GpuDrawRole.Draw, 0);
+	}
+
+	/// <summary>
+	/// Keeps a mesh and material in the draw tables for this sync without drawing or ray tracing anything, for draws
+	/// that the GPU writes itself, such as placed foliage. Untouched next sync, it is released.
+	/// </summary>
+	/// <param name="subdrawId">Tells apart several such records on one entity. Must be negative.</param>
+	internal void TouchResourceAnchor(Entity entity, int subdrawId, Mesh mesh, Material material)
+	{
+		ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(subdrawId, 0);
+
+		TouchMesh(entity, mesh, material, Matrix4x4.Identity, persistent: false, default, GpuDrawRole.ResourcesOnly, subdrawId);
+	}
+
+	/// <summary>
+	/// Puts a mesh in the ray-tracing scene without rasterising it, for draws whose raster instances the GPU writes itself,
+	/// such as placed foliage near the camera. It stays until <see cref="RemoveRayTracingInstance"/>, like a persistent
+	/// mesh, so a caller only touches what changed. A sync that reconciles persistent meshes removes it unless it is
+	/// touched again in that sync.
+	/// </summary>
+	/// <param name="subdrawId">Tells apart several such records on one entity. Must be negative.</param>
+	internal void TouchRayTracingInstance(
+		Entity entity,
+		int subdrawId,
+		Mesh mesh,
+		Material material,
+		in Matrix4x4 worldTransform)
+	{
+		ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(subdrawId, 0);
+
+		TouchMesh(entity, mesh, material, worldTransform, persistent: true, default, GpuDrawRole.RayTracingOnly, subdrawId);
+	}
+
+	/// <summary>Removes a record added by <see cref="TouchRayTracingInstance"/> in the given world.</summary>
+	internal void RemoveRayTracingInstance(int worldId, Entity entity, int subdrawId)
+	{
+		RemoveRecord(new DrawRecordKey(worldId, entity, subdrawId));
+	}
+
+	/// <summary>
+	/// Draws one chunk of a water body's surface for this sync. Untouched next sync, it is released. Water chunks are
+	/// told apart on the entity by their index, after the entity's own mesh draw.
+	/// </summary>
+	internal void TouchWaterChunk(Entity entity, int chunkIndex, Mesh mesh, Material material, in Matrix4x4 worldTransform)
+	{
+		ArgumentOutOfRangeException.ThrowIfNegative(chunkIndex);
+		ArgumentNullException.ThrowIfNull(mesh);
+		ArgumentNullException.ThrowIfNull(material);
+
+		TouchMesh(entity, mesh, material, worldTransform, persistent: false, default, GpuDrawRole.Draw, chunkIndex + 1);
+	}
+
+	/// <summary>The world scope that draws touched now belong to.</summary>
+	internal int CurrentWorldId => _currentWorldId;
+
+	/// <summary>
+	/// The materials that mesh draws touched since <see cref="BeginSync"/> started using and that no other draw in this
+	/// database used. The render pipeline hands them to the render graph, which tracks the ones it does not track yet,
+	/// so a material is uploaded once a draw uses it. Only the first draw to use a material reports it, so steady
+	/// frames report nothing. See docs/material-upload.md.
+	/// </summary>
+	internal IReadOnlyList<Material> NewMaterials => _newMaterials;
+
+	/// <summary>Raised at the start of every sync.</summary>
+	internal int SyncStamp => _syncStamp;
+
+	/// <summary>
+	/// True when this sync's end removes persistent records nobody touched, so callers that only touch changes must touch
+	/// everything they keep.
+	/// </summary>
+	internal bool ReconcilesPersistentMeshes => _reconcilePersistentMeshes;
+
+	/// <summary>
+	/// Adds a terrain's placed foliage to this sync. The GPU cull draws its instances; nothing is recorded per instance.
+	/// </summary>
+	internal void TouchFoliage(Entity entity, TerrainFoliageRuntime foliage, in Matrix4x4 localToWorld)
+	{
+		ArgumentNullException.ThrowIfNull(foliage);
+
+		_foliageSets.Add(new GpuFoliageSet(_currentWorldId, entity, foliage, localToWorld));
+	}
+
+	/// <summary>The placed foliage touched in the last sync.</summary>
+	internal IReadOnlyList<GpuFoliageSet> FoliageSets => _foliageSets;
+
+	/// <summary>
+	/// Adds a terrain's detail foliage to this sync. The GPU generates and culls its plants; nothing is recorded per plant.
+	/// </summary>
+	internal void TouchDetailFoliage(
+		Entity entity,
+		TerrainDetailRuntime detail,
+		in Matrix4x4 localToWorld,
+		Material terrainMaterial,
+		Vector2 terrainSize,
+		float heightScale,
+		Vector3 localCamera,
+		TerrainFoliageOccupancy? occupancy = null)
+	{
+		ArgumentNullException.ThrowIfNull(detail);
+		ArgumentNullException.ThrowIfNull(terrainMaterial);
+
+		_detailFoliageSets.Add(new GpuDetailFoliageSet(
+			_currentWorldId,
+			entity,
+			detail,
+			localToWorld,
+			terrainMaterial,
+			terrainSize,
+			heightScale,
+			localCamera,
+			occupancy));
+	}
+
+	/// <summary>The detail foliage touched in the last sync.</summary>
+	internal IReadOnlyList<GpuDetailFoliageSet> DetailFoliageSets => _detailFoliageSets;
 
 	public void RemovePersistentMesh(Entity entity)
 	{
@@ -111,18 +245,35 @@ public sealed class GpuDrawDatabase
 		}
 	}
 
-	private void TouchMesh(Entity entity, Mesh mesh, Material material, in Matrix4x4 worldTransform, bool persistent)
+	/// <param name="localBounds">Culling bounds in the mesh's local space that replace the mesh's own; null for the mesh's.</param>
+	private void TouchMesh(
+		Entity entity,
+		Mesh mesh,
+		Material material,
+		in Matrix4x4 worldTransform,
+		bool persistent,
+		in GpuDrawLod lod,
+		GpuDrawRole role,
+		int subdrawId,
+		BoundingSphere? localBounds = null)
 	{
-		var key = new DrawRecordKey(_currentWorldId, entity, 0);
-		if (_records.TryGetValue(key, out var record))
+		var key = new DrawRecordKey(_currentWorldId, entity, subdrawId);
+		if (_records.TryGetValue(key, out var record) && record.Role != role)
+		{
+			RemoveRecord(key);
+		}
+
+		if (_records.TryGetValue(key, out record))
 		{
 			SetPersistence(key, persistent);
-			ApplyChanges(key, record, GpuDrawKind.Mesh, mesh, material, worldTransform);
+			ApplyChanges(key, record, GpuDrawKind.Mesh, mesh, material, worldTransform, lod, localBounds);
 			record.LastSeenStamp = _syncStamp;
 			return;
 		}
 
-		var newRecord = CreateRecord(key, GpuDrawKind.Mesh, mesh, material, worldTransform);
+		var newRecord = CreateRecord(key, GpuDrawKind.Mesh, mesh, material, worldTransform, localBounds);
+		newRecord.Lod = lod;
+		newRecord.Role = role;
 		_records.Add(key, newRecord);
 		SetPersistence(key, persistent);
 
@@ -135,7 +286,7 @@ public sealed class GpuDrawDatabase
 			newRecord.World,
 			newRecord.BoundsCenterRadius,
 			mesh,
-			material));
+			material).WithLod(lod).WithRole(role));
 	}
 
 	public void TouchDebugPrimitive(
@@ -357,7 +508,7 @@ public sealed class GpuDrawDatabase
 				record.World,
 				record.BoundsCenterRadius,
 				record.Mesh,
-				material));
+				material).WithLod(record.Lod).WithRole(record.Role));
 		}
 	}
 
@@ -378,7 +529,9 @@ public sealed class GpuDrawDatabase
 				record.TerrainRayTracingChunk,
 				record.PreviousWorld,
 				record.World,
-				record.BoundsCenterRadius));
+				record.BoundsCenterRadius,
+				record.Lod,
+				record.Role));
 		}
 	}
 
@@ -405,6 +558,19 @@ public sealed class GpuDrawDatabase
 		}
 
 		meshHandle = GpuDrawHandle.Invalid;
+		return false;
+	}
+
+	/// <summary>Gets the material's GPU handle.</summary>
+	public bool TryGetMaterialHandle(Material material, out GpuDrawHandle materialHandle)
+	{
+		if (material is not null && _materialHandles.TryGetValue(material, out var entry))
+		{
+			materialHandle = entry.Handle;
+			return true;
+		}
+
+		materialHandle = GpuDrawHandle.Invalid;
 		return false;
 	}
 
@@ -451,7 +617,9 @@ public sealed class GpuDrawDatabase
 		GpuDrawKind drawKind,
 		Mesh mesh,
 		Material material,
-		in Matrix4x4 worldTransform)
+		in Matrix4x4 worldTransform,
+		in GpuDrawLod lod = default,
+		BoundingSphere? localBounds = null)
 	{
 		if (record.DrawKind != drawKind)
 		{
@@ -467,15 +635,26 @@ public sealed class GpuDrawDatabase
 		var materialChanged = ReferenceEquals(record.Material, material) == false;
 		var materialResourceChanged = materialChanged == false && record.MaterialResourceRevision != material.ResourceRevision;
 		var uploadStale = _transformHistory.IsUploadStale(key, uploadPreviousWorld, worldTransform);
+		var lodChanged = record.Lod.Equals(lod) == false;
+		var boundsChanged = localBounds is { } bounds
+			? record.HasBoundsOverride == false || BoundsEqual(record.LocalBoundsOverride, bounds) == false
+			: record.HasBoundsOverride;
 
 		// The record mirrors what the instance table should hold even when nothing is uploaded, because a
 		// full GPU state refresh re-uploads straight from the records.
 		record.PreviousWorld = uploadPreviousWorld;
 		record.World = worldTransform;
+		record.Lod = lod;
 
-		if ((transformChanged || meshChanged || materialChanged || materialResourceChanged || uploadStale) == false)
+		if ((transformChanged || meshChanged || materialChanged || materialResourceChanged || uploadStale || lodChanged || boundsChanged) == false)
 		{
 			return;
+		}
+
+		if (boundsChanged)
+		{
+			record.HasBoundsOverride = localBounds.HasValue;
+			record.LocalBoundsOverride = localBounds ?? default;
 		}
 
 		if (meshChanged)
@@ -489,7 +668,7 @@ public sealed class GpuDrawDatabase
 		{
 			ReleaseMaterial(record.MaterialHandle, record.Material);
 			record.Material = material;
-			record.MaterialHandle = AcquireMaterialHandle(material);
+			record.MaterialHandle = AcquireMaterialHandle(material, drawKind);
 			record.MaterialResourceRevision = material.ResourceRevision;
 		}
 		else if (materialResourceChanged)
@@ -497,7 +676,7 @@ public sealed class GpuDrawDatabase
 			record.MaterialResourceRevision = material.ResourceRevision;
 		}
 
-		if (transformChanged || meshChanged)
+		if (transformChanged || meshChanged || boundsChanged)
 		{
 			ComputeBounds(record, mesh);
 		}
@@ -512,7 +691,7 @@ public sealed class GpuDrawDatabase
 				record.PreviousWorld,
 				record.World,
 				record.BoundsCenterRadius,
-				mesh));
+				mesh).WithLod(record.Lod).WithRole(record.Role));
 		}
 
 		if (materialChanged || materialResourceChanged || windingChanged)
@@ -526,10 +705,11 @@ public sealed class GpuDrawDatabase
 				record.World,
 				record.BoundsCenterRadius,
 				record.Mesh,
-				material));
+				material).WithLod(record.Lod).WithRole(record.Role));
 		}
 
-		if (uploadStale)
+		// Group membership and bounds live in the instance data, which a transform update rewrites.
+		if (uploadStale || lodChanged || (boundsChanged && meshChanged == false))
 		{
 			_updates.Add(GpuDrawUpdate.CreateTransformUpdate(
 				record.DrawKind,
@@ -539,7 +719,7 @@ public sealed class GpuDrawDatabase
 				record.PreviousWorld,
 				record.World,
 				record.BoundsCenterRadius,
-				mesh: record.Mesh));
+				mesh: record.Mesh).WithLod(record.Lod).WithRole(record.Role));
 		}
 
 		_transformHistory.RecordUpload(key, record.PreviousWorld, record.World);
@@ -677,7 +857,7 @@ public sealed class GpuDrawDatabase
 		{
 			ReleaseMaterial(record.MaterialHandle, record.Material);
 			record.Material = material;
-			record.MaterialHandle = AcquireMaterialHandle(material);
+			record.MaterialHandle = AcquireMaterialHandle(material, GpuDrawKind.Terrain);
 			record.MaterialResourceRevision = material.ResourceRevision;
 		}
 		else if (materialResourceChanged)
@@ -782,7 +962,7 @@ public sealed class GpuDrawDatabase
 			Mesh = mesh,
 			Material = material,
 			MeshHandle = AcquireMeshHandle(mesh),
-			MaterialHandle = AcquireMaterialHandle(material),
+			MaterialHandle = AcquireMaterialHandle(material, drawKind),
 			MaterialResourceRevision = material.ResourceRevision,
 			World = worldTransform,
 			// A draw the other snapshot buffer already tracks keeps moving through the frame it first
@@ -845,13 +1025,20 @@ public sealed class GpuDrawDatabase
 		_handles.ReleaseMesh(mesh);
 	}
 
-	private GpuDrawHandle AcquireMaterialHandle(Material material)
+	private GpuDrawHandle AcquireMaterialHandle(Material material, GpuDrawKind drawKind)
 	{
 		if (_materialHandles.TryGetValue(material, out var entry))
 		{
 			entry.RefCount++;
 			_materialHandles[material] = entry;
 			return entry.Handle;
+		}
+
+		// Only mesh draws wait for their material's GPU resources. Debug primitives and terrain draw from the
+		// material's factors alone, and terrain ensures its material itself.
+		if (drawKind == GpuDrawKind.Mesh)
+		{
+			_newMaterials.Add(material);
 		}
 
 		var handle = _handles.AcquireMaterial(material);
@@ -875,6 +1062,11 @@ public sealed class GpuDrawDatabase
 
 		_materialHandles.Remove(material);
 		_handles.ReleaseMaterial(material);
+	}
+
+	private static bool BoundsEqual(in BoundingSphere a, in BoundingSphere b)
+	{
+		return a.Center == b.Center && a.Radius == b.Radius;
 	}
 
 	private static void ComputeBounds(DrawRecord record, Mesh mesh)
@@ -908,12 +1100,8 @@ public sealed class GpuDrawDatabase
 
 	private static bool TerrainSurfaceEquals(in TerrainDrawSurface left, in TerrainDrawSurface right)
 	{
-		if (!ReferenceEquals(left.Heightmap, right.Heightmap) ||
-		    left.HeightmapResourceRevision != right.HeightmapResourceRevision ||
-		    !ReferenceEquals(left.LayerIndexMap, right.LayerIndexMap) ||
-		    left.LayerIndexMapResourceRevision != right.LayerIndexMapResourceRevision ||
-		    !ReferenceEquals(left.LayerWeightMap, right.LayerWeightMap) ||
-		    left.LayerWeightMapResourceRevision != right.LayerWeightMapResourceRevision ||
+		// A terrain makes a new tile set whenever any tile's textures change, so the reference stands for all of them.
+		if (ReferenceEquals(left.TileSet, right.TileSet) == false ||
 		    MathF.Abs(left.HeightScale - right.HeightScale) > 0.0001f ||
 		    left.LayerCount != right.LayerCount ||
 		    MathF.Abs(left.HeightBlendSharpness - right.HeightBlendSharpness) > 0.0001f ||
@@ -937,14 +1125,17 @@ public sealed class GpuDrawDatabase
 	private static bool TerrainInstanceEquals(in TerrainChunkInstanceData left, in TerrainChunkInstanceData right)
 	{
 		return left.ChunkOriginSize.Equals(right.ChunkOriginSize) &&
-		       left.HeightmapUvScaleOffset.Equals(right.HeightmapUvScaleOffset);
+		       left.HeightmapUvScaleOffset.Equals(right.HeightmapUvScaleOffset) &&
+		       left.HasHoles == right.HasHoles;
 	}
 
 	private static bool TerrainRayTracingChunkEquals(in TerrainRayTracingChunkData left, in TerrainRayTracingChunkData right)
 	{
 		return left.ChunkIndex == right.ChunkIndex &&
 		       left.ResolutionInQuads == right.ResolutionInQuads &&
-		       left.GeometryRevision == right.GeometryRevision;
+		       left.GeometryRevision == right.GeometryRevision &&
+		       left.Tile == right.Tile &&
+		       ReferenceEquals(left.HoleQuads, right.HoleQuads);
 	}
 
 	private static bool TerrainLayerEquals(in TerrainResolvedLayer left, in TerrainResolvedLayer right)
@@ -981,6 +1172,8 @@ public sealed class GpuDrawDatabase
 		public Matrix4x4 PreviousWorld;
 		public Matrix4x4 World;
 		public Vector4 BoundsCenterRadius;
+		public GpuDrawLod Lod;
+		public GpuDrawRole Role;
 		public int LastSeenStamp;
 	}
 
@@ -1014,7 +1207,7 @@ public sealed class GpuDrawDatabase
 	}
 }
 
-public readonly struct GpuDrawEntry
+internal readonly struct GpuDrawEntry
 {
 	public GpuDrawEntry(
 		GpuDrawKind drawKind,
@@ -1028,7 +1221,9 @@ public readonly struct GpuDrawEntry
 		TerrainRayTracingChunkData terrainRayTracingChunk,
 		Matrix4x4 previousWorld,
 		Matrix4x4 world,
-		Vector4 boundsCenterRadius)
+		Vector4 boundsCenterRadius,
+		GpuDrawLod lod = default,
+		GpuDrawRole role = GpuDrawRole.Draw)
 	{
 		DrawKind = drawKind;
 		InstanceHandle = instanceHandle;
@@ -1042,6 +1237,8 @@ public readonly struct GpuDrawEntry
 		PreviousWorld = previousWorld;
 		World = world;
 		BoundsCenterRadius = boundsCenterRadius;
+		Lod = lod;
+		Role = role;
 	}
 
 	public GpuDrawKind DrawKind { get; }
@@ -1056,13 +1253,15 @@ public readonly struct GpuDrawEntry
 	public Matrix4x4 PreviousWorld { get; }
 	public Matrix4x4 World { get; }
 	public Vector4 BoundsCenterRadius { get; }
+	public GpuDrawLod Lod { get; }
+	public GpuDrawRole Role { get; }
 
 	public int InstanceIndex => InstanceHandle.Index;
 	public int MeshIndex => MeshHandle.Index;
 	public int MaterialIndex => MaterialHandle.Index;
 }
 
-public readonly struct GpuDrawUpdate
+internal readonly struct GpuDrawUpdate
 {
 	private GpuDrawUpdate(
 		GpuDrawUpdateType type,
@@ -1108,9 +1307,19 @@ public readonly struct GpuDrawUpdate
 	public TerrainDrawSurface? TerrainSurface { get; }
 	public TerrainRayTracingChunkData TerrainRayTracingChunk { get; }
 
+	/// <summary>The instance's <see cref="LodGroup"/> membership, which every update rewrites with its instance data.</summary>
+	public GpuDrawLod Lod { get; private init; }
+
 	public int InstanceIndex => InstanceHandle.Index;
 	public int MeshIndex => MeshHandle.Index;
 	public int MaterialIndex => MaterialHandle.Index;
+
+	public GpuDrawUpdate WithLod(in GpuDrawLod lod) => this with { Lod = lod };
+
+	/// <summary>Whether the instance is rasterised, ray traced, or only keeps its mesh and material resident.</summary>
+	public GpuDrawRole Role { get; private init; }
+
+	public GpuDrawUpdate WithRole(GpuDrawRole role) => this with { Role = role };
 
 	public static GpuDrawUpdate CreateAdd(
 		GpuDrawKind drawKind,
@@ -1248,7 +1457,7 @@ public readonly struct GpuDrawUpdate
 	}
 }
 
-public enum GpuDrawUpdateType
+internal enum GpuDrawUpdateType
 {
 	Add,
 	Remove,

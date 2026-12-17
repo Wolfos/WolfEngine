@@ -2,7 +2,7 @@ using WolfEngine.Profiling;
 
 namespace WolfEngine.ECS;
 
-public interface IWorldManager
+internal interface IWorldManager
 {
 	public World CreateWorld(WorldTag tag);
 	public void RegisterWorld(World world);
@@ -11,18 +11,31 @@ public interface IWorldManager
 	public void AddSystem(ISystem system, SystemExecutionGroup group = SystemExecutionGroup.Shared);
 	public bool RemoveSystem(ISystem system);
 	public void SetExceptionHandler(SystemExecutionGroup groupMask, Action<ISystem, Exception>? exceptionHandler);
+
+	/// <summary>
+	/// Receives exceptions that coroutines of this manager's worlds don't catch, with the coroutine's name. Without a
+	/// handler they are thrown from the update that ran the coroutine. See <see cref="CoroutineScheduler"/>.
+	/// </summary>
+	public void SetCoroutineExceptionHandler(Action<string, Exception>? exceptionHandler);
 	public void Update(float deltaTime, WorldTag worldTagMask, SystemExecutionGroup groupMask = SystemExecutionGroup.All);
 	public void PhysicsUpdate(float fixedDeltaTime, WorldTag worldTagMask, SystemExecutionGroup groupMask = SystemExecutionGroup.All);
 	public void OnPreRender(float deltaTime, WorldTag worldTagMask, SystemExecutionGroup groupMask = SystemExecutionGroup.All);
 	public void OnDrawGizmos(WorldTag worldTagMask, SystemExecutionGroup groupMask = SystemExecutionGroup.All);
+
+	/// <summary>Tells every <see cref="ICellListener"/> that a streamed cell finished loading.</summary>
+	public void OnCellLoaded(World world, LoadedCell cell);
+
+	/// <summary>Tells every <see cref="ICellListener"/> that a loaded cell is about to unload.</summary>
+	public void OnCellUnloading(World world, LoadedCell cell);
 }
 
-public class WorldManager: IWorldManager
+internal class WorldManager: IWorldManager
 {
 	private readonly List<World> _worlds = new();
 	private readonly List<SystemRegistration> _systems = new();
 	private SystemExecutionGroup _recoverableExceptionGroupMask;
 	private Action<ISystem, Exception>? _exceptionHandler;
+	private readonly CoroutineExceptionRoute _coroutineExceptions = new();
 
 	private readonly record struct SystemRegistration(ISystem System, SystemExecutionGroup Group);
 	
@@ -41,6 +54,7 @@ public class WorldManager: IWorldManager
 			return;
 		}
 
+		world.CoroutineExceptionRoute = _coroutineExceptions;
 		_worlds.Add(world);
 	}
 
@@ -54,6 +68,16 @@ public class WorldManager: IWorldManager
 		}
 
 		List<Exception>? failures = null;
+		try
+		{
+			// Before the removal listeners, so coroutines' finally blocks still see the world's systems.
+			world.CoroutinesIfCreated?.CancelAll();
+		}
+		catch (Exception exception)
+		{
+			(failures ??= []).Add(exception);
+		}
+
 		foreach (var registration in _systems.ToArray())
 		{
 			if (registration.System is not IWorldRemovedListener listener)
@@ -118,6 +142,11 @@ public class WorldManager: IWorldManager
 		_exceptionHandler = exceptionHandler;
 	}
 
+	public void SetCoroutineExceptionHandler(Action<string, Exception>? exceptionHandler)
+	{
+		_coroutineExceptions.Handler = exceptionHandler;
+	}
+
 	public void Update(float deltaTime, WorldTag worldTagMask, SystemExecutionGroup groupMask = SystemExecutionGroup.All)
 	{
 		foreach (var world in _worlds)
@@ -149,6 +178,16 @@ public class WorldManager: IWorldManager
 				catch (Exception exception) when (CanRecoverException(registration.Group))
 				{
 					_exceptionHandler!(registration.System, exception);
+				}
+			}
+
+			// Right after the world's systems. Coroutines are gameplay, so they hold still when that group doesn't run.
+			if ((groupMask & SystemExecutionGroup.Gameplay) != 0 &&
+			    world.CoroutinesIfCreated is { } coroutines)
+			{
+				using (FrameProfiler.Instance.Measure("Coroutines"))
+				{
+					coroutines.Update(deltaTime);
 				}
 			}
 		}
@@ -187,6 +226,11 @@ public class WorldManager: IWorldManager
 					_exceptionHandler!(registration.System, exception);
 				}
 			}
+
+			if ((groupMask & SystemExecutionGroup.Gameplay) != 0)
+			{
+				world.CoroutinesIfCreated?.PhysicsUpdate();
+			}
 		}
 	}
 
@@ -199,6 +243,7 @@ public class WorldManager: IWorldManager
 				continue;
 			}
 
+			TransformSystem? transforms = null;
 			for (var index = 0; index < _systems.Count; index++)
 			{
 				var registration = _systems[index];
@@ -206,6 +251,11 @@ public class WorldManager: IWorldManager
 				    registration.System is not IPreRender preRender)
 				{
 					continue;
+				}
+
+				if (preRender is TransformSystem transformSystem)
+				{
+					transforms = transformSystem;
 				}
 
 				try
@@ -222,6 +272,41 @@ public class WorldManager: IWorldManager
 				{
 					_exceptionHandler!(registration.System, exception);
 				}
+			}
+
+			// Systems registered after the transform system, as all gameplay's are, may have moved entities since it ran.
+			// Left dirty, those would be drawn a frame late: a gameplay camera would trail what it follows by a frame.
+			transforms?.PreRender(deltaTime, world);
+		}
+	}
+
+	public void OnCellLoaded(World world, LoadedCell cell)
+	{
+		NotifyCellListeners(listener => listener.OnCellLoaded(world, cell));
+	}
+
+	public void OnCellUnloading(World world, LoadedCell cell)
+	{
+		NotifyCellListeners(listener => listener.OnCellUnloading(world, cell));
+	}
+
+	private void NotifyCellListeners(Action<ICellListener> notify)
+	{
+		for (var index = 0; index < _systems.Count; index++)
+		{
+			var registration = _systems[index];
+			if (registration.System is not ICellListener listener)
+			{
+				continue;
+			}
+
+			try
+			{
+				notify(listener);
+			}
+			catch (Exception exception) when (CanRecoverException(registration.Group))
+			{
+				_exceptionHandler!(registration.System, exception);
 			}
 		}
 	}

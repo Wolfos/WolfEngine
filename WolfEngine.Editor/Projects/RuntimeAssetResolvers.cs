@@ -5,7 +5,7 @@ using WolfEngine.Importing;
 
 namespace WolfEngine.Editor.Projects;
 
-public sealed class DataAssetRuntimeResolver : IDataAssetRuntimeResolver
+internal sealed class DataAssetRuntimeResolver : IDataAssetRuntimeResolver
 {
 	private readonly IDataAssetStore _dataAssetStore;
 
@@ -14,7 +14,7 @@ public sealed class DataAssetRuntimeResolver : IDataAssetRuntimeResolver
 		_dataAssetStore = dataAssetStore ?? throw new ArgumentNullException(nameof(dataAssetStore));
 	}
 
-	public object? Resolve(RuntimeAssetResolveContext context)
+	object? IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
 		var loadedAsset = _dataAssetStore.LoadAsset(context.GetAbsolutePath(context.Asset.RelativeAssetPath)).Asset;
 		if (context.RuntimeType.IsInstanceOfType(loadedAsset) == false)
@@ -27,9 +27,9 @@ public sealed class DataAssetRuntimeResolver : IDataAssetRuntimeResolver
 	}
 }
 
-public sealed class TerrainAssetRuntimeResolver : ITerrainAssetRuntimeResolver
+internal sealed class TerrainAssetRuntimeResolver : ITerrainAssetRuntimeResolver
 {
-	public object Resolve(RuntimeAssetResolveContext context)
+	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
 		var terrainAsset = TerrainAssetSerializer.Read(
 			context.GetAbsolutePath(context.Asset.RelativeAssetPath),
@@ -38,7 +38,7 @@ public sealed class TerrainAssetRuntimeResolver : ITerrainAssetRuntimeResolver
 	}
 }
 
-public sealed class MaterialRuntimeAssetResolver : IMaterialRuntimeAssetResolver
+internal sealed class MaterialRuntimeAssetResolver : IMaterialRuntimeAssetResolver
 {
 	private readonly IMaterialAssetStore _materialAssetStore;
 	private readonly IMaterialTypeRegistry _materialTypeRegistry;
@@ -75,7 +75,12 @@ public sealed class MaterialRuntimeAssetResolver : IMaterialRuntimeAssetResolver
 			alphaMode: descriptor.RuntimeAlphaMode,
 			alphaCutoff: materialAsset.AlphaCutoff,
 			uvOffsetScale: properties.UvOffsetScale,
-			doubleSided: materialAsset.DoubleSided);
+			doubleSided: materialAsset.RendersDoubleSided(),
+			foliage: materialAsset.GetFoliageShading(),
+			wind: materialAsset.Wind,
+			water: materialAsset.GetWaterShading(),
+			tracedReflections: materialAsset.UsesTracedReflections(),
+			impostor: materialAsset.GetImpostorShading());
 	}
 
 	private static Texture? ResolveTexture(AssetRef<Texture> reference)
@@ -84,7 +89,7 @@ public sealed class MaterialRuntimeAssetResolver : IMaterialRuntimeAssetResolver
 	}
 }
 
-public sealed class TextureRuntimeAssetResolver : ITextureRuntimeAssetResolver
+internal sealed class TextureRuntimeAssetResolver : ITextureRuntimeAssetResolver
 {
 	private readonly ITextureFactory _textureFactory;
 	private readonly IRuntimeArtifactTargetProvider _targetProvider;
@@ -148,7 +153,7 @@ public sealed class TextureRuntimeAssetResolver : ITextureRuntimeAssetResolver
 	}
 }
 
-public sealed class ColorLookupTableRuntimeAssetResolver : IColorLookupTableRuntimeResolver
+internal sealed class ColorLookupTableRuntimeAssetResolver : IColorLookupTableRuntimeResolver
 {
 	private readonly ITextureFactory _textureFactory;
 
@@ -157,7 +162,7 @@ public sealed class ColorLookupTableRuntimeAssetResolver : IColorLookupTableRunt
 		_textureFactory = textureFactory ?? throw new ArgumentNullException(nameof(textureFactory));
 	}
 
-	public object Resolve(RuntimeAssetResolveContext context)
+	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
 		var artifact = context.Asset.Artifacts.FirstOrDefault(artifact =>
 			               string.Equals(artifact.Kind, ColorLookupTableArtifactSerializer.ArtifactKind, StringComparison.Ordinal))
@@ -174,7 +179,7 @@ public sealed class ColorLookupTableRuntimeAssetResolver : IColorLookupTableRunt
 	internal static string GetRuntimeName(Guid assetId) => $"lut:{assetId:D}";
 }
 
-public sealed class ComputeShaderRuntimeAssetResolver : IComputeShaderRuntimeResolver
+internal sealed class ComputeShaderRuntimeAssetResolver : IComputeShaderRuntimeResolver
 {
 	private readonly IRuntimeArtifactTargetProvider _targetProvider;
 
@@ -196,9 +201,9 @@ public sealed class ComputeShaderRuntimeAssetResolver : IComputeShaderRuntimeRes
 	}
 }
 
-public sealed class MeshRuntimeAssetResolver : IMeshRuntimeAssetResolver
+internal sealed class MeshRuntimeAssetResolver : IMeshRuntimeAssetResolver
 {
-	public object Resolve(RuntimeAssetResolveContext context)
+	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
 		var summary = context.Asset.GetRequiredSummary<MeshAssetSummary>();
 		if (summary.CanonicalMeshNodeId != Guid.Empty)
@@ -209,7 +214,7 @@ public sealed class MeshRuntimeAssetResolver : IMeshRuntimeAssetResolver
 		var absoluteMeshPath = context.GetAbsolutePath(summary.RelativeImportedMeshPath);
 		var meshFile = ImportedMeshSerializer.Read(absoluteMeshPath);
 		var hasSkin = meshFile.BoneIndices.Length > 0 && meshFile.BoneWeights.Length > 0;
-		return new Mesh(
+		var mesh = new Mesh(
 			meshFile.Vertices,
 			meshFile.Indices,
 			meshFile.Normals,
@@ -218,12 +223,32 @@ public sealed class MeshRuntimeAssetResolver : IMeshRuntimeAssetResolver
 			hasSkin ? meshFile.BoneIndices : null,
 			hasSkin ? meshFile.BoneWeights : null,
 			meshFile.ShadowOpaqueIndices, meshFile.ShadowAlphaTestIndices);
+
+		if (meshFile.LodLevelNodeIds.Length > 0)
+		{
+			var levels = new Mesh[meshFile.LodLevelNodeIds.Length];
+			for (var i = 0; i < levels.Length; i++)
+			{
+				var levelNodeId = meshFile.LodLevelNodeIds[i];
+				levels[i] = context.ResolveAsset(levelNodeId, typeof(Mesh)) as Mesh
+				            ?? throw new InvalidOperationException(
+					            $"Mesh '{context.Asset.Name}' is missing its level of detail {i + 1} ('{levelNodeId}').");
+			}
+
+			mesh.SetLodLevels(levels);
+			if (meshFile.LodScreenSizes.Length > 0)
+			{
+				mesh.SetLodScreenSizes(Mesh.FitLodScreenSizes(meshFile.LodScreenSizes, levels.Length));
+			}
+		}
+
+		return mesh;
 	}
 }
 
-public sealed class SkeletonRuntimeAssetResolver : ISkeletonRuntimeAssetResolver
+internal sealed class SkeletonRuntimeAssetResolver : ISkeletonRuntimeAssetResolver
 {
-	public object Resolve(RuntimeAssetResolveContext context)
+	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
 		var summary = context.Asset.GetRequiredSummary<SkeletonAssetSummary>();
 		var absolutePath = context.GetAbsolutePath(summary.RelativeImportedSkeletonPath);
@@ -231,9 +256,9 @@ public sealed class SkeletonRuntimeAssetResolver : ISkeletonRuntimeAssetResolver
 	}
 }
 
-public sealed class AnimationClipRuntimeAssetResolver : IAnimationClipRuntimeAssetResolver
+internal sealed class AnimationClipRuntimeAssetResolver : IAnimationClipRuntimeAssetResolver
 {
-	public object Resolve(RuntimeAssetResolveContext context)
+	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
 		var summary = context.Asset.GetRequiredSummary<AnimationClipAssetSummary>();
 		var absolutePath = context.GetAbsolutePath(summary.RelativeImportedClipPath);
@@ -241,9 +266,9 @@ public sealed class AnimationClipRuntimeAssetResolver : IAnimationClipRuntimeAss
 	}
 }
 
-public sealed class AnimationAssetRuntimeResolver : IAnimationAssetRuntimeResolver
+internal sealed class AnimationAssetRuntimeResolver : IAnimationAssetRuntimeResolver
 {
-    public object Resolve(RuntimeAssetResolveContext context) => global::WolfEngine.Animation.AnimationAssetJson.Read(
+    object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context) => global::WolfEngine.Animation.AnimationAssetJson.Read(
         context.GetAbsolutePath(context.Asset.RelativeAssetPath), context.RuntimeType);
 }
 
@@ -251,7 +276,7 @@ public sealed class AnimationAssetRuntimeResolver : IAnimationAssetRuntimeResolv
 /// Builds the spawn template gameplay code instantiates in Play mode. Nested prefab instances are merged with
 /// their current source, as placing the prefab in a scene does, so Play mode spawns what the editor shows.
 /// </summary>
-public sealed class PrefabRuntimeAssetResolver : IPrefabRuntimeAssetResolver
+internal sealed class PrefabRuntimeAssetResolver : IPrefabRuntimeAssetResolver
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IProjectTypeResolver? _typeResolver;
@@ -267,7 +292,7 @@ public sealed class PrefabRuntimeAssetResolver : IPrefabRuntimeAssetResolver
 		_notificationService = notificationService;
 	}
 
-	public object Resolve(RuntimeAssetResolveContext context)
+	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
 		var prefabFile = PrefabAssetFile.Load(context.GetAbsolutePath(context.Asset.RelativeAssetPath));
 		var document = new PrefabDocument
@@ -314,6 +339,7 @@ public sealed class PrefabRuntimeAssetResolver : IPrefabRuntimeAssetResolver
 			{
 				Type = component.Type,
 				TypeId = component.TypeId,
+				Enabled = component.Enabled,
 				Data = component.Data
 			});
 		}

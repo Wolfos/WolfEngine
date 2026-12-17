@@ -277,6 +277,43 @@ public sealed class RigidbodySystemTests
 	}
 
 	[Test]
+	public void PhysicsUpdate_BoxCenterOffsetFollowsMirroredTransform()
+	{
+		// A Unity prefab with a negative scale imports as a matrix that swaps X and Z, as mirrored door walls do.
+		var world = new World(WorldTag.Game);
+		var entity = world.CreateEntity("Mirrored Door", CreateSwapXzMirror());
+		var collider = BoxCollider.CreateDefault();
+		collider.HalfExtents = new Vector3(0.5f, 1.0f, 0.125f);
+		collider.Center = new Vector3(-0.5f, 1.0f, 0.0f);
+		world.AddComponent(entity, collider);
+		using var system = new RigidbodySystem();
+
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+		var center = Vector3.Transform(collider.Center, CreateSwapXzMirror());
+		var hitSomething = system.TryRaycast(world, center + new Vector3(0.0f, 5.0f, 0.0f), new Vector3(0.0f, -10.0f, 0.0f), out var hit);
+
+		Assert.That(hitSomething, Is.True);
+		Assert.That(hit.Entity, Is.EqualTo(entity));
+		Assert.That(hit.Point.Y, Is.EqualTo(2.0f).Within(0.05f));
+	}
+
+	[Test]
+	public void PhysicsUpdate_MeshColliderFollowsMirroredTransform()
+	{
+		var world = new World(WorldTag.Game);
+		var entity = world.CreateEntity("Mirrored Mesh", CreateSwapXzMirror());
+		world.AddComponent(entity, CreateMeshCollider(CreateRaisedQuadMesh(), Guid.NewGuid()));
+		using var system = new RigidbodySystem();
+
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+		var hitSomething = system.TryRaycast(world, new Vector3(0.25f, 5.0f, 0.5f), new Vector3(0.0f, -10.0f, 0.0f), out var hit);
+
+		Assert.That(hitSomething, Is.True);
+		Assert.That(hit.Entity, Is.EqualTo(entity));
+		Assert.That(hit.Point.Y, Is.EqualTo(1.0f).Within(0.05f));
+	}
+
+	[Test]
 	public void PhysicsUpdate_SphereRadiusChangeRecreatesBody()
 	{
 		var world = new World(WorldTag.Game);
@@ -346,9 +383,107 @@ public sealed class RigidbodySystemTests
 
 		Assert.That(system.GetTrackedBodyCount(world), Is.EqualTo(0));
 		Assert.That(system.TryGetTrackedBodyId(world, entity, out _), Is.False);
-		Assert.That(system.TrySampleTerrainSurface(world, Vector3.Zero, out var sample), Is.True);
-		Assert.That(sample.Entity, Is.EqualTo(entity));
+		Assert.That(new TerrainQueries().TrySample(world, Vector3.Zero, out var sample), Is.True);
+		Assert.That(sample.Terrain, Is.EqualTo(entity));
 		Assert.That(system.TryRaycast(world, new Vector3(0.0f, 2.0f, 0.0f), new Vector3(0.0f, -4.0f, 0.0f), out _), Is.False);
+	}
+
+	[Test]
+	[Explicit("Exercises native Jolt terrain heightfield integration.")]
+	public void PhysicsUpdate_TiledTerrainIsOneBodyWithAHeightfieldPerTile()
+	{
+		using var registry = new TestAssetRegistry();
+		var terrainId = Guid.NewGuid();
+		var terrainAsset = new TerrainAsset("tiles", 5, 5, 4, 4);
+		terrainAsset.TileSizeMeters = new Vector2(4.0f, 4.0f);
+		terrainAsset.HeightScaleMeters = 4.0f;
+		terrainAsset.AddTile(TerrainTileCoordinate.Origin);
+		var raised = terrainAsset.AddTile(new TerrainTileCoordinate(2, -1));
+		raised.WriteHeights(0, 0, 5, 5, Enumerable.Repeat((ushort)32768, 25).ToArray());
+		registry.Register(terrainId, terrainAsset);
+
+		var world = new World(WorldTag.Game);
+		var entity = world.CreateEntity("Terrain", Matrix4x4.Identity);
+		world.AddComponent(entity, CreateTerrainComponent(terrainId));
+		using var system = new RigidbodySystem();
+
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+
+		Assert.That(system.GetTrackedBodyCount(world), Is.EqualTo(1));
+		Assert.That(system.TryRaycast(world, new Vector3(0.0f, 3.0f, 0.0f), new Vector3(0.0f, -6.0f, 0.0f), out var flatHit), Is.True);
+		Assert.That(flatHit.Entity, Is.EqualTo(entity));
+		Assert.That(flatHit.Point.Y, Is.EqualTo(0.0f).Within(0.05f));
+		Assert.That(system.TryRaycast(world, new Vector3(8.0f, 3.0f, -4.0f), new Vector3(0.0f, -6.0f, 0.0f), out var raisedHit), Is.True);
+		Assert.That(raisedHit.Entity, Is.EqualTo(entity));
+		Assert.That(raisedHit.Point.Y, Is.EqualTo(2.0f).Within(0.05f));
+		Assert.That(system.TryRaycast(world, new Vector3(4.0f, 3.0f, 0.0f), new Vector3(0.0f, -6.0f, 0.0f), out _), Is.False, "The gap between the tiles is open.");
+		Assert.That(new TerrainQueries().TrySampleHeight(world, new Vector3(8.0f, 10.0f, -4.0f), out var height), Is.True);
+		Assert.That(height, Is.EqualTo(2.0f).Within(0.01f));
+	}
+
+	[Test]
+	[Explicit("Exercises native Jolt terrain heightfield integration.")]
+	public void PhysicsUpdate_MovedTerrainKeepsItsBodyAndHeightfield()
+	{
+		using var registry = new TestAssetRegistry();
+		var terrainId = Guid.NewGuid();
+		var terrainAsset = new TerrainAsset("tiles", 5, 5, 4, 4);
+		terrainAsset.TileSizeMeters = new Vector2(4.0f, 4.0f);
+		terrainAsset.HeightScaleMeters = 4.0f;
+		terrainAsset.AddTile(TerrainTileCoordinate.Origin);
+		var raised = terrainAsset.AddTile(new TerrainTileCoordinate(2, -1));
+		raised.WriteHeights(0, 0, 5, 5, Enumerable.Repeat((ushort)32768, 25).ToArray());
+		registry.Register(terrainId, terrainAsset);
+
+		var world = new World(WorldTag.Game);
+		var entity = world.CreateEntity("Terrain", Matrix4x4.Identity);
+		world.AddComponent(entity, CreateTerrainComponent(terrainId));
+		var transforms = new TransformSystem();
+		using var system = new RigidbodySystem();
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+		Assert.That(system.TryGetTrackedBodyId(world, entity, out var bodyIdBefore), Is.True);
+
+		world.SetLocalPosition(entity, new Vector3(100.0f, 0.0f, 0.0f));
+		transforms.PreRender(1.0f / 60.0f, world);
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+
+		Assert.That(system.TryGetTrackedBodyId(world, entity, out var bodyIdAfter), Is.True);
+		Assert.That(bodyIdAfter, Is.EqualTo(bodyIdBefore), "Moving the terrain rebuilt its heightfield.");
+		Assert.That(system.TryRaycast(world, new Vector3(108.0f, 3.0f, -4.0f), new Vector3(0.0f, -6.0f, 0.0f), out var raisedHit), Is.True);
+		Assert.That(raisedHit.Point.Y, Is.EqualTo(2.0f).Within(0.05f));
+		Assert.That(system.TryRaycast(world, new Vector3(8.0f, 3.0f, -4.0f), new Vector3(0.0f, -6.0f, 0.0f), out _), Is.False);
+	}
+
+	[Test]
+	public void PhysicsUpdate_ScalingABoxRebuildsItsShapeButMovingDoesNot()
+	{
+		var world = new World(WorldTag.Game);
+		var entity = world.CreateEntity("Box", Matrix4x4.Identity);
+		world.AddComponent(entity, BoxCollider.CreateDefault());
+		var transforms = new TransformSystem();
+		using var system = new RigidbodySystem();
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+		Assert.That(system.TryGetTrackedBodyId(world, entity, out var original), Is.True);
+
+		world.SetLocalPosition(entity, new Vector3(10.0f, 0.0f, 0.0f));
+		transforms.PreRender(1.0f / 60.0f, world);
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+		Assert.That(system.TryGetTrackedBodyId(world, entity, out var moved), Is.True);
+
+		world.SetLocalScale(entity, new Vector3(4.0f, 1.0f, 1.0f));
+		transforms.PreRender(1.0f / 60.0f, world);
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+		Assert.That(system.TryGetTrackedBodyId(world, entity, out var scaled), Is.True);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(moved, Is.EqualTo(original));
+			Assert.That(scaled, Is.Not.EqualTo(moved));
+
+			// Four times as wide, the box now reaches x = 12.
+			Assert.That(system.TryRaycast(world, new Vector3(11.5f, 5.0f, 0.0f), new Vector3(0.0f, -10.0f, 0.0f), out var hit), Is.True);
+			Assert.That(hit.Entity, Is.EqualTo(entity));
+		});
 	}
 
 	[Test]
@@ -396,30 +531,6 @@ public sealed class RigidbodySystemTests
 		Assert.That(hit.Entity, Is.EqualTo(entity));
 		Assert.That(hit.Point.Y, Is.EqualTo(0.0f).Within(0.05f));
 		Assert.That(hit.Normal.Y, Is.GreaterThan(0.9f));
-	}
-
-	[Test]
-	public void TrySampleTerrainSurface_ReturnsHighestTerrain()
-	{
-		using var registry = new TestAssetRegistry();
-		var lowerHeightmapId = Guid.NewGuid();
-		var upperHeightmapId = Guid.NewGuid();
-		registry.Register(lowerHeightmapId, CreateHeightTexture("terrain-low", 5, 5, 0));
-		registry.Register(upperHeightmapId, CreateHeightTexture("terrain-high", 5, 5, 0));
-
-		var world = new World(WorldTag.Game);
-		var lower = world.CreateEntity("Lower Terrain", Matrix4x4.Identity);
-		world.AddComponent(lower, CreateTerrainComponent(lowerHeightmapId));
-		var upper = world.CreateEntity("Upper Terrain", Matrix4x4.CreateTranslation(0.0f, 2.0f, 0.0f));
-		world.AddComponent(upper, CreateTerrainComponent(upperHeightmapId));
-		using var system = new RigidbodySystem();
-
-		var sampled = system.TrySampleTerrainSurface(world, Vector3.Zero, out var sample);
-
-		Assert.That(sampled, Is.True);
-		Assert.That(sample.Entity, Is.EqualTo(upper));
-		Assert.That(sample.Point.Y, Is.EqualTo(2.0f).Within(0.05f));
-		Assert.That(sample.Normal.Y, Is.GreaterThan(0.9f));
 	}
 
 	[Test]
@@ -1185,6 +1296,75 @@ public sealed class RigidbodySystemTests
 	}
 
 	[Test]
+	public void TryRaycast_SeesStaticColliderMovedSinceTheLastStep()
+	{
+		var world = new World(WorldTag.Game);
+		var box = world.CreateEntity("Box", Matrix4x4.Identity);
+		world.AddComponent(box, BoxCollider.CreateDefault());
+		using var system = new RigidbodySystem();
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+
+		// Gameplay moves it, then queries before the next physics step.
+		world.SetLocalPosition(box, new Vector3(4.0f, 0.0f, 0.0f));
+
+		Assert.That(
+			system.TryRaycast(world, new Vector3(4.0f, 5.0f, 0.0f), new Vector3(0.0f, -10.0f, 0.0f), out var hit),
+			Is.True);
+		Assert.That(hit.Entity, Is.EqualTo(box));
+		Assert.That(
+			system.TryRaycast(world, new Vector3(0.0f, 5.0f, 0.0f), new Vector3(0.0f, -10.0f, 0.0f), out _),
+			Is.False);
+	}
+
+	[Test]
+	public void TryCastCapsule_CostDoesNotGrowWithUnmovedStaticBodies()
+	{
+		// A query only has to bring moved bodies up to date. Before, it re-checked every body: about 22 times slower
+		// with 1300 static boxes than with 50. The bound is loose so timing noise cannot fail it.
+		var few = MeasureCastMicroseconds(staticBoxes: 50);
+		var many = MeasureCastMicroseconds(staticBoxes: 1300);
+
+		Assert.That(many, Is.LessThan(few * 4.0),
+			$"A capsule cast took {many:F1} us with 1300 static boxes against {few:F1} us with 50.");
+	}
+
+	private static double MeasureCastMicroseconds(int staticBoxes)
+	{
+		var world = new World(WorldTag.Game);
+		for (var i = 0; i < staticBoxes; i++)
+		{
+			var position = new Vector3(i % 40 * 4.0f, 0.0f, i / 40 * 4.0f + 10.0f);
+			var box = world.CreateEntity($"Box {i}", Matrix4x4.CreateTranslation(position));
+			world.AddComponent(box, BoxCollider.CreateDefault());
+		}
+
+		using var system = new RigidbodySystem();
+		system.PhysicsUpdate(1.0f / 60.0f, world);
+		var capsule = CapsuleCollider.CreateDefault();
+		for (var i = 0; i < 20; i++)
+		{
+			system.TryCastCapsule(world, Vector3.Zero, Quaternion.Identity, capsule, Vector3.UnitX, out _);
+		}
+
+		// The fastest of several batches, so a stall in one batch does not count.
+		const int batches = 5;
+		const int castsPerBatch = 40;
+		var best = double.MaxValue;
+		for (var batch = 0; batch < batches; batch++)
+		{
+			var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+			for (var i = 0; i < castsPerBatch; i++)
+			{
+				system.TryCastCapsule(world, Vector3.Zero, Quaternion.Identity, capsule, Vector3.UnitX, out _);
+			}
+
+			best = Math.Min(best, stopwatch.Elapsed.TotalMilliseconds * 1000.0 / castsPerBatch);
+		}
+
+		return best;
+	}
+
+	[Test]
 	[Explicit("Exercises native Jolt terrain heightfield integration.")]
 	public void TryRaycast_ReturnsClosestHitWhenBoxIsAboveTerrain()
 	{
@@ -1269,8 +1449,9 @@ public sealed class RigidbodySystemTests
 		world.AddComponent(car, carBody);
 
 		using var system = new RigidbodySystem();
+		using var sensors = new PhysicsSensorService();
 		var callbacks = new List<PhysicsContactEvent>();
-		using var subscription = system.RegisterSensorCallback<Boosterpad, Car>((_, sensor, other, contactEvent) =>
+		using var subscription = sensors.RegisterSensorCallback<Boosterpad, Car>(world, (_, sensor, other, contactEvent) =>
 		{
 			Assert.That(sensor, Is.EqualTo(booster));
 			Assert.That(other, Is.EqualTo(car));
@@ -1307,8 +1488,9 @@ public sealed class RigidbodySystemTests
 		world.AddComponent(car, carBody);
 
 		using var system = new RigidbodySystem();
+		using var sensors = new PhysicsSensorService();
 		var callbackCount = 0;
-		var subscription = system.RegisterSensorCallback<Boosterpad, Car>((_, _, _, _) => callbackCount++);
+		var subscription = sensors.RegisterSensorCallback<Boosterpad, Car>(world, (_, _, _, _) => callbackCount++);
 		system.PhysicsUpdate(1.0f / 60.0f, world);
 		Assert.That(callbackCount, Is.GreaterThan(0));
 
@@ -1652,7 +1834,7 @@ public sealed class RigidbodySystemTests
 			new TextureMipData(topMip.Width, topMip.Height, weightData));
 		var layerIndexMap = new Texture($"{heightTexture.Name}_layers", topMip.Width, topMip.Height, false, TextureFormat.Rgba8Uint, layerMips.Indices);
 		var layerWeightMap = new Texture($"{heightTexture.Name}_weights", topMip.Width, topMip.Height, false, TextureFormat.Rgba8Unorm, layerMips.Weights);
-		return new TerrainAsset(heightTexture.Name, heightmap, layerIndexMap, layerWeightMap);
+		return TerrainAsset.CreateSingleTile(heightTexture.Name, heightmap, layerIndexMap, layerWeightMap);
 	}
 
 	private static TextureMipData[] CreateHeightMipLevels(int width, int height, byte normalizedHeight)
@@ -1692,6 +1874,15 @@ public sealed class RigidbodySystemTests
 	private static Mesh CreateRaisedQuadMesh()
 	{
 		return CreateQuadMesh(1.0f);
+	}
+
+	private static Matrix4x4 CreateSwapXzMirror()
+	{
+		return new Matrix4x4(
+			0.0f, 0.0f, 1.0f, 0.0f,
+			0.0f, 1.0f, 0.0f, 0.0f,
+			1.0f, 0.0f, 0.0f, 0.0f,
+			0.0f, 0.0f, 0.0f, 1.0f);
 	}
 
 	private static World CreateVehicleWorldWithGround(out Entity chassis)

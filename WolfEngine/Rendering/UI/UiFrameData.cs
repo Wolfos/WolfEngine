@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.UI;
 
-public static class UiTextureIds
+internal static class UiTextureIds
 {
 	public static readonly nint FontAtlas = unchecked((nint)(-2));
 
@@ -62,7 +62,7 @@ public static class UiTextureIds
 /// Immutable snapshot of UI draw data produced on the game thread.
 /// Flattened for easy upload on the render thread and independent of the UI producer.
 /// </summary>
-public sealed class UiFrameData
+internal sealed class UiFrameData
 {
 	public static readonly UiFrameData Empty = new();
 
@@ -149,7 +149,7 @@ public sealed class UiFrameData
 
 /// <summary>Backend-neutral UI vertex. The layout intentionally matches the UI graphics pipeline.</summary>
 [StructLayout(LayoutKind.Sequential)]
-public readonly struct UiVertex
+internal readonly struct UiVertex
 {
 	public UiVertex(Vector2 position, Vector2 uv, uint color)
 	{
@@ -163,17 +163,18 @@ public readonly struct UiVertex
 	public uint Color { get; }
 }
 
-public sealed class UiTextureAtlas
+internal sealed class UiTextureAtlas
 {
 	public int Width { get; init; }
 	public int Height { get; init; }
 	public byte[] PixelsRgba { get; init; } = Array.Empty<byte>();
 }
 
-public readonly struct UiDrawCommand
+internal readonly struct UiDrawCommand
 {
 	public UiDrawCommand(int elemCount, int idxOffset, int vtxOffset, Vector4 clipRect, nint textureId,
-		Texture? atlas = null, float distanceRange = 0, bool solid = false, bool opaque = false, Texture? image = null)
+		Texture? atlas = null, float distanceRange = 0, bool solid = false, bool opaque = false, Texture? image = null,
+		float textDilation = 0)
 	{
 		if (atlas is not null && image is not null)
 		{
@@ -190,6 +191,7 @@ public readonly struct UiDrawCommand
 		Solid = solid;
 		Opaque = opaque;
 		Image = image;
+		TextDilation = textDilation;
 	}
 
 	public int ElemCount { get; }
@@ -199,6 +201,12 @@ public readonly struct UiDrawCommand
 	public nint TextureId { get; }
 	public Texture? Atlas { get; }
 	public float DistanceRange { get; }
+
+	/// <summary>
+	/// For a font atlas: how far, in distance-field units, each glyph's edge moves outward, which draws a bolder weight
+	/// from the same glyphs. Zero draws them as baked.
+	/// </summary>
+	public float TextDilation { get; }
 	public bool Solid { get; }
 	/// <summary>Draws the sampled texture with the vertex alpha only, ignoring the texture's own alpha.</summary>
 	public bool Opaque { get; }
@@ -211,7 +219,7 @@ public readonly struct UiDrawCommand
 	public Texture? Image { get; }
 
 	/// <summary>The texture whose shader resource view this command samples, if any.</summary>
-	public ITextureResources? SampledResources => Atlas?.Resources ?? Image?.Resources;
+	internal ITextureResources? SampledResources => Atlas?.Resources ?? Image?.Resources;
 
 	/// <summary>True when this command draws an image whose GPU resources have not been created yet.</summary>
 	public bool IsWaitingForImage => Image is not null && Image.Resources is null;
@@ -250,7 +258,7 @@ public readonly struct UiDrawCommand
 }
 
 /// <summary>Values of <c>sampleTexture</c> in <c>imgui.slang</c>. Keep the two in sync.</summary>
-public static class UiSampleModes
+internal static class UiSampleModes
 {
 	public const uint Solid = 0;
 	public const uint Color = 1;

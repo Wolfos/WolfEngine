@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using WolfEngine.Mathematics;
 using WolfEngine.Rendering.Abstraction;
@@ -6,7 +7,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering;
 
-public sealed class GpuDrawResources : IDisposable
+internal sealed class GpuDrawResources : IDisposable
 {
 	public const int IndirectCommandBufferSlotCount = 4;
 	public const int MaxFramesInFlight = 4;
@@ -36,7 +37,11 @@ public sealed class GpuDrawResources : IDisposable
 	private const int MinimumUploadBufferElementCount = 256;
 	public const int HardeningCounterCount = 16;
 	public const int MaxShadowViewCount = ShadowMapPass.MaxCascadeCount;
-	private readonly IShaderProvider _shaderCompiler;
+	// The shaders the shared constant buffers are sized from.
+	private readonly GraphicsShader _gBufferShader;
+	private readonly GraphicsShader _shadowShader;
+	private readonly GraphicsShader _transparentShader;
+	private readonly GraphicsShader _debugPrimitiveShader;
 
 	public IGfxBuffer? InstanceBuffer { get; private set; }
 	public IGfxBuffer? MaterialBuffer { get; private set; }
@@ -58,10 +63,40 @@ public sealed class GpuDrawResources : IDisposable
 
 	/// <summary>The batch table, uploaded per frame slot whenever batch membership changes.</summary>
 	public IGfxBuffer? BatchBuffer => _batchBuffers[_activeFrameSlot];
+
+	/// <summary>
+	/// The level of detail table, indexed like the batch table and uploaded with it. See
+	/// <see cref="GpuDrawBatches.GetBatchLodTable"/>.
+	/// </summary>
+	public IGfxBuffer? BatchLodBuffer => _batchLodBuffers[_activeFrameSlot];
+
+	/// <summary>
+	/// Entries in each view's slice of the visible instance list. An instance with levels of detail has a slot in the
+	/// batch of every level, so this can exceed <see cref="InstanceCapacity"/>.
+	/// </summary>
+	public int VisibleInstanceCapacity { get; private set; }
 	public IGfxBuffer? InstanceGenerationBuffer => _instanceGenerationBuffers[_activeFrameSlot];
 	public IGfxBuffer? MaterialGenerationBuffer => _materialGenerationBuffers[_activeFrameSlot];
 	public IGfxBuffer? MeshGenerationBuffer => _meshGenerationBuffers[_activeFrameSlot];
 	public IGfxBuffer? DiagnosticsCounterBuffer { get; private set; }
+
+	/// <summary>
+	/// Instance slots after <see cref="InstanceCapacity"/> that the foliage cull fills each frame with the visible
+	/// placed foliage it expands, starting from <see cref="FoliageExpansionBase"/>. Zero until a scene has foliage. See
+	/// docs/foliage.md.
+	/// </summary>
+	public int FoliageExpansionCapacity { get; private set; }
+
+	/// <summary>The first instance slot of the foliage expansion region.</summary>
+	public int FoliageExpansionBase => InstanceCapacity;
+
+	/// <summary>
+	/// The foliage cull's counters, reset every frame: expanded instances so far, then instances dropped because the
+	/// expansion region was full.
+	/// </summary>
+	public IGfxBuffer? FoliageCounterBuffer { get; private set; }
+
+	public const int FoliageCounterCount = 4;
 
 	/// <summary>
 	/// Slots in the instance-indexed tables, which also bounds the batch-indexed ones: draw args, batches, and each
@@ -96,6 +131,7 @@ public sealed class GpuDrawResources : IDisposable
 	private readonly IGfxBuffer?[] _drawExecutionRangePerBucketBuffers = new IGfxBuffer?[MaxFramesInFlight];
 	private readonly IGfxBuffer?[] _shadowDrawExecutionRangePerBucketBuffers = new IGfxBuffer?[MaxFramesInFlight];
 	private readonly IGfxBuffer?[] _batchBuffers = new IGfxBuffer?[MaxFramesInFlight];
+	private readonly IGfxBuffer?[] _batchLodBuffers = new IGfxBuffer?[MaxFramesInFlight];
 	private readonly IGfxBuffer?[] _instanceGenerationBuffers = new IGfxBuffer?[MaxFramesInFlight];
 	private readonly IGfxBuffer?[] _materialGenerationBuffers = new IGfxBuffer?[MaxFramesInFlight];
 	private readonly IGfxBuffer?[] _meshGenerationBuffers = new IGfxBuffer?[MaxFramesInFlight];
@@ -104,7 +140,6 @@ public sealed class GpuDrawResources : IDisposable
 	private IGfxBuffer? _boneMatrixBuffer;
 	private IGfxBuffer? _skinnedInstanceBuffer;
 	private int _activeIndirectCommandSlot;
-	private GraphicsBackendKind? _constantBufferLayoutBackend;
 	private ShaderConstantBufferLayout? _gBufferCameraLayout;
 	private int _cameraBufferSizeInBytes;
 	private int _shadowCameraBufferSizeInBytes;
@@ -184,9 +219,14 @@ public sealed class GpuDrawResources : IDisposable
 		}
 	}
 
-	public GpuDrawResources(IShaderProvider shaderCompiler)
+	public GpuDrawResources(ShaderSource shaderSource)
 	{
-		_shaderCompiler = shaderCompiler ?? throw new ArgumentNullException(nameof(shaderCompiler));
+		ArgumentNullException.ThrowIfNull(shaderSource);
+
+		_gBufferShader = new GraphicsShader(shaderSource, EngineShaderPrograms.GBuffer, "vertexShader", "fragmentShader");
+		_shadowShader = new GraphicsShader(shaderSource, EngineShaderPrograms.ShadowMap, "vertexShader", "fragmentShader");
+		_transparentShader = new GraphicsShader(shaderSource, EngineShaderPrograms.TransparentForward, "vertexShader", "fragmentShader");
+		_debugPrimitiveShader = new GraphicsShader(shaderSource, EngineShaderPrograms.DebugPrimitiveForward, "vertexShader", "fragmentShader");
 	}
 
 	public int ActiveIndirectCommandSlot
@@ -233,6 +273,12 @@ public sealed class GpuDrawResources : IDisposable
 	public IGfxBuffer? ShadowCameraBuffer => ActiveView.ShadowCamera[_activeFrameSlot];
 
 	public IGfxBuffer? TransparentEnvironmentBuffer => ActiveView.TransparentEnvironment[_activeFrameSlot];
+
+	/// <summary>
+	/// The transparent shader's environment constants as the reflection prepass sees them. A buffer of its own, since the
+	/// transparent pass rewrites its own later in the frame, before the GPU runs either.
+	/// </summary>
+	public IGfxBuffer? ReflectionPrepassEnvironmentBuffer => ActiveView.ReflectionPrepassEnvironment[_activeFrameSlot];
 
 	public IGfxBuffer? TransparentLightingBuffer => ActiveView.TransparentLighting[_activeFrameSlot];
 
@@ -286,6 +332,7 @@ public sealed class GpuDrawResources : IDisposable
 		public readonly IGfxBuffer?[] Camera = new IGfxBuffer?[MaxFramesInFlight];
 		public readonly IGfxBuffer?[] ShadowCamera = new IGfxBuffer?[MaxFramesInFlight];
 		public readonly IGfxBuffer?[] TransparentEnvironment = new IGfxBuffer?[MaxFramesInFlight];
+		public readonly IGfxBuffer?[] ReflectionPrepassEnvironment = new IGfxBuffer?[MaxFramesInFlight];
 		public readonly IGfxBuffer?[] TransparentLighting = new IGfxBuffer?[MaxFramesInFlight];
 		public readonly IGfxBuffer?[] DdgiDebug = new IGfxBuffer?[MaxFramesInFlight];
 		public readonly IGfxBuffer?[] ClusterPointLight = new IGfxBuffer?[MaxFramesInFlight];
@@ -295,7 +342,7 @@ public sealed class GpuDrawResources : IDisposable
 
 		public IEnumerable<IGfxBuffer?[]> All =>
 		[
-			Camera, ShadowCamera, TransparentEnvironment, TransparentLighting, DdgiDebug,
+			Camera, ShadowCamera, TransparentEnvironment, ReflectionPrepassEnvironment, TransparentLighting, DdgiDebug,
 			ClusterPointLight, ClusterOverflow, DecalProjector, FogVolume
 		];
 	}
@@ -377,7 +424,7 @@ public sealed class GpuDrawResources : IDisposable
 				$"GpuDraw requires MaxFramesInFlight ({MaxFramesInFlight}) to match IndirectCommandBufferSlotCount ({IndirectCommandBufferSlotCount}).");
 		}
 
-		EnsureConstantBufferLayouts(device.BackendKind);
+		EnsureConstantBufferLayouts(device);
 
 		if (InstanceBuffer is null)
 		{
@@ -399,37 +446,49 @@ public sealed class GpuDrawResources : IDisposable
 			BufferUsage.Structured,
 			BufferFlags.AllowUnorderedAccess | BufferFlags.AllowShaderResource));
 
+		FoliageCounterBuffer ??= device.CreateBuffer(new BufferDescriptor(
+			(ulong)(FoliageCounterCount * sizeof(uint)),
+			BufferUsage.Structured,
+			BufferFlags.AllowUnorderedAccess | BufferFlags.AllowShaderResource,
+			name: "FoliageCounterBuffer"));
+
 		for (var i = 0; i < MaxFramesInFlight; i++)
 		{
 			ActiveView.Camera[i] = EnsureConstantBufferCapacity(
 				device,
 				ActiveView.Camera[i],
 				_cameraBufferSizeInBytes,
-				$"CameraBuffer[{i}]");
+				CachedNames.Indexed("CameraBuffer", i));
 
 			ActiveView.ShadowCamera[i] = EnsureConstantBufferCapacity(
 				device,
 				ActiveView.ShadowCamera[i],
 				_shadowCameraBufferSizeInBytes,
-				$"ShadowCameraBuffer[{i}]");
+				CachedNames.Indexed("ShadowCameraBuffer", i));
 
 			ActiveView.TransparentEnvironment[i] = EnsureConstantBufferCapacity(
 				device,
 				ActiveView.TransparentEnvironment[i],
 				_transparentEnvironmentBufferSizeInBytes,
-				$"TransparentEnvironmentBuffer[{i}]");
+				CachedNames.Indexed("TransparentEnvironmentBuffer", i));
+
+			ActiveView.ReflectionPrepassEnvironment[i] = EnsureConstantBufferCapacity(
+				device,
+				ActiveView.ReflectionPrepassEnvironment[i],
+				_transparentEnvironmentBufferSizeInBytes,
+				CachedNames.Indexed("ReflectionPrepassEnvironmentBuffer", i));
 
 			ActiveView.TransparentLighting[i] = EnsureConstantBufferCapacity(
 				device,
 				ActiveView.TransparentLighting[i],
 				_transparentLightingBufferSizeInBytes,
-				$"TransparentLightingBuffer[{i}]");
+				CachedNames.Indexed("TransparentLightingBuffer", i));
 
 			ActiveView.DdgiDebug[i] = EnsureConstantBufferCapacity(
 				device,
 				ActiveView.DdgiDebug[i],
 				_ddgiDebugBufferSizeInBytes,
-				$"DdgiDebugBuffer[{i}]");
+				CachedNames.Indexed("DdgiDebugBuffer", i));
 
 			_drawCountPerBucketBuffers[i] ??= device.CreateBuffer(new BufferDescriptor(
 				(ulong)(GpuDrawExecutionLanes.ExecutionLaneCount * sizeof(uint)),
@@ -459,7 +518,21 @@ public sealed class GpuDrawResources : IDisposable
 	/// check re-uploads the whole GPU draw state and re-encodes every draw record.
 	/// </summary>
 	/// <returns>True when any table was replaced.</returns>
-	public bool EnsureTableCapacity(IGfxDevice device, int instanceSlots, int meshSlots, int materialSlots)
+	/// <param name="visibleInstanceSlots">
+	/// Entries each view's visible instance list needs: the batches' total capacity. Never less than the instance
+	/// capacity.
+	/// </param>
+	/// <param name="foliageExpansionSlots">
+	/// Instance slots the foliage cull may expand visible foliage into this frame. The region never shrinks, and is
+	/// clamped so its last slot stays inside the shaders' instance index range.
+	/// </param>
+	public bool EnsureTableCapacity(
+		IGfxDevice device,
+		int instanceSlots,
+		int meshSlots,
+		int materialSlots,
+		int visibleInstanceSlots = 0,
+		int foliageExpansionSlots = 0)
 	{
 		ArgumentNullException.ThrowIfNull(device);
 
@@ -480,16 +553,31 @@ public sealed class GpuDrawResources : IDisposable
 			MaxMaterialCount);
 		var grew = false;
 
-		if (instanceCapacity != InstanceCapacity)
+		var foliageExpansionCapacity = FoliageExpansionCapacity;
+		if (foliageExpansionSlots > foliageExpansionCapacity)
 		{
-			InstanceCapacity = instanceCapacity;
+			foliageExpansionCapacity = (int)Math.Min(
+				BitOperations.RoundUpToPowerOf2((uint)Math.Max(foliageExpansionSlots, 4096)),
+				(uint)MaxInstanceCount);
+		}
+
+		foliageExpansionCapacity = Math.Min(foliageExpansionCapacity, MaxInstanceCount - instanceCapacity);
+		if (instanceCapacity != InstanceCapacity || foliageExpansionCapacity != FoliageExpansionCapacity)
+		{
 			InstanceBuffer = ReplaceTable(
 				device,
 				InstanceBuffer,
-				instanceCapacity,
+				instanceCapacity + foliageExpansionCapacity,
 				Marshal.SizeOf<GpuInstanceData>(),
 				BufferUsage.Structured,
 				"InstanceBuffer");
+			FoliageExpansionCapacity = foliageExpansionCapacity;
+			grew = true;
+		}
+
+		if (instanceCapacity != InstanceCapacity)
+		{
+			InstanceCapacity = instanceCapacity;
 			DrawCommandBuffer = ReplaceTable(
 				device,
 				DrawCommandBuffer,
@@ -511,20 +599,6 @@ public sealed class GpuDrawResources : IDisposable
 				Marshal.SizeOf<GpuDrawArgs>(),
 				BufferUsage.Indirect,
 				"ShadowDrawArgsBuffer");
-			VisibleInstanceBuffer = ReplaceTable(
-				device,
-				VisibleInstanceBuffer,
-				instanceCapacity,
-				sizeof(uint),
-				BufferUsage.Structured,
-				"VisibleInstanceBuffer");
-			ShadowVisibleInstanceBuffer = ReplaceTable(
-				device,
-				ShadowVisibleInstanceBuffer,
-				MaxShadowViewCount * instanceCapacity,
-				sizeof(uint),
-				BufferUsage.Structured,
-				"ShadowVisibleInstanceBuffer");
 			for (var i = 0; i < MaxFramesInFlight; i++)
 			{
 				_batchBuffers[i] = ReplaceTable(
@@ -533,16 +607,49 @@ public sealed class GpuDrawResources : IDisposable
 					instanceCapacity,
 					Marshal.SizeOf<GpuDrawBatchData>(),
 					BufferUsage.Structured,
-					$"BatchBuffer[{i}]");
+					CachedNames.Indexed("BatchBuffer", i));
+				// Batch entries first, then the LodGroup threshold sets GpuDrawPass places after them.
+				_batchLodBuffers[i] = ReplaceTable(
+					device,
+					_batchLodBuffers[i],
+					instanceCapacity + GpuDrawLodParams.MaxThresholdSetCount,
+					System.Runtime.CompilerServices.Unsafe.SizeOf<GpuDrawBatchLodData>(),
+					BufferUsage.Structured,
+					CachedNames.Indexed("BatchLodBuffer", i));
 				_instanceGenerationBuffers[i] = ReplaceTable(
 					device,
 					_instanceGenerationBuffers[i],
 					instanceCapacity,
 					sizeof(uint),
 					BufferUsage.Structured,
-					$"InstanceGenerationBuffer[{i}]");
+					CachedNames.Indexed("InstanceGenerationBuffer", i));
 			}
 
+			grew = true;
+		}
+
+		var visibleInstanceCapacity = GrowCapacity(
+			VisibleInstanceCapacity,
+			Math.Max(visibleInstanceSlots, InstanceCapacity),
+			InitialInstanceCapacity,
+			MaxInstanceCount * GpuDrawBatchLodData.MaxLevelCount);
+		if (visibleInstanceCapacity != VisibleInstanceCapacity)
+		{
+			VisibleInstanceCapacity = visibleInstanceCapacity;
+			VisibleInstanceBuffer = ReplaceTable(
+				device,
+				VisibleInstanceBuffer,
+				visibleInstanceCapacity,
+				sizeof(uint),
+				BufferUsage.Structured,
+				"VisibleInstanceBuffer");
+			ShadowVisibleInstanceBuffer = ReplaceTable(
+				device,
+				ShadowVisibleInstanceBuffer,
+				MaxShadowViewCount * visibleInstanceCapacity,
+				sizeof(uint),
+				BufferUsage.Structured,
+				"ShadowVisibleInstanceBuffer");
 			grew = true;
 		}
 
@@ -564,7 +671,7 @@ public sealed class GpuDrawResources : IDisposable
 					meshCapacity,
 					sizeof(uint),
 					BufferUsage.Structured,
-					$"MeshGenerationBuffer[{i}]");
+					CachedNames.Indexed("MeshGenerationBuffer", i));
 			}
 
 			grew = true;
@@ -595,7 +702,7 @@ public sealed class GpuDrawResources : IDisposable
 					materialCapacity,
 					sizeof(uint),
 					BufferUsage.Structured,
-					$"MaterialGenerationBuffer[{i}]");
+					CachedNames.Indexed("MaterialGenerationBuffer", i));
 			}
 
 			grew = true;
@@ -680,31 +787,31 @@ public sealed class GpuDrawResources : IDisposable
 			_instanceUpdateBuffers[slot],
 			instanceUpdateCount,
 			Marshal.SizeOf<GpuDrawInstanceUpdateData>(),
-			$"InstanceUpdateBuffer[{slot}]");
+			CachedNames.Indexed("InstanceUpdateBuffer", slot));
 		_meshUpdateBuffers[slot] = EnsureUploadBufferCapacity(
 			device,
 			_meshUpdateBuffers[slot],
 			meshUpdateCount,
 			Marshal.SizeOf<GpuDrawMeshUpdateData>(),
-			$"MeshUpdateBuffer[{slot}]");
+			CachedNames.Indexed("MeshUpdateBuffer", slot));
 		_materialUpdateBuffers[slot] = EnsureUploadBufferCapacity(
 			device,
 			_materialUpdateBuffers[slot],
 			materialUpdateCount,
 			Marshal.SizeOf<GpuDrawMaterialUpdateData>(),
-			$"MaterialUpdateBuffer[{slot}]");
+			CachedNames.Indexed("MaterialUpdateBuffer", slot));
 		_terrainMaterialUpdateBuffers[slot] = EnsureUploadBufferCapacity(
 			device,
 			_terrainMaterialUpdateBuffers[slot],
 			terrainMaterialUpdateCount,
 			Marshal.SizeOf<GpuTerrainMaterialUpdateData>(),
-			$"TerrainMaterialUpdateBuffer[{slot}]");
+			CachedNames.Indexed("TerrainMaterialUpdateBuffer", slot));
 		_terrainLayerUpdateBuffers[slot] = EnsureUploadBufferCapacity(
 			device,
 			_terrainLayerUpdateBuffers[slot],
 			terrainLayerUpdateCount,
 			Marshal.SizeOf<GpuTerrainLayerUpdateData>(),
-			$"TerrainLayerUpdateBuffer[{slot}]");
+			CachedNames.Indexed("TerrainLayerUpdateBuffer", slot));
 	}
 
 	/// <summary>
@@ -759,37 +866,37 @@ public sealed class GpuDrawResources : IDisposable
 				ActiveView.ClusterPointLight[i],
 				ClusteredLightingShared.MaxPointLights,
 				Marshal.SizeOf<PointLightGpuData>(),
-				$"ClusterPointLightBuffer[{i}]");
+				CachedNames.Indexed("ClusterPointLightBuffer", i));
 			_clusterAabbBuffers[i] = EnsureStructuredBufferCapacity(
 				device,
 				_clusterAabbBuffers[i],
 				requiredClusterCount,
 				Marshal.SizeOf<ClusterAabbGpuData>(),
-				$"ClusterAabbBuffer[{i}]");
+				CachedNames.Indexed("ClusterAabbBuffer", i));
 			_clusterHeaderBuffers[i] = EnsureStructuredBufferCapacity(
 				device,
 				_clusterHeaderBuffers[i],
 				requiredClusterCount,
 				Marshal.SizeOf<ClusterHeaderGpuData>(),
-				$"ClusterHeaderBuffer[{i}]");
+				CachedNames.Indexed("ClusterHeaderBuffer", i));
 			_clusterLightIndexBuffers[i] = EnsureStructuredBufferCapacity(
 				device,
 				_clusterLightIndexBuffers[i],
 				requiredLightIndexCapacity,
 				sizeof(uint),
-				$"ClusterLightIndexBuffer[{i}]");
+				CachedNames.Indexed("ClusterLightIndexBuffer", i));
 			_clusterWriteCursorBuffers[i] = EnsureStructuredBufferCapacity(
 				device,
 				_clusterWriteCursorBuffers[i],
 				requiredClusterCount,
 				sizeof(uint),
-				$"ClusterWriteCursorBuffer[{i}]");
+				CachedNames.Indexed("ClusterWriteCursorBuffer", i));
 			ActiveView.ClusterOverflow[i] = EnsureStructuredBufferCapacity(
 				device,
 				ActiveView.ClusterOverflow[i],
 				2,
 				sizeof(uint),
-				$"ClusterOverflowBuffer[{i}]");
+				CachedNames.Indexed("ClusterOverflowBuffer", i));
 		}
 
 		CommitBindingInvalidation("Clustered lighting capacity growth");
@@ -808,7 +915,7 @@ public sealed class GpuDrawResources : IDisposable
 				ActiveView.DecalProjector[i],
 				_decalProjectorCapacity,
 				Marshal.SizeOf<GpuDecalProjectorData>(),
-				$"DecalProjectorBuffer[{i}]");
+				CachedNames.Indexed("DecalProjectorBuffer", i));
 		}
 
 		CommitBindingInvalidation("Decal capacity growth");
@@ -820,11 +927,11 @@ public sealed class GpuDrawResources : IDisposable
 		for (var i = 0; i < MaxFramesInFlight; i++)
 		{
 			ActiveView.FogVolume[i] = EnsureStructuredBufferCapacity(
-				device, ActiveView.FogVolume[i], volumeCount, Marshal.SizeOf<GpuFogVolumeData>(), $"FogVolumeBuffer[{i}]");
+				device, ActiveView.FogVolume[i], volumeCount, Marshal.SizeOf<GpuFogVolumeData>(), CachedNames.Indexed("FogVolumeBuffer", i));
 			_fogCellHeaderBuffers[i] = EnsureStructuredBufferCapacity(
-				device, _fogCellHeaderBuffers[i], cellCount, Marshal.SizeOf<GpuFogCellHeader>(), $"FogCellHeaderBuffer[{i}]");
+				device, _fogCellHeaderBuffers[i], cellCount, Marshal.SizeOf<GpuFogCellHeader>(), CachedNames.Indexed("FogCellHeaderBuffer", i));
 			_fogVolumeIndexBuffers[i] = EnsureStructuredBufferCapacity(
-				device, _fogVolumeIndexBuffers[i], indexCount, sizeof(uint), $"FogVolumeIndexBuffer[{i}]");
+				device, _fogVolumeIndexBuffers[i], indexCount, sizeof(uint), CachedNames.Indexed("FogVolumeIndexBuffer", i));
 		}
 		CommitBindingInvalidation("Fog volume capacity growth");
 	}
@@ -833,6 +940,12 @@ public sealed class GpuDrawResources : IDisposable
 	{
 		ValidateFrameSlot(frameSlot);
 		return _batchBuffers[frameSlot];
+	}
+
+	public IGfxBuffer? GetBatchLodBufferSlot(int frameSlot)
+	{
+		ValidateFrameSlot(frameSlot);
+		return _batchLodBuffers[frameSlot];
 	}
 
 	public IGfxBuffer? GetInstanceGenerationBufferSlot(int frameSlot)
@@ -893,6 +1006,7 @@ public sealed class GpuDrawResources : IDisposable
 		(VisibleInstanceBuffer as IDisposable)?.Dispose();
 		(ShadowVisibleInstanceBuffer as IDisposable)?.Dispose();
 		(DiagnosticsCounterBuffer as IDisposable)?.Dispose();
+		(FoliageCounterBuffer as IDisposable)?.Dispose();
 		foreach (var viewBuffers in _viewFrameBuffers)
 		{
 			if (viewBuffers is null)
@@ -929,6 +1043,7 @@ public sealed class GpuDrawResources : IDisposable
 			(_drawExecutionRangePerBucketBuffers[i] as IDisposable)?.Dispose();
 			(_shadowDrawExecutionRangePerBucketBuffers[i] as IDisposable)?.Dispose();
 			(_batchBuffers[i] as IDisposable)?.Dispose();
+			(_batchLodBuffers[i] as IDisposable)?.Dispose();
 			(_instanceGenerationBuffers[i] as IDisposable)?.Dispose();
 			(_materialGenerationBuffers[i] as IDisposable)?.Dispose();
 			(_meshGenerationBuffers[i] as IDisposable)?.Dispose();
@@ -948,6 +1063,7 @@ public sealed class GpuDrawResources : IDisposable
 			_drawExecutionRangePerBucketBuffers[i] = null;
 			_shadowDrawExecutionRangePerBucketBuffers[i] = null;
 			_batchBuffers[i] = null;
+			_batchLodBuffers[i] = null;
 			_instanceGenerationBuffers[i] = null;
 			_materialGenerationBuffers[i] = null;
 			_meshGenerationBuffers[i] = null;
@@ -980,47 +1096,26 @@ public sealed class GpuDrawResources : IDisposable
 		}
 	}
 
-	private void EnsureConstantBufferLayouts(GraphicsBackendKind backendKind)
+	/// <summary>
+	/// Reads the shared constant buffers' layouts from the current shaders. It runs every frame, so a shader reload
+	/// that changes a layout resizes the buffers on the next frame.
+	/// </summary>
+	private void EnsureConstantBufferLayouts(IGfxDevice device)
 	{
-		if (_constantBufferLayoutBackend.HasValue && _constantBufferLayoutBackend.Value == backendKind)
-		{
-			return;
-		}
+		_gBufferShader.EnsureCurrent(device);
+		_shadowShader.EnsureCurrent(device);
+		_transparentShader.EnsureCurrent(device);
+		_debugPrimitiveShader.EnsureCurrent(device);
 
-		var gbuffer = _shaderCompiler.GetGraphicsShaderWithReflection(
-			EngineShaderPrograms.GBuffer,
-			"vertexShader",
-			"fragmentShader",
-			backendKind);
-		_gBufferCameraLayout = gbuffer.ReflectionLayout.GetConstantBuffer("CameraParams");
+		_gBufferCameraLayout = _gBufferShader.ReflectionLayout.GetConstantBuffer("CameraParams");
 		_cameraBufferSizeInBytes = _gBufferCameraLayout.SizeInBytes;
-
-		var shadow = _shaderCompiler.GetGraphicsShaderWithReflection(
-			EngineShaderPrograms.ShadowMap,
-			"vertexShader",
-			"fragmentShader",
-			backendKind);
-		_shadowCameraBufferSizeInBytes = shadow.ReflectionLayout.GetConstantBuffer("CameraParams").SizeInBytes;
-
-		var transparent = _shaderCompiler.GetGraphicsShaderWithReflection(
-			EngineShaderPrograms.TransparentForward,
-			"vertexShader",
-			"fragmentShader",
-			backendKind);
-		_transparentEnvironmentBufferSizeInBytes = transparent.ReflectionLayout
+		_shadowCameraBufferSizeInBytes = _shadowShader.ReflectionLayout.GetConstantBuffer("CameraParams").SizeInBytes;
+		_transparentEnvironmentBufferSizeInBytes = _transparentShader.ReflectionLayout
 			.GetConstantBuffer("TransparentEnvironmentParams").SizeInBytes;
 		_transparentLightingBufferSizeInBytes =
-			transparent.ReflectionLayout.GetConstantBuffer("LightingParams").SizeInBytes;
-
-		var debugPrimitive = _shaderCompiler.GetGraphicsShaderWithReflection(
-			EngineShaderPrograms.DebugPrimitiveForward,
-			"vertexShader",
-			"fragmentShader",
-			backendKind);
+			_transparentShader.ReflectionLayout.GetConstantBuffer("LightingParams").SizeInBytes;
 		_ddgiDebugBufferSizeInBytes =
-			debugPrimitive.ReflectionLayout.GetConstantBuffer("DdgiDebugParams").SizeInBytes;
-
-		_constantBufferLayoutBackend = backendKind;
+			_debugPrimitiveShader.ReflectionLayout.GetConstantBuffer("DdgiDebugParams").SizeInBytes;
 	}
 
 	private static IGfxBuffer EnsureConstantBufferCapacity(

@@ -119,6 +119,49 @@ public sealed class ColliderGizmoDrawerTests
 		Assert.That(SceneWindow.ShouldDrawGizmos(EditorPlayState.Paused), Is.True);
 	}
 
+	[Test]
+	public void ColliderOverlay_DrawsEveryColliderNearTheCamera_WithoutASelection()
+	{
+		var world = new World(WorldTag.Game);
+		world.AddComponent(CreateEntityWithTransform(world, "Box"), BoxCollider.CreateDefault());
+		world.AddComponent(CreateEntityWithTransform(world, "Sphere"), SphereCollider.CreateDefault());
+		world.AddComponent(CreateEntityWithTransform(world, "Capsule"), CapsuleCollider.CreateDefault());
+		UpdateWorldTransforms(world);
+		var lineRenderer = new TestGizmoLineRenderer();
+		var overlay = new PhysicsColliderGizmoOverlay(lineRenderer);
+
+		overlay.Draw(world, Vector3.Zero);
+
+		Assert.That(overlay.LastColliderCount, Is.EqualTo(3));
+		Assert.That(lineRenderer.LineCount, Is.GreaterThan(12));
+	}
+
+	[Test]
+	public void ColliderOverlay_SkipsCollidersBeyondItsRadius()
+	{
+		var world = new World(WorldTag.Game);
+		var near = world.CreateEntity("Near", new Vector3(10.0f, 0.0f, 0.0f), Quaternion.Identity, Vector3.One);
+		var far = world.CreateEntity("Far", new Vector3(500.0f, 0.0f, 0.0f), Quaternion.Identity, Vector3.One);
+		world.AddComponent(near, BoxCollider.CreateDefault());
+		world.AddComponent(far, BoxCollider.CreateDefault());
+		UpdateWorldTransforms(world);
+		var lineRenderer = new TestGizmoLineRenderer();
+		var overlay = new PhysicsColliderGizmoOverlay(lineRenderer);
+
+		overlay.Draw(world, Vector3.Zero);
+
+		Assert.That(overlay.LastColliderCount, Is.EqualTo(1));
+		Assert.That(lineRenderer.LineCount, Is.EqualTo(12));
+	}
+
+	[Test]
+	public void SceneWindowShouldDrawGameplayGizmos_OnlyInPlayMode()
+	{
+		Assert.That(SceneWindow.ShouldDrawGameplayGizmos(EditorPlayState.Edit), Is.False);
+		Assert.That(SceneWindow.ShouldDrawGameplayGizmos(EditorPlayState.Playing), Is.True);
+		Assert.That(SceneWindow.ShouldDrawGameplayGizmos(EditorPlayState.Paused), Is.True);
+	}
+
 	private static Entity CreateEntityWithTransform(World world, string name)
 	{
 		return world.CreateEntity(name, Vector3.Zero, Quaternion.Identity, Vector3.One);
@@ -140,6 +183,10 @@ public sealed class ColliderGizmoDrawerTests
 		public void DrawLine(Vector3 startWorld, Vector3 endWorld, ColorRGBA color, float thickness = 2.0f)
 		{
 			LineCount++;
+		}
+
+		public void DrawIcon(Vector3 positionWorld, nint textureId, float sizePixels, ColorRGBA tint)
+		{
 		}
 	}
 }

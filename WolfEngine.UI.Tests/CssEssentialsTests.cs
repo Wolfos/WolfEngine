@@ -123,7 +123,7 @@ public sealed class CssEssentialsTests
 	[Test]
 	public void UnsupportedDeclarationsWarnOnceAndDoNotReplaceValidCascadeValues()
 	{
-		var sheet = CssStyleSheet.Parse(".box { font-size: 20px; font-size: 2pt; padding: 1px; padding: 2px garbage; overflow: scroll; text-align: justify; margin: auto; }");
+		var sheet = CssStyleSheet.Parse(".box { font-size: 20px; font-size: 2pt; padding: 1px; padding: 2px garbage; overflow: overlay; text-align: justify; margin: auto; }");
 		var root = Element("box", "root"); root.Attributes["style"] = "padding-top: -3px; padding-top: -3px";
 		for (var i = 0; i < 5; i++) sheet.Apply(root, 400, 200);
 		Assert.That(root.Style.FontSize, Is.EqualTo(20)); Assert.That(root.Style.Padding.Top, Is.EqualTo(UiLength.Pixels(1)));

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace WolfEngine;
 
-public interface IArenaAllocator
+internal interface IArenaAllocator
 {
     nint Store<T>(T payload) where T : struct;
 

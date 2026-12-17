@@ -2,18 +2,16 @@
 
 namespace WolfEngine.Input;
 
+/// <summary>
+/// How gameplay reads input: register callbacks for <see cref="InputAction"/>s, and read the mouse position in the
+/// gameplay viewport. Get it from the service provider. The engine feeds it from the platform every frame.
+/// </summary>
 public interface IInputSystem
 {
 	void RegisterButton(InputAction action, Action<InputActionCallback<bool>> callback);
 	void RegisterAxis1D(InputAction action, Action<InputActionCallback<float>> callback);
 	void RegisterAxis2D(InputAction action, Action<InputActionCallback<Vector2>> callback);
 
-	void SetButton(InputActionBinding binding, bool isPressed);
-	void SetAxis1D(InputActionBinding binding, float value);
-	void SetAxis2D(InputActionBinding binding, Vector2 value);
-	void ProcessPointerInput(IPointerInputRouter router, PointerInputContext context) { }
-	void SetPointerFocus(bool focused) { }
-	bool PointerFocused => true;
 	/// <summary>Gets the mouse position normalized to the current pointer viewport.</summary>
 	/// <remarks>Returns false until a position/context is known or while gameplay input is disabled or unfocused.</remarks>
 	bool TryGetMouseViewportPosition(out Vector2 position)
@@ -26,7 +24,50 @@ public interface IInputSystem
 		TryGetMouseViewportPosition(out var position) ? position : new Vector2(float.NaN);
 }
 
-public class InputSystem : IInputSystem
+/// <summary>
+/// The host side of the input system. Platform hosts, the editor and editor automation feed device state, text and
+/// pointer frames through it; gameplay reads the result through <see cref="IInputSystem"/>. Both resolve to the same
+/// <see cref="InputSystem"/>.
+/// </summary>
+internal interface IInputFeed
+{
+	/// <summary>Sets a button binding, such as a key or a mouse button, down or up.</summary>
+	void SetButton(InputActionBinding binding, bool isPressed);
+
+	/// <summary>Sets a one-dimensional binding, such as a gamepad trigger.</summary>
+	void SetAxis1D(InputActionBinding binding, float value);
+
+	/// <summary>Sets a two-dimensional binding, such as the mouse position, mouse motion, the scroll wheel or a stick.</summary>
+	void SetAxis2D(InputActionBinding binding, Vector2 value);
+
+	/// <summary>
+	/// Routes the pointer, key and text events queued since the last call through <paramref name="router"/>, such as
+	/// the gameplay UI, and passes the ones it does not consume on to gameplay. Hosts call it once per update with the
+	/// viewport the game is shown in.
+	/// </summary>
+	void ProcessPointerInput(IPointerInputRouter router, PointerInputContext context);
+
+	/// <summary>
+	/// Tells the input system whether the window has focus. Losing it releases the buttons and keys held at the time,
+	/// and gameplay reads no mouse position until it returns.
+	/// </summary>
+	void SetPointerFocus(bool focused);
+
+	/// <summary>
+	/// Adds committed text, such as a typed character or the result of an IME composition, for gameplay UI text
+	/// fields. Platform hosts call this alongside the key bindings.
+	/// </summary>
+	void AddTextInput(string text);
+
+	/// <summary>Whether the window has focus, as last set with <see cref="SetPointerFocus"/>.</summary>
+	bool PointerFocused { get; }
+}
+
+/// <summary>
+/// The engine's input system: gameplay reads it as <see cref="IInputSystem"/>, and the host feeds it through
+/// <see cref="IInputFeed"/>. Gameplay tests feed it through the test harness's <c>TestInput</c>.
+/// </summary>
+internal class InputSystem : IInputSystem, IInputFeed
 {
 	private readonly PointerInputQueue? _pointer;
 	private readonly object _mouseViewportSync = new();
@@ -35,9 +76,12 @@ public class InputSystem : IInputSystem
 	private Vector2 _localMousePosition;
 	private bool _hasLocalMousePosition;
 	private readonly Dictionary<InputActionBinding, bool> _pointerOwners = [];
+	private readonly HashSet<InputActionBinding> _routedKeys = [];
 	public InputSystem(PointerInputQueue? pointer = null) => _pointer = pointer;
 	public void SetPointerFocus(bool focused) => _pointer?.SetFocus(focused);
 	public bool PointerFocused => _pointer?.Focused ?? true;
+
+	public void AddTextInput(string text) => _pointer?.EnqueueText(text);
 
 	public void ProcessPointerInput(IPointerInputRouter router, PointerInputContext context)
 	{
@@ -67,6 +111,17 @@ public class InputSystem : IInputSystem
 						continue;
 					}
 					var consumed = router.Route(input);
+					if (input.IsText)
+					{
+						continue;
+					}
+
+					if (input.IsKey)
+					{
+						ApplyRoutedKey(input, consumed);
+						continue;
+					}
+
 					if (PointerInputQueue.Button(input.Binding) >= 0)
 					{
 						if (input.Pressed) _pointerOwners[input.Binding] = consumed;
@@ -80,6 +135,29 @@ public class InputSystem : IInputSystem
 		}
 		finally { router.EndFrame(); }
 	}
+	/// <summary>A key whose press the router consumed keeps its release away from gameplay too.</summary>
+	private void ApplyRoutedKey(PointerInputEvent input, bool consumed)
+	{
+		if (input.Pressed)
+		{
+			if (consumed)
+			{
+				_routedKeys.Add(input.Binding);
+				return;
+			}
+
+			ApplyButton(input.Binding, true);
+			return;
+		}
+
+		if (_routedKeys.Remove(input.Binding))
+		{
+			return;
+		}
+
+		ApplyButton(input.Binding, false);
+	}
+
 	private const float AxisButtonThreshold = 0.5f;
 	private const float Axis2DButtonThresholdSquared = AxisButtonThreshold * AxisButtonThreshold;
 
@@ -151,6 +229,7 @@ public class InputSystem : IInputSystem
 	{
 		_pointer?.SetModifier(binding, isPressed);
 		if (_pointer?.EnqueueButton(binding, isPressed) == true) return;
+		if (_pointer?.EnqueueKey(binding, isPressed) == true) return;
 		ApplyButton(binding, isPressed);
 	}
 
@@ -302,8 +381,9 @@ public class InputSystem : IInputSystem
 		EnsureBindingKind(binding, BindingKind.Axis2D);
 
 		var previous = _axis2DStates.TryGetValue(binding, out var state) ? state : Vector2.Zero;
-		var isScroll = binding == InputActionBinding.MouseScroll;
-		if (isScroll == false && Vector2Equals(previous, value))
+		// Scroll and mouse motion are relative: two equal steps in a row are two movements, not an unchanged state.
+		var isRelative = binding is InputActionBinding.MouseScroll or InputActionBinding.MouseDelta;
+		if (isRelative == false && Vector2Equals(previous, value))
 		{
 			_axis2DStates[binding] = value;
 			return;
@@ -316,7 +396,7 @@ public class InputSystem : IInputSystem
 			foreach (var registration in axisActions)
 			{
 				var newValue = EvaluateAxis2D(registration.Action.Bindings);
-				if (isScroll == false && Vector2Equals(newValue, registration.CurrentValue))
+				if (isRelative == false && Vector2Equals(newValue, registration.CurrentValue))
 				{
 					continue;
 				}

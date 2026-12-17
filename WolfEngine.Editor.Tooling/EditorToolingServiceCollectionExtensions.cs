@@ -7,7 +7,7 @@ namespace WolfEngine.Editor.Tooling;
 /// <summary>
 /// Registers editor-only source tooling. Keep non-runtime authoring dependencies here.
 /// </summary>
-public static class EditorToolingServiceCollectionExtensions
+internal static class EditorToolingServiceCollectionExtensions
 {
 	public static IServiceCollection AddEditorToolingShaders(
 		this IServiceCollection services,

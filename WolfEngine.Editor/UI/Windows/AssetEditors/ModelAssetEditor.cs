@@ -5,7 +5,7 @@ using WolfEngine.Editor.Projects;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class ModelAssetEditor
+internal sealed class ModelAssetEditor
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IAssetMetadataStore _metadataStore;

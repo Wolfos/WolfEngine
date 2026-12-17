@@ -1,0 +1,27 @@
+{
+  "Version": 1,
+  "SourceId": "97e1ec7a-3dfa-45f8-8e28-3447d2abdd0c",
+  "ImporterId": "three-d-scene",
+  "ImporterVersion": 7,
+  "ImportSettingsJson": "{\n  \"ScaleFactor\": 1\n}",
+  "SubAssets": [
+    {
+      "Key": "material:0",
+      "NodeId": "049cb15b-01fd-460b-91cd-3f120eab40f2",
+      "Type": "Material",
+      "Name": "Material 0"
+    },
+    {
+      "Key": "mesh:root-0-ImpostorCard:0:ImpostorCard",
+      "NodeId": "be81a1f5-dbd4-4304-a806-33e3bd0bbc70",
+      "Type": "Mesh",
+      "Name": "ImpostorCard"
+    },
+    {
+      "Key": "scene",
+      "NodeId": "f0930272-6092-4784-87be-2d466907a946",
+      "Type": "Model3D",
+      "Name": "ImpostorCard.obj"
+    }
+  ]
+}

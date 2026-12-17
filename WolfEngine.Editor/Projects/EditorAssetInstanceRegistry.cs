@@ -3,7 +3,7 @@ using WolfEngine.AssetPipeline;
 
 namespace WolfEngine.Editor.Projects;
 
-public sealed class EditorAssetInstanceRegistry : IAssetInstanceRegistry
+internal sealed class EditorAssetInstanceRegistry : IAssetInstanceRegistry
 {
 	private readonly IServiceProvider _serviceProvider;
 	private readonly object _lock = new();

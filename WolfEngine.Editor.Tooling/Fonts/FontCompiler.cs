@@ -10,11 +10,11 @@ using Buffer = HarfBuzzSharp.Buffer;
 namespace WolfEngine.Editor.Tooling.Fonts;
 
 /// <summary>Compiles the default font instance into a linear MTSDF atlas and diagnostic preview.</summary>
-public sealed class FontCompiler : IFontCompiler
+internal sealed class FontCompiler : IFontCompiler
 {
 	public const string PreviewText = "WolfEngine Gameplay UI\nThe quick brown fox jumps over the lazy dog.\nABCDEFGHIJKLMNOPQRSTUVWXYZ\nabcdefghijklmnopqrstuvwxyz\n0123456789  Health: 100%  Score: 12345\nAVATAR office affinity ffi fl fi";
 
-	public FontCompilationResult Compile(string sourcePath, string outputDirectory, FontImportSettings settings)
+	FontCompilationResult IFontCompiler.Compile(string sourcePath, string outputDirectory, FontImportSettings settings)
 	{
 		ArgumentNullException.ThrowIfNull(settings);
 		if (settings.PixelsPerEm is < 16 or > 128 || settings.DistanceRange is < 2 or > 16 ||
@@ -35,6 +35,14 @@ public sealed class FontCompiler : IFontCompiler
 		{
 			if (!font.TryGetNominalGlyph(cp, out var id)) continue;
 			map.Add(cp, id);
+			glyphIds.Add(id);
+		}
+
+		foreach (var rune in (settings.ExtraCharacters ?? "").EnumerateRunes())
+		{
+			if (map.ContainsKey(rune.Value) || font.TryGetNominalGlyph(rune.Value, out var id) == false) continue;
+
+			map.Add(rune.Value, id);
 			glyphIds.Add(id);
 		}
 		// Include ligature/context glyphs selected by the proof text without changing the original glyph ID space.

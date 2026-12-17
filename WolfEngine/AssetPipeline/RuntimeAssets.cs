@@ -15,7 +15,7 @@ public sealed class RuntimeAssetAttribute : Attribute
 	public Type ResolverType { get; }
 }
 
-public readonly record struct RuntimeAssetResolveContext(
+internal readonly record struct RuntimeAssetResolveContext(
 	Guid AssetId,
 	AssetDatabaseEntry Asset,
 	Type RuntimeType,
@@ -48,55 +48,55 @@ public readonly record struct RuntimeAssetResolveContext(
 
 public interface IRuntimeAssetResolver
 {
-	object? Resolve(RuntimeAssetResolveContext context);
+	internal object? Resolve(RuntimeAssetResolveContext context);
 }
 
 public interface IDataAssetRuntimeResolver : IRuntimeAssetResolver
 {
 }
 
-public interface ITerrainAssetRuntimeResolver : IRuntimeAssetResolver
+internal interface ITerrainAssetRuntimeResolver : IRuntimeAssetResolver
 {
 }
 
-public interface IMaterialRuntimeAssetResolver : IRuntimeAssetResolver
+internal interface IMaterialRuntimeAssetResolver : IRuntimeAssetResolver
 {
 }
 
-public interface ITextureRuntimeAssetResolver : IRuntimeAssetResolver
+internal interface ITextureRuntimeAssetResolver : IRuntimeAssetResolver
 {
 }
 
-public interface IMeshRuntimeAssetResolver : IRuntimeAssetResolver
+internal interface IMeshRuntimeAssetResolver : IRuntimeAssetResolver
 {
 }
 
-public interface ISkeletonRuntimeAssetResolver : IRuntimeAssetResolver
+internal interface ISkeletonRuntimeAssetResolver : IRuntimeAssetResolver
 {
 }
 
-public interface IAnimationClipRuntimeAssetResolver : IRuntimeAssetResolver
+internal interface IAnimationClipRuntimeAssetResolver : IRuntimeAssetResolver
 {
 }
 
-public interface IColorLookupTableRuntimeResolver : IRuntimeAssetResolver
+internal interface IColorLookupTableRuntimeResolver : IRuntimeAssetResolver
 {
 }
 
-public interface IComputeShaderRuntimeResolver : IRuntimeAssetResolver
+internal interface IComputeShaderRuntimeResolver : IRuntimeAssetResolver
 {
 }
 
-public interface IPrefabRuntimeAssetResolver : IRuntimeAssetResolver
+internal interface IPrefabRuntimeAssetResolver : IRuntimeAssetResolver
 {
 }
 
-public interface IRuntimeArtifactTargetProvider
+internal interface IRuntimeArtifactTargetProvider
 {
 	string CurrentTarget { get; }
 }
 
-public sealed class RuntimeArtifactTargetProvider : IRuntimeArtifactTargetProvider
+internal sealed class RuntimeArtifactTargetProvider : IRuntimeArtifactTargetProvider
 {
 	public string CurrentTarget =>
 		OperatingSystem.IsMacOS() ? "metal" :
@@ -104,7 +104,7 @@ public sealed class RuntimeArtifactTargetProvider : IRuntimeArtifactTargetProvid
 		"generic";
 }
 
-public static class RuntimeAssetDescriptor
+internal static class RuntimeAssetDescriptor
 {
 	// A null value memoizes "this type has no RuntimeAssetAttribute" so the reflection lookup runs once.
 	private static readonly Dictionary<Type, RuntimeAssetAttribute?> Cache = new();
@@ -141,4 +141,4 @@ public static class RuntimeAssetDescriptor
 	}
 }
 
-public interface IAnimationAssetRuntimeResolver : IRuntimeAssetResolver { }
+internal interface IAnimationAssetRuntimeResolver : IRuntimeAssetResolver { }

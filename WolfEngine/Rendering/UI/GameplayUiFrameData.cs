@@ -3,7 +3,7 @@ using WolfEngine.Mathematics;
 namespace WolfEngine.Rendering.UI;
 
 /// <summary>Game-thread UI snapshots consumed by the render graph. Implementations use a latest-wins queue.</summary>
-public interface IGameplayUiFrameProvider
+internal interface IGameplayUiFrameProvider
 {
 	/// <summary>
 	/// Reports the render target the screen UI is drawn into.
@@ -18,7 +18,7 @@ public interface IGameplayUiFrameProvider
 	bool TryConsumeLatest(out GameplayUiRenderFrame frame);
 }
 
-public sealed class NullGameplayUiFrameProvider : IGameplayUiFrameProvider
+internal sealed class NullGameplayUiFrameProvider : IGameplayUiFrameProvider
 {
 	public static NullGameplayUiFrameProvider Instance { get; } = new();
 	private NullGameplayUiFrameProvider() { }
@@ -30,11 +30,15 @@ public sealed class NullGameplayUiFrameProvider : IGameplayUiFrameProvider
 	}
 }
 
-public sealed class GameplayUiRenderFrame
+internal sealed class GameplayUiRenderFrame
 {
-	public static GameplayUiRenderFrame Empty { get; } = new();
-	public UiFrameData Screen { get; init; } = UiFrameData.Empty;
-	public GameplayUiTextureSurfaceFrame[] TextureSurfaces { get; init; } = Array.Empty<GameplayUiTextureSurfaceFrame>();
+	internal GameplayUiRenderFrame()
+	{
+	}
+
+	internal static GameplayUiRenderFrame Empty { get; } = new();
+	internal UiFrameData Screen { get; init; } = UiFrameData.Empty;
+	internal GameplayUiTextureSurfaceFrame[] TextureSurfaces { get; init; } = Array.Empty<GameplayUiTextureSurfaceFrame>();
 
 	public void Release()
 	{
@@ -46,7 +50,7 @@ public sealed class GameplayUiRenderFrame
 	}
 }
 
-public sealed class GameplayUiTextureSurfaceFrame
+internal sealed class GameplayUiTextureSurfaceFrame
 {
 	public required long SurfaceId { get; init; }
 	public required Texture Target { get; init; }

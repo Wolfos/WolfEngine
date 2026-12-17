@@ -4,13 +4,13 @@ using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor.UI;
 
-public enum EditorReferenceKind
+internal enum EditorReferenceKind
 {
 	Asset,
 	Entity
 }
 
-public class EditorUIUtility
+internal class EditorUIUtility
 {
 	public static bool DrawLabeledField(string label, Func<bool> drawControl)
 	{
@@ -167,7 +167,8 @@ public class EditorUIUtility
 		Vector2 popupSize,
 		Action drawPopupContents,
 		Action? drawTrailingControl = null,
-		EditorReferenceKind referenceKind = EditorReferenceKind.Asset)
+		EditorReferenceKind referenceKind = EditorReferenceKind.Asset,
+		bool isReadOnly = false)
 	{
 		var field = new EditorField(label, referenceKind: referenceKind);
 		var popupOpen = false;
@@ -186,7 +187,7 @@ public class EditorUIUtility
 					referenceKind == EditorReferenceKind.Asset ? EditorPalette.Primary : EditorPalette.EntityReference);
 				try
 				{
-					if (ImGui.Button($"{previewValue}###value", buttonSize))
+					if (ImGui.Button($"{previewValue}###value", buttonSize) && isReadOnly == false)
 					{
 						ImGui.OpenPopup(popupId);
 					}

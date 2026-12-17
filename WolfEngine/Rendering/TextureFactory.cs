@@ -1,10 +1,9 @@
-using System.Collections.Concurrent;
 using WolfEngine.Importing;
 using WolfEngine.Rendering;
 
 namespace WolfEngine;
 
-public interface ITextureFactory
+internal interface ITextureFactory
 {
 	Texture GetTexture(ImportedTexture importedTexture);
 	Texture GetTexture(Texture texture);
@@ -14,11 +13,13 @@ public interface ITextureFactory
 	Texture LoadFromFile(string path, bool isSrgb = false);
 }
 
-public sealed class TextureFactory : ITextureFactory
+internal sealed class TextureFactory : ITextureFactory
 {
 	private readonly RenderGraph _renderGraph;
 	private readonly IImageLoader _imageLoader;
-	private readonly ConcurrentDictionary<string, Texture> _cache = new(StringComparer.OrdinalIgnoreCase);
+
+	// Weak, so that a texture goes when nothing uses it any more.
+	private readonly Dictionary<string, WeakReference<Texture>> _cache = new(StringComparer.OrdinalIgnoreCase);
 	private Texture? _whiteTexture;
 	private Texture? _blackTexture;
 	private Texture? _neutralNormalTexture;
@@ -36,12 +37,22 @@ public sealed class TextureFactory : ITextureFactory
 			throw new ArgumentException("Imported texture must contain mip data.", nameof(importedTexture));
 		}
 
+		if (importedTexture.Dimension == TextureDimension.Cube)
+		{
+			return GetTexture(Texture.CreateCube(
+				importedTexture.NameOrPath,
+				importedTexture.Width,
+				importedTexture.IsSrgb,
+				importedTexture.Format,
+				importedTexture.MipLevels));
+		}
+
 		return GetTexture(new Texture(
 			importedTexture.NameOrPath,
 			importedTexture.Width,
 			importedTexture.Height,
 			importedTexture.IsSrgb,
-			TextureFormat.Rgba8Unorm,
+			importedTexture.Format,
 			importedTexture.MipLevels));
 	}
 
@@ -49,7 +60,7 @@ public sealed class TextureFactory : ITextureFactory
 	{
 		ArgumentNullException.ThrowIfNull(texture);
 
-		var cached = _cache.GetOrAdd(texture.Name, _ => texture);
+		var cached = GetOrAdd(texture);
 		if (ReferenceEquals(cached, texture) == false)
 		{
 			cached.ApplyTextureData(texture.Width, texture.Height, texture.IsSrgb, texture.Format, texture.MipLevels,
@@ -58,6 +69,21 @@ public sealed class TextureFactory : ITextureFactory
 
 		_renderGraph.EnsureTextureResources(cached);
 		return cached;
+	}
+
+	private Texture GetOrAdd(Texture texture)
+	{
+		lock (_cache)
+		{
+			if (_cache.TryGetValue(texture.Name, out var reference) && reference.TryGetTarget(out var cached))
+			{
+				return cached;
+			}
+
+			_cache[texture.Name] = new WeakReference<Texture>(texture);
+
+			return texture;
+		}
 	}
 
 	public Texture GetWhiteTexture()

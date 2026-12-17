@@ -27,14 +27,30 @@ public enum AssetType
 	AnimationSequence, // Reserved for legacy source migration; sequences are no longer runtime assets.
 	BoneMask,
 	Font,
-	ComputeShader
+	ComputeShader,
+	YarnProject,
+	YarnScript
 }
 
 public enum MaterialAssetType
 {
 	Opaque,
 	AlphaTest,
-	AlphaBlend
+	AlphaBlend,
+
+	/// <summary>
+	/// Alpha-tested, two-sided leaves and grass that let light through from behind. See <see cref="FoliageMaterialSettings"/>.
+	/// </summary>
+	Foliage,
+
+	/// <summary>
+	/// The surface of a river or lake, drawn by a <see cref="WolfEngine.WaterBody"/>. Transparent and two-sided, so it is
+	/// seen from under water too. See <see cref="WaterMaterialSettings"/>.
+	/// </summary>
+	Water,
+
+	/// <summary>An octahedral impostor baked from a prefab. See <see cref="ImpostorMaterialSettings"/> and docs/impostors.md.</summary>
+	Impostor
 }
 
 public sealed class AssetDatabase
@@ -91,7 +107,7 @@ public sealed class AssetDatabaseEntry
 	public string RelativeAssetPath { get; set; } = string.Empty;
 	public string RelativeStatePath { get; set; } = string.Empty;
 	public string RelativeMetaPath { get; set; } = string.Empty;
-	public List<AssetArtifactRecord> Artifacts { get; set; } = new();
+	internal List<AssetArtifactRecord> Artifacts { get; set; } = new();
 	public string SummaryJson { get; set; } = "{}";
 
 	public string GetEffectiveRelativeStatePath()
@@ -136,7 +152,7 @@ public sealed class AssetDatabaseEntry
 	}
 }
 
-public sealed class TextureAssetSummary
+internal sealed class TextureAssetSummary
 {
 	public string RelativeSourceAssetPath { get; set; } = string.Empty;
 	public string RelativeImportedPath { get; set; } = string.Empty;
@@ -146,42 +162,58 @@ public sealed class TextureAssetSummary
 	public int Channels { get; set; }
 	public TextureSemantic Semantic { get; set; }
 	public string SourceExtension { get; set; } = string.Empty;
+
+	/// <summary>Shape of the imported texture. For a cube, <see cref="Width"/> and <see cref="Height"/> are its face size.</summary>
+	public TextureDimension Dimension { get; set; } = TextureDimension.Texture2D;
+
+	/// <summary>Whether the source held HDR (half-float) content rather than 8-bit color.</summary>
+	public bool IsHdr { get; set; }
 }
 
-public sealed class ComputeShaderAssetSummary
+internal sealed class ComputeShaderAssetSummary
 {
 	/// <summary>The functions marked <c>[shader("compute")]</c>, in source order.</summary>
 	public string[] EntryPoints { get; set; } = [];
 }
 
-public sealed class ColorLookupTableAssetSummary
+internal sealed class ColorLookupTableAssetSummary
 {
 	public string Title { get; set; } = string.Empty;
 	public int Size { get; set; }
 }
 
-public sealed class MaterialAssetSummary
+internal sealed class MaterialAssetSummary
 {
 	public MaterialAssetType MaterialType { get; set; }
 }
 
-public sealed class DataAssetSummary
+internal sealed class DataAssetSummary
 {
 	public string DataAssetType { get; set; } = string.Empty;
 	public string DataAssetTypeId { get; set; } = string.Empty;
 	public string DisplayName { get; set; } = string.Empty;
 }
 
-public sealed class TerrainAssetSummary
+internal sealed class TerrainAssetSummary
 {
+	/// <summary>Height samples per tile along X.</summary>
 	public int HeightmapWidth { get; set; }
 	public int HeightmapHeight { get; set; }
+
+	/// <summary>Layer-map texels per tile along X.</summary>
 	public int LayerMapWidth { get; set; }
 	public int LayerMapHeight { get; set; }
 	public int LayerMipCount { get; set; }
+
+	/// <summary>How many tiles the terrain has; one for a terrain migrated from the one-heightmap format.</summary>
+	public int TileCount { get; set; } = 1;
+
+	/// <summary>The tile size along X, or zero when the terrain component supplies it.</summary>
+	public float TileSizeX { get; set; }
+	public float TileSizeZ { get; set; }
 }
 
-public sealed class MeshAssetSummary
+internal sealed class MeshAssetSummary
 {
 	/// <summary>Legacy instance GUIDs resolve through this mesh; empty for the canonical asset.</summary>
 	public Guid CanonicalMeshNodeId { get; set; }
@@ -189,16 +221,12 @@ public sealed class MeshAssetSummary
 	public int VertexCount { get; set; }
 	public int IndexCount { get; set; }
 	public bool IsSkinned { get; set; }
+
+	/// <summary>Number of levels of detail including this mesh, so 1 for a mesh without coarser levels.</summary>
+	public int LodLevelCount { get; set; } = 1;
 }
 
-public sealed class SkeletonAssetSummary
-{
-	public string RelativeImportedSkeletonPath { get; set; } = string.Empty;
-	public int BoneCount { get; set; }
-	public string RootBoneName { get; set; } = string.Empty;
-}
-
-public sealed class AnimationClipAssetSummary
+internal sealed class AnimationClipAssetSummary
 {
 	public string RelativeImportedClipPath { get; set; } = string.Empty;
 	public float Duration { get; set; }
@@ -207,21 +235,13 @@ public sealed class AnimationClipAssetSummary
 	public int PropertyTrackCount { get; set; }
 }
 
-public sealed class Model3DAssetSummary
-{
-	public string RelativeImportedModelPath { get; set; } = string.Empty;
-	public int RootNodeCount { get; set; }
-	public int SkeletonCount { get; set; }
-	public int AnimationCount { get; set; }
-}
-
-public sealed class SceneAssetSummary
+internal sealed class SceneAssetSummary
 {
 	public Guid GlobalCellId { get; set; }
 	public int SpatialCellCount { get; set; }
 }
 
-public sealed class SceneCellAssetSummary
+internal sealed class SceneCellAssetSummary
 {
 	public string RelativeCellPath { get; set; } = string.Empty;
 	public bool IsGlobal { get; set; }
@@ -229,57 +249,18 @@ public sealed class SceneCellAssetSummary
 	public int Y { get; set; }
 }
 
-public sealed class PrefabAssetSummary
+internal sealed class PrefabAssetSummary
 {
 	public Guid RootEntityId { get; set; }
 	public int EntityCount { get; set; }
 }
 
-public sealed class TextureAsset
+/// <summary>
+/// The authoring type <see cref="Texture"/> is declared with. Textures are imported from image files, whose settings are
+/// in their <c>.meta</c>, so it holds nothing.
+/// </summary>
+internal sealed class TextureAsset
 {
-	public TextureImportSettings ImportSettings { get; set; } = new();
-}
-
-public sealed class TextureImportSettings
-{
-	public TextureSemantic TextureSemantic { get; set; } = TextureSemantic.BaseColor;
-	public int MaxResolution { get; set; } = 8192;
-}
-
-/// <summary>An extra clip sub-asset compiled from a take in the same source file.</summary>
-public sealed class AnimationClipImportVariant
-{
-	public string SourceClipKey { get; set; } = string.Empty;
-	public string Name { get; set; } = string.Empty;
-}
-
-public sealed class ModelImportSettings
-{
-	/// <summary>Explicit rig for animation-only sources. No retargeting is performed.</summary>
-	public Guid AnimationSkeletonId { get; set; }
-	public List<string> IgnoredAnimationChannels { get; set; } = [];
-
-	/// <summary>Editor-authored timeline metadata, keyed by the persistent animation sub-asset key.</summary>
-	public Dictionary<string, AnimationClipMetadata> AnimationClips { get; set; } = new(StringComparer.Ordinal);
-
-	/// <summary>Additional clips sharing an imported take's motion while owning a different timeline.</summary>
-	public Dictionary<string, AnimationClipImportVariant> AnimationClipVariants { get; set; } = new(StringComparer.Ordinal);
-
-	/// <summary>
-	/// Uniform scale applied while the source file is parsed. Assimp's global-scale step bakes it
-	/// into mesh vertices, bone offset matrices, animation position keys and node translations, so
-	/// no scale is left on the imported hierarchy for the runtime to carry.
-	/// </summary>
-	public float ScaleFactor { get; set; } = 1.0f;
-
-	/// <summary>
-	/// Meta files are hand-editable, and a zero, negative or NaN factor would collapse a model to a
-	/// point rather than fail loudly, so the import falls back to the identity scale instead.
-	/// </summary>
-	public float GetEffectiveScaleFactor()
-	{
-		return float.IsFinite(ScaleFactor) && ScaleFactor > 0.0f ? ScaleFactor : 1.0f;
-	}
 }
 
 public sealed class MaterialAsset : MaterialSurfaceProperties
@@ -293,8 +274,141 @@ public sealed class MaterialAsset : MaterialSurfaceProperties
 	public float AlphaCutoff { get; set; } = 0.5f;
 	public bool DoubleSided { get; set; }
 
+	/// <summary>The foliage shading settings. Read only when <see cref="MaterialType"/> is Foliage.</summary>
+	public FoliageMaterialSettings Foliage { get; set; } = new();
+
+	/// <summary>
+	/// Traces reflections from the surface instead of reading them from the sky. Read only for AlphaBlend and Water
+	/// materials; opaque surfaces always get them when the view traces reflections.
+	/// </summary>
+	public bool TracedReflections { get; set; }
+
+	/// <summary>Whether the material traces its reflections: <see cref="TracedReflections"/> on a transparent type.</summary>
+	public bool UsesTracedReflections()
+	{
+		return TracedReflections &&
+		       (MaterialType == MaterialAssetType.AlphaBlend || MaterialType == MaterialAssetType.Water);
+	}
+
+	/// <summary>The water shading settings. Read only when <see cref="MaterialType"/> is Water.</summary>
+	public WaterMaterialSettings Water { get; set; } = new();
+
+	/// <summary>
+	/// The impostor's frame layout, written by the impostor baker with the textures it describes. Null, and left out of
+	/// the file, for every other material type, so adding it did not rewrite existing materials.
+	/// </summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public ImpostorMaterialSettings? Impostor { get; set; }
+
+	/// <summary>
+	/// Whether the material renders both faces. Foliage always does, since it lights back faces, and so does water, which
+	/// is seen from below when the camera is under it. An impostor's card faces the view however it is wound.
+	/// </summary>
+	public bool RendersDoubleSided()
+	{
+		return DoubleSided ||
+		       MaterialType == MaterialAssetType.Foliage ||
+		       MaterialType == MaterialAssetType.Water ||
+		       MaterialType == MaterialAssetType.Impostor;
+	}
+
+	/// <summary>The runtime foliage shading model, or null when the material is not Foliage.</summary>
+	public FoliageShading? GetFoliageShading()
+	{
+		if (MaterialType != MaterialAssetType.Foliage)
+		{
+			return null;
+		}
+
+		return Foliage.ToShading();
+	}
+
+	/// <summary>The runtime water shading model, or null when the material is not Water.</summary>
+	public WaterShading? GetWaterShading()
+	{
+		if (MaterialType != MaterialAssetType.Water)
+		{
+			return null;
+		}
+
+		return Water.ToShading();
+	}
+
+	/// <summary>The runtime impostor shading model, or null when the material is not Impostor.</summary>
+	public ImpostorShading? GetImpostorShading()
+	{
+		if (MaterialType != MaterialAssetType.Impostor)
+		{
+			return null;
+		}
+
+		return (Impostor ?? new ImpostorMaterialSettings()).ToShading();
+	}
+
+	/// <summary>How the material moves in the scene's wind. Any material type can use it.</summary>
+	public MaterialWind Wind { get; set; } = new();
+
 	// Retained as a compatibility convenience for callers that operate on surface properties.
 	public MaterialSurfaceProperties GetActiveProperties() => this;
+}
+
+public sealed class FoliageMaterialSettings
+{
+	public float Translucency { get; set; } = 0.5f;
+	public FoliageNormalMode NormalMode { get; set; } = FoliageNormalMode.Mesh;
+	public float NormalBlend { get; set; } = 0.5f;
+	public float TintVariation { get; set; }
+	public ColorRGBA HealthyTint { get; set; } = ColorRGBA.White;
+	public ColorRGBA DryTint { get; set; } = new(1.0f, 0.8f, 0.45f, 1.0f);
+
+	internal FoliageShading ToShading()
+	{
+		return new FoliageShading(
+			Math.Clamp(Translucency, 0.0f, 1.0f),
+			NormalMode,
+			Math.Clamp(NormalBlend, 0.0f, 1.0f),
+			Math.Clamp(TintVariation, 0.0f, 1.0f),
+			HealthyTint,
+			DryTint);
+	}
+}
+
+/// <summary>A Water material's settings; see <see cref="WaterShading"/> for what each does.</summary>
+public sealed class WaterMaterialSettings
+{
+	/// <summary>Clear river water: red goes first, so deep water turns blue-green.</summary>
+	public Vector3 AbsorptionPerMeter { get; set; } = new(0.45f, 0.09f, 0.06f);
+	public float FoamAmount { get; set; } = 1.0f;
+	public float NormalTilingMeters { get; set; } = 4.0f;
+	public float RefractionStrength { get; set; } = 0.03f;
+	public float ShoreFadeMeters { get; set; } = 0.3f;
+	public float FlowNormalStrength { get; set; } = 0.5f;
+
+	internal WaterShading ToShading()
+	{
+		return new WaterShading(
+			Vector3.Max(AbsorptionPerMeter, Vector3.Zero),
+			Math.Max(0.0f, FoamAmount),
+			Math.Max(0.01f, NormalTilingMeters),
+			Math.Clamp(RefractionStrength, 0.0f, 0.25f),
+			Math.Max(0.001f, ShoreFadeMeters),
+			Math.Clamp(FlowNormalStrength, 0.0f, 1.0f));
+	}
+}
+
+/// <summary>An Impostor material's frame layout; see <see cref="ImpostorShading"/>.</summary>
+public sealed class ImpostorMaterialSettings
+{
+	public int FramesPerSide { get; set; } = 12;
+	public ImpostorProjection Projection { get; set; } = ImpostorProjection.Hemisphere;
+
+	/// <summary>See <see cref="ImpostorShading.AtlasCoverage"/>.</summary>
+	public float AtlasCoverage { get; set; } = 1.0f;
+
+	internal ImpostorShading ToShading()
+	{
+		return new ImpostorShading(FramesPerSide, Projection, AtlasCoverage);
+	}
 }
 
 public sealed class DataAssetFile
@@ -350,11 +464,23 @@ public sealed class ImportedMeshAssetFile
 	public uint[] BoneIndices { get; set; } = [];
 
 	public float[] BoneWeights { get; set; } = [];
+
+	/// <summary>
+	/// Mesh assets holding this mesh's coarser levels of detail, finest first, so entry 0 is level 1. This mesh is
+	/// level 0. Empty for a mesh without levels, which is every mesh written before artifact version 4.
+	/// </summary>
+	public Guid[] LodLevelNodeIds { get; set; } = [];
+
+	/// <summary>
+	/// Authored switch thresholds, one per coarser level, decreasing. Empty keeps the defaults; see
+	/// <see cref="Mesh.LodScreenSizes"/>. Written from version 5.
+	/// </summary>
+	public float[] LodScreenSizes { get; set; } = [];
 }
 
 public sealed class ImportedSkeletonAssetFile
 {
-	public const int CurrentVersion = 1;
+	public const int CurrentVersion = 3;
 
 	public int Version { get; set; } = CurrentVersion;
 	public string Name { get; set; } = string.Empty;
@@ -363,8 +489,21 @@ public sealed class ImportedSkeletonAssetFile
 	public BoneTransform[] BindPoseLocal { get; set; } = [];
 	public Matrix4x4[] InverseBindMatrices { get; set; } = [];
 
+	/// <summary>
+	/// The bone playing each <see cref="HumanoidBone"/> role, -1 where unmapped, or empty for a skeleton that is not a
+	/// humanoid, which is every skeleton written before version 2. Compiled from the model import settings' <c>HumanoidRigs</c>.
+	/// </summary>
+	public int[] HumanoidBoneIndices { get; set; } = [];
+
+	/// <summary>
+	/// The humanoid rig's reference pose, a local transform per bone (<see cref="HumanoidRig.ReferencePoseLocal"/>), or
+	/// empty when the bind pose is the reference pose, which is every skeleton written before version 3. Compiled from
+	/// the humanoid rig settings' <c>ReferencePose</c>.
+	/// </summary>
+	public BoneTransform[] HumanoidReferencePose { get; set; } = [];
+
 	public Skeleton ToSkeleton() =>
-		new(Name, BoneNames, ParentIndices, BindPoseLocal, InverseBindMatrices);
+		new(Name, BoneNames, ParentIndices, BindPoseLocal, InverseBindMatrices, HumanoidBoneIndices, HumanoidReferencePose);
 }
 
 public sealed class ImportedAnimationClipAssetFile
@@ -386,39 +525,4 @@ public sealed class ImportedAnimationClipAssetFile
 
 	public AnimationClip ToClip() =>
 		new(Name, Duration, FramesPerSecond, Loop, TransformTracks, PropertyTracks, SourceSkeletonName, SourceBindPoseLocal, Curves, Markers);
-}
-
-public sealed class ImportedModelAssetFile
-{
-	public const int CurrentVersion = 3;
-
-	public int Version { get; set; } = CurrentVersion;
-	public string Name { get; set; } = string.Empty;
-	public List<ImportedModelAssetNode> Nodes { get; set; } = new();
-
-	/// <summary>Skeleton sub-assets produced by this source, in the order the importer discovered them.</summary>
-	public List<Guid> SkeletonNodeIds { get; set; } = new();
-
-	/// <summary>Animation clip sub-assets produced by this source.</summary>
-	public List<Guid> AnimationNodeIds { get; set; } = new();
-}
-
-public sealed class ImportedModelAssetNode
-{
-	public string? BoneParentName { get; set; }
-	public Matrix4x4? SkinBindToRig { get; set; }
-	public string Name { get; set; } = string.Empty;
-	public Matrix4x4 LocalTransform { get; set; } = Matrix4x4.Identity;
-	public List<ImportedModelAssetMeshInstance> Meshes { get; set; } = new();
-	public int ParentIndex { get; set; } = -1;
-}
-
-public sealed class ImportedModelAssetMeshInstance
-{
-	public string Name { get; set; } = string.Empty;
-	public Guid MeshNodeId { get; set; }
-	public Guid MaterialNodeId { get; set; }
-
-	/// <summary>Skeleton this mesh is skinned to, or <see cref="Guid.Empty"/> for static geometry.</summary>
-	public Guid SkeletonNodeId { get; set; }
 }

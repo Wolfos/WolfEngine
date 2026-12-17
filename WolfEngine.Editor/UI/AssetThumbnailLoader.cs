@@ -7,7 +7,7 @@ using WolfEngine.Utility;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class AssetThumbnailLoader : IAssetThumbnailLoader
+internal sealed class AssetThumbnailLoader : IAssetThumbnailLoader
 {
 	internal const int TextureThumbnailMaxDimension = 64;
 

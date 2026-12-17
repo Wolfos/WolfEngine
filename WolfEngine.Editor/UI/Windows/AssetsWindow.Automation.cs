@@ -4,8 +4,8 @@ using WolfEngine.AssetPipeline;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed record AssetBrowserRect(float X, float Y, float Width, float Height);
-public sealed record AssetBrowserItemState(
+internal sealed record AssetBrowserRect(float X, float Y, float Width, float Height);
+internal sealed record AssetBrowserItemState(
 	string Name,
 	string Path,
 	string Kind,
@@ -14,10 +14,10 @@ public sealed record AssetBrowserItemState(
 	string? AssetType,
 	int SubAssetCount,
 	AssetBrowserRect Bounds);
-public sealed record AssetBrowserSourceState(Guid SourceId, Guid AssetId, string Name, string Type, string Path, int SubAssetCount);
-public sealed record AssetBrowserContextState(string Kind, string Path, Guid? AssetId);
-public sealed record AssetBrowserRenameState(string Kind, string Path, string Name);
-public sealed record AssetBrowserState(
+internal sealed record AssetBrowserSourceState(Guid SourceId, Guid AssetId, string Name, string Type, string Path, int SubAssetCount);
+internal sealed record AssetBrowserContextState(string Kind, string Path, Guid? AssetId);
+internal sealed record AssetBrowserRenameState(string Kind, string Path, string Name);
+internal sealed record AssetBrowserState(
 	string FolderPath,
 	string Search,
 	Guid? SelectedAssetId,
@@ -30,7 +30,7 @@ public sealed record AssetBrowserState(
 	IReadOnlyList<AssetBrowserSourceState> Sources,
 	IReadOnlyList<AssetBrowserItemState> Items,
 	IReadOnlyDictionary<string, AssetBrowserRect> Controls);
-public sealed partial class AssetsWindow
+internal sealed partial class AssetsWindow
 {
 	private readonly List<AssetBrowserItemState> _browserItems = new();
 	private readonly Dictionary<string, AssetBrowserRect> _browserControls = new();

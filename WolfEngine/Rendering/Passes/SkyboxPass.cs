@@ -1,64 +1,133 @@
 using System.Numerics;
 using WolfEngine.Rendering.Abstraction;
+using WolfEngine.Rendering.Atmosphere;
 using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering.Passes;
 
-public sealed class SkyboxPass
+/// <summary>
+/// Draws each view's sky environment (Procedural and Gradient mode) and derives its image-based lighting from
+/// whichever texture the sky's radiance lives in, plus the BRDF LUT that every view shares.
+/// </summary>
+internal sealed class SkyboxPass
 {
-	public struct Config
-	{
-		public Config()
-		{
-		}
+	private const int EnvironmentWidth = 2048;
+	private const int EnvironmentHeight = 1024;
 
-		public float Intensity { get; set; } = 25;
-		public Vector3 SunColor { get; set; } = Vector3.One;
-		public float SunSharpness { get; set; } = 256;
-		public ColorRGBA TopColor { get; set; } = new(0.2f, 0.45f, 0.85f, 1.4f);
-		public ColorRGBA HorizonColor { get; set; } = new(0.65f, 0.75f, 0.9f, 1.0f);
-		public ColorRGBA GroundColor { get; set; } = new(0.15f, 0.1f, 0.07f, 0.0f);
-	}
-	
-	private const int ProceduralEnvWidth = 2048;
-	private const int ProceduralEnvHeight = 1024;
+	/// <summary>
+	/// The Procedural environment at Low quality. Only image-based lighting and DDGI read it, and the atmosphere is
+	/// low-frequency, so it does not need the size of an environment the visible sky is drawn from.
+	/// </summary>
+	private const int LowQualityEnvironmentWidth = 256;
+	private const int LowQualityEnvironmentHeight = 128;
+
+	/// <summary>
+	/// The prefilter atlas at Low quality in Procedural mode: half the size, since its low-resolution environment
+	/// has no detail for a larger atlas to keep. Consumers address the atlas by UV, so any size works.
+	/// </summary>
+	private const int LowQualityPrefilterWidth = 128;
+	private const int LowQualityPrefilterSliceHeight = 32;
+
+	private const uint HighQualityIrradianceSamples = 1024;
+	private const uint LowQualityIrradianceSamples = 128;
+	private const uint HighQualityPrefilterSamples = 128;
+	private const uint LowQualityPrefilterSamples = 64;
 	private const int IrradianceSize = 64;
 	private const int PrefilterWidth = 256;
 	private const int PrefilterSliceHeight = 64;
 	private const int PrefilterSlices = 6;
 	private const int BrdfSize = 256;
 	private const float SunDirectionEpsilonSquared = 1e-6f;
-	private const float SunIntensityScaleEpsilon = 1e-4f;
+	private const float SunIlluminanceEpsilon = 1e-4f;
+
+	/// <summary>The Procedural environment is rebuilt when the camera climbs or descends by more than this, in km...</summary>
+	private const float MinAltitudeChangeKm = 0.01f;
+
+	/// <summary>...or by more than this fraction of its altitude, whichever is larger.</summary>
+	private const float RelativeAltitudeChange = 0.02f;
 
 	private readonly IRenderer _renderer;
-	private readonly IShaderProvider _shaderCompiler;
+	private readonly ComputeKernel _gradientSky;
+	private readonly ComputeKernel _iblIrradiance;
+	private readonly ComputeKernel _iblPrefilter;
+	private readonly ComputeKernel _iblBrdfLut;
 	private readonly BindlessResourceRegistry _bindlessRegistry;
 	private DescriptorHandle _skyboxSamplerHandle = DescriptorHandle.Invalid;
-	private IGfxPipeline? _iblIrradiancePipeline;
-	private IGfxPipeline? _iblPrefilterPipeline;
-	private IGfxPipeline? _iblBrdfLutPipeline;
-	private IGfxPipeline? _proceduralSkyboxPipeline;
-	private GraphicsBackendKind? _reflectionBackendKind;
-	private ComputeThreadGroupSize? _iblIrradianceThreadGroupSize;
-	private ComputeThreadGroupSize? _iblPrefilterThreadGroupSize;
-	private ComputeThreadGroupSize? _iblBrdfThreadGroupSize;
-	private ComputeThreadGroupSize? _proceduralSkyboxThreadGroupSize;
-	private ShaderPropertyWriter? _iblIrradianceWriter;
-	private ShaderPropertyWriter? _iblPrefilterWriter;
-	private ShaderPropertyWriter? _iblBrdfWriter;
-	private ShaderPropertyWriter? _proceduralBindlessWriter;
-	private ShaderPropertyWriter? _proceduralSkyParamsWriter;
-	// The BRDF LUT depends on nothing about the sky, so every view's procedural sky shares this one.
-	private IGfxTexture? _proceduralBrdfLut;
-	private bool _proceduralBrdfValid;
+	// The BRDF LUT depends on nothing about the sky, so every view shares this one.
+	private IGfxTexture? _brdfLut;
+	private bool _brdfLutValid;
 	private bool _hasGeneratedBrdfLut;
+	private readonly Action<RenderGraphContext> _environmentExecute;
+	private readonly Action<RenderGraphContext> _irradianceExecute;
+	private readonly Action<RenderGraphContext> _prefilterExecute;
+	private readonly Action<RenderGraphContext> _brdfLutExecute;
 
-	public SkyboxPass(IRenderer renderer, IShaderProvider shaderCompiler, BindlessResourceRegistry bindlessRegistry)
+	public SkyboxPass(IRenderer renderer, ShaderSource shaderSource, BindlessResourceRegistry bindlessRegistry)
 	{
 		_renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
-		_shaderCompiler = shaderCompiler ?? throw new ArgumentNullException(nameof(shaderCompiler));
+		ArgumentNullException.ThrowIfNull(shaderSource);
+
+		_gradientSky = new ComputeKernel(shaderSource, EngineShaderPrograms.GradientSky, "GradientSkyCSMain");
+		_iblIrradiance = new ComputeKernel(shaderSource, EngineShaderPrograms.IblIrradiance, "IblIrradianceCSMain");
+		_iblPrefilter = new ComputeKernel(shaderSource, EngineShaderPrograms.IblPrefilter, "IblPrefilterCSMain");
+		_iblBrdfLut = new ComputeKernel(shaderSource, EngineShaderPrograms.IblBrdfLut, "IblBrdfCSMain");
 		_bindlessRegistry = bindlessRegistry ?? throw new ArgumentNullException(nameof(bindlessRegistry));
+		Atmosphere = new AtmospherePass(renderer, shaderSource, bindlessRegistry);
+		_environmentExecute = context => RecordEnvironment(context, context.ViewState.Sky);
+		_irradianceExecute = context => RecordIrradiance(context, context.ViewState.Sky, context.ViewState.FrameResources.SkyEnvironment);
+		_prefilterExecute = context => RecordPrefilter(context, context.ViewState.Sky, context.ViewState.FrameResources.SkyEnvironment);
+		_brdfLutExecute = RecordBrdfLut;
 	}
+
+	/// <summary>Adds the Skybox BRDF LUT node, shared by every view because the LUT depends on nothing about the sky.</summary>
+	internal void AddBrdfLutNodes(RenderGraph graph, in RenderFrameSharedResources sharedResources)
+	{
+		graph.AddPass("Skybox BRDF LUT", PassKind.Compute)
+			.WriteTexture(sharedResources.SkyboxBrdfLut, ResourceState.UnorderedAccess)
+			.SetExecute(_brdfLutExecute);
+	}
+
+	/// <summary>Adds the Skybox Environment node, which draws the view's sky into its environment texture.</summary>
+	internal void AddEnvironmentNodes(RenderGraph graph, in RenderViewResources resources)
+	{
+		var builder = graph.AddPass("Skybox Environment", PassKind.Compute);
+		if (resources.Atmosphere.SkyView.IsValid)
+		{
+			builder.ReadTexture(resources.Atmosphere.SkyView, ResourceState.ShaderResource);
+		}
+
+		builder
+			.WriteTexture(resources.SkyEnvironment.ViewEnvironment, ResourceState.UnorderedAccess)
+			.SetExecute(_environmentExecute);
+	}
+
+	/// <summary>Adds the image-based lighting built from the view's environment: irradiance and the prefiltered radiance.</summary>
+	internal void AddImageLightingNodes(RenderGraph graph, in RenderViewResources resources)
+	{
+		var environment = resources.SkyEnvironment.ViewEnvironment;
+		var irradianceBuilder = graph.AddPass("Skybox Irradiance", PassKind.Compute);
+		if (environment.IsValid)
+		{
+			irradianceBuilder.ReadTexture(environment, ResourceState.ShaderResource);
+		}
+
+		irradianceBuilder
+			.WriteTexture(resources.SkyboxIrradiance, ResourceState.UnorderedAccess)
+			.SetExecute(_irradianceExecute);
+
+		var prefilterBuilder = graph.AddPass("Skybox Prefilter", PassKind.Compute);
+		if (environment.IsValid)
+		{
+			prefilterBuilder.ReadTexture(environment, ResourceState.ShaderResource);
+		}
+
+		prefilterBuilder
+			.WriteTexture(resources.SkyboxPrefilter, ResourceState.UnorderedAccess)
+			.SetExecute(_prefilterExecute);
+	}
+
+	/// <summary>The Procedural sky's atmosphere LUTs and environment.</summary>
+	internal AtmospherePass Atmosphere { get; }
 
 	public bool ShouldRecordBrdfLutUpdate { get; private set; }
 
@@ -66,214 +135,251 @@ public sealed class SkyboxPass
 		? ResourceState.ShaderResource
 		: ResourceState.UnorderedAccess;
 
-	public IGfxTexture ProceduralBrdfLut => _proceduralBrdfLut
-		?? throw new InvalidOperationException("Procedural BRDF LUT texture was not created.");
-
-	public SkyboxResources CreateSkyboxResourcesIbl(Texture environmentTexture)
-	{
-		if (environmentTexture is null)
-		{
-			throw new ArgumentNullException(nameof(environmentTexture));
-		}
-
-		if (environmentTexture.Resources is null)
-		{
-			throw new InvalidOperationException("Environment texture resources were not created.");
-		}
-
-		var gfxDevice = GetGfxDevice();
-		var samplerHandle = GetSkyboxSamplerHandle(gfxDevice);
-		var (irradiance, prefiltered, brdfLut) = GenerateIblMaps(gfxDevice, environmentTexture, samplerHandle);
-
-		return new SkyboxResources
-		{
-			EnvironmentTexture = environmentTexture.Resources.Texture,
-			IrradianceTexture = irradiance,
-			PrefilteredEnvironment = prefiltered,
-			BrdfLut = brdfLut
-		};
-	}
+	public IGfxTexture BrdfLut => _brdfLut
+		?? throw new InvalidOperationException("BRDF LUT texture was not created.");
 
 	/// <summary>Creates the shared BRDF LUT on first use and reports whether this frame must generate it.</summary>
 	public void PrepareBrdfLut(IGfxDevice gfxDevice)
 	{
 		ArgumentNullException.ThrowIfNull(gfxDevice);
 
-		if (_proceduralBrdfLut is null)
+		if (_brdfLut is null)
 		{
-			_proceduralBrdfLut = gfxDevice.CreateTexture(new TextureDescriptor(
+			_brdfLut = gfxDevice.CreateTexture(new TextureDescriptor(
 				BrdfSize,
 				BrdfSize,
 				TextureFormat.Rgba16Float,
 				TextureUsage.ShaderResource | TextureUsage.UnorderedAccess));
-			_proceduralBrdfValid = false;
+			_brdfLutValid = false;
 			_hasGeneratedBrdfLut = false;
 		}
 
-		ShouldRecordBrdfLutUpdate = _proceduralBrdfValid == false;
+		ShouldRecordBrdfLutUpdate = _brdfLutValid == false;
 	}
 
 	/// <summary>
-	/// Creates <paramref name="sky"/>'s textures on first use and records this frame's sun and settings, setting
-	/// <see cref="ProceduralSky.ShouldRecordLightingUpdate"/> when they differ from what it was last generated with.
+	/// Creates <paramref name="sky"/>'s textures for its mode and records this frame's sun, camera, settings and
+	/// HDRI, setting <see cref="ViewSky.ShouldRecordLightingUpdate"/> when they differ from what it was last
+	/// generated with, and <see cref="ViewSky.ShouldRecordAtmosphereLuts"/> when the atmosphere itself changed.
 	/// </summary>
-	internal void PrepareSky(IGfxDevice gfxDevice, ProceduralSky sky, Vector3 sunDirection, float sunIntensityScale, Config config)
+	internal void PrepareSky(
+		IGfxDevice gfxDevice,
+		ViewSky sky,
+		Vector3 sunDirection,
+		Vector3 sunIlluminance,
+		Vector3 cameraPosition,
+		SkyConfig config,
+		Texture? hdri)
 	{
 		ArgumentNullException.ThrowIfNull(gfxDevice);
 		ArgumentNullException.ThrowIfNull(sky);
 
-		var createdResources = EnsureSkyTextures(gfxDevice, sky);
+		sky.Config = config;
 		sky.SunDirection = sunDirection == Vector3.Zero
 			? Vector3.UnitY
 			: Vector3.Normalize(sunDirection);
-		sky.SunIntensityScale = Math.Clamp(sunIntensityScale, 0.0f, 1.0f);
-		sky.Config = config;
+		sky.Hdri = config.Mode == SkyConfigMode.Hdri
+			? GetUploadedHdri(hdri)
+			: null;
+		sky.HdriGpuTexture = sky.Hdri?.Resources?.Texture;
 
-		var sunChanged = Vector3.DistanceSquared(sky.GeneratedSunDirection, sky.SunDirection) > SunDirectionEpsilonSquared ||
-		                 MathF.Abs(sky.GeneratedSunIntensityScale - sky.SunIntensityScale) > SunIntensityScaleEpsilon;
-		var skyboxSettingsChanged = ConfigsDiffer(sky.GeneratedConfig, sky.Config);
+		var createdResources = EnsureSkyTextures(gfxDevice, sky);
+		PrepareAtmosphere(gfxDevice, sky, sunIlluminance, cameraPosition);
 
 		sky.ShouldRecordLightingUpdate = createdResources ||
-			sky.HasGeneratedContent == false ||
-			sunChanged ||
-			skyboxSettingsChanged;
+			sky.HasGeneratedLighting == false ||
+			SkyChanged(sky);
 	}
 
-	internal void RecordEnvironment(RenderGraphContext context, ProceduralSky sky)
+	/// <summary>Where <paramref name="sky"/>'s radiance is read from, given its environment's graph handle.</summary>
+	internal static SkyEnvironmentSource GetEnvironmentSource(ViewSky sky, RenderGraphResourceHandle environment)
+	{
+		ArgumentNullException.ThrowIfNull(sky);
+
+		if (sky.DrawsEnvironment)
+		{
+			return new SkyEnvironmentSource
+			{
+				ViewEnvironment = environment,
+				IsCube = false,
+				MipCount = 1,
+				BaseSize = sky.Environment?.Descriptor.Width ?? EnvironmentWidth,
+				RotationRadians = 0.0f,
+				Intensity = 1.0f,
+				Tint = sky.Config.Tint
+			};
+		}
+
+		var hdriConfig = sky.Config.Hdri;
+		var hdri = sky.Hdri;
+		if (hdri is null || sky.HdriGpuTexture is null)
+		{
+			return default;
+		}
+
+		return new SkyEnvironmentSource
+		{
+			HdriTexture = sky.HdriGpuTexture,
+			IsCube = hdri.Dimension == TextureDimension.Cube,
+			MipCount = hdri.MipCount,
+			BaseSize = hdri.Width,
+			RotationRadians = hdriConfig.RotationDegrees * (MathF.PI / 180.0f),
+			Intensity = MathF.Max(hdriConfig.Intensity, 0.0f),
+			Tint = sky.Config.Tint
+		};
+	}
+
+	/// <summary>Draws the Procedural or Gradient sky into the view's environment.</summary>
+	internal void RecordEnvironment(RenderGraphContext context, ViewSky sky)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(sky);
 
-		var config = sky.Config;
-		var environment = sky.Environment ?? throw new InvalidOperationException("Procedural environment texture was not created.");
-		var pipeline = GetProceduralSkyboxPipeline(GetGfxDevice());
-		var commandList = context.CommandList;
-		commandList.BindPipeline(pipeline);
+		var environment = sky.Environment ?? throw new InvalidOperationException("Sky environment texture was not created.");
+		if (sky.Config.Mode == SkyConfigMode.Gradient)
+		{
+			RecordGradientEnvironment(context.CommandList, environment, sky.Config.Gradient);
+		}
+		else
+		{
+			Atmosphere.RecordEnvironment(context.CommandList, sky, environment);
+		}
 
-		var bindlessWriter = _proceduralBindlessWriter
-			?? throw new InvalidOperationException("Procedural skybox bindless writer was not initialized.");
-		bindlessWriter.Clear();
-		bindlessWriter.SetUInt("environmentHandle", environment.UnorderedAccessView.Value);
-		bindlessWriter.SetUInt("width", (uint)ProceduralEnvWidth);
-		bindlessWriter.SetUInt("height", (uint)ProceduralEnvHeight);
-		commandList.SetComputeConstants(bindlessWriter.RegisterIndex, bindlessWriter.AsBytes());
-		
-		var skyParamsWriter = _proceduralSkyParamsWriter
-			?? throw new InvalidOperationException("Procedural skybox parameter writer was not initialized.");
-		skyParamsWriter.Clear();
-		skyParamsWriter.SetVector4("sunDirectionIntensity", new Vector4(sky.SunDirection, config.Intensity * sky.SunIntensityScale));
-		skyParamsWriter.SetVector4("sunColorSharpness", new Vector4(config.SunColor.X, config.SunColor.Y, config.SunColor.Z, config.SunSharpness));
-		skyParamsWriter.SetColorRGBA("skyTop", config.TopColor);
-		skyParamsWriter.SetColorRGBA("skyHorizon", config.HorizonColor);
-		skyParamsWriter.SetColorRGBA("ground", config.GroundColor);
-		commandList.SetComputeConstants(skyParamsWriter.RegisterIndex, skyParamsWriter.AsBytes());
-
-		var threadGroupSize = _proceduralSkyboxThreadGroupSize
-			?? throw new InvalidOperationException("Procedural skybox threadgroup size was not initialized.");
-		var (dispatchX, dispatchY, dispatchZ) = threadGroupSize.GetDispatchGroupCount(ProceduralEnvWidth, ProceduralEnvHeight);
-		commandList.Dispatch(dispatchX, dispatchY, dispatchZ);
+		sky.HasGeneratedEnvironment = true;
 	}
 
-	internal void RecordIrradiance(RenderGraphContext context, ProceduralSky sky)
+	internal void RecordIrradiance(RenderGraphContext context, ViewSky sky, in SkyEnvironmentSource source)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(sky);
 
-		var environment = sky.Environment ?? throw new InvalidOperationException("Procedural environment texture was not created.");
-		var irradiance = sky.Irradiance ?? throw new InvalidOperationException("Procedural irradiance texture was not created.");
-		RecordIrradiance(context.CommandList, GetGfxDevice(), environment, irradiance, GetSkyboxSamplerHandle(GetGfxDevice()));
+		var irradiance = sky.Irradiance ?? throw new InvalidOperationException("Sky irradiance texture was not created.");
+		var gfxDevice = GetGfxDevice();
+		var binding = source.Resolve(context, _bindlessRegistry);
+		var sampleCount = sky.Config.LightingQuality == SkyLightingQuality.Low
+			? LowQualityIrradianceSamples
+			: HighQualityIrradianceSamples;
+		RecordIrradiance(context.CommandList, gfxDevice, binding, irradiance, GetSkyboxSamplerHandle(gfxDevice), sampleCount);
 	}
 
-	internal void RecordPrefilter(RenderGraphContext context, ProceduralSky sky)
+	internal void RecordPrefilter(RenderGraphContext context, ViewSky sky, in SkyEnvironmentSource source)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(sky);
 
-		var environment = sky.Environment ?? throw new InvalidOperationException("Procedural environment texture was not created.");
-		var prefilter = sky.Prefilter ?? throw new InvalidOperationException("Procedural prefilter texture was not created.");
-		RecordPrefilter(context.CommandList, GetGfxDevice(), environment, prefilter, GetSkyboxSamplerHandle(GetGfxDevice()));
-		sky.HasGeneratedContent = true;
+		var prefilter = sky.Prefilter ?? throw new InvalidOperationException("Sky prefilter texture was not created.");
+		var gfxDevice = GetGfxDevice();
+		var binding = source.Resolve(context, _bindlessRegistry);
+		var sampleCount = sky.Config.LightingQuality == SkyLightingQuality.Low
+			? LowQualityPrefilterSamples
+			: HighQualityPrefilterSamples;
+		RecordPrefilter(context.CommandList, gfxDevice, binding, prefilter, GetSkyboxSamplerHandle(gfxDevice), sampleCount);
+
+		sky.HasGeneratedLighting = true;
 		sky.GeneratedSunDirection = sky.SunDirection;
-		sky.GeneratedSunIntensityScale = sky.SunIntensityScale;
+		sky.GeneratedSunIlluminance = sky.Atmosphere.SunIlluminance;
+		sky.GeneratedCameraAltitudeKm = sky.Atmosphere.CameraAltitudeKm;
 		sky.GeneratedConfig = sky.Config;
+		sky.GeneratedHdriGpuTexture = sky.HdriGpuTexture;
 	}
 
 	public void RecordBrdfLut(RenderGraphContext context)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 
-		var brdfLut = _proceduralBrdfLut ?? throw new InvalidOperationException("Procedural BRDF LUT texture was not created.");
+		var brdfLut = _brdfLut ?? throw new InvalidOperationException("BRDF LUT texture was not created.");
 		RecordBrdfLut(context.CommandList, GetGfxDevice(), brdfLut);
-		_proceduralBrdfValid = true;
+		_brdfLutValid = true;
 		_hasGeneratedBrdfLut = true;
 	}
 
-	private (IGfxTexture Irradiance, IGfxTexture Prefiltered, IGfxTexture BrdfLut) GenerateIblMaps(
-		IGfxDevice gfxDevice,
-		Texture environmentTexture,
-		DescriptorHandle samplerHandle)
+	/// <summary>
+	/// In Procedural mode, sets this frame's atmosphere, creates its LUTs and flags them for a rebuild when the
+	/// atmosphere changed. Other modes release the LUTs.
+	/// </summary>
+	private static void PrepareAtmosphere(IGfxDevice gfxDevice, ViewSky sky, Vector3 sunIlluminance, Vector3 cameraPosition)
 	{
-		var envResources = environmentTexture.Resources
-		                  ?? throw new InvalidOperationException("Environment texture resources were not created.");
-		var envTexture = envResources.Texture;
+		if (sky.UsesAtmosphere == false)
+		{
+			sky.ReleaseAtmosphere();
+			return;
+		}
 
-		var irradianceDesc = new TextureDescriptor(
-			IrradianceSize,
-			IrradianceSize,
-			TextureFormat.Rgba16Float,
-			TextureUsage.ShaderResource | TextureUsage.UnorderedAccess);
-		var prefilterDesc = new TextureDescriptor(
-			PrefilterWidth,
-			PrefilterSliceHeight * PrefilterSlices,
-			TextureFormat.Rgba16Float,
-			TextureUsage.ShaderResource | TextureUsage.UnorderedAccess);
-		var brdfDesc = new TextureDescriptor(
-			BrdfSize,
-			BrdfSize,
-			TextureFormat.Rgba16Float,
-			TextureUsage.ShaderResource | TextureUsage.UnorderedAccess);
+		var model = new AtmosphereModel(sky.Config.Procedural);
+		sky.Atmosphere = new AtmosphereFrame(model, cameraPosition.Y, sky.SunDirection, sunIlluminance);
 
-		var irradianceTex = gfxDevice.CreateTexture(irradianceDesc);
-		var prefilterTex = gfxDevice.CreateTexture(prefilterDesc);
-		var brdfTex = gfxDevice.CreateTexture(brdfDesc);
+		var created = AtmospherePass.EnsureTextures(gfxDevice, sky);
+		sky.ShouldRecordAtmosphereLuts = created ||
+			sky.HasGeneratedAtmosphereLuts == false ||
+			sky.GeneratedAtmosphereLutHash != model.GetLutHash();
+	}
 
-		var irradianceCommandList = gfxDevice.BeginCompute();
-		RecordIrradiance(irradianceCommandList, gfxDevice, envTexture, irradianceTex, samplerHandle);
-		gfxDevice.Submit(irradianceCommandList);
+	/// <summary>
+	/// The HDRI once its upload has published a view, or null. A 3D texture cannot hold a sky and reads as black.
+	/// </summary>
+	private static Texture? GetUploadedHdri(Texture? hdri)
+	{
+		if (hdri is null) return null;
+		if (hdri.Dimension == TextureDimension.Texture3D) return null;
 
-		var prefilterCommandList = gfxDevice.BeginCompute();
-		RecordPrefilter(prefilterCommandList, gfxDevice, envTexture, prefilterTex, samplerHandle);
-		gfxDevice.Submit(prefilterCommandList);
+		var resources = hdri.HasGpuResources
+			? hdri.Resources
+			: null;
+		if (resources is null || resources.ShaderResourceView.IsValid == false)
+		{
+			return null;
+		}
 
-		var brdfCommandList = gfxDevice.BeginCompute();
-		RecordBrdfLut(brdfCommandList, gfxDevice, brdfTex);
-		gfxDevice.Submit(brdfCommandList);
+		return hdri;
+	}
 
-		return (irradianceTex, prefilterTex, brdfTex);
+	private void RecordGradientEnvironment(IGfxCommandList commandList, IGfxTexture environment, in GradientSkyConfig config)
+	{
+		var pipeline = _gradientSky.GetPipeline(GetGfxDevice());
+		commandList.BindPipeline(pipeline);
+
+		var bindlessWriter = _gradientSky.Writer("BindlessHandles");
+		bindlessWriter.Clear();
+		bindlessWriter.SetUInt("environmentHandle", environment.UnorderedAccessView.Value);
+		bindlessWriter.SetUInt("width", (uint)environment.Descriptor.Width);
+		bindlessWriter.SetUInt("height", (uint)environment.Descriptor.Height);
+		commandList.SetComputeConstants(bindlessWriter.RegisterIndex, bindlessWriter.AsBytes());
+
+		var paramsWriter = _gradientSky.Writer("GradientParams");
+		paramsWriter.Clear();
+		paramsWriter.SetColorRGBA("zenithColor", config.ZenithColor);
+		paramsWriter.SetColorRGBA("horizonColor", config.HorizonColor);
+		paramsWriter.SetColorRGBA("groundColor", config.GroundColor);
+		paramsWriter.SetVector4("shape", new Vector4(config.SkyExponent, config.GroundExponent, config.Intensity, 0.0f));
+		commandList.SetComputeConstants(paramsWriter.RegisterIndex, paramsWriter.AsBytes());
+
+		var threadGroupSize = _gradientSky.ThreadGroupSize;
+		var (dispatchX, dispatchY, dispatchZ) = threadGroupSize.GetDispatchGroupCount(
+			(uint)environment.Descriptor.Width,
+			(uint)environment.Descriptor.Height);
+		commandList.Dispatch(dispatchX, dispatchY, dispatchZ);
 	}
 
 	private void RecordIrradiance(
 		IGfxCommandList commandList,
 		IGfxDevice gfxDevice,
-		IGfxTexture envTexture,
+		in SkyEnvironmentBinding source,
 		IGfxTexture irradianceTex,
-		DescriptorHandle samplerHandle)
+		DescriptorHandle samplerHandle,
+		uint sampleCount)
 	{
-		var pipeline = GetIblIrradiancePipeline(gfxDevice);
+		var pipeline = _iblIrradiance.GetPipeline(gfxDevice);
 		commandList.BindPipeline(pipeline);
-		var writer = _iblIrradianceWriter
-			?? throw new InvalidOperationException("IBL irradiance reflection writer was not initialized.");
+		var writer = _iblIrradiance.Writer("BindlessHandles");
 		writer.Clear();
-		writer.SetUInt("environmentHandle", envTexture.ShaderResourceView.Value);
+		source.Write(writer);
 		writer.SetUInt("irradianceHandle", irradianceTex.UnorderedAccessView.Value);
 		writer.SetUInt("samplerHandle", samplerHandle.Value);
 		writer.SetUInt("width", IrradianceSize);
 		writer.SetUInt("height", IrradianceSize);
-		writer.SetUInt("sliceCount", 1);
-		writer.SetUInt("sliceHeight", IrradianceSize);
+		writer.SetUInt("sampleCount", sampleCount);
 		commandList.SetComputeConstants(writer.RegisterIndex, writer.AsBytes());
-		var threadGroupSize = _iblIrradianceThreadGroupSize
-			?? throw new InvalidOperationException("IBL irradiance threadgroup size was not initialized.");
+		var threadGroupSize = _iblIrradiance.ThreadGroupSize;
 		var (dispatchX, dispatchY, dispatchZ) = threadGroupSize.GetDispatchGroupCount(IrradianceSize, IrradianceSize);
 		commandList.Dispatch(dispatchX, dispatchY, dispatchZ);
 	}
@@ -281,83 +387,177 @@ public sealed class SkyboxPass
 	private void RecordPrefilter(
 		IGfxCommandList commandList,
 		IGfxDevice gfxDevice,
-		IGfxTexture envTexture,
+		in SkyEnvironmentBinding source,
 		IGfxTexture prefilterTex,
-		DescriptorHandle samplerHandle)
+		DescriptorHandle samplerHandle,
+		uint sampleCount)
 	{
-		var pipeline = GetIblPrefilterPipeline(gfxDevice);
+		var pipeline = _iblPrefilter.GetPipeline(gfxDevice);
 		commandList.BindPipeline(pipeline);
-		var writer = _iblPrefilterWriter
-			?? throw new InvalidOperationException("IBL prefilter reflection writer was not initialized.");
+		var writer = _iblPrefilter.Writer("BindlessHandles");
 		writer.Clear();
-		writer.SetUInt("environmentHandle", envTexture.ShaderResourceView.Value);
+		source.Write(writer);
 		writer.SetUInt("prefilterHandle", prefilterTex.UnorderedAccessView.Value);
 		writer.SetUInt("samplerHandle", samplerHandle.Value);
-		writer.SetUInt("width", PrefilterWidth);
-		writer.SetUInt("height", PrefilterSliceHeight * PrefilterSlices);
+		var prefilterWidth = prefilterTex.Descriptor.Width;
+		var prefilterHeight = prefilterTex.Descriptor.Height;
+		writer.SetUInt("width", (uint)prefilterWidth);
+		writer.SetUInt("height", (uint)prefilterHeight);
 		writer.SetUInt("sliceCount", PrefilterSlices);
-		writer.SetUInt("sliceHeight", PrefilterSliceHeight);
+		writer.SetUInt("sliceHeight", (uint)(prefilterHeight / PrefilterSlices));
+		writer.SetUInt("sampleCount", sampleCount);
 		commandList.SetComputeConstants(writer.RegisterIndex, writer.AsBytes());
-		var threadGroupSize = _iblPrefilterThreadGroupSize
-			?? throw new InvalidOperationException("IBL prefilter threadgroup size was not initialized.");
+		var threadGroupSize = _iblPrefilter.ThreadGroupSize;
 		var (dispatchX, dispatchY, dispatchZ) = threadGroupSize.GetDispatchGroupCount(
-			PrefilterWidth,
-			PrefilterSliceHeight * PrefilterSlices);
+			(uint)prefilterWidth,
+			(uint)prefilterHeight);
 		commandList.Dispatch(dispatchX, dispatchY, dispatchZ);
 	}
 
 	private void RecordBrdfLut(IGfxCommandList commandList, IGfxDevice gfxDevice, IGfxTexture brdfTex)
 	{
-		var pipeline = GetIblBrdfPipeline(gfxDevice);
+		var pipeline = _iblBrdfLut.GetPipeline(gfxDevice);
 		commandList.BindPipeline(pipeline);
-		var writer = _iblBrdfWriter
-			?? throw new InvalidOperationException("IBL BRDF reflection writer was not initialized.");
+		var writer = _iblBrdfLut.Writer("BindlessHandles");
 		writer.Clear();
 		writer.SetUInt("brdfHandle", brdfTex.UnorderedAccessView.Value);
 		commandList.SetComputeConstants(writer.RegisterIndex, writer.AsBytes());
-		var threadGroupSize = _iblBrdfThreadGroupSize
-			?? throw new InvalidOperationException("IBL BRDF threadgroup size was not initialized.");
+		var threadGroupSize = _iblBrdfLut.ThreadGroupSize;
 		var (dispatchX, dispatchY, dispatchZ) = threadGroupSize.GetDispatchGroupCount(BrdfSize, BrdfSize);
 		commandList.Dispatch(dispatchX, dispatchY, dispatchZ);
 	}
 
-	private static bool EnsureSkyTextures(IGfxDevice gfxDevice, ProceduralSky sky)
+	/// <summary>
+	/// Creates the textures <paramref name="sky"/>'s mode needs and retires an environment its mode no longer
+	/// draws. Returns whether anything was created, which means the sky has to be generated.
+	/// </summary>
+	private static bool EnsureSkyTextures(IGfxDevice gfxDevice, ViewSky sky)
 	{
-		if (sky.HasTextures)
+		var created = false;
+		var (prefilterWidth, prefilterSliceHeight) = GetPrefilterSize(sky.Config);
+		var prefilterSizeChanged = sky.Prefilter is not null &&
+		                           (sky.Prefilter.Descriptor.Width != prefilterWidth ||
+		                            sky.Prefilter.Descriptor.Height != prefilterSliceHeight * PrefilterSlices);
+		if (sky.HasLightingTextures == false || prefilterSizeChanged)
 		{
-			return false;
+			// A partly created sky is released whole, so its textures always come from one device.
+			sky.Release();
+			sky.SetDevice(gfxDevice);
+			sky.Irradiance = gfxDevice.CreateTexture(new TextureDescriptor(
+				IrradianceSize,
+				IrradianceSize,
+				TextureFormat.Rgba16Float,
+				TextureUsage.ShaderResource | TextureUsage.UnorderedAccess));
+			sky.Prefilter = gfxDevice.CreateTexture(new TextureDescriptor(
+				prefilterWidth,
+				prefilterSliceHeight * PrefilterSlices,
+				TextureFormat.Rgba16Float,
+				TextureUsage.ShaderResource | TextureUsage.UnorderedAccess));
+			created = true;
 		}
 
-		// A partly created sky is released whole, so its three textures always come from one device.
-		sky.Release();
-		sky.SetDevice(gfxDevice);
-		sky.Environment = gfxDevice.CreateTexture(new TextureDescriptor(
-			ProceduralEnvWidth,
-			ProceduralEnvHeight,
-			TextureFormat.Rgba16Float,
-			TextureUsage.ShaderResource | TextureUsage.UnorderedAccess));
-		sky.Irradiance = gfxDevice.CreateTexture(new TextureDescriptor(
-			IrradianceSize,
-			IrradianceSize,
-			TextureFormat.Rgba16Float,
-			TextureUsage.ShaderResource | TextureUsage.UnorderedAccess));
-		sky.Prefilter = gfxDevice.CreateTexture(new TextureDescriptor(
-			PrefilterWidth,
-			PrefilterSliceHeight * PrefilterSlices,
-			TextureFormat.Rgba16Float,
-			TextureUsage.ShaderResource | TextureUsage.UnorderedAccess));
+		var (environmentWidth, environmentHeight) = GetEnvironmentSize(sky.Config);
+		if (sky.Environment is not null &&
+		    (sky.DrawsEnvironment == false ||
+		     sky.Environment.Descriptor.Width != environmentWidth ||
+		     sky.Environment.Descriptor.Height != environmentHeight))
+		{
+			sky.ReleaseEnvironment();
+		}
 
-		return true;
+		if (sky.DrawsEnvironment && sky.Environment is null)
+		{
+			sky.Environment = gfxDevice.CreateTexture(new TextureDescriptor(
+				environmentWidth,
+				environmentHeight,
+				TextureFormat.Rgba16Float,
+				TextureUsage.ShaderResource | TextureUsage.UnorderedAccess));
+			created = true;
+		}
+
+		return created;
 	}
 
-	private static bool ConfigsDiffer(in Config left, in Config right)
+	/// <summary>
+	/// The environment a sky mode draws into. Gradient draws its visible sky from it, so it keeps full size at every
+	/// quality; the Procedural sky's visible sky comes from its Sky View LUT, so its environment only feeds lighting.
+	/// </summary>
+	private static (int Width, int Height) GetEnvironmentSize(in SkyConfig config)
 	{
-		return left.Intensity != right.Intensity ||
-		       left.SunColor != right.SunColor ||
-		       left.SunSharpness != right.SunSharpness ||
-		       ColorsDiffer(left.TopColor, right.TopColor) ||
+		if (config.Mode == SkyConfigMode.Procedural && config.LightingQuality == SkyLightingQuality.Low)
+		{
+			return (LowQualityEnvironmentWidth, LowQualityEnvironmentHeight);
+		}
+
+		return (EnvironmentWidth, EnvironmentHeight);
+	}
+
+	/// <summary>The prefilter atlas's width and slice height, smaller where the environment is small.</summary>
+	private static (int Width, int SliceHeight) GetPrefilterSize(in SkyConfig config)
+	{
+		if (config.Mode == SkyConfigMode.Procedural && config.LightingQuality == SkyLightingQuality.Low)
+		{
+			return (LowQualityPrefilterWidth, LowQualityPrefilterSliceHeight);
+		}
+
+		return (PrefilterWidth, PrefilterSliceHeight);
+	}
+
+	/// <summary>Whether what the sky would be generated from now differs from what it was last generated from.</summary>
+	private static bool SkyChanged(ViewSky sky)
+	{
+		var current = sky.Config;
+		var generated = sky.GeneratedConfig;
+		if (current.Mode != generated.Mode ||
+		    current.LightingQuality != generated.LightingQuality ||
+		    ColorsDiffer(current.Tint, generated.Tint))
+		{
+			return true;
+		}
+
+		switch (current.Mode)
+		{
+			case SkyConfigMode.Procedural:
+			{
+				var atmosphere = sky.Atmosphere;
+				var sunChanged = Vector3.DistanceSquared(sky.GeneratedSunDirection, sky.SunDirection) > SunDirectionEpsilonSquared ||
+				                 Vector3.DistanceSquared(sky.GeneratedSunIlluminance, atmosphere.SunIlluminance) > SunIlluminanceEpsilon * SunIlluminanceEpsilon;
+				var altitudeChange = MathF.Abs(atmosphere.CameraAltitudeKm - sky.GeneratedCameraAltitudeKm);
+				var altitudeThreshold = MathF.Max(MinAltitudeChangeKm, RelativeAltitudeChange * sky.GeneratedCameraAltitudeKm);
+
+				return sunChanged ||
+				       altitudeChange > altitudeThreshold ||
+				       atmosphere.Model.GetLutHash() != new AtmosphereModel(generated.Procedural).GetLutHash();
+			}
+
+			case SkyConfigMode.Hdri:
+			{
+				return ReferenceEquals(sky.HdriGpuTexture, sky.GeneratedHdriGpuTexture) == false ||
+				       current.Hdri.Texture.NodeId != generated.Hdri.Texture.NodeId ||
+				       current.Hdri.RotationDegrees != generated.Hdri.RotationDegrees ||
+				       current.Hdri.Intensity != generated.Hdri.Intensity;
+			}
+
+			case SkyConfigMode.Gradient:
+			{
+				return GradientConfigsDiffer(current.Gradient, generated.Gradient);
+			}
+
+			default:
+			{
+				throw new InvalidOperationException($"Unsupported sky mode '{current.Mode}'.");
+			}
+		}
+	}
+
+	private static bool GradientConfigsDiffer(in GradientSkyConfig left, in GradientSkyConfig right)
+	{
+		return ColorsDiffer(left.ZenithColor, right.ZenithColor) ||
 		       ColorsDiffer(left.HorizonColor, right.HorizonColor) ||
-		       ColorsDiffer(left.GroundColor, right.GroundColor);
+		       ColorsDiffer(left.GroundColor, right.GroundColor) ||
+		       left.SkyExponent != right.SkyExponent ||
+		       left.GroundExponent != right.GroundExponent ||
+		       left.Intensity != right.Intensity;
 	}
 
 	private static bool ColorsDiffer(in ColorRGBA left, in ColorRGBA right)
@@ -369,113 +569,12 @@ public sealed class SkyboxPass
 	{
 		if (_skyboxSamplerHandle.IsValid == false)
 		{
-			var sampler = new SamplerDescriptor(FilterMode.Bilinear, AddressMode.Clamp, AddressMode.Clamp, AddressMode.Clamp);
+			var sampler = new SamplerDescriptor(FilterMode.Trilinear, AddressMode.Clamp, AddressMode.Clamp, AddressMode.Clamp);
 			_bindlessRegistry.EnsureInitialized(gfxDevice);
 			_skyboxSamplerHandle = _bindlessRegistry.GetSamplerHandle(sampler);
 		}
 
 		return _skyboxSamplerHandle;
-	}
-
-	private IGfxPipeline GetProceduralSkyboxPipeline(IGfxDevice gfxDevice)
-	{
-		if (_proceduralSkyboxPipeline is not null)
-		{
-			return _proceduralSkyboxPipeline;
-		}
-
-		var compiled = CompileComputeWithReflection(EngineShaderPrograms.ProceduralSkybox, "ProceduralSkyboxCSMain", gfxDevice.BackendKind);
-		_proceduralSkyboxThreadGroupSize = compiled.ThreadGroupSize;
-		_proceduralBindlessWriter = new ShaderPropertyWriter(compiled.ReflectionLayout.GetConstantBuffer("BindlessHandles"));
-		_proceduralSkyParamsWriter = new ShaderPropertyWriter(compiled.ReflectionLayout.GetConstantBuffer("SkyParams"));
-		var shaders = new ShaderBytecodeSet(compute: compiled.Bytecode, computeThreadGroupSize: _proceduralSkyboxThreadGroupSize);
-
-		var pipelineKey = new PipelineKey(
-			PassKind.Compute,
-			vertexEntryPoint: null,
-			pixelEntryPoint: null,
-			computeEntryPoint: "ProceduralSkyboxCSMain",
-			renderTargets: new RenderTargetFormats(Array.Empty<TextureFormat>()),
-			depthStencil: new DepthStencilFormat(TextureFormat.Unknown),
-			renderState: default,
-			layout: GraphicsLayoutKind.Default);
-		_proceduralSkyboxPipeline = gfxDevice.GetOrCreatePipeline(pipelineKey, shaders);
-		return _proceduralSkyboxPipeline;
-	}
-
-	private IGfxPipeline GetIblIrradiancePipeline(IGfxDevice gfxDevice)
-	{
-		if (_iblIrradiancePipeline is not null)
-		{
-			return _iblIrradiancePipeline;
-		}
-
-		var compiled = CompileComputeWithReflection(EngineShaderPrograms.IblIrradiance, "IblIrradianceCSMain", gfxDevice.BackendKind);
-		_iblIrradianceThreadGroupSize = compiled.ThreadGroupSize;
-		_iblIrradianceWriter = new ShaderPropertyWriter(compiled.ReflectionLayout.GetConstantBuffer("BindlessHandles"));
-		var shaders = new ShaderBytecodeSet(compute: compiled.Bytecode, computeThreadGroupSize: _iblIrradianceThreadGroupSize);
-
-		var pipelineKey = new PipelineKey(
-			PassKind.Compute,
-			vertexEntryPoint: null,
-			pixelEntryPoint: null,
-			computeEntryPoint: "IblIrradianceCSMain",
-			renderTargets: new RenderTargetFormats(Array.Empty<TextureFormat>()),
-			depthStencil: new DepthStencilFormat(TextureFormat.Unknown),
-			renderState: default,
-			layout: GraphicsLayoutKind.Default);
-		_iblIrradiancePipeline = gfxDevice.GetOrCreatePipeline(pipelineKey, shaders);
-		return _iblIrradiancePipeline;
-	}
-
-	private IGfxPipeline GetIblPrefilterPipeline(IGfxDevice gfxDevice)
-	{
-		if (_iblPrefilterPipeline is not null)
-		{
-			return _iblPrefilterPipeline;
-		}
-
-		var compiled = CompileComputeWithReflection(EngineShaderPrograms.IblPrefilter, "IblPrefilterCSMain", gfxDevice.BackendKind);
-		_iblPrefilterThreadGroupSize = compiled.ThreadGroupSize;
-		_iblPrefilterWriter = new ShaderPropertyWriter(compiled.ReflectionLayout.GetConstantBuffer("BindlessHandles"));
-		var shaders = new ShaderBytecodeSet(compute: compiled.Bytecode, computeThreadGroupSize: _iblPrefilterThreadGroupSize);
-
-		var pipelineKey = new PipelineKey(
-			PassKind.Compute,
-			vertexEntryPoint: null,
-			pixelEntryPoint: null,
-			computeEntryPoint: "IblPrefilterCSMain",
-			renderTargets: new RenderTargetFormats(Array.Empty<TextureFormat>()),
-			depthStencil: new DepthStencilFormat(TextureFormat.Unknown),
-			renderState: default,
-			layout: GraphicsLayoutKind.Default);
-		_iblPrefilterPipeline = gfxDevice.GetOrCreatePipeline(pipelineKey, shaders);
-		return _iblPrefilterPipeline;
-	}
-
-	private IGfxPipeline GetIblBrdfPipeline(IGfxDevice gfxDevice)
-	{
-		if (_iblBrdfLutPipeline is not null)
-		{
-			return _iblBrdfLutPipeline;
-		}
-
-		var compiled = CompileComputeWithReflection(EngineShaderPrograms.IblBrdfLut, "IblBrdfCSMain", gfxDevice.BackendKind);
-		_iblBrdfThreadGroupSize = compiled.ThreadGroupSize;
-		_iblBrdfWriter = new ShaderPropertyWriter(compiled.ReflectionLayout.GetConstantBuffer("BindlessHandles"));
-		var shaders = new ShaderBytecodeSet(compute: compiled.Bytecode, computeThreadGroupSize: _iblBrdfThreadGroupSize);
-
-		var pipelineKey = new PipelineKey(
-			PassKind.Compute,
-			vertexEntryPoint: null,
-			pixelEntryPoint: null,
-			computeEntryPoint: "IblBrdfCSMain",
-			renderTargets: new RenderTargetFormats(Array.Empty<TextureFormat>()),
-			depthStencil: new DepthStencilFormat(TextureFormat.Unknown),
-			renderState: default,
-			layout: GraphicsLayoutKind.Default);
-		_iblBrdfLutPipeline = gfxDevice.GetOrCreatePipeline(pipelineKey, shaders);
-		return _iblBrdfLutPipeline;
 	}
 
 	private IGfxDevice GetGfxDevice()
@@ -487,20 +586,5 @@ public sealed class SkyboxPass
 		}
 
 		return device;
-	}
-
-	private CompiledComputeShaderWithReflection CompileComputeWithReflection(
-		ShaderProgramId shaderProgram,
-		string entryPoint,
-		GraphicsBackendKind backendKind)
-	{
-		if (_reflectionBackendKind.HasValue && _reflectionBackendKind.Value != backendKind)
-		{
-			throw new InvalidOperationException(
-				$"SkyboxPass was already compiled for backend '{_reflectionBackendKind.Value}', but was requested for '{backendKind}'.");
-		}
-
-		_reflectionBackendKind = backendKind;
-		return _shaderCompiler.GetComputeShaderWithReflection(shaderProgram, entryPoint, backendKind);
 	}
 }

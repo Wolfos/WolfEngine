@@ -4,7 +4,7 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine;
 
-public interface IRenderer : IFrameCaptureSource
+internal interface IRenderer : IFrameCaptureSource
 {
 	void SetWindowSize(Int2 size) => throw new PlatformNotSupportedException("Window configuration is not supported by this renderer.");
 
@@ -60,6 +60,8 @@ public interface IRenderer : IFrameCaptureSource
 	RenderGraphResourceHandle ImportBackbuffer(RenderGraphResourceRegistry registry, int width, int height);
 	void EnsureMeshResources(Mesh mesh);
 	void ReleaseMeshResources(Mesh mesh);
+	/// <summary>Releases the GPU geometry of meshes that have been garbage collected.</summary>
+	void ReleaseCollectedMeshes() { }
 	/// <summary>Live private geometry allocations, excluding shared bind-pose meshes.</summary>
 	SkinnedGeometryResourceStatistics? GetSkinnedGeometryResourceStatistics() => null;
 	IGfxBuffer GetPackedMeshVertexBuffer();
@@ -92,4 +94,4 @@ public interface IRenderer : IFrameCaptureSource
 	bool TryStopGpuCapture(out string error);
 }
 
-public sealed record SkinnedGeometryResourceStatistics(int InstanceCount, ulong VertexBytes);
+internal sealed record SkinnedGeometryResourceStatistics(int InstanceCount, ulong VertexBytes);

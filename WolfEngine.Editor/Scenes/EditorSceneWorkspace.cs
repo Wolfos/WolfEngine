@@ -1,11 +1,16 @@
 using WolfEngine.Editor.Projects;
 using WolfEngine.ECS;
+using WolfEngine.Rendering.Passes;
 
 namespace WolfEngine.Editor;
 
-public interface IEditorSceneWorkspace
+internal interface IEditorSceneWorkspace
 {
 	EditorScene CurrentScene { get; }
+
+	/// <summary>Render settings for a scene whose WorldSettings names no render config.</summary>
+	RenderConfig DefaultRenderConfig { get; }
+
 	void Initialize(EditorScene scene);
 	void ReplaceCurrentScene(EditorScene scene);
 	void ResetToNewScene();
@@ -14,11 +19,12 @@ public interface IEditorSceneWorkspace
 	void LoadScene(Guid assetId);
 }
 
-public sealed class EditorSceneWorkspace : IEditorSceneWorkspace
+internal sealed class EditorSceneWorkspace : IEditorSceneWorkspace
 {
 	private readonly IEditorSceneFactory _sceneFactory;
 	private readonly ITerrainAssetPersistenceService _terrainAssetPersistenceService;
 	private readonly IWorldManager _worldManager;
+	private readonly TerrainFoliageAssetService? _terrainFoliageAssets;
 	private EditorScene _currentScene = new();
 
 	public EditorSceneWorkspace(IEditorSceneFactory sceneFactory, IWorldManager worldManager)
@@ -26,17 +32,24 @@ public sealed class EditorSceneWorkspace : IEditorSceneWorkspace
 	{
 	}
 
+	/// <param name="terrainFoliageAssets">
+	/// Migrates terrains' foliage out of old foliage assets when the scene is saved; null skips that.
+	/// </param>
 	public EditorSceneWorkspace(
 		IEditorSceneFactory sceneFactory,
 		ITerrainAssetPersistenceService terrainAssetPersistenceService,
-		IWorldManager worldManager)
+		IWorldManager worldManager,
+		TerrainFoliageAssetService? terrainFoliageAssets = null)
 	{
 		_sceneFactory = sceneFactory ?? throw new ArgumentNullException(nameof(sceneFactory));
 		_terrainAssetPersistenceService = terrainAssetPersistenceService ?? throw new ArgumentNullException(nameof(terrainAssetPersistenceService));
 		_worldManager = worldManager ?? throw new ArgumentNullException(nameof(worldManager));
+		_terrainFoliageAssets = terrainFoliageAssets;
 	}
 
 	public EditorScene CurrentScene => _currentScene;
+
+	public RenderConfig DefaultRenderConfig { get; } = new();
 
 	public void Initialize(EditorScene scene)
 	{
@@ -60,6 +73,7 @@ public sealed class EditorSceneWorkspace : IEditorSceneWorkspace
 
 	public void SaveCurrentScene()
 	{
+		_terrainFoliageAssets?.MigrateLegacyFoliage(_currentScene);
 		_terrainAssetPersistenceService.SaveDirtyTerrainAssets();
 		_sceneFactory.Save(_currentScene);
 	}
@@ -90,11 +104,15 @@ public sealed class EditorSceneWorkspace : IEditorSceneWorkspace
 	{
 		public static readonly NoOpTerrainAssetPersistenceService Instance = new();
 
-		public void RecordPendingTerrainAssetState(IReadOnlyList<TerrainAssetSnapshot> snapshots)
+		public void RecordPendingTerrainTileStates(IReadOnlyList<TerrainTileSnapshot> snapshots)
 		{
 		}
 
-		public void ApplyTerrainAssetStates(IReadOnlyList<TerrainAssetSnapshot> snapshots)
+		public void ApplyTerrainTileStates(IReadOnlyList<TerrainTileSnapshot> snapshots)
+		{
+		}
+
+		public void RecordPendingTerrainHeader(Guid assetId)
 		{
 		}
 

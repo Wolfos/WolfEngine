@@ -17,26 +17,27 @@ using WolfEngine.Utility;
 
 namespace WolfEngine;
 
-public static class WolfEngine
+/// <summary>Adds WolfEngine's core services to a host.</summary>
+internal static class WolfEngine
 {
-	public static void ConfigureServices(IServiceCollection services)
+	/// <summary>
+	/// Registers the engine's core services, including the gameplay services such as <see cref="ITerrainQueries"/>,
+	/// <see cref="IWaterQueries"/> and <see cref="IPrefabService"/>, all singletons.
+	/// </summary>
+	/// <remarks>
+	/// The editor and the standalone runtime call this, and gameplay resolves the services through them. Gameplay tests
+	/// get the same services from the test harness in WolfEngine.Testing. Physics is registered separately, by
+	/// <c>WolfEnginePhysics.ConfigureServices</c> in WolfEngine.Physics.
+	/// </remarks>
+	internal static void ConfigureServices(IServiceCollection services)
 	{
-		services.AddSingleton<ILogService, LogService>();
-		services.AddSingleton<Gameplay.SceneLoadRequests>();
-		services.AddSingleton<Gameplay.ISceneLoadService>(sp => sp.GetRequiredService<Gameplay.SceneLoadRequests>());
-		services.AddSingleton<Gameplay.ApplicationQuitRequests>();
-		services.AddSingleton<Gameplay.IApplicationQuitService>(sp => sp.GetRequiredService<Gameplay.ApplicationQuitRequests>());
+		AddGameplayServices(services);
 		services.AddSingleton<EngineShaderCatalog>();
 		services.AddSingleton<IImageLoader, StbImageLoader>();
 		services.AddSingleton<ITextureFactory, TextureFactory>();
 		services.AddSingleton<IMaterialFactory, MaterialFactory>();
-		services.AddSingleton<IAssetPipelineIndex, AssetPipelineIndex>();
-		services.AddSingleton<IAssetMetadataStore, AssetMetadataStore>();
 		services.AddSingleton<IRuntimeArtifactTargetProvider, RuntimeArtifactTargetProvider>();
 		services.AddSingleton<IArenaAllocator, ArenaAllocator>();
-		services.AddSingleton<PointerInputQueue>();
-		services.AddSingleton<IInputSystem, InputSystem>();
-		services.AddSingleton<IPointerInputRouter>(NullPointerInputRouter.Instance);
 		services.AddSingleton<ImGuiUiSystem>();
 		services.AddSingleton<IImGuiInputSink>(sp => sp.GetRequiredService<ImGuiUiSystem>());
 		services.AddSingleton<IUiFrameProvider>(sp => sp.GetRequiredService<ImGuiUiSystem>());
@@ -56,22 +57,18 @@ public static class WolfEngine
 		services.AddSingleton<GpuDrawHardeningStats>();
 		services.AddSingleton<GpuProfiler>();
 		services.AddSingleton<BindlessResourceRegistry>();
+		services.AddSingleton<Rendering.Shaders.ShaderSource>();
 		services.AddSingleton<RenderGraphResourceRegistry>();
 		services.AddSingleton<Rendering.Features.RenderFeatureRegistry>();
 		services.AddSingleton<Rendering.Features.IRenderFeatureRegistry>(sp =>
 			sp.GetRequiredService<Rendering.Features.RenderFeatureRegistry>());
 		services.AddSingleton<RenderGraph>();
-		services.AddSingleton<Vfx.VfxService>();
-		services.AddSingleton<Vfx.IVfxService>(sp => sp.GetRequiredService<Vfx.VfxService>());
 		
 #pragma warning disable CA1416
 		services.AddSingleton<WindowChromeController>();
 		services.AddSingleton<IWindowChromeController>(sp => sp.GetRequiredService<WindowChromeController>());
 #pragma warning restore CA1416
 
-		
-		services.AddSingleton<ISceneBuilder, SceneBuilder>();
-		
 		if (OperatingSystem.IsMacOS())
 		{
 			services.AddSingleton<IMacOSInputHandler, MacOsInputHandler>();
@@ -102,15 +99,53 @@ public static class WolfEngine
 
 		}
 		
-		Ecs.ConfigureServices(services);
 		var provider = services.BuildServiceProvider();
-		AddDefaultSystems(provider.GetRequiredService<IWorldManager>());
+		AddDefaultSystems(provider.GetRequiredService<IWorldManager>(), provider.GetService<ILogService>());
 	}
-	public static void AddDefaultSystems(IWorldManager worldManager)
+
+	/// <summary>
+	/// Registers the services gameplay takes that need no renderer or window: logging, input, scene loading, cell
+	/// streaming, coroutines, terrain and water queries, prefabs, animation, effects, the console command registry and the
+	/// world manager. <see cref="ConfigureServices"/> calls it, and headless hosts such as the gameplay test harness call it
+	/// on its own.
+	/// </summary>
+	internal static void AddGameplayServices(IServiceCollection services)
+	{
+		services.AddSingleton<ILogService, LogService>();
+		services.AddSingleton<ConsoleCommands.ConsoleCommandRegistry>();
+		services.AddSingleton<Gameplay.SceneLoadRequests>();
+		services.AddSingleton<Gameplay.ISceneLoadService>(sp => sp.GetRequiredService<Gameplay.SceneLoadRequests>());
+		services.AddSingleton<Gameplay.CellStreamingService>();
+		services.AddSingleton<Gameplay.ICellStreamingService>(sp => sp.GetRequiredService<Gameplay.CellStreamingService>());
+		services.AddSingleton<Gameplay.ApplicationQuitRequests>();
+		services.AddSingleton<Gameplay.IApplicationQuitService>(sp => sp.GetRequiredService<Gameplay.ApplicationQuitRequests>());
+		services.AddSingleton<Gameplay.CoroutineService>();
+		services.AddSingleton<Gameplay.ICoroutineService>(sp => sp.GetRequiredService<Gameplay.CoroutineService>());
+		services.AddSingleton<TerrainQueries>();
+		services.AddSingleton<ITerrainQueries>(sp => sp.GetRequiredService<TerrainQueries>());
+		services.AddSingleton<WaterQueries>();
+		services.AddSingleton<IWaterQueries>(sp => sp.GetRequiredService<WaterQueries>());
+		services.AddSingleton<IPrefabService, PrefabService>();
+		services.AddSingleton<IAnimationService, AnimationService>();
+		services.AddSingleton<IFrameProfiler>(FrameProfiler.Instance);
+		services.AddSingleton<PointerInputQueue>();
+		services.AddSingleton<InputSystem>();
+		services.AddSingleton<IInputSystem>(sp => sp.GetRequiredService<InputSystem>());
+		services.AddSingleton<IInputFeed>(sp => sp.GetRequiredService<InputSystem>());
+		services.AddSingleton<CursorLockState>();
+		services.AddSingleton<ICursorLockService>(sp => sp.GetRequiredService<CursorLockState>());
+		services.AddSingleton<IPointerInputRouter>(NullPointerInputRouter.Instance);
+		services.AddSingleton<Vfx.VfxService>();
+		services.AddSingleton<Vfx.IVfxService>(sp => sp.GetRequiredService<Vfx.VfxService>());
+		Ecs.ConfigureServices(services);
+	}
+
+	/// <param name="log">Where systems report problems with the content they run, such as an Animator that cannot play.</param>
+	internal static void AddDefaultSystems(IWorldManager worldManager, ILogService? log = null)
 	{
 		worldManager.AddSystem<CameraResolutionUpdater>();
 		// Before TransformSystem, so exposed bone sockets propagate in the frame they are posed.
-		worldManager.AddSystem<AnimationSystem>();
+		worldManager.AddSystem(new AnimationSystem(WorldTag.All, log));
 		worldManager.AddSystem<TransformSystem>();
 	}
 }

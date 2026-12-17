@@ -2,7 +2,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public struct ScreenSpaceDecalPassConfig
+internal struct ScreenSpaceDecalPassConfig
 {
 	public required int FramebufferWidth { get; init; }
 	public required int FramebufferHeight { get; init; }

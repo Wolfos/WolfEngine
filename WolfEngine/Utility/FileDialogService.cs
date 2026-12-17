@@ -2,7 +2,7 @@ using WolfEngine.Platform;
 
 namespace WolfEngine.Utility;
 
-public sealed class FileDialogOptions
+internal sealed class FileDialogOptions
 {
 	public string? Title { get; init; }
 	public string? InitialDirectory { get; init; }
@@ -10,14 +10,14 @@ public sealed class FileDialogOptions
 	public string[]? AllowedExtensions { get; init; }
 }
 
-public interface IFileDialogService
+internal interface IFileDialogService
 {
 	string? OpenFile(FileDialogOptions? options = null);
 	string? SaveFile(FileDialogOptions? options = null);
 	string? OpenFolder(FileDialogOptions? options = null);
 }
 
-public sealed class FileDialogService : IFileDialogService
+internal sealed class FileDialogService : IFileDialogService
 {
 	private readonly IMainThreadDispatcher _mainThreadDispatcher;
 

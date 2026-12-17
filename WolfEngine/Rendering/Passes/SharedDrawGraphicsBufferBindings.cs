@@ -1,6 +1,6 @@
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct SharedDrawGraphicsBufferBindings
+internal readonly struct SharedDrawGraphicsBufferBindings
 {
 	public SharedDrawGraphicsBufferBindings(
 		uint cameraRegisterIndex,

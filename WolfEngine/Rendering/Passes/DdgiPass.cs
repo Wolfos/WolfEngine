@@ -4,49 +4,24 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering.Passes;
 
-public sealed class DdgiPass
+internal sealed class DdgiPass
 {
 	private const int FirstProbeRelocationDiagnosticFloatCount =
 		36 * DdgiUtilities.RelocationIterationCount;
 	private const int FirstProbeRelocationDiagnosticBufferSize =
 		FirstProbeRelocationDiagnosticFloatCount * sizeof(float);
 
-	private readonly IShaderProvider _shaderCompiler;
+	private readonly ShaderSource _shaderSource;
+	private readonly ComputeKernel _classify;
+	private readonly ComputeKernel _classifyClear;
+	private readonly ComputeKernel _classifyScatter;
+	private readonly ComputeKernel _trace;
+	private readonly ComputeKernel _relocationTrace;
+	private readonly ComputeKernel _relocate;
+	private readonly ComputeKernel _irradianceIntegrate;
+	private readonly ComputeKernel _probeSamplePack;
 	private readonly BindlessResourceRegistry _bindlessRegistry;
-	private IGfxPipeline? _classifyPipeline;
-	private IGfxPipeline? _classifyClearPipeline;
-	private IGfxPipeline? _classifyScatterPipeline;
-	private IGfxPipeline? _tracePipeline;
-	private IGfxPipeline? _relocationTracePipeline;
-	private IGfxPipeline? _relocatePipeline;
-	private IGfxPipeline? _irradianceIntegratePipeline;
-	private ReadOnlyMemory<byte> _classifyShader;
-	private ReadOnlyMemory<byte> _traceShader;
-	private ReadOnlyMemory<byte> _relocationTraceShader;
-	private ReadOnlyMemory<byte> _relocateShader;
-	private ReadOnlyMemory<byte> _irradianceIntegrateShader;
-	private ComputeThreadGroupSize? _classifyThreadGroupSize;
-	private ComputeThreadGroupSize? _classifyClearThreadGroupSize;
-	private ComputeThreadGroupSize? _traceThreadGroupSize;
-	private ComputeThreadGroupSize? _relocationTraceThreadGroupSize;
-	private ComputeThreadGroupSize? _relocateThreadGroupSize;
-	private ComputeThreadGroupSize? _irradianceIntegrateThreadGroupSize;
-	private GraphicsBackendKind? _compiledBackendKind;
-	private ShaderPropertyWriter? _classifyBindlessWriter;
-	private ShaderPropertyWriter? _classifySettingsWriter;
-	private ShaderPropertyWriter? _classifyClearBindlessWriter;
-	private ShaderPropertyWriter? _classifyClearSettingsWriter;
-	private ShaderPropertyWriter? _classifyScatterBindlessWriter;
-	private ShaderPropertyWriter? _classifyScatterSettingsWriter;
-	private ShaderPropertyWriter? _traceBindlessWriter;
-	private ShaderPropertyWriter? _traceSettingsWriter;
-	private ShaderPropertyWriter? _relocationTraceBindlessWriter;
-	private ShaderPropertyWriter? _relocationTraceSettingsWriter;
-	private ShaderPropertyWriter? _relocateBindlessWriter;
-	private ShaderPropertyWriter? _relocateSettingsWriter;
-	private ShaderPropertyWriter? _irradianceIntegrateBindlessWriter;
-	private ShaderPropertyWriter? _irradianceIntegrateSettingsWriter;
-	private readonly Dictionary<int, VisibilityIntegrateVariant> _visibilityIntegrateVariants = new();
+	private readonly Dictionary<int, ComputeKernel> _visibilityIntegrateKernels = new();
 	private DescriptorHandle _linearSampler = DescriptorHandle.Invalid;
 	private IGfxDevice? _firstProbeRelocationDiagnosticDevice;
 	private IGfxBuffer? _firstProbeRelocationDiagnosticBuffer;
@@ -62,14 +37,212 @@ public sealed class DdgiPass
 		LastFirstProbeRelocationDiagnostic;
 	public IReadOnlyList<DdgiFirstProbeRelocationDiagnostic> LastProbeRelocationDiagnostics =>
 		LastFirstProbeRelocationDiagnostics;
+	private readonly IRenderer _renderer;
+	private readonly GpuDrawResources _gpuDrawResources;
+	private readonly RayTracingScene _rayTracingScene;
+	private readonly Action<RenderGraphContext> _classifyExecute;
+	private readonly Action<RenderGraphContext> _relocationTraceExecute;
+	private readonly Action<RenderGraphContext> _relocateExecute;
+	private readonly Action<RenderGraphContext> _traceExecute;
+	private readonly Action<RenderGraphContext> _irradianceIntegrateExecute;
+	private readonly Action<RenderGraphContext> _visibilityIntegrateExecute;
+	private readonly Action<RenderGraphContext> _probeSamplePackExecute;
 
-	public DdgiPass(IShaderProvider shaderCompiler, BindlessResourceRegistry bindlessRegistry)
+	internal DdgiPass(
+		ShaderSource shaderSource,
+		BindlessResourceRegistry bindlessRegistry,
+		IRenderer renderer,
+		GpuDrawResources gpuDrawResources,
+		RayTracingScene rayTracingScene)
 	{
-		_shaderCompiler = shaderCompiler ?? throw new ArgumentNullException(nameof(shaderCompiler));
+		_shaderSource = shaderSource ?? throw new ArgumentNullException(nameof(shaderSource));
+		_classify = new ComputeKernel(shaderSource, EngineShaderPrograms.DdgiClassify, "DdgiProbeClassifyCS");
+		_classifyClear = new ComputeKernel(shaderSource, EngineShaderPrograms.DdgiClassify, "DdgiProbeActivityClearCS");
+		_classifyScatter = new ComputeKernel(shaderSource, EngineShaderPrograms.DdgiClassify, "DdgiProbeActivityScatterCS");
+		_trace = new ComputeKernel(shaderSource, EngineShaderPrograms.DdgiTrace, "DdgiProbeTraceCS");
+		_relocationTrace = new ComputeKernel(shaderSource, EngineShaderPrograms.DdgiTrace, "DdgiRelocationTraceCS");
+		_relocate = new ComputeKernel(shaderSource, EngineShaderPrograms.DdgiRelocate, "DdgiRelocationSolveCS");
+		_irradianceIntegrate = new ComputeKernel(shaderSource, EngineShaderPrograms.DdgiIrradianceIntegrate, "DdgiIrradianceIntegrateCS");
+		_probeSamplePack = new ComputeKernel(shaderSource, EngineShaderPrograms.DdgiProbePack, "DdgiProbeSamplePackCS");
 		_bindlessRegistry = bindlessRegistry ?? throw new ArgumentNullException(nameof(bindlessRegistry));
+		_renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
+		_gpuDrawResources = gpuDrawResources ?? throw new ArgumentNullException(nameof(gpuDrawResources));
+		_rayTracingScene = rayTracingScene ?? throw new ArgumentNullException(nameof(rayTracingScene));
+		_classifyExecute = ExecuteClassify;
+		_relocationTraceExecute = context => RecordRelocationTrace(context, in GetBuiltConfig(context, "relocation trace"), 0);
+		_relocateExecute = context => RecordRelocate(context, in GetBuiltConfig(context, "relocation solve"), 0);
+		_traceExecute = context => RecordTrace(context, in GetBuiltConfig(context, "trace"));
+		_irradianceIntegrateExecute = context => RecordIrradianceIntegrate(context, in GetBuiltConfig(context, "irradiance integrate"));
+		_visibilityIntegrateExecute = context => RecordVisibilityIntegrate(context, in GetBuiltConfig(context, "visibility integrate"));
+		_probeSamplePackExecute = context => RecordProbeSamplePack(context, in GetBuiltConfig(context, "probe sample pack"));
 	}
 
-	public DdgiPassConfig BuildConfig(
+	/// <summary>
+	/// The view's config for this frame. Classify builds it, and every later probe stage binds the resources it
+	/// resolved.
+	/// </summary>
+	private sealed class ViewConfig
+	{
+		public DdgiPassConfig Config;
+		public bool Valid;
+
+		/// <summary>Frames completed since this view's probe volume was last seeded.</summary>
+		public int FramesSinceSeed;
+	}
+
+	/// <summary>
+	/// Adds the probe update's nodes: classify, the optional relocation trace, relocation solve, the probe trace,
+	/// the irradiance and visibility integration into this frame's history, and the pack of this frame's probes
+	/// into the layout shading samples them from.
+	/// </summary>
+	internal void AddNodes(RenderGraph graph, RenderViewState view)
+	{
+		var resources = view.FrameResources;
+		view.GetPassState<ViewConfig>().Valid = false;
+
+		// Classify builds the config every later DDGI stage reuses, so it resolves, and declares, every
+		// resource those stages bind: a read where the config holds a read handle, a write where it
+		// registers a read-write one.
+		var classifyBuilder = graph.AddPass("DDGI Probe Classify", PassKind.Compute)
+			.ReadTexture(resources.DdgiIrradianceL0HistoryRead, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceLyHistoryRead, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceLzHistoryRead, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceLxHistoryRead, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiVisibilityHistoryRead, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiProbeStateRead, ResourceState.ShaderResource)
+			.WriteTexture(resources.DdgiTraceIrradiance, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiTraceVisibility, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiIrradianceL0HistoryWrite, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiIrradianceLyHistoryWrite, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiIrradianceLzHistoryWrite, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiIrradianceLxHistoryWrite, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiVisibilityHistoryWrite, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiProbeStateWrite, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiProbeRelocationDecision, ResourceState.UnorderedAccess)
+			.WriteBuffer(resources.DdgiIrradianceEstimator, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiProbeActivityMarks, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiProbeActivity, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiProbeSample, ResourceState.UnorderedAccess);
+		if (resources.SkyEnvironment.ViewEnvironment.IsValid)
+		{
+			classifyBuilder.ReadTexture(resources.SkyEnvironment.ViewEnvironment, ResourceState.ShaderResource);
+		}
+		classifyBuilder.SetExecute(_classifyExecute);
+
+		if (DdgiUtilities.IsRelocationTraceEnabled(resources.Config))
+		{
+			graph.AddPass("DDGI Relocation Trace", PassKind.Compute)
+				.ReadTexture(resources.DdgiProbeActivity, ResourceState.ShaderResource)
+				.ReadTexture(resources.DdgiProbeStateRead, ResourceState.ShaderResource)
+				.WriteTexture(resources.DdgiTraceVisibility, ResourceState.UnorderedAccess)
+				.SetExecute(_relocationTraceExecute);
+		}
+
+		var relocationSolveBuilder = graph.AddPass("DDGI Relocation Solve", PassKind.Compute)
+			.ReadTexture(resources.DdgiProbeActivity, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiProbeStateRead, ResourceState.ShaderResource)
+			.WriteTexture(resources.DdgiProbeStateWrite, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiProbeRelocationDecision, ResourceState.UnorderedAccess);
+		if (DdgiUtilities.IsRelocationTraceEnabled(resources.Config))
+		{
+			relocationSolveBuilder.ReadTexture(
+				resources.DdgiTraceVisibility,
+				ResourceState.ShaderResource);
+		}
+		relocationSolveBuilder.SetExecute(_relocateExecute);
+
+		var ddgiTraceBuilder = graph.AddPass("DDGI Probe Trace", PassKind.Compute)
+			.ReadTexture(resources.DdgiProbeActivity, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiProbeStateRead, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiProbeStateWrite, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceL0HistoryRead, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceLyHistoryRead, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceLzHistoryRead, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceLxHistoryRead, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiVisibilityHistoryRead, ResourceState.ShaderResource)
+			.WriteTexture(resources.DdgiTraceIrradiance, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiTraceVisibility, ResourceState.UnorderedAccess);
+		if (resources.SkyEnvironment.ViewEnvironment.IsValid)
+		{
+			ddgiTraceBuilder.ReadTexture(resources.SkyEnvironment.ViewEnvironment, ResourceState.ShaderResource);
+		}
+		ddgiTraceBuilder.SetExecute(_traceExecute);
+
+		graph.AddPass("DDGI Irradiance Integrate", PassKind.Compute)
+			.ReadTexture(resources.DdgiProbeActivity, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiProbeStateRead, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiProbeStateWrite, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiTraceIrradiance, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceL0HistoryRead, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceLyHistoryRead, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceLzHistoryRead, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceLxHistoryRead, ResourceState.ShaderResource)
+			.WriteTexture(resources.DdgiIrradianceL0HistoryWrite, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiIrradianceLyHistoryWrite, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiIrradianceLzHistoryWrite, ResourceState.UnorderedAccess)
+			.WriteTexture(resources.DdgiIrradianceLxHistoryWrite, ResourceState.UnorderedAccess)
+			.WriteBuffer(resources.DdgiIrradianceEstimator, ResourceState.UnorderedAccess)
+			.SetExecute(_irradianceIntegrateExecute);
+
+		graph.AddPass("DDGI Visibility Integrate", PassKind.Compute)
+			.ReadTexture(resources.DdgiProbeActivity, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiProbeStateRead, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiProbeStateWrite, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiTraceVisibility, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiVisibilityHistoryRead, ResourceState.ShaderResource)
+			.WriteTexture(resources.DdgiVisibilityHistoryWrite, ResourceState.UnorderedAccess)
+			.SetExecute(_visibilityIntegrateExecute);
+
+		graph.AddPass("DDGI Probe Sample Pack", PassKind.Compute)
+			.ReadTexture(resources.DdgiProbeActivity, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiProbeStateWrite, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceL0HistoryWrite, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceLyHistoryWrite, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceLzHistoryWrite, ResourceState.ShaderResource)
+			.ReadTexture(resources.DdgiIrradianceLxHistoryWrite, ResourceState.ShaderResource)
+			.WriteTexture(resources.DdgiProbeSample, ResourceState.UnorderedAccess)
+			.SetExecute(_probeSamplePackExecute);
+	}
+
+	private void ExecuteClassify(RenderGraphContext context)
+	{
+		var view = context.ViewState;
+		var state = view.GetPassState<ViewConfig>();
+		var rayTracingSceneResources = _rayTracingScene.Resources;
+		var historyValid = DdgiUtilities.CanBlendProbeHistory(
+			view.DdgiHistory.IsValid,
+			state.FramesSinceSeed,
+			DdgiUtilities.GetProbeUpdateFrames(view.FrameResources.Config.DiffuseGlobalIllumination),
+			rayTracingSceneResources.LastStats.TopLevelRebuildReason);
+		state.FramesSinceSeed = historyValid
+			? state.FramesSinceSeed + 1
+			: 0;
+
+		state.Config = BuildConfig(
+			context,
+			view.FrameResources,
+			context.Device,
+			_renderer,
+			_gpuDrawResources,
+			rayTracingSceneResources,
+			context.SceneData,
+			historyValid);
+		state.Valid = true;
+		RecordClassify(context, in state.Config);
+	}
+
+	private static ref DdgiPassConfig GetBuiltConfig(RenderGraphContext context, string stage)
+	{
+		var state = context.ViewState.GetPassState<ViewConfig>();
+		if (state.Valid == false)
+		{
+			throw new InvalidOperationException($"DDGI {stage} executed before DDGI probe classification config was built.");
+		}
+
+		return ref state.Config;
+	}
+
+	private DdgiPassConfig BuildConfig(
 		RenderGraphContext context,
 		RenderViewResources resources,
 		IGfxDevice device,
@@ -105,7 +278,11 @@ public sealed class DdgiPass
 			throw new InvalidOperationException("Ray traced DDGI requires RTAS terrain sidecar resources.");
 		}
 
-		EnsurePipelines(device);
+		if (device.SupportsRayTracing == false)
+		{
+			throw new NotSupportedException("Ray traced DDGI requires a ray-tracing capable graphics device.");
+		}
+
 		_bindlessRegistry.EnsureInitialized(device);
 		if (_linearSampler.IsValid == false)
 		{
@@ -145,7 +322,7 @@ public sealed class DdgiPass
 			: 0;
 		var raysPerProbe = Math.Clamp(config.RaysPerProbe, 1, DdgiUtilities.MaxRaySamplesPerProbe);
 		var visibilityTileInteriorSize = DdgiUtilities.GetVisibilityTileInteriorSize(config);
-		var visibilityIntegrate = EnsureVisibilityIntegrateVariant(device, visibilityTileInteriorSize);
+		var visibilityIntegratePipeline = GetVisibilityIntegrateKernel(visibilityTileInteriorSize).GetPipeline(device);
 		var traceInvocationsPerProbe = DdgiUtilities.GetProbeTraceInvocationCount(raysPerProbe, visibilityTileInteriorSize);
 		var relocationProbeCount = config.ProbeRelocationEnabled ? activeProbeCount : 0;
 		LastStats = new DdgiPassStats(
@@ -161,14 +338,15 @@ public sealed class DdgiPass
 			relocationProbeCount * DdgiUtilities.RelocationRayCount * DdgiUtilities.RelocationIterationCount);
 		return new DdgiPassConfig
 		{
-			ClassifyPipeline = _classifyPipeline!,
-			ClassifyClearPipeline = _classifyClearPipeline!,
-			ClassifyScatterPipeline = _classifyScatterPipeline!,
-			TracePipeline = _tracePipeline!,
-			RelocationTracePipeline = _relocationTracePipeline!,
-			RelocatePipeline = _relocatePipeline!,
-			IrradianceIntegratePipeline = _irradianceIntegratePipeline!,
-			VisibilityIntegratePipeline = visibilityIntegrate.Pipeline,
+			ClassifyPipeline = _classify.GetPipeline(device),
+			ClassifyClearPipeline = _classifyClear.GetPipeline(device),
+			ClassifyScatterPipeline = _classifyScatter.GetPipeline(device),
+			TracePipeline = _trace.GetPipeline(device),
+			RelocationTracePipeline = _relocationTrace.GetPipeline(device),
+			RelocatePipeline = _relocate.GetPipeline(device),
+			IrradianceIntegratePipeline = _irradianceIntegrate.GetPipeline(device),
+			VisibilityIntegratePipeline = visibilityIntegratePipeline,
+			ProbeSamplePackPipeline = _probeSamplePack.GetPipeline(device),
 			TopLevelAccelerationStructure = rayTracingSceneResources.TopLevelAccelerationStructure,
 			TraceIrradianceHandle = _bindlessRegistry.RegisterRwTexture(context.GetTexture(resources.DdgiTraceIrradiance)),
 			TraceVisibilityHandle = _bindlessRegistry.RegisterRwTexture(context.GetTexture(resources.DdgiTraceVisibility)),
@@ -192,9 +370,12 @@ public sealed class DdgiPass
 			ProbeActivityMarksHandle = _bindlessRegistry.RegisterRwTexture(context.GetTexture(resources.DdgiProbeActivityMarks)),
 			ProbeActivityMarksTexture = context.GetTexture(resources.DdgiProbeActivityMarks),
 			ProbeRelocationDecisionHandle = _bindlessRegistry.RegisterRwTexture(context.GetTexture(resources.DdgiProbeRelocationDecision)),
-			EnvironmentHandle = resources.SkyboxEnvironment.IsValid
-				? _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.SkyboxEnvironment))
-				: DescriptorHandle.Invalid,
+			IrradianceL0CurrentHandle = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiIrradianceL0HistoryWrite)),
+			IrradianceLyCurrentHandle = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiIrradianceLyHistoryWrite)),
+			IrradianceLzCurrentHandle = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiIrradianceLzHistoryWrite)),
+			IrradianceLxCurrentHandle = _bindlessRegistry.GetTextureHandle(context.GetTexture(resources.DdgiIrradianceLxHistoryWrite)),
+			ProbeSampleWriteHandle = _bindlessRegistry.RegisterRwTexture(context.GetTexture(resources.DdgiProbeSample)),
+			SkyEnvironment = resources.SkyEnvironment.Resolve(context, _bindlessRegistry),
 				SamplerHandle = _linearSampler,
 				ErrorTextureHandle = _bindlessRegistry.ErrorTextureHandle,
 				InstanceBuffer = gpuDrawResources.InstanceBuffer ?? throw new InvalidOperationException("GpuDraw instance buffer missing."),
@@ -252,16 +433,16 @@ public sealed class DdgiPass
 	{
 		var commandList = context.CommandList;
 		commandList.BindPipeline(config.ClassifyClearPipeline);
-		WriteBindlessConstants(_classifyClearBindlessWriter, commandList, config);
-		WriteSettingsConstants(_classifyClearSettingsWriter, commandList, config);
-		var clearThreadGroupSize = _classifyClearThreadGroupSize ?? throw new InvalidOperationException("DDGI activity clear threadgroup size was not initialized.");
+		WriteBindlessConstants(_classifyClear.Writer("BindlessHandles"), commandList, config);
+		WriteSettingsConstants(_classifyClear.Writer("DdgiSettings"), commandList, config);
+		var clearThreadGroupSize = _classifyClear.ThreadGroupSize;
 		var (clearX, clearY, clearZ) = clearThreadGroupSize.GetDispatchGroupCount((uint)config.GridShape.ProbeCount, 1u);
 		commandList.Dispatch(clearX, clearY, clearZ);
 		commandList.SynchronizeUnorderedAccess(config.ProbeActivityMarksTexture);
 
 		commandList.BindPipeline(config.ClassifyScatterPipeline);
-		WriteBindlessConstants(_classifyScatterBindlessWriter, commandList, config);
-		WriteSettingsConstants(_classifyScatterSettingsWriter, commandList, config);
+		WriteBindlessConstants(_classifyScatter.Writer("BindlessHandles"), commandList, config);
+		WriteSettingsConstants(_classifyScatter.Writer("DdgiSettings"), commandList, config);
 		commandList.SetComputeReadOnlyBuffer(2, config.DrawCommandBuffer);
 		commandList.SetComputeReadOnlyBuffer(3, config.InstanceBuffer);
 		var (scatterX, scatterY, scatterZ) =
@@ -270,11 +451,11 @@ public sealed class DdgiPass
 		commandList.SynchronizeUnorderedAccess(config.ProbeActivityMarksTexture);
 
 		commandList.BindPipeline(config.ClassifyPipeline);
-		WriteBindlessConstants(_classifyBindlessWriter, commandList, config);
-		WriteSettingsConstants(_classifySettingsWriter, commandList, config);
+		WriteBindlessConstants(_classify.Writer("BindlessHandles"), commandList, config);
+		WriteSettingsConstants(_classify.Writer("DdgiSettings"), commandList, config);
 		commandList.SetComputeReadOnlyBuffer(2, config.DrawCommandBuffer);
 		commandList.SetComputeReadOnlyBuffer(3, config.InstanceBuffer);
-		var threadGroupSize = _classifyThreadGroupSize ?? throw new InvalidOperationException("DDGI classify threadgroup size was not initialized.");
+		var threadGroupSize = _classify.ThreadGroupSize;
 		var classifyProbeCount = config.CompactProbeClassificationDispatch
 			? DdgiUtilities.GetActiveProbeCount(
 				config.GridShape.ProbeCount,
@@ -292,8 +473,8 @@ public sealed class DdgiPass
 	{
 		var commandList = context.CommandList;
 		commandList.BindPipeline(config.TracePipeline);
-		WriteBindlessConstants(_traceBindlessWriter, commandList, config);
-		WriteSettingsConstants(_traceSettingsWriter, commandList, config);
+		WriteBindlessConstants(_trace.Writer("BindlessHandles"), commandList, config);
+		WriteSettingsConstants(_trace.Writer("DdgiSettings"), commandList, config);
 		BindTraceResources(commandList, config);
 		commandList.Dispatch((uint)config.GridShape.ProbeCount, 1, 1);
 	}
@@ -303,11 +484,11 @@ public sealed class DdgiPass
 		var commandList = context.CommandList;
 		commandList.BindPipeline(config.RelocationTracePipeline);
 		WriteBindlessConstants(
-			_relocationTraceBindlessWriter,
+			_relocationTrace.Writer("BindlessHandles"),
 			commandList,
 			config,
 			config.ProbeStateReadHandle);
-		WriteSettingsConstants(_relocationTraceSettingsWriter, commandList, config, iteration);
+		WriteSettingsConstants(_relocationTrace.Writer("DdgiSettings"), commandList, config, iteration);
 		BindTraceResources(commandList, config);
 		commandList.Dispatch((uint)config.GridShape.ProbeCount, 1, 1);
 	}
@@ -331,8 +512,8 @@ public sealed class DdgiPass
 	{
 		var commandList = context.CommandList;
 		commandList.BindPipeline(config.IrradianceIntegratePipeline);
-		WriteBindlessConstants(_irradianceIntegrateBindlessWriter, commandList, config);
-		WriteSettingsConstants(_irradianceIntegrateSettingsWriter, commandList, config);
+		WriteBindlessConstants(_irradianceIntegrate.Writer("BindlessHandles"), commandList, config);
+		WriteSettingsConstants(_irradianceIntegrate.Writer("DdgiSettings"), commandList, config);
 		commandList.SetComputeBuffer(2, config.IrradianceEstimatorBuffer);
 		commandList.Dispatch((uint)config.GridShape.ProbeCount, 1, 1);
 	}
@@ -340,11 +521,22 @@ public sealed class DdgiPass
 	public void RecordVisibilityIntegrate(RenderGraphContext context, in DdgiPassConfig config)
 	{
 		var commandList = context.CommandList;
-		var variant = _visibilityIntegrateVariants[config.VisibilityTileInteriorSize];
+		var kernel = GetVisibilityIntegrateKernel(config.VisibilityTileInteriorSize);
 		commandList.BindPipeline(config.VisibilityIntegratePipeline);
-		WriteBindlessConstants(variant.BindlessWriter, commandList, config);
-		WriteSettingsConstants(variant.SettingsWriter, commandList, config);
+		WriteBindlessConstants(kernel.Writer("BindlessHandles"), commandList, config);
+		WriteSettingsConstants(kernel.Writer("DdgiSettings"), commandList, config);
 		commandList.Dispatch((uint)config.GridShape.ProbeCount, 1, 1);
+	}
+
+	public void RecordProbeSamplePack(RenderGraphContext context, in DdgiPassConfig config)
+	{
+		var commandList = context.CommandList;
+		commandList.BindPipeline(config.ProbeSamplePackPipeline);
+		WriteBindlessConstants(_probeSamplePack.Writer("BindlessHandles"), commandList, config);
+		WriteSettingsConstants(_probeSamplePack.Writer("DdgiSettings"), commandList, config);
+		var threadGroupSize = _probeSamplePack.ThreadGroupSize;
+		var (dispatchX, dispatchY, dispatchZ) = threadGroupSize.GetDispatchGroupCount((uint)config.GridShape.ProbeCount, 1u);
+		commandList.Dispatch(dispatchX, dispatchY, dispatchZ);
 	}
 
 	public void RecordRelocate(RenderGraphContext context, in DdgiPassConfig config, int iteration)
@@ -352,14 +544,14 @@ public sealed class DdgiPass
 		var commandList = context.CommandList;
 		commandList.BindPipeline(config.RelocatePipeline);
 		WriteBindlessConstants(
-			_relocateBindlessWriter,
+			_relocate.Writer("BindlessHandles"),
 			commandList,
 			config,
 			config.ProbeStateReadHandle,
 			config.ProbeStateWriteHandle);
-		WriteSettingsConstants(_relocateSettingsWriter, commandList, config, iteration);
+		WriteSettingsConstants(_relocate.Writer("DdgiSettings"), commandList, config, iteration);
 		commandList.SetComputeBuffer(2, config.FirstProbeRelocationDiagnosticBuffer);
-		var threadGroupSize = _relocateThreadGroupSize ?? throw new InvalidOperationException("DDGI relocation threadgroup size was not initialized.");
+		var threadGroupSize = _relocate.ThreadGroupSize;
 		var (dispatchX, dispatchY, dispatchZ) = threadGroupSize.GetDispatchGroupCount((uint)config.GridShape.AtlasColumns, (uint)config.GridShape.AtlasRows);
 		commandList.Dispatch(dispatchX, dispatchY, dispatchZ);
 		if (config.DebugFirstProbeRelocationReadback &&
@@ -411,7 +603,12 @@ public sealed class DdgiPass
 		bindlessWriter.SetUInt("probeActivityWriteHandle", config.ProbeActivityWriteHandle.Value);
 		bindlessWriter.SetUInt("probeActivityMarksHandle", config.ProbeActivityMarksHandle.Value);
 		bindlessWriter.SetUInt("probeRelocationDecisionHandle", config.ProbeRelocationDecisionHandle.Value);
-		bindlessWriter.SetUInt("environmentHandle", config.EnvironmentHandle.Value);
+		bindlessWriter.SetUInt("irradianceL0CurrentHandle", config.IrradianceL0CurrentHandle.Value);
+		bindlessWriter.SetUInt("irradianceLyCurrentHandle", config.IrradianceLyCurrentHandle.Value);
+		bindlessWriter.SetUInt("irradianceLzCurrentHandle", config.IrradianceLzCurrentHandle.Value);
+		bindlessWriter.SetUInt("irradianceLxCurrentHandle", config.IrradianceLxCurrentHandle.Value);
+		bindlessWriter.SetUInt("probeSampleWriteHandle", config.ProbeSampleWriteHandle.Value);
+		config.SkyEnvironment.Write(bindlessWriter);
 		bindlessWriter.SetUInt("samplerHandle", config.SamplerHandle.Value);
 		bindlessWriter.SetUInt("errorTextureHandle", config.ErrorTextureHandle.Value);
 		commandList.SetComputeConstants(bindlessWriter.RegisterIndex, bindlessWriter.AsBytes());
@@ -571,170 +768,35 @@ public sealed class DdgiPass
 			}
 
 			forward = Vector3.Normalize(forward);
-			var intensityScale = DirectionalLightUtility.GetIntensityScale(light, forward);
-			return (forward, new Vector3(light.Color.R, light.Color.G, light.Color.B) * light.Intensity * intensityScale);
+			var colorScale = sceneData.SunLightAttenuation.GetColorScale(light, forward);
+			return (forward, new Vector3(light.Color.R, light.Color.G, light.Color.B) * colorScale * light.Intensity);
 		}
 
 		return (new Vector3(0.0f, -1.0f, 0.0f), Vector3.Zero);
 	}
 
-	private void EnsurePipelines(IGfxDevice device)
-	{
-		if (_classifyPipeline is not null &&
-		    _classifyClearPipeline is not null &&
-		    _classifyScatterPipeline is not null &&
-		    _tracePipeline is not null &&
-		    _relocationTracePipeline is not null &&
-		    _relocatePipeline is not null &&
-		    _irradianceIntegratePipeline is not null)
-		{
-			if (_compiledBackendKind.HasValue && _compiledBackendKind.Value != device.BackendKind)
-			{
-				throw new InvalidOperationException($"DdgiPass is already compiled for backend '{_compiledBackendKind.Value}', but was requested for '{device.BackendKind}'.");
-			}
-
-			return;
-		}
-
-		if (device.SupportsRayTracing == false)
-		{
-			throw new NotSupportedException("Ray traced DDGI requires a ray-tracing capable graphics device.");
-		}
-
-		var classifyClear = _shaderCompiler.GetComputeShaderWithReflection(EngineShaderPrograms.DdgiClassify, "DdgiProbeActivityClearCS", device.BackendKind);
-		var classifyScatter = _shaderCompiler.GetComputeShaderWithReflection(EngineShaderPrograms.DdgiClassify, "DdgiProbeActivityScatterCS", device.BackendKind);
-		var classify = _shaderCompiler.GetComputeShaderWithReflection(EngineShaderPrograms.DdgiClassify, "DdgiProbeClassifyCS", device.BackendKind);
-		var trace = _shaderCompiler.GetComputeShaderWithReflection(EngineShaderPrograms.DdgiTrace, "DdgiProbeTraceCS", device.BackendKind);
-		var relocationTrace = _shaderCompiler.GetComputeShaderWithReflection(EngineShaderPrograms.DdgiTrace, "DdgiRelocationTraceCS", device.BackendKind);
-		var relocate = _shaderCompiler.GetComputeShaderWithReflection(EngineShaderPrograms.DdgiRelocate, "DdgiRelocationSolveCS", device.BackendKind);
-		var irradianceIntegrate = _shaderCompiler.GetComputeShaderWithReflection(EngineShaderPrograms.DdgiIrradianceIntegrate, "DdgiIrradianceIntegrateCS", device.BackendKind);
-		_classifyShader = classify.Bytecode;
-		_traceShader = trace.Bytecode;
-		_relocationTraceShader = relocationTrace.Bytecode;
-		_relocateShader = relocate.Bytecode;
-		_irradianceIntegrateShader = irradianceIntegrate.Bytecode;
-		_classifyThreadGroupSize = classify.ThreadGroupSize;
-		_classifyClearThreadGroupSize = classifyClear.ThreadGroupSize;
-		_traceThreadGroupSize = trace.ThreadGroupSize;
-		_relocationTraceThreadGroupSize = relocationTrace.ThreadGroupSize;
-		_relocateThreadGroupSize = relocate.ThreadGroupSize;
-		_irradianceIntegrateThreadGroupSize = irradianceIntegrate.ThreadGroupSize;
-		_classifyBindlessWriter = new ShaderPropertyWriter(classify.ReflectionLayout.GetConstantBuffer("BindlessHandles"));
-		_classifySettingsWriter = new ShaderPropertyWriter(classify.ReflectionLayout.GetConstantBuffer("DdgiSettings"));
-		_classifyClearBindlessWriter = new ShaderPropertyWriter(classifyClear.ReflectionLayout.GetConstantBuffer("BindlessHandles"));
-		_classifyClearSettingsWriter = new ShaderPropertyWriter(classifyClear.ReflectionLayout.GetConstantBuffer("DdgiSettings"));
-		_classifyScatterBindlessWriter = new ShaderPropertyWriter(classifyScatter.ReflectionLayout.GetConstantBuffer("BindlessHandles"));
-		_classifyScatterSettingsWriter = new ShaderPropertyWriter(classifyScatter.ReflectionLayout.GetConstantBuffer("DdgiSettings"));
-		_traceBindlessWriter = new ShaderPropertyWriter(trace.ReflectionLayout.GetConstantBuffer("BindlessHandles"));
-		_traceSettingsWriter = new ShaderPropertyWriter(trace.ReflectionLayout.GetConstantBuffer("DdgiSettings"));
-		_relocationTraceBindlessWriter = new ShaderPropertyWriter(relocationTrace.ReflectionLayout.GetConstantBuffer("BindlessHandles"));
-		_relocationTraceSettingsWriter = new ShaderPropertyWriter(relocationTrace.ReflectionLayout.GetConstantBuffer("DdgiSettings"));
-		_relocateBindlessWriter = new ShaderPropertyWriter(relocate.ReflectionLayout.GetConstantBuffer("BindlessHandles"));
-		_relocateSettingsWriter = new ShaderPropertyWriter(relocate.ReflectionLayout.GetConstantBuffer("DdgiSettings"));
-		_irradianceIntegrateBindlessWriter = new ShaderPropertyWriter(irradianceIntegrate.ReflectionLayout.GetConstantBuffer("BindlessHandles"));
-		_irradianceIntegrateSettingsWriter = new ShaderPropertyWriter(irradianceIntegrate.ReflectionLayout.GetConstantBuffer("DdgiSettings"));
-		_classifyPipeline = CreatePipeline(
-			device,
-			"ddgi_classify.compute.slang",
-			_classifyShader,
-			_classifyThreadGroupSize,
-			"DdgiProbeClassifyCS");
-		_classifyClearPipeline = CreatePipeline(
-			device,
-			"ddgi_classify.compute.slang:clear",
-			classifyClear.Bytecode,
-			classifyClear.ThreadGroupSize,
-			"DdgiProbeActivityClearCS");
-		_classifyScatterPipeline = CreatePipeline(
-			device,
-			"ddgi_classify.compute.slang:scatter",
-			classifyScatter.Bytecode,
-			classifyScatter.ThreadGroupSize,
-			"DdgiProbeActivityScatterCS");
-		_tracePipeline = CreatePipeline(
-			device,
-			"ddgi_trace.compute.slang",
-			_traceShader,
-			_traceThreadGroupSize,
-			"DdgiProbeTraceCS");
-		_relocationTracePipeline = CreatePipeline(
-			device,
-			"ddgi_trace.compute.slang:relocation",
-			_relocationTraceShader,
-			_relocationTraceThreadGroupSize,
-			"DdgiRelocationTraceCS");
-		_relocatePipeline = CreatePipeline(
-			device,
-			"ddgi_relocate.compute.slang",
-			_relocateShader,
-			_relocateThreadGroupSize,
-			"DdgiRelocationSolveCS");
-		_irradianceIntegratePipeline = CreatePipeline(
-			device,
-			"ddgi_irradiance_integrate.compute.slang",
-			_irradianceIntegrateShader,
-			_irradianceIntegrateThreadGroupSize,
-			"DdgiIrradianceIntegrateCS");
-		_compiledBackendKind = device.BackendKind;
-	}
-
 	/// <summary>
-	/// The visibility integrate shader is compiled per tile size, which fixes its thread group and groupshared
-	/// arrays. Each variant is created the first time a config asks for it.
+	/// The visibility integrate kernel for a tile size. The tile size is compiled in, which fixes the kernel's thread
+	/// group and groupshared arrays, so each tile size is its own kernel, created the first time a config asks for it.
 	/// </summary>
-	private VisibilityIntegrateVariant EnsureVisibilityIntegrateVariant(IGfxDevice device, int tileInteriorSize)
+	private ComputeKernel GetVisibilityIntegrateKernel(int tileInteriorSize)
 	{
-		if (_visibilityIntegrateVariants.TryGetValue(tileInteriorSize, out var existing))
+		if (_visibilityIntegrateKernels.TryGetValue(tileInteriorSize, out var kernel))
 		{
-			return existing;
+			return kernel;
 		}
 
 		var define = DdgiUtilities.GetVisibilityIntegrateDefine(tileInteriorSize);
-		var shader = define is null
-			? _shaderCompiler.GetComputeShaderWithReflection(EngineShaderPrograms.DdgiIntegrate, "DdgiVisibilityIntegrateCS", device.BackendKind)
-			: _shaderCompiler.GetComputeShaderWithReflection(EngineShaderPrograms.DdgiIntegrate, "DdgiVisibilityIntegrateCS", device.BackendKind, define);
-		var variant = new VisibilityIntegrateVariant(
-			CreatePipeline(
-				device,
-				$"ddgi_integrate.compute.slang:tile{tileInteriorSize}",
-				shader.Bytecode,
-				shader.ThreadGroupSize,
-				"DdgiVisibilityIntegrateCS"),
-			new ShaderPropertyWriter(shader.ReflectionLayout.GetConstantBuffer("BindlessHandles")),
-			new ShaderPropertyWriter(shader.ReflectionLayout.GetConstantBuffer("DdgiSettings")));
-		_visibilityIntegrateVariants[tileInteriorSize] = variant;
+		kernel = define is null
+			? new ComputeKernel(_shaderSource, EngineShaderPrograms.DdgiIntegrate, "DdgiVisibilityIntegrateCS")
+			: new ComputeKernel(_shaderSource, EngineShaderPrograms.DdgiIntegrate, "DdgiVisibilityIntegrateCS", define);
+		_visibilityIntegrateKernels[tileInteriorSize] = kernel;
 
-		return variant;
-	}
-
-	private sealed record VisibilityIntegrateVariant(
-		IGfxPipeline Pipeline,
-		ShaderPropertyWriter BindlessWriter,
-		ShaderPropertyWriter SettingsWriter);
-
-	private static IGfxPipeline CreatePipeline(
-		IGfxDevice device,
-		string shaderVariant,
-		ReadOnlyMemory<byte> shader,
-		ComputeThreadGroupSize? threadGroupSize,
-		string entryPoint)
-	{
-		var pipelineKey = new PipelineKey(
-			PassKind.Compute,
-			vertexEntryPoint: null,
-			pixelEntryPoint: null,
-			computeEntryPoint: entryPoint,
-			renderTargets: new RenderTargetFormats(Array.Empty<TextureFormat>()),
-			depthStencil: new DepthStencilFormat(TextureFormat.Unknown),
-			renderState: default,
-			shaderVariant: shaderVariant);
-		return device.GetOrCreatePipeline(
-			pipelineKey,
-			new ShaderBytecodeSet(compute: shader, computeThreadGroupSize: threadGroupSize));
+		return kernel;
 	}
 }
 
-public readonly record struct DdgiPassStats(
+internal readonly record struct DdgiPassStats(
 	int ProbeUpdateFrames,
 	int ActiveProbeCount,
 	int TotalProbeCount,
@@ -746,7 +808,7 @@ public readonly record struct DdgiPassStats(
 	int EstimatedRelocationRaysThisFrame,
 	int MaximumRelocationRaysThisFrame);
 
-public enum DdgiProbeRelocationDecision : uint
+internal enum DdgiProbeRelocationDecision : uint
 {
 	None,
 	BackfaceEscape,
@@ -754,7 +816,7 @@ public enum DdgiProbeRelocationDecision : uint
 	ReturnToLattice
 }
 
-public readonly record struct DdgiFirstProbeRelocationDiagnostic(
+internal readonly record struct DdgiFirstProbeRelocationDiagnostic(
 	Vector3 PreviousOffset,
 	uint LogicalProbeIndex,
 	Vector3 BasePosition,

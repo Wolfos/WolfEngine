@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct AmbientOcclusionBlurPassConfig
+internal readonly struct AmbientOcclusionBlurPassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 	public required DescriptorHandle DepthHandle { get; init; }

@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace WolfEngine.UI;
 
 internal sealed class UiNode
@@ -8,9 +10,12 @@ internal sealed class UiNode
 	public object? Key { get; set; }
 	public bool Hovered { get; set; }
 	public bool Active { get; set; }
+
+	/// <summary>Whether this element has keyboard focus, which the <c>:focus</c> pseudo-class matches.</summary>
+	public bool Focused { get; set; }
 	public Dictionary<string, ulong> Events { get; } = new(StringComparer.Ordinal);
-	public bool Disabled => Name == "button" && Attributes.TryGetValue("disabled", out var value) && value is not false;
-	public int InteractionState => (Hovered ? 1 : 0) | (Active ? 2 : 0) | (Disabled ? 4 : 0);
+	public bool Disabled => Name is "button" or "input" && Attributes.TryGetValue("disabled", out var value) && value is not false;
+	public int InteractionState => (Hovered ? 1 : 0) | (Active ? 2 : 0) | (Disabled ? 4 : 0) | (Focused ? 8 : 0);
 	public Dictionary<string, object?> Attributes { get; } = new(StringComparer.OrdinalIgnoreCase);
 	public List<UiNode> Children { get; } = [];
 	public ComputedStyle Style { get; set; } = ComputedStyle.Default;
@@ -24,6 +29,49 @@ internal sealed class UiNode
 	public Texture? Image { get; set; }
 	public UiInsets ResolvedPadding { get; set; }
 
+	/// <summary>
+	/// Where the element is drawn and hit relative to its layout position: the sum of its ancestors' scroll offsets,
+	/// negated, and any world anchor. Layout positions never include it, so scrolling and anchors skip Yoga.
+	/// </summary>
+	public Vector2 Translation { get; set; }
+
+	/// <summary>
+	/// The element's and its ancestors' CSS <c>transform</c>s combined, from its painted position
+	/// (<see cref="PaintLeft"/>, <see cref="PaintTop"/>) to the screen, in logical pixels. Identity unless something
+	/// above or at it is transformed; see <see cref="HasPaintTransform"/>.
+	/// </summary>
+	public Matrix3x2 PaintTransform { get; set; } = Matrix3x2.Identity;
+
+	/// <summary>The inverse of <see cref="PaintTransform"/>, which takes a screen point into the element's own space.</summary>
+	public Matrix3x2 PaintTransformInverse { get; set; } = Matrix3x2.Identity;
+
+	/// <summary>Whether <see cref="PaintTransform"/> is anything but identity, so untransformed trees keep the fast paths.</summary>
+	public bool HasPaintTransform { get; set; }
+
+	/// <summary>Where a point of the element's own painted space appears on screen.</summary>
+	public Vector2 ToScreen(Vector2 point) => HasPaintTransform ? Vector2.Transform(point, PaintTransform) : point;
+
+	/// <summary>Not drawn and not hit, because it or an ancestor is anchored to a point that has no place on screen.</summary>
+	public bool PaintHidden { get; set; }
+
+	/// <summary>The opacity drawn this frame: <see cref="ComputedStyle.Opacity"/>, or a transition towards it.</summary>
+	public float PaintOpacity { get; set; } = 1.0f;
+
+	/// <summary>How far a scroll container's content is scrolled, in logical pixels.</summary>
+	public Vector2 ScrollOffset { get; set; }
+
+	/// <summary>The largest <see cref="ScrollOffset"/> the content allows; zero on an axis that does not overflow.</summary>
+	public Vector2 ScrollMax { get; set; }
+
+	/// <summary>The edit state of an <c>&lt;input&gt;</c>, or of the text node that shows its value.</summary>
+	public UiTextEditState? TextEdit { get; set; }
+
+	/// <summary>The text node an <c>&lt;input&gt;</c> shows its placeholder with, drawn dimmed.</summary>
+	public bool IsPlaceholder { get; set; }
+
+	public float PaintLeft => Left + Translation.X;
+	public float PaintTop => Top + Translation.Y;
+
 	public string? Id => Attributes.TryGetValue("id", out var value) ? value?.ToString() : null;
 	public string? Classes => Attributes.TryGetValue("class", out var value) ? value?.ToString() : null;
 	public bool IsText => string.Equals(Name, "#text", StringComparison.Ordinal);
@@ -33,6 +81,17 @@ internal sealed class UiNode
 	{
 		Name = name;
 		Identity = 0; Key = null; Hovered = Active = false; Events.Clear();
+		Focused = false;
+		Translation = Vector2.Zero;
+		PaintTransform = Matrix3x2.Identity;
+		PaintTransformInverse = Matrix3x2.Identity;
+		HasPaintTransform = false;
+		PaintHidden = false;
+		PaintOpacity = 1.0f;
+		ScrollOffset = Vector2.Zero;
+		ScrollMax = Vector2.Zero;
+		TextEdit = null;
+		IsPlaceholder = false;
 		Text = null;
 		TextLayout = null;
 		Image = null;
@@ -78,11 +137,17 @@ internal static class UiTreeReconciler
 		var imageChanged = ReferenceEquals(retained.Image, updated.Image) == false;
 		var intrinsicSizeChanged = textChanged || ImageSizeChanged(retained.Image, updated.Image);
 		var layoutChanged = !LayoutStyleEquals(retained.Style, updated.Style);
-		var visualChanged = textChanged || imageChanged || !Equals(retained.Style, updated.Style);
+		var visualChanged = textChanged ||
+			imageChanged ||
+			retained.IsPlaceholder != updated.IsPlaceholder ||
+			!Equals(retained.Style, updated.Style);
 		retained.Text = updated.Text;
 		retained.Image = updated.Image;
 		retained.Identity = updated.Identity; retained.Key = updated.Key;
 		retained.Hovered = updated.Hovered; retained.Active = updated.Active;
+		retained.Focused = updated.Focused;
+		retained.TextEdit = updated.TextEdit;
+		retained.IsPlaceholder = updated.IsPlaceholder;
 		retained.Events.Clear(); foreach (var pair in updated.Events) retained.Events[pair.Key] = pair.Value;
 		retained.Style = updated.Style;
 		retained.Attributes.Clear();
@@ -124,5 +189,8 @@ internal static class UiTreeReconciler
 		left.FlexShrink == right.FlexShrink && left.Gap == right.Gap && left.Padding == right.Padding &&
 		left.Margin == right.Margin && left.JustifyContent == right.JustifyContent &&
 		left.AlignItems == right.AlignItems && left.FontSize == right.FontSize && left.RootFontSize == right.RootFontSize && left.FontFamily == right.FontFamily &&
-		left.LineHeight == right.LineHeight && left.LineHeightPixels == right.LineHeightPixels && left.NoWrap == right.NoWrap;
+		left.LineHeight == right.LineHeight && left.LineHeightPixels == right.LineHeightPixels && left.NoWrap == right.NoWrap &&
+		left.LetterSpacing == right.LetterSpacing &&
+		left.ScrollX == right.ScrollX &&
+		left.ScrollY == right.ScrollY;
 }

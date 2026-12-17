@@ -1,9 +1,11 @@
 using WolfEngine.Rendering.Abstraction;
 using System.Numerics;
+using WolfEngine.Rendering.Atmosphere;
+using WolfEngine.Rendering.Clouds;
 
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct TransparentExecutionBucket
+internal readonly struct TransparentExecutionBucket
 {
 	public TransparentExecutionBucket(
 		GpuDrawKind drawKind,
@@ -38,7 +40,7 @@ public readonly struct TransparentExecutionBucket
 /// <summary>
 /// Describes the API-agnostic parameters required to record the forward transparent pass.
 /// </summary>
-public struct TransparentForwardPassConfig
+internal struct TransparentForwardPassConfig
 {
 	public required int FramebufferWidth { get; init; }
 	public required int FramebufferHeight { get; init; }
@@ -50,8 +52,11 @@ public struct TransparentForwardPassConfig
 	public required IGfxTexture ShadowMapDepth1 { get; init; }
 	public required IGfxTexture ShadowMapDepth2 { get; init; }
 
-	public required DescriptorHandle SkyboxEnvironment { get; init; }
 	public required DescriptorHandle SkyboxIrradiance { get; init; }
+	public required AtmosphereBinding Atmosphere { get; init; }
+
+	/// <summary>The cloud layer's sun shadow, and for deferred lighting the clouds themselves.</summary>
+	internal CloudCompositeBinding Clouds { get; init; }
 	public required DescriptorHandle SkyboxPrefilter { get; init; }
 	public required DescriptorHandle SkyboxBrdfLut { get; init; }
 	public required DescriptorHandle LinearSampler { get; init; }

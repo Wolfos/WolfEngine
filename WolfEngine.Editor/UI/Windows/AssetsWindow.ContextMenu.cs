@@ -2,7 +2,7 @@ using ImGuiNET;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed partial class AssetsWindow
+internal sealed partial class AssetsWindow
 {
 	private const string BrowserContextMenuId = "AssetBrowserContextMenu";
 	private BrowserContextTarget? _browserContextTarget;

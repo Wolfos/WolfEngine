@@ -7,7 +7,7 @@ using WolfEngine.Mathematics;
 namespace WolfEngine.Editor.Tests;
 
 [TestFixture]
-public sealed class SceneViewportPickerTests
+internal sealed class SceneViewportPickerTests
 {
 	[Test]
 	public void TryPick_ReturnsEntityUnderRay()

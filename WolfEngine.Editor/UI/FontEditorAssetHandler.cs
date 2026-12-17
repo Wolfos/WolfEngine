@@ -6,7 +6,7 @@ using WolfEngine.Importing;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class FontEditorAssetHandler(IEditorProjectService project, IImageLoader images) : IEditorAssetHandler
+internal sealed class FontEditorAssetHandler(IEditorProjectService project, IImageLoader images) : IEditorAssetHandler
 {
 	public AssetType AssetType => AssetType.Font;
 	public string DisplayName => "Font";

@@ -25,7 +25,7 @@ using Range = Silk.NET.Direct3D12.Range;
 
 namespace WolfEngine;
 
-public unsafe class WolfRendererD3D : IRenderer
+internal unsafe class WolfRendererD3D : IRenderer
 {
 // Triple buffering gives the CPU enough slack to record frame N while the GPU drains N-1.
 private const int FrameCount = 3;
@@ -37,29 +37,6 @@ private static readonly ulong MaxPackedVertexBufferBytes = ParsePositiveUlongEnv
 private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvironmentVariable(
 	"WOLF_MAX_PACKED_INDEX_BYTES",
 	1UL * 1024UL * 1024UL * 1024UL);
-
-	private sealed class MeshResources
-	{
-		public MeshResources(
-		ulong vertexOffsetBytes,
-		ulong indexOffsetBytes,
-		int baseVertex,
-			uint indexCount)
-		{
-			VertexOffsetBytes = vertexOffsetBytes;
-			IndexOffsetBytes = indexOffsetBytes;
-			BaseVertex = baseVertex;
-			IndexCount = indexCount;
-		}
-
-		public ulong VertexOffsetBytes { get; }
-
-		public ulong IndexOffsetBytes { get; }
-
-		public int BaseVertex { get; }
-
-		public uint IndexCount { get; }
-	}
 
 	[StructLayout(LayoutKind.Sequential, Pack = 1)]
 	private struct VertexData
@@ -89,9 +66,9 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 	private int _width;
 	private int _height;
 	private string _windowTitle = "WolfEngine";
-	private readonly IShaderProvider _shaderCompiler;
+	private readonly GraphicsShader _materialShader;
 	private readonly IArenaAllocator _arenaAllocator;
-	private readonly IInputSystem _inputSystem;
+	private readonly IInputFeed _inputFeed;
 	private readonly WindowChromeController _windowChromeController;
 	private IWindow _window = null!;
 	private IInputContext _inputContext = null!;
@@ -127,15 +104,14 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 	private ComPtr<ID3D12Fence> _fence;
 	private ulong _fenceValue;
 	private nint _fenceEvent = nint.Zero;
-	private readonly Dictionary<Mesh, MeshResources> _meshResources = new();
+	private readonly WeaklyOwnedResources<Mesh, PackedMeshRanges> _meshResources = new();
 	private bool _isGpuCaptureActive;
 	private string _lastGpuCapturePath = string.Empty;
 	private IGfxBuffer? _packedVertexBuffer;
 	private IGfxBuffer? _packedIndexBuffer;
-	private ulong _packedVertexBufferUsedBytes;
 	private ulong _packedGeometryGeneration;
-	private ulong _packedIndexBufferUsedBytes;
-	private readonly SkinnedInstanceVertexAllocator _skinnedInstanceVertexAllocator = new();
+	private readonly PackedRangeAllocator _packedVertexRanges = new();
+	private readonly PackedRangeAllocator _packedIndexRanges = new();
 	private bool _loggedPackedCapacityLimit;
 	private readonly BindlessResourceRegistry _bindlessRegistry;
 	private readonly GpuDrawHardeningStats _hardeningStats;
@@ -161,6 +137,8 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 	private readonly List<IMouse> _mice = new();
 	private Vector2 _lastMousePosition;
 	private bool _hasMouseInput;
+	private readonly CursorLockState? _cursorLock;
+	private bool _cursorLocked;
 	private readonly IImGuiInputSink _imguiInputSink;
 	private readonly bool[] _imguiMouseButtons = new bool[5];
 	private Vector2 _imguiMousePosition;
@@ -172,19 +150,23 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 	private static readonly Guid DxgiDebugAll = new("e48ae283-da80-490b-87e6-43e9a9cfda08");
 
 	public WolfRendererD3D(
-		IShaderProvider shaderCompiler,
+		ShaderSource shaderSource,
 		IArenaAllocator arenaAllocator,
-		IInputSystem inputSystem,
+		IInputFeed inputFeed,
 		IImGuiInputSink imguiSystem,
 		WindowChromeController windowChromeController,
 		BindlessResourceRegistry bindlessRegistry,
-		GpuDrawHardeningStats hardeningStats)
+		GpuDrawHardeningStats hardeningStats,
+		CursorLockState? cursorLock = null)
 	{
+		_cursorLock = cursorLock;
 		_width = 1600;
 		_height = 900;
-		_shaderCompiler = shaderCompiler ?? throw new ArgumentNullException(nameof(shaderCompiler));
+		ArgumentNullException.ThrowIfNull(shaderSource);
+
+		_materialShader = new GraphicsShader(shaderSource, EngineShaderPrograms.GBuffer, "vertexShader", "fragmentShader");
 		_arenaAllocator = arenaAllocator ?? throw new ArgumentNullException(nameof(arenaAllocator));
-		_inputSystem = inputSystem ?? throw new ArgumentNullException(nameof(inputSystem));
+		_inputFeed = inputFeed ?? throw new ArgumentNullException(nameof(inputFeed));
 		_imguiInputSink = imguiSystem ?? throw new ArgumentNullException(nameof(imguiSystem));
 		_windowChromeController = windowChromeController ?? throw new ArgumentNullException(nameof(windowChromeController));
 		_bindlessRegistry = bindlessRegistry ?? throw new ArgumentNullException(nameof(bindlessRegistry));
@@ -454,11 +436,12 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 	{
 		if (_hasMouseInput == false)
 		{
-			_inputSystem.SetAxis2D(InputActionBinding.MouseDelta, Vector2.Zero);
+			_inputFeed.SetAxis2D(InputActionBinding.MouseDelta, Vector2.Zero);
 		}
 
 		_hasMouseInput = false;
 
+		ApplyCursorLock();
 		ApplyPendingWindowConfiguration();
 		PublishDisplayInfo();
 		PollGamepads();
@@ -517,7 +500,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		_isInitialized = false;
 	}
 
-	private void OnWindowFocusChanged(bool focused) => _inputSystem.SetPointerFocus(focused);
+	private void OnWindowFocusChanged(bool focused) => _inputFeed.SetPointerFocus(focused);
 
 	private void HookKeyboards()
 	{
@@ -534,6 +517,35 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			keyboard.KeyUp += HandleKeyUp;
 			keyboard.KeyChar += HandleKeyChar;
 		}
+	}
+
+	/// <summary>
+	/// Hides and locks the cursor while gameplay holds a <see cref="CursorLockState"/> lock. Raw mode reports unaccelerated
+	/// motion where the platform has it; disabled mode still moves the reported position, so the deltas keep coming.
+	/// </summary>
+	private void ApplyCursorLock()
+	{
+		var locked = _cursorLock?.IsLocked ?? false;
+		if (locked == _cursorLocked)
+		{
+			return;
+		}
+
+		_cursorLocked = locked;
+		foreach (var mouse in _mice)
+		{
+			if (locked == false)
+			{
+				mouse.Cursor.CursorMode = CursorMode.Normal;
+				continue;
+			}
+
+			mouse.Cursor.CursorMode = mouse.Cursor.IsSupported(CursorMode.Raw)
+				? CursorMode.Raw
+				: CursorMode.Disabled;
+		}
+
+		_lastMousePosition = _mice.Count > 0 ? _mice[0].Position : _lastMousePosition;
 	}
 
 	private void HookMice()
@@ -558,7 +570,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 	{
 		if (TryMapKey(key, out var binding))
 		{
-			_inputSystem.SetButton(binding, true);
+			_inputFeed.SetButton(binding, true);
 		}
 		if (TryConvertKey(key, out var imguiKey))
 		{
@@ -570,7 +582,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 	{
 		if (TryMapKey(key, out var binding))
 		{
-			_inputSystem.SetButton(binding, false);
+			_inputFeed.SetButton(binding, false);
 		}
 		if (TryConvertKey(key, out var imguiKey))
 		{
@@ -580,18 +592,19 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 
 	private void HandleKeyChar(IKeyboard keyboard, char keyChar)
 	{
+		_inputFeed.AddTextInput(keyChar.ToString());
 		_imguiInputSink.AddChar(keyChar);
 	}
 
 	private void HandleMouseMove(IMouse mouse, Vector2 position)
 	{
 		var current = position;
-		_inputSystem.SetAxis2D(InputActionBinding.MousePosition, current);
+		_inputFeed.SetAxis2D(InputActionBinding.MousePosition, current);
 		_imguiMousePosition = current;
 		_imguiInputSink.SetMousePosition(current);
 		
 		var delta = current - _lastMousePosition;
-		_inputSystem.SetAxis2D(InputActionBinding.MouseDelta, delta);
+		_inputFeed.SetAxis2D(InputActionBinding.MouseDelta, delta);
 		_hasMouseInput = true;
 
 		_lastMousePosition = current;
@@ -600,18 +613,18 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 	private void HandleMouseScroll(IMouse mouse, ScrollWheel scrollWheel)
 	{
 		var scroll = new Vector2((float) scrollWheel.X, (float) scrollWheel.Y);
-		_inputSystem.SetAxis2D(InputActionBinding.MouseScroll, scroll);
+		_inputFeed.SetAxis2D(InputActionBinding.MouseScroll, scroll);
 		_imguiMouseWheel += scroll;
 		_imguiInputSink.AddMouseScroll(scroll);
 	}
 
 	private void HandleMouseDown(IMouse mouse, MouseButton button)
 	{
-		_inputSystem.SetAxis2D(InputActionBinding.MousePosition, new(mouse.Position.X, mouse.Position.Y));
+		_inputFeed.SetAxis2D(InputActionBinding.MousePosition, new(mouse.Position.X, mouse.Position.Y));
 		_imguiInputSink.SetMousePosition(new(mouse.Position.X, mouse.Position.Y));
 		if (TryMapMouseButton(button, out var binding))
 		{
-			_inputSystem.SetButton(binding, true);
+			_inputFeed.SetButton(binding, true);
 		}
 
 		if (button == MouseButton.Left) _imguiMouseButtons[0] = true;
@@ -622,11 +635,11 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 
 	private void HandleMouseUp(IMouse mouse, MouseButton button)
 	{
-		_inputSystem.SetAxis2D(InputActionBinding.MousePosition, new(mouse.Position.X, mouse.Position.Y));
+		_inputFeed.SetAxis2D(InputActionBinding.MousePosition, new(mouse.Position.X, mouse.Position.Y));
 		_imguiInputSink.SetMousePosition(new(mouse.Position.X, mouse.Position.Y));
 		if (TryMapMouseButton(button, out var binding))
 		{
-			_inputSystem.SetButton(binding, false);
+			_inputFeed.SetButton(binding, false);
 		}
 
 		if (button == MouseButton.Left) _imguiMouseButtons[0] = false;
@@ -912,7 +925,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			{
 				if (TryMapGamepadButton(button.Name, out var binding))
 				{
-					_inputSystem.SetButton(binding, button.Pressed);
+					_inputFeed.SetButton(binding, button.Pressed);
 				}
 			}
 
@@ -920,24 +933,24 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			{
 				var leftThumb = gamepad.Thumbsticks[0];
 				var leftStick = new Vector2((float) leftThumb.X, (float) leftThumb.Y);
-				_inputSystem.SetAxis2D(InputActionBinding.GamepadLeftStick, leftStick);
+				_inputFeed.SetAxis2D(InputActionBinding.GamepadLeftStick, leftStick);
 			}
 
 			if (gamepad.Thumbsticks.Count > 1)
 			{
 				var rightThumb = gamepad.Thumbsticks[1];
 				var rightStick = new Vector2((float) rightThumb.X, (float) rightThumb.Y);
-				_inputSystem.SetAxis2D(InputActionBinding.GamepadRightStick, rightStick);
+				_inputFeed.SetAxis2D(InputActionBinding.GamepadRightStick, rightStick);
 			}
 
 			if (gamepad.Triggers.Count > 0)
 			{
-				_inputSystem.SetAxis1D(InputActionBinding.GamepadLeftTrigger, gamepad.Triggers[0].Position);
+				_inputFeed.SetAxis1D(InputActionBinding.GamepadLeftTrigger, gamepad.Triggers[0].Position);
 			}
 
 			if (gamepad.Triggers.Count > 1)
 			{
-				_inputSystem.SetAxis1D(InputActionBinding.GamepadRightTrigger, gamepad.Triggers[1].Position);
+				_inputFeed.SetAxis1D(InputActionBinding.GamepadRightTrigger, gamepad.Triggers[1].Position);
 			}
 		}
 	}
@@ -1243,12 +1256,8 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			depthWriteEnabled: true,
 			BlendMode.Opaque);
 
-		var pipelineKey = new PipelineKey(
-			PassKind.Graphics,
-			vertexEntryPoint: "vertexShader",
-			pixelEntryPoint: "fragmentShader",
-			computeEntryPoint: null,
-			renderTargets: new(new[]
+		var pipelineState = new GraphicsPipelineState(
+			new(new[]
 			{
 				TextureFormat.Bgra8Unorm,     // Albedo
 				TextureFormat.Rgba16Float,    // Normal
@@ -1256,13 +1265,11 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 				TextureFormat.Rgba16Float,    // Emissive
 				TextureFormat.Rgba16Float     // Velocity
 			}),
-			depthStencil: new AbstractionDepthStencilFormat(TextureFormat.D32Float),
-			renderState: renderState,
-			layout: GraphicsLayoutKind.Material);
-
-		var shaderSet = _shaderCompiler.GetGraphicsShaderWithReflection(
-			EngineShaderPrograms.GBuffer, "vertexShader", "fragmentShader", GraphicsBackendKind.D3D12).Bytecode;
-		var pipeline = _gfxDevice.GetOrCreatePipeline(pipelineKey, shaderSet);
+			new AbstractionDepthStencilFormat(TextureFormat.D32Float),
+			renderState,
+			GraphicsLayoutKind.Material,
+			"GBuffer:Material");
+		var pipeline = _materialShader.GetPipeline(_gfxDevice, pipelineState);
 
 		var albedoResources = material.AlbedoTexture?.Resources
 		                      ?? throw new InvalidOperationException("Material is missing albedo texture resources.");
@@ -1406,7 +1413,10 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		ComPtr<ID3D12Resource> gpuTexture,
 		ResourceStates initialState)
 	{
-		var subresourceCount = texture.MipCount;
+		// Subresources are numbered mip-fastest within each array layer: layer * MipCount + mip. Only cubes
+		// have more than one layer; a volume's slices live inside each mip's single subresource.
+		var arrayLayerCount = TextureFormatUtilities.GetArrayLayerCount(texture.Dimension);
+		var subresourceCount = texture.MipCount * arrayLayerCount;
 		var layouts = new PlacedSubresourceFootprint[subresourceCount];
 		var numRows = new uint[subresourceCount];
 		var rowSizeInBytes = new ulong[subresourceCount];
@@ -1455,16 +1465,21 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		SilkMarshal.ThrowHResult(uploadBuffer.Map(0, (Range*)null, (void**)&mapped));
 		try
 		{
-			for (var mipIndex = 0; mipIndex < subresourceCount; mipIndex++)
+			for (var subresource = 0; subresource < subresourceCount; subresource++)
 			{
+				var mipIndex = subresource % texture.MipCount;
+				var arrayLayer = subresource / texture.MipCount;
 				var mip = texture.MipLevels[mipIndex];
-				var rowPitch = (ulong)layouts[mipIndex].Footprint.RowPitch;
-				var rowsPerSlice = (ulong)numRows[mipIndex];
+				var rowPitch = (ulong)layouts[subresource].Footprint.RowPitch;
+				var rowsPerSlice = (ulong)numRows[subresource];
 				// Volume footprints lay slices out back to back, each rowsPerSlice rows at rowPitch.
-				// 2D textures are the single-slice case.
-				var sliceCount = Math.Max(1u, layouts[mipIndex].Footprint.Depth);
+				// 2D textures and cube faces are the single-slice case.
+				var sliceCount = Math.Max(1u, layouts[subresource].Footprint.Depth);
 				var sourceRowSize = (ulong)TextureFormatUtilities.GetBytesPerRow(texture.Format, mip.Width);
-				if ((ulong)mip.Data.Length < sliceCount * rowsPerSlice * sourceRowSize)
+				var sourceSubresourceSize = sliceCount * rowsPerSlice * sourceRowSize;
+				// A cube mip holds its faces back to back, so each face starts one subresource further in.
+				var sourceOffset = (ulong)arrayLayer * sourceSubresourceSize;
+				if ((ulong)mip.Data.Length < sourceOffset + sourceSubresourceSize)
 				{
 					throw new ArgumentException(
 						$"Texture '{texture.Name}' mip {mipIndex} data is smaller than its {texture.Format} footprint.",
@@ -1475,8 +1490,8 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 				{
 					for (ulong slice = 0; slice < sliceCount; slice++)
 					{
-						var destSlice = mapped + layouts[mipIndex].Offset + slice * rowsPerSlice * rowPitch;
-						var srcSlice = src + slice * rowsPerSlice * sourceRowSize;
+						var destSlice = mapped + layouts[subresource].Offset + slice * rowsPerSlice * rowPitch;
+						var srcSlice = src + sourceOffset + slice * rowsPerSlice * sourceRowSize;
 						for (ulong row = 0; row < rowsPerSlice; row++)
 						{
 							Buffer.MemoryCopy(srcSlice + row * sourceRowSize, destSlice + row * rowPitch,
@@ -1515,21 +1530,21 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			uploadCommandList.ResourceBarrier(1, &copyBarrier);
 		}
 
-		for (var mipIndex = 0; mipIndex < subresourceCount; mipIndex++)
+		for (var subresource = 0; subresource < subresourceCount; subresource++)
 		{
 			var destLocation = new TextureCopyLocation
 			{
 				PResource = gpuTexture.Handle,
 				Type = TextureCopyType.SubresourceIndex
 			};
-			destLocation.Anonymous.SubresourceIndex = (uint)mipIndex;
+			destLocation.Anonymous.SubresourceIndex = (uint)subresource;
 
 			var srcLocation = new TextureCopyLocation
 			{
 				PResource = uploadBuffer.Handle,
 				Type = TextureCopyType.PlacedFootprint
 			};
-			srcLocation.Anonymous.PlacedFootprint = layouts[mipIndex];
+			srcLocation.Anonymous.PlacedFootprint = layouts[subresource];
 
 			uploadCommandList.CopyTextureRegion(&destLocation, 0, 0, 0, &srcLocation, (Box*)null);
 		}
@@ -1786,7 +1801,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			_packedVertexBuffer = ReplacePackedBuffer(
 				_packedVertexBuffer,
 				CreatePackedVertexBuffer(targetVertexCapacity),
-				_packedVertexBufferUsedBytes,
+				Math.Min(_packedVertexRanges.EndBytes, currentVertexCapacity),
 				isVertexBuffer: true);
 		}
 
@@ -1795,7 +1810,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			_packedIndexBuffer = ReplacePackedBuffer(
 				_packedIndexBuffer,
 				CreatePackedIndexBuffer(targetIndexCapacity),
-				_packedIndexBufferUsedBytes,
+				Math.Min(_packedIndexRanges.EndBytes, currentIndexCapacity),
 				isVertexBuffer: false);
 		}
 
@@ -1822,7 +1837,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			throw new InvalidOperationException("Direct3D12 packed geometry buffers must be backed by D3D12Buffer.");
 		}
 
-		foreach (var mesh in _meshResources.Keys)
+		foreach (var mesh in _meshResources.Owners)
 		{
 			if (isVertexBuffer)
 			{
@@ -1843,7 +1858,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		return newBuffer;
 	}
 
-	private MeshResources CreateMeshResources(Mesh mesh)
+	private PackedMeshRanges CreateMeshResources(Mesh mesh)
 	{
 		ArgumentNullException.ThrowIfNull(mesh);
 		if (mesh.Vertices.Length == 0 || mesh.Indices.Length == 0)
@@ -1864,11 +1879,15 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 
 		var vertexStride = (uint)Unsafe.SizeOf<VertexData>();
 		var vertexDataSize = (ulong)vertexStride * (uint)vertexCount;
-		var vertexOffsetBytes = BufferAlignment.AlignUp(_packedVertexBufferUsedBytes, vertexStride);
-		var indexOffsetBytes = BufferAlignment.AlignUp(_packedIndexBufferUsedBytes, sizeof(uint));
+		var indexDataSize = ShadowIndexBuffers.GetSizeInBytes(mesh);
+		var vertexOffsetBytes = _packedVertexRanges.Allocate(vertexDataSize);
+		var indexOffsetBytes = _packedIndexRanges.Allocate(indexDataSize);
 		var shadowIndices = new ShadowIndexBuffers(mesh, indexOffsetBytes);
-		if (EnsurePackedGeometryCapacity(vertexOffsetBytes + vertexDataSize, shadowIndices.EndOffsetBytes) == false)
+		if (EnsurePackedGeometryCapacity(_packedVertexRanges.EndBytes, _packedIndexRanges.EndBytes) == false)
 		{
+			_packedVertexRanges.Release(vertexOffsetBytes, vertexDataSize);
+			_packedIndexRanges.Release(indexOffsetBytes, indexDataSize);
+
 			// Past the growth ceiling the mesh gets a zero-index proxy instead of an exception: one scene
 			// too large for the cap should cost its geometry, not the whole frame. The cap breach is
 			// already logged by EnsurePackedGeometryCapacity.
@@ -1882,7 +1901,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			mesh.PackedShadowOpaqueIndexOffsetBytes = 0;
 			mesh.PackedShadowAlphaTestIndexOffsetBytes = 0;
 			mesh.PackedBaseVertex = 0;
-			return new MeshResources(0, 0, 0, 0);
+			return default;
 		}
 
 		// Growth replaces the buffer objects, so these are read only after capacity has been secured.
@@ -1904,22 +1923,18 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		mesh.PackedVertexOffsetBytes = vertexOffsetBytes;
 		shadowIndices.AssignOffsets(mesh);
 		mesh.PackedBaseVertex = checked((int)(vertexOffsetBytes / vertexStride));
-		_packedVertexBufferUsedBytes = vertexOffsetBytes + vertexDataSize;
-		_packedIndexBufferUsedBytes = shadowIndices.EndOffsetBytes;
 
-		return new MeshResources(vertexOffsetBytes, indexOffsetBytes, mesh.PackedBaseVertex, mesh.IndexCount);
+		return new PackedMeshRanges(vertexOffsetBytes, vertexDataSize, indexOffsetBytes, indexDataSize);
 	}
 
 	public void EnsureMeshResources(Mesh mesh)
 	{
-		// TODO: Do we need to check for this? 
-		if (_meshResources.TryGetValue(mesh, out var resources))
+		if (_meshResources.Contains(mesh))
 		{
 			return;
 		}
 
-		resources = CreateMeshResources(mesh);
-		_meshResources.Add(mesh, resources);
+		_meshResources.Set(mesh, CreateMeshResources(mesh));
 		mesh.ReleaseCpuGeometryAfterUpload();
 	}
 
@@ -1938,7 +1953,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			return;
 		}
 
-		if (_meshResources.ContainsKey(skinnedInstance))
+		if (_meshResources.Contains(skinnedInstance))
 		{
 			return;
 		}
@@ -1948,18 +1963,14 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		var vertexCount = skinnedInstance.VertexCount;
 		var vertexRangeBytes = (ulong)vertexStride * (uint)vertexCount;
 
-		if (_skinnedInstanceVertexAllocator.TryReuse(vertexRangeBytes, out var vertexOffsetBytes) == false)
+		var vertexOffsetBytes = _packedVertexRanges.Allocate(vertexRangeBytes);
+		if (EnsurePackedGeometryCapacity(_packedVertexRanges.EndBytes, _packedIndexRanges.EndBytes) == false)
 		{
-			vertexOffsetBytes = BufferAlignment.AlignUp(_packedVertexBufferUsedBytes, vertexStride);
-			if (EnsurePackedGeometryCapacity(vertexOffsetBytes + vertexRangeBytes, _packedIndexBufferUsedBytes) == false)
-			{
-				// Leaving the instance unregistered skips its draw rather than aborting the frame; the
-				// source mesh it was cloned from stays resident and keeps drawing.
-				_hardeningStats.IncrementFallbackProxySubstitutions();
-				return;
-			}
-
-			_packedVertexBufferUsedBytes = vertexOffsetBytes + vertexRangeBytes;
+			// Leaving the instance unregistered skips its draw rather than aborting the frame; the
+			// source mesh it was cloned from stays resident and keeps drawing.
+			_packedVertexRanges.Release(vertexOffsetBytes, vertexRangeBytes);
+			_hardeningStats.IncrementFallbackProxySubstitutions();
+			return;
 		}
 
 		var vertexBuffer = _packedVertexBuffer ?? throw new InvalidOperationException("Packed geometry buffers were lost during growth.");
@@ -1994,34 +2005,25 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		skinnedInstance.PackedShadowAlphaTestIndexOffsetBytes = source.PackedShadowAlphaTestIndexOffsetBytes;
 		skinnedInstance.PackedBaseVertex = checked((int)(vertexOffsetBytes / vertexStride));
 
-		_meshResources.Add(skinnedInstance, new MeshResources(
-			vertexOffsetBytes,
-			source.PackedIndexOffsetBytes,
-			skinnedInstance.PackedBaseVertex,
-			source.IndexCount));
+		// The indices are the source's.
+		_meshResources.Set(skinnedInstance, new PackedMeshRanges(vertexOffsetBytes, vertexRangeBytes, 0, 0));
 	}
 
     public SkinnedGeometryResourceStatistics GetSkinnedGeometryResourceStatistics()
     {
-        var meshes = _meshResources.Keys.Where(mesh => mesh.IsSkinnedInstance);
+        var meshes = _meshResources.Owners.Where(mesh => mesh.IsSkinnedInstance);
         return new(meshes.Count(), (ulong)meshes.Sum(mesh => (long)mesh.VertexCount * Marshal.SizeOf<VertexData>()));
     }
 
 	public void ReleaseMeshResources(Mesh mesh)
 	{
 		ArgumentNullException.ThrowIfNull(mesh);
-		if (_meshResources.Remove(mesh) == false)
+		if (_meshResources.Remove(mesh, out var ranges) == false)
 		{
 			return;
 		}
 
-		if (mesh.IsSkinnedInstance)
-		{
-			_skinnedInstanceVertexAllocator.Release(
-				mesh.PackedVertexOffsetBytes,
-				(ulong)mesh.VertexCount * (uint)Unsafe.SizeOf<VertexData>());
-		}
-
+		ReleasePackedRanges(ranges);
 		mesh.VertexBuffer = null;
 		mesh.IndexBuffer = null;
 		mesh.StrideInBytes = 0;
@@ -2031,6 +2033,22 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		mesh.PackedShadowOpaqueIndexOffsetBytes = 0;
 		mesh.PackedShadowAlphaTestIndexOffsetBytes = 0;
 		mesh.PackedBaseVertex = 0;
+	}
+
+	public void ReleaseCollectedMeshes()
+	{
+		var orphans = _meshResources.TakeOrphans();
+		for (var i = 0; i < orphans.Count; i++)
+		{
+			var ranges = orphans[i];
+			_gfxDevice.Retire(() => ReleasePackedRanges(ranges), "Collected mesh geometry");
+		}
+	}
+
+	private void ReleasePackedRanges(PackedMeshRanges ranges)
+	{
+		_packedVertexRanges.Release(ranges.VertexOffsetBytes, ranges.VertexBytes);
+		_packedIndexRanges.Release(ranges.IndexOffsetBytes, ranges.IndexBytes);
 	}
 
 	public IGfxBuffer GetPackedMeshVertexBuffer() => _packedVertexBuffer!;
@@ -2564,6 +2582,8 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		_commandQueue = default;
 
 		_meshResources.Clear();
+		_packedVertexRanges.Clear();
+		_packedIndexRanges.Clear();
 		(_packedVertexBuffer as IDisposable)?.Dispose();
 		(_packedIndexBuffer as IDisposable)?.Dispose();
 		_packedVertexBuffer = null;

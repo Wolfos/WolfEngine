@@ -1,6 +1,6 @@
 namespace WolfEngine.Rendering;
 
-public readonly struct ComputeThreadGroupSize : IEquatable<ComputeThreadGroupSize>
+internal readonly struct ComputeThreadGroupSize : IEquatable<ComputeThreadGroupSize>
 {
 	public ComputeThreadGroupSize(uint x, uint y, uint z)
 	{

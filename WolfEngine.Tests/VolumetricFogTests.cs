@@ -26,6 +26,7 @@ public sealed class VolumetricFogTests
 			Assert.That(config.FroxelPixelSize, Is.EqualTo(16));
 			Assert.That(config.SliceCount, Is.EqualTo(64));
 			Assert.That(config.HistoryWeight, Is.EqualTo(0.9f));
+			Assert.That(config.ShadowDimming, Is.Zero);
 			Assert.That(new RenderConfig().VolumetricFog.Enabled, Is.False);
 		});
 	}
@@ -55,6 +56,15 @@ public sealed class VolumetricFogTests
 		Assert.That(new VolumetricFogConfig { HistoryWeight = value }.HistoryWeight, Is.EqualTo(expected));
 	}
 
+	[TestCase(-0.5f, 0.0f)]
+	[TestCase(0.5f, 0.5f)]
+	[TestCase(1.5f, 1.0f)]
+	[TestCase(float.NaN, 0.0f)]
+	public void ShadowDimmingIsClamped(float value, float expected)
+	{
+		Assert.That(new VolumetricFogConfig { ShadowDimming = value }.ShadowDimming, Is.EqualTo(expected));
+	}
+
 	[Test]
 	public void RenderConfigWithoutFogKeyDeserializesToDefaults()
 	{
@@ -75,13 +85,16 @@ public sealed class VolumetricFogTests
 			Assert.That(fog.SliceCount, Is.EqualTo(128));
 			Assert.That(fog.FroxelPixelSize, Is.EqualTo(4));
 			Assert.That(fog.HistoryWeight, Is.EqualTo(0.999f));
+			Assert.That(fog.ShadowDimming, Is.Zero);
 		});
 
+		fog.ShadowDimming = 0.4f;
 		var roundTripped = JsonSerializer.Deserialize<RenderConfig>(
 			JsonSerializer.Serialize(new RenderConfig { VolumetricFog = fog }, AssetJson.SerializerOptions),
 			AssetJson.SerializerOptions)!.VolumetricFog;
 		Assert.That(roundTripped.SliceCount, Is.EqualTo(128));
 		Assert.That(roundTripped.Extinction, Is.EqualTo(0.02f));
+		Assert.That(roundTripped.ShadowDimming, Is.EqualTo(0.4f));
 	}
 
 	[Test]
@@ -175,12 +188,12 @@ public sealed class VolumetricFogTests
 	public void BinnerPlacesVolumeInFrontOfCameraInCenterCells()
 	{
 		var grid = new Int3(64, 32, 64);
-		var result = VolumetricFogBinner.Build(Scene(Volume(new Vector3(0.0f, 0.0f, 50.0f), 4.0f)), grid, MaxDistance);
+		var result = new VolumetricFogBinner().Build(Scene(Volume(new Vector3(0.0f, 0.0f, 50.0f), 4.0f)), grid, MaxDistance);
 		var cells = OccupiedCells(result);
 		var expectedSlice = VolumetricFogBinner.DepthToSlice(50.0f, Near, MaxDistance, grid.Z) / VolumetricFogBinner.MacroCellSize;
 		Assert.Multiple(() =>
 		{
-			Assert.That(result.Volumes, Has.Length.EqualTo(1));
+			Assert.That(result.Volumes, Has.Count.EqualTo(1));
 			Assert.That(result.CellGrid, Is.EqualTo(new Int3(16, 8, 16)));
 			Assert.That(cells, Is.Not.Empty);
 			Assert.That(cells.All(cell => cell.X is >= 7 and <= 8 && cell.Y is >= 3 and <= 4), Is.True);
@@ -193,8 +206,8 @@ public sealed class VolumetricFogTests
 	public void BinnerUsesScreenSpaceRowsWithOriginAtTop()
 	{
 		var grid = new Int3(64, 32, 64);
-		var above = OccupiedCells(VolumetricFogBinner.Build(Scene(Volume(new Vector3(0.0f, 20.0f, 50.0f), 4.0f)), grid, MaxDistance));
-		var below = OccupiedCells(VolumetricFogBinner.Build(Scene(Volume(new Vector3(0.0f, -20.0f, 50.0f), 4.0f)), grid, MaxDistance));
+		var above = OccupiedCells(new VolumetricFogBinner().Build(Scene(Volume(new Vector3(0.0f, 20.0f, 50.0f), 4.0f)), grid, MaxDistance));
+		var below = OccupiedCells(new VolumetricFogBinner().Build(Scene(Volume(new Vector3(0.0f, -20.0f, 50.0f), 4.0f)), grid, MaxDistance));
 		Assert.That(above.Max(cell => cell.Y), Is.LessThan(below.Min(cell => cell.Y)));
 	}
 
@@ -202,8 +215,8 @@ public sealed class VolumetricFogTests
 	public void BinnerCullsVolumesBehindCameraOrBeyondMaxDistance()
 	{
 		var grid = new Int3(64, 32, 64);
-		var behind = VolumetricFogBinner.Build(Scene(Volume(new Vector3(0.0f, 0.0f, -50.0f), 4.0f)), grid, MaxDistance);
-		var beyond = VolumetricFogBinner.Build(Scene(Volume(new Vector3(0.0f, 0.0f, MaxDistance + 50.0f), 4.0f)), grid, MaxDistance);
+		var behind = new VolumetricFogBinner().Build(Scene(Volume(new Vector3(0.0f, 0.0f, -50.0f), 4.0f)), grid, MaxDistance);
+		var beyond = new VolumetricFogBinner().Build(Scene(Volume(new Vector3(0.0f, 0.0f, MaxDistance + 50.0f), 4.0f)), grid, MaxDistance);
 		Assert.Multiple(() =>
 		{
 			Assert.That(behind.Volumes, Is.Empty);
@@ -216,9 +229,27 @@ public sealed class VolumetricFogTests
 	public void BinnerCoversWholeScreenForVolumeContainingCamera()
 	{
 		var grid = new Int3(64, 32, 64);
-		var result = VolumetricFogBinner.Build(Scene(Volume(Vector3.Zero, 20.0f)), grid, MaxDistance);
+		var result = new VolumetricFogBinner().Build(Scene(Volume(Vector3.Zero, 20.0f)), grid, MaxDistance);
 		var nearCells = OccupiedCells(result).Where(cell => cell.Z == 0).ToArray();
 		Assert.That(nearCells, Has.Length.EqualTo(result.CellGrid.X * result.CellGrid.Y));
+	}
+
+	[Test]
+	public void BinnerReusedForAnotherFrame_KeepsNothingFromTheLastOne()
+	{
+		var grid = new Int3(64, 32, 64);
+		var binner = new VolumetricFogBinner();
+		binner.Build(Scene(Volume(Vector3.Zero, 20.0f)), grid, MaxDistance);
+
+		var result = binner.Build(Scene(Volume(new Vector3(0.0f, 0.0f, 50.0f), 4.0f)), grid, MaxDistance);
+		var expected = new VolumetricFogBinner().Build(Scene(Volume(new Vector3(0.0f, 0.0f, 50.0f), 4.0f)), grid, MaxDistance);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(result.Volumes.ToArray(), Is.EqualTo(expected.Volumes.ToArray()));
+			Assert.That(result.CellHeaders.ToArray(), Is.EqualTo(expected.CellHeaders.ToArray()));
+			Assert.That(result.VolumeIndices.ToArray(), Is.EqualTo(expected.VolumeIndices.ToArray()));
+		});
 	}
 
 	[Test]
@@ -371,7 +402,7 @@ public sealed class VolumetricFogTests
 	{
 		var cells = new List<Int3>();
 		var grid = result.CellGrid;
-		for (var i = 0; i < result.CellHeaders.Length; i++)
+		for (var i = 0; i < result.CellHeaders.Count; i++)
 		{
 			if (result.CellHeaders[i].Count == 0) continue;
 			cells.Add(new Int3(i % grid.X, i / grid.X % grid.Y, i / (grid.X * grid.Y)));
@@ -389,7 +420,7 @@ public sealed class VolumetricFogTests
 			Reflections = new ReflectionConfig { Enabled = false },
 			Bloom = new BloomConfig { Enabled = false }
 		};
-		builder.BeginFrame(new Int2(64, 64), new Int2(64, 64), default, true, false, Vector3.UnitY, 1.0f, config, Vector3.Zero);
+		builder.BeginFrame(new Int2(64, 64), new Int2(64, 64), default, true, false, Vector3.UnitY, Vector3.One, config, Vector3.Zero);
 	}
 
 	private static RenderViewResources Resources(RenderGraphFrameBuilder builder) => ViewState(builder).FrameResources;

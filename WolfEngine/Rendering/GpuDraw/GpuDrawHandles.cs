@@ -4,7 +4,7 @@ namespace WolfEngine.Rendering;
 /// A slot in one of the shared GPU draw tables: a 20-bit index and a 12-bit generation that changes whenever the
 /// slot is released. Mirrored by <c>WOLF_HANDLE_*</c> in draw_data.slang; change them together.
 /// </summary>
-public readonly struct GpuDrawHandle : IEquatable<GpuDrawHandle>
+internal readonly struct GpuDrawHandle : IEquatable<GpuDrawHandle>
 {
 	public const int IndexBits = 20;
 	public const uint IndexMask = (1u << IndexBits) - 1u;

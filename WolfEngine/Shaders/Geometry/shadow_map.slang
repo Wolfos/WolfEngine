@@ -1,6 +1,8 @@
 #define WOLF_NO_RW_TEXTURES 1
 import "../Common/common_bindless.slang";
 import "../Common/draw_data.slang";
+import "../Common/wind.slang";
+import "../Terrain/terrain_height_sampling.slang";
 
 #define WOLF_MAX_INSTANCE_COUNT 1048576
 #define WOLF_MAX_MATERIAL_COUNT 1048576
@@ -13,6 +15,8 @@ StructuredBuffer<uint> g_MaterialGenerations : register(t13);
 StructuredBuffer<uint> g_VisibleInstances : register(t9);
 #ifdef WOLF_SHADOW_TERRAIN
 StructuredBuffer<GpuTerrainMaterialData> g_TerrainMaterialTable : register(t14);
+// Holds each terrain's tile indirection table after its layers.
+StructuredBuffer<GpuTerrainLayerData> g_TerrainLayerTable : register(t15);
 #endif
 
 // Written per indirect command by the command signature's root constant rather than by any binding
@@ -32,6 +36,9 @@ cbuffer CameraParams : register(b4)
     row_major float4x4 viewProjection2;
     float3 cameraPosition;
     float padding;
+    // This frame's wind; see wind.slang.
+    float4 windDirectionStrength;
+    float4 windGustParams;
 };
 
 #ifndef WOLF_SHADOW_CASCADE_INDEX
@@ -79,45 +86,6 @@ float2 GetTerrainUv(float2 baseUv, GpuInstanceData instanceData)
     return instanceData.terrainHeightmapUvScaleOffset.zw + baseUv * instanceData.terrainHeightmapUvScaleOffset.xy;
 }
 
-float CubicHermite(float a, float b, float c, float d, float t)
-{
-    float t2 = t * t;
-    float t3 = t2 * t;
-    return b + 0.5f * t * (c - a + t * (2.0f * a - 5.0f * b + 4.0f * c - d + t * (3.0f * (b - c) + d - a)));
-}
-
-float SampleTerrainHeight(float2 uv, GpuTerrainMaterialData terrainData)
-{
-    Texture2D<float4> heightmap = GetTexture(terrainData.heightmapHandle);
-    uint width = 1;
-    uint height = 1;
-    heightmap.GetDimensions(width, height);
-    if (width <= 1 || height <= 1)
-    {
-        return heightmap.Load(int3(0, 0, 0)).r * terrainData.heightScale;
-    }
-
-    float2 samplePosition = saturate(uv) * float2(width - 1, height - 1);
-    int2 baseTexel = int2(floor(samplePosition));
-    float2 fraction = samplePosition - float2(baseTexel);
-    float rows[4];
-    [unroll]
-    for (int row = 0; row < 4; row++)
-    {
-        int y = clamp(baseTexel.y + row - 1, 0, int(height) - 1);
-        float samples[4];
-        [unroll]
-        for (int column = 0; column < 4; column++)
-        {
-            int x = clamp(baseTexel.x + column - 1, 0, int(width) - 1);
-            samples[column] = heightmap.Load(int3(x, y, 0)).r;
-        }
-
-        rows[row] = CubicHermite(samples[0], samples[1], samples[2], samples[3], fraction.x);
-    }
-
-    return saturate(CubicHermite(rows[0], rows[1], rows[2], rows[3], fraction.y)) * terrainData.heightScale;
-}
 #endif
 
 VSOutput vertexShader(VSInput input)
@@ -157,12 +125,25 @@ VSOutput vertexShader(VSInput input)
         uv = terrainUv;
 #endif
         localPosition.x = instanceData.terrainChunkOriginSize.x + input.position.x * instanceData.terrainChunkOriginSize.z;
-        localPosition.y = SampleTerrainHeight(terrainUv, terrainData) + input.position.y;
+        int2 homeTile = GetTerrainChunkTile(terrainData, instanceData.terrainChunkOriginSize);
+        TerrainHeightNeighborhood heights = LoadTerrainHeightNeighborhood(g_TerrainLayerTable, terrainData, homeTile);
+        localPosition.y = ResolveTerrainVertexHeight(heights, terrainUv, input.position.y, instanceData);
         localPosition.z = instanceData.terrainChunkOriginSize.y + input.position.z * instanceData.terrainChunkOriginSize.w;
     }
 #endif
 
     float4 worldPosition = mul(float4(localPosition, 1.0f), instanceData.world);
+#ifndef WOLF_SHADOW_TERRAIN
+    {
+        GpuMaterialData vertexMaterial = g_MaterialTable[ResolveMaterialIndex(instanceData.materialHandle)];
+        worldPosition.xyz += EvaluateWindOffset(
+            worldPosition.xyz,
+            GetWindInstanceOrigin(instanceData.world),
+            GetMaterialWindMode(vertexMaterial),
+            GetMaterialWindScales(vertexMaterial),
+            MakeWindFrame(windDirectionStrength, windGustParams));
+    }
+#endif
     worldPosition.xyz -= cameraPosition;
 
     row_major float4x4 viewProjection = viewProjection0;
@@ -188,6 +169,18 @@ void fragmentShader(VSOutput input)
     }
 
     GpuInstanceData instanceData = g_InstanceTable[input.instanceId];
+#ifdef WOLF_SHADOW_TERRAIN
+    // A terrain chunk in the alpha-test lane has holes; the hole cells cast no shadow.
+    GpuTerrainMaterialData terrainData = g_TerrainMaterialTable[ResolveMaterialIndex(instanceData.materialHandle)];
+    if (IsTerrainHoleAt(
+        g_TerrainLayerTable,
+        terrainData,
+        GetTerrainChunkTile(terrainData, instanceData.terrainChunkOriginSize),
+        input.uv))
+    {
+        discard;
+    }
+#else
     uint materialIndex = 0;
     uint materialHandle = instanceData.materialHandle;
     if (IsPackedHandleValid(materialHandle))
@@ -210,5 +203,6 @@ void fragmentShader(VSOutput input)
     {
         discard;
     }
+#endif
 #endif
 }

@@ -5,7 +5,7 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine.AssetPipeline;
 
-public sealed class WolfEngineBuildConfig
+internal sealed class WolfEngineBuildConfig
 {
 	public const int CurrentVersion = 3;
 	public int Version { get; set; } = CurrentVersion;
@@ -45,7 +45,7 @@ public sealed class WolfEngineBuildConfig
 		AssetIds.Where(id => id != Guid.Empty).Distinct().ToArray();
 }
 
-public sealed class CookedRuntimeSettings
+internal sealed class CookedRuntimeSettings
 {
 	public string Title { get; set; } = "WolfEngine Game";
 
@@ -66,7 +66,7 @@ public sealed class CookedRuntimeSettings
 	public int FrameLimit { get; set; }
 }
 
-public sealed class WolfBootstrapManifest
+internal sealed class WolfBootstrapManifest
 {
 	public Dictionary<string, Guid> FontSources { get; set; } = new(StringComparer.Ordinal);
 
@@ -88,7 +88,7 @@ public sealed class WolfBootstrapManifest
 	public List<WolfManifestRoot> Roots { get; set; } = [];
 }
 
-public sealed class WolfManifestPack
+internal sealed class WolfManifestPack
 {
 	public string Name { get; set; } = string.Empty;
 	public string FileName { get; set; } = string.Empty;
@@ -96,16 +96,16 @@ public sealed class WolfManifestPack
 	public long ByteSize { get; set; }
 }
 
-public sealed class WolfManifestRoot
+internal sealed class WolfManifestRoot
 {
 	public string Kind { get; set; } = string.Empty;
 	public Guid Id { get; set; }
 	public List<Guid> Dependencies { get; set; } = [];
 }
 
-public readonly record struct WolfPackHeader(int Version, int EntryCount, long TableByteSize);
+internal readonly record struct WolfPackHeader(int Version, int EntryCount, long TableByteSize);
 
-public sealed class WolfPackEntry
+internal sealed class WolfPackEntry
 {
 	public Guid Id { get; set; }
 	public string Kind { get; set; } = string.Empty;
@@ -115,7 +115,7 @@ public sealed class WolfPackEntry
 	public List<Guid> Dependencies { get; set; } = [];
 }
 
-public readonly record struct WolfPackSource
+internal readonly record struct WolfPackSource
 {
 	public WolfPackSource(Guid id, string kind, ReadOnlyMemory<byte> payload, IReadOnlyCollection<Guid> dependencies)
 	{
@@ -158,7 +158,7 @@ public readonly record struct WolfPackSource
 	}
 }
 
-public static class WolfPackFile
+internal static class WolfPackFile
 {
 	private static ReadOnlySpan<byte> Magic => "WOLFPACK"u8;
 	public const int CurrentVersion = 1;
@@ -237,7 +237,7 @@ public static class WolfPackFile
 	}
 }
 
-public sealed class WolfPackCatalog : IDisposable
+internal sealed class WolfPackCatalog : IDisposable
 {
 	private readonly Dictionary<Guid, (string Path, FileStream Stream, WolfPackEntry Entry)> _entries = [];
 	private readonly List<FileStream> _streams = [];

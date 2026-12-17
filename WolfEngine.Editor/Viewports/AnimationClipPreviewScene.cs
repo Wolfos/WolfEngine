@@ -16,7 +16,7 @@ namespace WolfEngine.Editor;
 /// <see cref="Animator"/> by the editor rather than produced by an animation graph, so what is shown
 /// is always the clip exactly as authored, including edits that have not been saved or imported.
 /// </summary>
-public sealed class AnimationClipPreviewScene : IEditorRenderViewSource, IBoneSpace, IDisposable
+internal sealed class AnimationClipPreviewScene : IEditorRenderViewSource, IBoneSpace, IDisposable
 {
 	private const float MinPitch = -1.45f;
 	private const float MaxPitch = 1.45f;
@@ -39,6 +39,10 @@ public sealed class AnimationClipPreviewScene : IEditorRenderViewSource, IBoneSp
 		ShadowMaps = new ShadowMapConfig
 		{
 			Enabled = false
+		},
+		Sky = new SkyConfig
+		{
+			Mode = SkyConfigMode.Gradient
 		}
 	};
 	private readonly Entity _camera;

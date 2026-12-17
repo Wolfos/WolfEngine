@@ -6,7 +6,7 @@ namespace WolfEngine.Rendering;
 /// Central book-keeping for logical render graph resources.
 /// Responsible for allocating transient handles and resolving them to real GPU allocations later.
 /// </summary>
-public sealed class RenderGraphResourceRegistry
+internal sealed class RenderGraphResourceRegistry
 {
 	private readonly struct TexturePoolKey : IEquatable<TexturePoolKey>
 	{
@@ -244,6 +244,28 @@ public sealed class RenderGraphResourceRegistry
 		DisposeAvailableTransientTextures();
 	}
 
+	/// <summary>
+	/// Describes a handle registered this frame: whether it is a texture or a buffer, whether it is transient or
+	/// imported, and its shape. For diagnostics and tests; resources carry no names of their own.
+	/// </summary>
+	internal string Describe(RenderGraphResourceHandle handle)
+	{
+		if (_textures.TryGetValue(handle.Id, out var texture))
+		{
+			var lifetime = texture.IsTransient ? "transient" : "imported";
+			var descriptor = texture.Descriptor;
+
+			return $"{lifetime} texture {descriptor.Width}x{descriptor.Height} {descriptor.Format}";
+		}
+
+		if (_buffers.TryGetValue(handle.Id, out var buffer))
+		{
+			return $"buffer {buffer.Descriptor.SizeInBytes} bytes";
+		}
+
+		return "unregistered handle";
+	}
+
 	/// <summary>The descriptor a texture handle was created or imported with; available before allocation.</summary>
 	internal TextureDescriptor GetTextureDescriptor(RenderGraphResourceHandle handle) =>
 		_textures.TryGetValue(handle.Id, out var record)
@@ -293,13 +315,22 @@ public sealed class RenderGraphResourceRegistry
 		return handle;
 	}
 
-	internal void AssignTransientTextureSlots(IReadOnlyDictionary<int, int> handleToSlotAssignments)
+	// Scratch for AssignTransientTextureSlots, which runs every frame.
+	private readonly Dictionary<int, TexturePoolKey> _slotCompatibility = new();
+
+	internal void AssignTransientTextureSlots(Dictionary<int, int> handleToSlotAssignments)
 	{
 		// The compiler numbers alias slots from 1, while unused transients have no assignment. Their raw
 		// handle IDs can equal a compiler slot from another view (for example a hidden or skipped pass),
 		// even when the descriptors differ. Reserve a separate range for those unassigned handles.
-		var maxAssignedSlotId = handleToSlotAssignments.Values.DefaultIfEmpty(0).Max();
-		var slotCompatibility = new Dictionary<int, TexturePoolKey>();
+		var maxAssignedSlotId = 0;
+		foreach (var assignedSlotId in handleToSlotAssignments.Values)
+		{
+			maxAssignedSlotId = Math.Max(maxAssignedSlotId, assignedSlotId);
+		}
+
+		var slotCompatibility = _slotCompatibility;
+		slotCompatibility.Clear();
 		foreach (var (handleId, record) in _textures)
 		{
 			if (record.IsTransient == false)
@@ -531,12 +562,8 @@ public sealed class RenderGraphResourceRegistry
 		IGfxTexture texture;
 		if (_availableTransientTextures.TryGetValue(key, out var pool) && pool.Count > 0)
 		{
+			// An emptied stack stays: the frame returns its textures to it, and recreating it would be garbage.
 			var pooled = pool.Pop();
-			if (pool.Count == 0)
-			{
-				_availableTransientTextures.Remove(key);
-			}
-
 			texture = pooled.Texture;
 			state = pooled.LastKnownState;
 		}
@@ -829,9 +856,7 @@ public sealed class RenderGraphResourceRegistry
 		{
 			var width = Math.Max(descriptor.Width >> mip, 1);
 			var height = Math.Max(descriptor.Height >> mip, 1);
-			var depth = descriptor.Dimension == TextureDimension.Texture3D
-				? Math.Max(descriptor.Depth >> mip, 1)
-				: 1;
+			var depth = TextureFormatUtilities.GetMipSliceCount(descriptor.Dimension, descriptor.Depth, mip);
 			total += TextureFormatUtilities.GetMipDataSize(descriptor.Format, width, height, depth);
 		}
 
@@ -843,7 +868,7 @@ public sealed class RenderGraphResourceRegistry
 /// Where the render graph's transient textures are as of one frame. Textures that are neither in use by that frame
 /// nor back in the pool are retiring: an earlier frame still in flight on the GPU holds them.
 /// </summary>
-public sealed record TransientTextureMemory(
+internal sealed record TransientTextureMemory(
 	int TransientHandles,
 	int ActiveSlots,
 	long ActiveBytes,

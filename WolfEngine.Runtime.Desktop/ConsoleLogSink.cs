@@ -6,7 +6,7 @@ namespace WolfEngine.Runtime.Desktop;
 /// Writes engine log entries to the console, which <see cref="RuntimeLog"/> copies to the log file. Without a sink,
 /// what the engine reports through <see cref="ILogService"/> would be dropped in a built game.
 /// </summary>
-public sealed class ConsoleLogSink : ILogSink
+internal sealed class ConsoleLogSink : ILogSink
 {
 	public void Write(in LogEntry entry)
 	{

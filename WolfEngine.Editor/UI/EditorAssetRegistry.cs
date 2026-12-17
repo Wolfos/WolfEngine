@@ -1,18 +1,19 @@
 using WolfEngine.AssetPipeline;
 using WolfEngine.Editor.Projects;
 using WolfEngine.Audio;
+using WolfEngine.Dialogue;
 using ImGuiNET;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class EditorAssetCreateMenuItem
+internal sealed class EditorAssetCreateMenuItem
 {
 	public required string Label { get; init; }
 	public Func<string, EditorAssetCreationResult>? CreateAction { get; init; }
 	public IReadOnlyList<EditorAssetCreateMenuItem> Children { get; init; } = [];
 }
 
-public interface IEditorAssetHandler
+internal interface IEditorAssetHandler
 {
 	AssetType AssetType { get; }
 	string DisplayName { get; }
@@ -28,14 +29,14 @@ public interface IEditorAssetHandler
 	}
 }
 
-public interface IEditorAssetHandlerRegistry
+internal interface IEditorAssetHandlerRegistry
 {
 	IReadOnlyList<IEditorAssetHandler> GetAll();
 	IReadOnlyList<EditorAssetCreateMenuItem> GetCreateMenuItems();
 	bool TryGetHandler(AssetType assetType, out IEditorAssetHandler handler);
 }
 
-public sealed class EditorAssetHandlerRegistry : IEditorAssetHandlerRegistry
+internal sealed class EditorAssetHandlerRegistry : IEditorAssetHandlerRegistry
 {
 	private readonly IReadOnlyList<IEditorAssetHandler> _handlers;
 	private readonly Dictionary<AssetType, IEditorAssetHandler> _handlersByType;
@@ -62,7 +63,7 @@ public sealed class EditorAssetHandlerRegistry : IEditorAssetHandlerRegistry
 	}
 }
 
-public sealed class TextureEditorAssetHandler : IEditorAssetHandler
+internal sealed class TextureEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly TextureAssetEditor _editor;
 
@@ -90,7 +91,7 @@ public sealed class TextureEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class ColorLookupTableEditorAssetHandler : IEditorAssetHandler
+internal sealed class ColorLookupTableEditorAssetHandler : IEditorAssetHandler
 {
 	public AssetType AssetType => AssetType.ColorLookupTable;
 	public string DisplayName => "Color LUT";
@@ -118,7 +119,7 @@ public sealed class ColorLookupTableEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class ComputeShaderEditorAssetHandler : IEditorAssetHandler
+internal sealed class ComputeShaderEditorAssetHandler : IEditorAssetHandler
 {
 	public AssetType AssetType => AssetType.ComputeShader;
 	public string DisplayName => "Compute Shader";
@@ -148,7 +149,7 @@ public sealed class ComputeShaderEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class MaterialEditorAssetHandler : IEditorAssetHandler
+internal sealed class MaterialEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly MaterialAssetEditor _editor;
 	private readonly IMaterialAssetCreator _materialAssetCreator;
@@ -188,7 +189,7 @@ public sealed class MaterialEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class DataEditorAssetHandler : IEditorAssetHandler
+internal sealed class DataEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly DataAssetEditor _editor;
 	private readonly IDataAssetCreator _dataAssetCreator;
@@ -241,7 +242,7 @@ public sealed class DataEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class TerrainEditorAssetHandler : IEditorAssetHandler
+internal sealed class TerrainEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly ITerrainAssetCreator _terrainAssetCreator;
 	private readonly TerrainAssetEditor _editor;
@@ -260,7 +261,7 @@ public sealed class TerrainEditorAssetHandler : IEditorAssetHandler
 	{
 		return asset.TryGetSummary<TerrainAssetSummary>(out var summary) == false
 			? "Terrain"
-			: $"Terrain | H {summary.HeightmapWidth}x{summary.HeightmapHeight} | L {summary.LayerMapWidth}x{summary.LayerMapHeight}";
+			: $"Terrain | {summary.TileCount} {(summary.TileCount == 1 ? "tile" : "tiles")} | H {summary.HeightmapWidth}x{summary.HeightmapHeight} | L {summary.LayerMapWidth}x{summary.LayerMapHeight}";
 	}
 
 	public IReadOnlyList<EditorAssetCreateMenuItem> GetCreateMenuItems()
@@ -281,7 +282,7 @@ public sealed class TerrainEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class SceneEditorAssetHandler : IEditorAssetHandler
+internal sealed class SceneEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly SceneAssetEditor _editor;
 
@@ -309,7 +310,7 @@ public sealed class SceneEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class PrefabEditorAssetHandler : IEditorAssetHandler
+internal sealed class PrefabEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly PrefabAssetEditor _editor;
 
@@ -337,7 +338,7 @@ public sealed class PrefabEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class ModelEditorAssetHandler : IEditorAssetHandler
+internal sealed class ModelEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly ModelAssetEditor _editor;
 
@@ -365,7 +366,7 @@ public sealed class ModelEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class AudioEditorAssetHandler : IEditorAssetHandler
+internal sealed class AudioEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly AudioAssetEditor _editor;
 	public AudioEditorAssetHandler(AudioAssetEditor editor) => _editor = editor;
@@ -377,4 +378,80 @@ public sealed class AudioEditorAssetHandler : IEditorAssetHandler
 		: "Audio";
 	public IReadOnlyList<EditorAssetCreateMenuItem> GetCreateMenuItems() => [];
 	public void DrawEditor(AssetDatabaseEntry asset) => _editor.Draw(asset);
+}
+
+internal sealed class YarnProjectEditorAssetHandler : IEditorAssetHandler
+{
+	public AssetType AssetType => AssetType.YarnProject;
+	public string DisplayName => "Yarn Project";
+	public string ThumbnailLabel => "YARN";
+
+	public string GetSubtitle(AssetDatabaseEntry asset) => asset.TryGetSummary<YarnProjectSummary>(out var summary)
+		? $"Dialogue | {summary.NodeNames.Length} node{(summary.NodeNames.Length == 1 ? "" : "s")} | {summary.LineCount} line{(summary.LineCount == 1 ? "" : "s")}"
+		: "Dialogue";
+
+	public IReadOnlyList<EditorAssetCreateMenuItem> GetCreateMenuItems() => [];
+
+	public void DrawEditor(AssetDatabaseEntry asset)
+	{
+		ImGui.TextUnformatted(GetSubtitle(asset));
+		if (!asset.TryGetSummary<YarnProjectSummary>(out var summary)) return;
+
+		ImGui.SeparatorText("Nodes");
+		foreach (var node in summary.NodeNames) ImGui.BulletText(node);
+
+		ImGui.SeparatorText("Sources");
+		foreach (var source in summary.SourceFiles) ImGui.BulletText(source);
+
+		ImGui.TextDisabled("Edit the .yarn files in VS Code with the Yarn Spinner extension; compile errors show in the log.");
+	}
+}
+
+internal sealed class YarnScriptEditorAssetHandler : IEditorAssetHandler
+{
+	private readonly IEditorProjectService _project;
+
+	public YarnScriptEditorAssetHandler(IEditorProjectService project) => _project = project;
+
+	public AssetType AssetType => AssetType.YarnScript;
+	public string DisplayName => "Yarn Script";
+	public string ThumbnailLabel => "YARN";
+
+	public string GetSubtitle(AssetDatabaseEntry asset) => asset.TryGetSummary<YarnScriptSummary>(out var summary)
+		? $"Yarn script | {summary.NodeNames.Length} node{(summary.NodeNames.Length == 1 ? "" : "s")}"
+		: "Yarn script";
+
+	public IReadOnlyList<EditorAssetCreateMenuItem> GetCreateMenuItems() => [];
+
+	public void DrawEditor(AssetDatabaseEntry asset)
+	{
+		ImGui.TextUnformatted(GetSubtitle(asset));
+		if (asset.TryGetSummary<YarnScriptSummary>(out var summary))
+		{
+			ImGui.SeparatorText("Nodes");
+			foreach (var node in summary.NodeNames) ImGui.BulletText(node);
+		}
+
+		ImGui.TextDisabled("Compiled by its .yarnproject. Double-click to open it in your default editor.");
+	}
+
+	/// <summary>Opens the script in the app the system associates with .yarn files, such as VS Code.</summary>
+	public bool TryOpen(AssetDatabaseEntry asset)
+	{
+		if (_project.ProjectRootPath is not { } root || string.IsNullOrWhiteSpace(asset.RelativeSourcePath)) return false;
+
+		var path = Path.Combine(root, asset.RelativeSourcePath.Replace('/', Path.DirectorySeparatorChar));
+		if (!File.Exists(path)) return false;
+
+		try
+		{
+			System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+			return true;
+		}
+		catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+		{
+			Console.Error.WriteLine($"Could not open '{asset.RelativeSourcePath}': {exception.Message}");
+			return false;
+		}
+	}
 }

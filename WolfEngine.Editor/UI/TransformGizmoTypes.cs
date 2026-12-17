@@ -1,19 +1,19 @@
 namespace WolfEngine.Editor.UI;
 
-public enum TransformGizmoMode
+internal enum TransformGizmoMode
 {
 	Translate,
 	Rotate,
 	Scale
 }
 
-public enum TransformSpace
+internal enum TransformSpace
 {
 	Local,
 	World
 }
 
-public enum TransformPivotMode
+internal enum TransformPivotMode
 {
 	Center,
 	TransformPivot

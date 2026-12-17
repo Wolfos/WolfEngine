@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using WolfEngine.AssetPipeline;
 using WolfEngine.Mathematics;
 
@@ -13,6 +14,18 @@ public sealed class EditorSceneAssetFile
 	public Guid GlobalCellId { get; set; }
 	public List<SceneSpatialCellFileEntry> SpatialCells { get; set; } = [];
 
+	/// <summary>See <see cref="SceneManifestDocument.SpatialCellSizeMeters"/>. Not written while 0.</summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public float SpatialCellSizeMeters { get; set; }
+
+	/// <summary>See <see cref="SceneManifestDocument.StreamCells"/>. Not written while off.</summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public bool StreamCells { get; set; }
+
+	/// <summary>See <see cref="SceneManifestDocument.CellStreamingRadius"/>. Not written while 0.</summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public int CellStreamingRadius { get; set; }
+
 	public static string GlobalCellNodeKey => "cell:global";
 
 	public static string GetSpatialCellNodeKey(Int2 coordinates) => $"cell:spatial:{coordinates.X}:{coordinates.Y}";
@@ -26,6 +39,13 @@ public sealed class EditorSceneAssetFile
 	{
 		var prefix = string.IsNullOrWhiteSpace(sceneName) ? "Scene" : sceneName;
 		return $"{prefix} Cell {coordinates.X}, {coordinates.Y}";
+	}
+
+	public void Save(string path)
+	{
+		var tempPath = path + ".tmp";
+		File.WriteAllText(tempPath, JsonSerializer.Serialize(this, AssetJson.SerializerOptions));
+		File.Move(tempPath, path, true);
 	}
 
 	public static EditorSceneAssetFile Load(string path)

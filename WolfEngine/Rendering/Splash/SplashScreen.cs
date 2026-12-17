@@ -27,7 +27,7 @@ internal readonly record struct SplashScreenFrame(
 /// the splash when the fade ends.
 /// <para>Thread-safe: the host thread drives it while the render thread reads it once per frame.</para>
 /// </remarks>
-public sealed class SplashScreen
+internal sealed class SplashScreen
 {
 	private readonly object _sync = new();
 	private SplashScreenContent? _content;

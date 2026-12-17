@@ -2,12 +2,12 @@ using WolfEngine.ECS;
 
 namespace WolfEngine.Editor.Projects;
 
-public interface IProjectSceneImporter
+internal interface IProjectSceneImporter
 {
 	void ImportScene(string absoluteSourcePath, World world);
 }
 
-public sealed class ProjectSceneImporter : IProjectSceneImporter
+internal sealed class ProjectSceneImporter : IProjectSceneImporter
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IProjectAssetPipelineService _assetPipelineService;

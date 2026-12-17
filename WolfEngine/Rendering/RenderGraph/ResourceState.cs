@@ -5,7 +5,7 @@ namespace WolfEngine.Rendering;
 /// <summary>
 /// Describes how a pass accesses a resource.
 /// </summary>
-public enum ResourceAccessMode
+internal enum ResourceAccessMode
 {
 	Read,
 	Write,
@@ -15,7 +15,7 @@ public enum ResourceAccessMode
 /// <summary>
 /// Tracks a single resource usage within a pass.
 /// </summary>
-public readonly struct ResourceUsage
+internal readonly struct ResourceUsage
 {
 	public ResourceUsage(RenderGraphResourceHandle handle, ResourceAccessMode accessMode, ResourceState state)
 	{

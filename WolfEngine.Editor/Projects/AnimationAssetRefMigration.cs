@@ -9,7 +9,7 @@ namespace WolfEngine.Editor.Projects;
 /// to version 2, which stores them as <see cref="AssetRef{T}"/> so they use the shared asset picker and
 /// dependency collection.
 /// </summary>
-public static class AnimationAssetRefMigration
+internal static class AnimationAssetRefMigration
 {
 	private const int GuidReferenceVersion = 1;
 	private static readonly string AnimationNamespace = typeof(AnimationSet).Namespace + ".";

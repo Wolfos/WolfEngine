@@ -1,12 +1,13 @@
 using System.Numerics;
 using WolfEngine.Mathematics;
+using WolfEngine.Rendering.Passes;
 
 namespace WolfEngine.Rendering;
 
 /// <summary>
 /// Holds the scene data (camera and draw commands) needed for rendering a frame.
 /// </summary>
-public sealed class SceneDrawData
+internal sealed class SceneDrawData
 {
 	public SceneDrawData(
 		Matrix4x4 viewMatrix,
@@ -94,6 +95,21 @@ public sealed class SceneDrawData
 	/// </summary>
 	public float MaterialMipBias { get; init; }
 
+	/// <summary>How this view's sky dims and tints its directional lights.</summary>
+	public SunLightAttenuation SunLightAttenuation { get; init; }
+
+	/// <summary>This frame's wind, from <see cref="WindConfig"/>.</summary>
+	public WindFrameState Wind { get; init; } = WindFrameState.Calm;
+
+	/// <summary>The wind the view rendered with last frame, for motion vectors; equal to <see cref="Wind"/> after a reset.</summary>
+	public WindFrameState PreviousWind { get; init; } = WindFrameState.Calm;
+
+	/// <summary>The frame's water, or null when its worlds have none. See docs/water.md.</summary>
+	public WaterFrame? Water { get; init; }
+
+	/// <summary>The clock water animates by, in seconds. It is the wind's, so both move together.</summary>
+	public float WaterTimeSeconds { get; init; }
+
 	public IReadOnlyList<LightPacket> Lights { get; }
 
 	public IReadOnlyList<DecalProjectorPacket> Decals { get; }
@@ -103,7 +119,7 @@ public sealed class SceneDrawData
 	public IReadOnlyList<OutlinePacket> Outlines { get; }
 }
 
-public readonly struct LightPacket
+internal readonly struct LightPacket
 {
 	public LightPacket(Light light, Matrix4x4 transform)
 	{

@@ -7,10 +7,10 @@ using WolfEngine.Rendering.UI;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>The image a gizmo is drawn over and the projection that produced it.</summary>
-public readonly record struct TransformGizmoView(SceneViewportUiState Viewport, ViewProjection ViewProjection);
+internal readonly record struct TransformGizmoView(SceneViewportUiState Viewport, ViewProjection ViewProjection);
 
 /// <summary>Pointer state for one frame, in the same screen units as the view's image rectangle.</summary>
-public readonly record struct TransformGizmoPointer(
+internal readonly record struct TransformGizmoPointer(
 	Vector2 Position,
 	bool CanBeginDrag,
 	bool LeftDown,
@@ -29,7 +29,7 @@ public readonly record struct TransformGizmoPointer(
 }
 
 /// <param name="RotateAroundPivot">When rotating, also orbit each target's position around the pivot.</param>
-public readonly record struct TransformGizmoOptions(
+internal readonly record struct TransformGizmoOptions(
 	TransformGizmoMode Mode,
 	TransformSpace Space,
 	Vector3 PivotWorld,
@@ -40,7 +40,7 @@ public readonly record struct TransformGizmoOptions(
 /// <see cref="ITransformGizmoTarget"/>. Holds hover and drag state between frames, so each view
 /// that shows a gizmo owns its own instance.
 /// </summary>
-public sealed class TransformGizmo
+internal sealed class TransformGizmo
 {
 	private const float MinHandleLength = 0.35f;
 	private const float HandleLengthDistanceScale = 0.15f;
@@ -54,6 +54,9 @@ public sealed class TransformGizmo
 	private GizmoFrame _frame;
 
 	public bool IsDragging => _dragState.Active;
+
+	/// <summary>True while the pointer is over one of the gizmo's handles, so a click there belongs to the gizmo.</summary>
+	public bool IsHovered => _hoveredAxis != GizmoAxis.None;
 
 	/// <summary>Runs hover, drag start, drag update and release for one frame. Call <see cref="Draw"/> afterwards.</summary>
 	public void Update(

@@ -4,7 +4,7 @@ using WolfEngine.Animation;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed partial class AnimationWindow
+internal sealed partial class AnimationWindow
 {
 	private GraphRect _canvasRect;
 	private Dictionary<Guid, Vector2> _canvasPositions = new();
@@ -524,6 +524,9 @@ public sealed partial class AnimationWindow
 		{
 			AnimationNodeKind.StateMachine => $"{index}  {source}",
 			AnimationNodeKind.Locomotion1D => $"{(index < node.Thresholds.Count ? node.Thresholds[index] : index):G3}  {source}",
+			AnimationNodeKind.Blend2D => index < node.Positions.Count
+				? $"({node.Positions[index].X:G3}, {node.Positions[index].Y:G3})  {source}"
+				: source,
 			AnimationNodeKind.Blend or AnimationNodeKind.MaskedBlend => index == 0 ? "Base pose" : "Blend pose",
 			AnimationNodeKind.Output => "Final pose",
 			AnimationNodeKind.Select => $"Choice {index}",
@@ -537,7 +540,7 @@ public sealed partial class AnimationWindow
 		{
 			AnimationNodeKind.Clip => new Vector4(0.50f, 0.84f, 0.68f, 1.0f),
 			AnimationNodeKind.StateMachine or AnimationNodeKind.Select => new Vector4(0.94f, 0.76f, 0.48f, 1.0f),
-			AnimationNodeKind.Blend or AnimationNodeKind.MaskedBlend or AnimationNodeKind.Locomotion1D => new Vector4(0.48f, 0.78f, 0.91f, 1.0f),
+			AnimationNodeKind.Blend or AnimationNodeKind.MaskedBlend or AnimationNodeKind.Locomotion1D or AnimationNodeKind.Blend2D => new Vector4(0.48f, 0.78f, 0.91f, 1.0f),
 			_ => EditorPalette.Primary
 		};
 	}

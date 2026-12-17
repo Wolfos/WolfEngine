@@ -20,7 +20,7 @@ namespace WolfEngine.Editor.UI;
 /// the clip until keyed, and moving the playhead or starting playback discards it.
 /// </para>
 /// </summary>
-public sealed class AnimationClipEditorSession : IEditorReopenableDocument, IEditorDocumentEditor, IBoneEditSink, IDisposable
+internal sealed class AnimationClipEditorSession : IEditorReopenableDocument, IEditorDocumentEditor, IBoneEditSink, IDisposable
 {
 	private readonly IEditorProjectService _project;
 	private readonly IProjectAssetPipelineService _pipeline;
@@ -1380,7 +1380,7 @@ public sealed class AnimationClipEditorSession : IEditorReopenableDocument, IEdi
 	private readonly record struct PoseKey(AnimationClip? Clip, float Frame, int OverrideRevision);
 }
 
-public enum KeySelectionMode
+internal enum KeySelectionMode
 {
 	Replace,
 	Add,
@@ -1388,7 +1388,7 @@ public enum KeySelectionMode
 }
 
 /// <summary>What to do with unsaved clip edits when another clip opens or the clip closes.</summary>
-public enum UnsavedChangesPolicy
+internal enum UnsavedChangesPolicy
 {
 	Prompt,
 	Save,

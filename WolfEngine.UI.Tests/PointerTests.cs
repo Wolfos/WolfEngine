@@ -236,7 +236,7 @@ public sealed class PointerTests
 		using var services = new ServiceCollection().BuildServiceProvider(); using var host = new GameplayUiHost(services);
 		using var surface = host.Create<LayoutHoverButton>(new(), "Pointer.css");
 		host.BeginFrame(Context); host.Route(new(InputActionBinding.MousePosition, new(40, 10), false, new(40, 10), 0));
-		Assert.That(surface.Performance.LayoutRan, Is.True);
+		Assert.That(((GameplayUiSurface)surface).Performance.LayoutRan, Is.True);
 		Assert.That(((GameplayUiSurface)surface).Root!.Children[0].Left, Is.EqualTo(20));
 	}
 	public sealed class LayoutHoverButton : ComponentBase

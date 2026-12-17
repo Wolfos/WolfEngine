@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.ComponentModel;
 using System.Numerics;
 using System.Text;
 using WolfEngine.ECS;
@@ -13,30 +14,32 @@ namespace WolfEngine.Serialization;
 /// <remarks>
 /// The member layout of components and data assets is not described anywhere in the data. Generated writers and
 /// readers agree on it because they are generated together from the same type, and a layout hash recorded beside
-/// the data catches content cooked by a different build.
+/// the data catches content cooked by a different build. The engine creates writers when it cooks content; generated
+/// serializers call the write methods. It is public only for that generated code, and game code does not use it.
 /// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class BinaryAssetWriter
 {
 	private readonly ArrayBufferWriter<byte> _buffer;
 
-	public BinaryAssetWriter(int initialCapacity = 256)
+	internal BinaryAssetWriter(int initialCapacity = 256)
 	{
 		_buffer = new ArrayBufferWriter<byte>(Math.Max(16, initialCapacity));
 	}
 
 	/// <summary>Maps entity references to stable ids. References are written as empty ids without one.</summary>
-	public IEntityReferenceEncoder? Entities { get; set; }
+	internal IEntityReferenceEncoder? Entities { get; set; }
 
-	public int Length => _buffer.WrittenCount;
+	internal int Length => _buffer.WrittenCount;
 
-	public ReadOnlySpan<byte> WrittenSpan => _buffer.WrittenSpan;
+	internal ReadOnlySpan<byte> WrittenSpan => _buffer.WrittenSpan;
 
-	public byte[] ToArray()
+	internal byte[] ToArray()
 	{
 		return _buffer.WrittenSpan.ToArray();
 	}
 
-	public void Clear()
+	internal void Clear()
 	{
 		_buffer.Clear();
 	}
@@ -122,7 +125,7 @@ public sealed class BinaryAssetWriter
 	}
 
 	/// <summary>Writes an unsigned integer in 7-bit groups, least significant first.</summary>
-	public void WriteVarUInt32(uint value)
+	internal void WriteVarUInt32(uint value)
 	{
 		while (value >= 0x80)
 		{
@@ -166,14 +169,14 @@ public sealed class BinaryAssetWriter
 		_buffer.Advance(byteCount);
 	}
 
-	public void WriteBytes(ReadOnlySpan<byte> value)
+	internal void WriteBytes(ReadOnlySpan<byte> value)
 	{
 		value.CopyTo(_buffer.GetSpan(value.Length));
 		_buffer.Advance(value.Length);
 	}
 
 	/// <summary>Writes a length-prefixed block, so a reader can keep or skip it without understanding it.</summary>
-	public void WriteBlock(ReadOnlySpan<byte> value)
+	internal void WriteBlock(ReadOnlySpan<byte> value)
 	{
 		WriteCount(value.Length);
 		WriteBytes(value);

@@ -1,10 +1,11 @@
+using System.Numerics;
 using ImGuiNET;
 using WolfEngine.Animation;
 using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed partial class AnimationWindow
+internal sealed partial class AnimationWindow
 {
 	private void DrawNode(AnimationGraph graph, AnimationNode node)
 	{
@@ -28,16 +29,32 @@ public sealed partial class AnimationWindow
 				DrawClipProperties(graph, node);
 			}
 
+			if (node.Kind == AnimationNodeKind.Locomotion1D)
+			{
+				DrawSyncRate(node);
+			}
+
+			if (node.Kind == AnimationNodeKind.Blend2D)
+			{
+				var parameterX = node.Parameter;
+				ParameterChoice(graph, "X parameter", ref parameterX);
+				node.Parameter = parameterX;
+				var parameterY = node.ParameterY;
+				ParameterChoice(graph, "Y parameter", ref parameterY);
+				node.ParameterY = parameterY;
+			}
+
 			if (node.Kind is AnimationNodeKind.Blend or AnimationNodeKind.MaskedBlend or AnimationNodeKind.Select or AnimationNodeKind.Locomotion1D)
 			{
+				var speedMatched = node.Kind == AnimationNodeKind.Locomotion1D && node.SyncRate == AnimationSyncRate.MatchSpeed;
 				var parameter = node.Parameter;
-				var label = node.Kind == AnimationNodeKind.Locomotion1D ? "Speed parameter" : "Control parameter";
+				var label = speedMatched ? "Speed parameter" : "Control parameter";
 				ParameterChoice(graph, label, ref parameter);
 				node.Parameter = parameter;
 				if (parameter.Length == 0)
 				{
 					var value = node.Value;
-					if (EditorUIUtility.InputFloat(node.Kind == AnimationNodeKind.Locomotion1D ? "Constant speed" : "Constant value", ref value))
+					if (EditorUIUtility.InputFloat(speedMatched ? "Constant speed" : "Constant value", ref value))
 					{
 						node.Value = value;
 					}
@@ -51,6 +68,11 @@ public sealed partial class AnimationWindow
 				{
 					node.Mask = mask;
 				}
+			}
+
+			if (node.Kind is AnimationNodeKind.Blend or AnimationNodeKind.MaskedBlend)
+			{
+				DrawCurveBlend(node);
 			}
 
 			if (node.Kind is AnimationNodeKind.Clip or AnimationNodeKind.StateMachine)
@@ -69,7 +91,7 @@ public sealed partial class AnimationWindow
 				DrawPoseInputs(graph, node);
 			}
 
-			if (node.Kind is AnimationNodeKind.Select or AnimationNodeKind.StateMachine or AnimationNodeKind.Locomotion1D)
+			if (node.Kind is AnimationNodeKind.Select or AnimationNodeKind.StateMachine or AnimationNodeKind.Locomotion1D or AnimationNodeKind.Blend2D)
 			{
 				if (ImGui.Button("+ Add input"))
 				{
@@ -81,10 +103,18 @@ public sealed partial class AnimationWindow
 							node.Thresholds.Add(node.Thresholds.Count == 0 ? 0.0f : node.Thresholds[^1] + 1.0f);
 						}
 					}
+
+					if (node.Kind == AnimationNodeKind.Blend2D)
+					{
+						while (node.Positions.Count < node.Inputs.Count)
+						{
+							node.Positions.Add(new AnimationBlendPosition { X = node.Positions.Count });
+						}
+					}
 				}
 
 				ImGui.SameLine();
-				var minimum = node.Kind == AnimationNodeKind.Locomotion1D ? 2 : 1;
+				var minimum = node.Kind is AnimationNodeKind.Locomotion1D or AnimationNodeKind.Blend2D ? 2 : 1;
 				ImGui.BeginDisabled(node.Inputs.Count <= minimum);
 				if (ImGui.Button("Remove last"))
 				{
@@ -93,6 +123,11 @@ public sealed partial class AnimationWindow
 					if (node.Thresholds.Count > removed)
 					{
 						node.Thresholds.RemoveRange(removed, node.Thresholds.Count - removed);
+					}
+
+					if (node.Positions.Count > removed)
+					{
+						node.Positions.RemoveRange(removed, node.Positions.Count - removed);
 					}
 
 					node.Transitions.RemoveAll(transition => transition.From == removed || transition.To == removed);
@@ -197,7 +232,7 @@ public sealed partial class AnimationWindow
 				var label = node.Kind switch
 				{
 					AnimationNodeKind.StateMachine => $"State {index}",
-					AnimationNodeKind.Locomotion1D => $"Sample {index}",
+					AnimationNodeKind.Locomotion1D or AnimationNodeKind.Blend2D => $"Sample {index}",
 					AnimationNodeKind.Output => "Final pose",
 					_ => $"Input {index}"};
 				var next = input;
@@ -228,10 +263,25 @@ public sealed partial class AnimationWindow
 					SelectNode(source.Id, focus: true);
 				}
 
+				if (node.Kind == AnimationNodeKind.Blend2D)
+				{
+					while (node.Positions.Count <= index)
+					{
+						node.Positions.Add(new AnimationBlendPosition { X = node.Positions.Count });
+					}
+
+					var position = new Vector2(node.Positions[index].X, node.Positions[index].Y);
+					if (ImGui.InputFloat2("Position", ref position))
+					{
+						node.Positions[index] = new AnimationBlendPosition { X = position.X, Y = position.Y };
+					}
+				}
+
 				if (node.Kind == AnimationNodeKind.Locomotion1D)
 				{
 					var threshold = index < node.Thresholds.Count ? node.Thresholds[index] : index;
-					if (EditorUIUtility.InputFloat("Speed threshold", ref threshold))
+					var thresholdLabel = node.SyncRate == AnimationSyncRate.MatchSpeed ? "Speed threshold" : "Threshold";
+					if (EditorUIUtility.InputFloat(thresholdLabel, ref threshold))
 					{
 						while (node.Thresholds.Count <= index)
 						{
@@ -247,6 +297,77 @@ public sealed partial class AnimationWindow
 				ImGui.PopID();
 			}
 		}
+	}
+
+	private static string SyncRateName(AnimationSyncRate rate)
+	{
+		return rate switch
+		{
+			AnimationSyncRate.MatchSpeed => "Match movement speed",
+			AnimationSyncRate.BlendedLength => "Blend clip lengths",
+			_ => rate.ToString()
+		};
+	}
+
+	/// <summary>The node's curve blend mode and the curves that override it.</summary>
+	private static void DrawCurveBlend(AnimationNode node)
+	{
+		var mode = node.CurveBlend;
+		if (EditorUIUtility.EnumCombo("Curve blend", ref mode))
+		{
+			node.CurveBlend = mode;
+		}
+
+		for (var i = 0; i < node.CurveBlendOverrides.Count; i++)
+		{
+			ImGui.PushID("curveBlend" + i);
+			var curveOverride = node.CurveBlendOverrides[i];
+			var curve = curveOverride.Curve;
+			if (EditorUIUtility.InputText("Curve", ref curve, 128))
+			{
+				curveOverride.Curve = curve;
+			}
+
+			var overrideMode = curveOverride.Mode;
+			if (EditorUIUtility.EnumCombo("Blend", ref overrideMode))
+			{
+				curveOverride.Mode = overrideMode;
+			}
+
+			var remove = ImGui.Button("Remove curve override");
+			ImGui.PopID();
+			if (remove)
+			{
+				node.CurveBlendOverrides.RemoveAt(i);
+				break;
+			}
+		}
+
+		if (ImGui.Button("+ Curve override"))
+		{
+			node.CurveBlendOverrides.Add(new AnimationCurveBlendOverride { Curve = "Curve", Mode = node.CurveBlend });
+		}
+	}
+
+	private static void DrawSyncRate(AnimationNode node)
+	{
+		var current = node.SyncRate;
+		var next = current;
+		EditorUIUtility.Combo("Phase rate", SyncRateName(current), () =>
+		{
+			foreach (var rate in Enum.GetValues<AnimationSyncRate>())
+			{
+				if (ImGui.Selectable(SyncRateName(rate), rate == current))
+				{
+					next = rate;
+				}
+			}
+		});
+		node.SyncRate = next;
+
+		ImGui.TextDisabled(next == AnimationSyncRate.MatchSpeed
+			? "Thresholds are movement speeds; clips play faster or slower to match the parameter."
+			: "Clips keep their own rates, like a Unity blend tree; thresholds are blend positions.");
 	}
 
 	private static void ParameterChoice(AnimationGraph graph, string label, ref string name)
@@ -441,6 +562,10 @@ public sealed partial class AnimationWindow
 					{
 						parameter.Default = value;
 					}
+				}
+				else if (type == AnimationParameterType.Trigger)
+				{
+					ImGui.TextDisabled("Starts unset. Gameplay sets it; the transition that tests it clears it.");
 				}
 				else
 				{

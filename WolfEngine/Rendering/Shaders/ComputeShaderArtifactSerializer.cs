@@ -4,7 +4,7 @@ namespace WolfEngine.Rendering.Shaders;
 /// The cooked form of a compute shader asset: every kernel it declares, compiled for one backend, each stored as a
 /// regular shader artifact.
 /// </summary>
-public static class ComputeShaderArtifactSerializer
+internal static class ComputeShaderArtifactSerializer
 {
 	public const string ArtifactKind = "RuntimeComputeShader";
 	public const string FileName = "kernels.wolfcompute";

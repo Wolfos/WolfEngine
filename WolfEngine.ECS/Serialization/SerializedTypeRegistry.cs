@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Reflection;
 
 namespace WolfEngine.Serialization;
@@ -10,8 +11,9 @@ namespace WolfEngine.Serialization;
 /// <remarks>
 /// Types from collectible assemblies are never registered. The editor hot-reloads gameplay code into collectible
 /// load contexts and never reads cooked data, and holding those types here would keep every unloaded gameplay
-/// assembly alive.
+/// assembly alive. It is public only for that generated code, and game code does not use it.
 /// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public static class SerializedTypeRegistry
 {
 	private static readonly ConcurrentDictionary<string, SerializedType> TypesByKey = new(StringComparer.Ordinal);
@@ -35,24 +37,24 @@ public static class SerializedTypeRegistry
 	/// Runs the registration code of an assembly that was loaded by path or from bytes. An assembly's module
 	/// initializer only runs once something in it is used, and a loader may need its types before that.
 	/// </summary>
-	public static void EnsureRegistered(Assembly assembly)
+	internal static void EnsureRegistered(Assembly assembly)
 	{
 		ArgumentNullException.ThrowIfNull(assembly);
 
 		System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);
 	}
 
-	public static bool TryGet(string key, out SerializedType type)
+	internal static bool TryGet(string key, out SerializedType type)
 	{
 		return TypesByKey.TryGetValue(key, out type!);
 	}
 
-	public static bool TryGet(Type runtimeType, out SerializedType type)
+	internal static bool TryGet(Type runtimeType, out SerializedType type)
 	{
 		return TypesByType.TryGetValue(runtimeType, out type!);
 	}
 
-	public static SerializedComponentType GetComponent(string key)
+	internal static SerializedComponentType GetComponent(string key)
 	{
 		if (TryGet(key, out var type) && type is SerializedComponentType component)
 		{
@@ -63,7 +65,7 @@ public static class SerializedTypeRegistry
 			$"Cooked data refers to component '{key}', which is not a registered entity component in this build.");
 	}
 
-	public static SerializedComponentType GetComponent(Type runtimeType)
+	internal static SerializedComponentType GetComponent(Type runtimeType)
 	{
 		if (TryGet(runtimeType, out var type) && type is SerializedComponentType component)
 		{
@@ -75,7 +77,7 @@ public static class SerializedTypeRegistry
 			"IEntityComponent in an assembly that references the WolfEngine source generator.");
 	}
 
-	public static SerializedType GetDataAsset(string key)
+	internal static SerializedType GetDataAsset(string key)
 	{
 		if (TryGet(key, out var type) && type is not SerializedComponentType)
 		{
@@ -86,7 +88,7 @@ public static class SerializedTypeRegistry
 			$"Cooked data refers to data asset type '{key}', which is not registered in this build.");
 	}
 
-	public static SerializedType GetDataAsset(Type runtimeType)
+	internal static SerializedType GetDataAsset(Type runtimeType)
 	{
 		if (TryGet(runtimeType, out var type) && type is not SerializedComponentType)
 		{

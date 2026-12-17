@@ -60,13 +60,51 @@ public sealed class ShadowMapPassTests
 		Assert.That(pass.GetCurrentFrameData().Enabled, Is.False);
 	}
 
-	private static SceneDrawData CreateSceneData(bool hasDirectionalLight)
+	[Test]
+	public void LightShadowStrengthDefaultsToFullForExistingSerializedLights()
+	{
+		var light = JsonSerializer.Deserialize<Light>(
+			"""{ "Type": "Directional", "Intensity": 2 }""",
+			AssetJson.GetSerializerOptions(typeof(Light)));
+
+		Assert.That(light.ShadowStrength, Is.EqualTo(1.0f));
+		Assert.That(new Light().ShadowStrength, Is.EqualTo(1.0f));
+	}
+
+	[Test]
+	public void PrepareFrame_UsesTheShadowedLightsShadowStrength()
+	{
+		var pass = DrawRecordFakes.CreateShadowMapPass();
+
+		pass.PrepareFrame(CreateSceneData(hasDirectionalLight: true, shadowStrength: 0.6f), new ShadowMapConfig());
+
+		Assert.That(pass.GetCurrentFrameData().Enabled, Is.True);
+		Assert.That(pass.GetCurrentFrameData().Strength, Is.EqualTo(0.6f));
+	}
+
+	[TestCase(-0.5f, 0.0f)]
+	[TestCase(1.5f, 1.0f)]
+	public void PrepareFrame_ClampsShadowStrength(float shadowStrength, float expected)
+	{
+		var pass = DrawRecordFakes.CreateShadowMapPass();
+
+		pass.PrepareFrame(CreateSceneData(hasDirectionalLight: true, shadowStrength: shadowStrength), new ShadowMapConfig());
+
+		Assert.That(pass.GetCurrentFrameData().Strength, Is.EqualTo(expected));
+	}
+
+	private static SceneDrawData CreateSceneData(bool hasDirectionalLight, float shadowStrength = 1.0f)
 	{
 		var lights = hasDirectionalLight
 			? new[]
 			{
 				new LightPacket(
-					new Light { Type = LightType.Directional, Intensity = 1.0f },
+					new Light
+					{
+						Type = LightType.Directional,
+						Intensity = 1.0f,
+						ShadowStrength = shadowStrength
+					},
 					Matrix4x4.Identity)
 			}
 			: Array.Empty<LightPacket>();

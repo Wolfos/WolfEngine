@@ -1,20 +1,21 @@
 namespace WolfEngine.Logging;
 
-public enum LogMessageKind
+internal enum LogMessageKind
 {
 	Info,
 	Warning,
 	Error
 }
 
-public readonly record struct LogEntry(
+internal readonly record struct LogEntry(
 	long Sequence,
 	DateTimeOffset TimestampUtc,
 	LogMessageKind Kind,
 	string Message,
 	string? Details);
 
-public interface ILogSink
+/// <summary>Where the engine's <see cref="ILogService"/> writes each entry, such as the editor's Log window or the console.</summary>
+internal interface ILogSink
 {
 	void Write(in LogEntry entry);
 }
@@ -27,7 +28,8 @@ public interface ILogService
 	void Error(string message, Exception exception);
 }
 
-public sealed class LogService : ILogService
+/// <summary>The engine's <see cref="ILogService"/>: it numbers and timestamps each entry and writes it to every <see cref="ILogSink"/>.</summary>
+internal sealed class LogService : ILogService
 {
 	private readonly object _sync = new();
 	private readonly ILogSink[] _sinks;

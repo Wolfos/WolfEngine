@@ -195,6 +195,17 @@ internal sealed class NSWindowInstance
         ObjectiveC.objc_msgSend(NativePtr, "setMovableByWindowBackground:", false);
         SetTitle(string.Empty);
     }
+
+    /// <summary>
+    /// Makes ordering the window out take effect at once instead of playing the system close animation, which only
+    /// advances while the main thread runs its run loop.
+    /// </summary>
+    public void DisableAnimations()
+    {
+        ObjectiveC.objc_msgSend(NativePtr, "setAnimationBehavior:", (long)NSWindowAnimationBehaviorNone);
+    }
+
+    private const long NSWindowAnimationBehaviorNone = 2;
 }
 
 [SupportedOSPlatform("macos")]
@@ -282,6 +293,12 @@ internal static class ObjCNative
     {
         ObjcMsgSendSetBoolNative(receiver, selector, value ? (byte)1 : (byte)0);
     }
+
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+    public static extern unsafe IntPtr ObjcMsgSendObjects(IntPtr receiver, IntPtr selector, IntPtr* objects, nuint count);
+
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+    public static extern unsafe void ObjcMsgSendUseResources(IntPtr receiver, IntPtr selector, IntPtr* resources, nuint count, nuint usage);
 
     [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_retain")]
     public static extern IntPtr ObjcRetain(IntPtr value);
@@ -591,7 +608,7 @@ internal static class MacOSFileDialog
 }
 
 [SupportedOSPlatform("macos")]
-public static class BufferHelper
+internal static class BufferHelper
 {
 	public static unsafe void CopyToBuffer<T>(T[] source, MTLBuffer buffer)
 	{

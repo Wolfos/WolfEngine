@@ -8,7 +8,7 @@ using WolfEngine.Rendering;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>Clip settings, and the selected bone's transform and keying at the playhead.</summary>
-public sealed class AnimationClipInspectorWindow : EditorWindow
+internal sealed class AnimationClipInspectorWindow : EditorWindow
 {
 	private const string ShortenPopupId = "Shorten Clip";
 	private const string NewClipPopupId = "New Animation Clip";

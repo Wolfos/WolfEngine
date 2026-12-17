@@ -1,17 +1,24 @@
 using System.Numerics;
 using ImGuiNET;
+using WolfEngine.Gizmos;
 using WolfEngine.Rendering;
 using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor;
 
-public interface IGizmoLineRenderer
+/// <summary>The editor's <see cref="IGizmoRenderer"/>: draws into the scene view over the current viewport camera.</summary>
+internal interface IGizmoLineRenderer : IGizmoRenderer
 {
 	void BeginFrame();
-	void DrawLine(Vector3 startWorld, Vector3 endWorld, ColorRGBA color, float thickness = 2.0f);
+
+	/// <summary>
+	/// Draws a billboarded icon centred on a world position. The icon keeps a constant size on screen
+	/// whatever its distance from the camera.
+	/// </summary>
+	void DrawIcon(Vector3 positionWorld, nint textureId, float sizePixels, ColorRGBA tint);
 }
 
-public sealed class GizmoLineRenderer : IGizmoLineRenderer
+internal sealed class GizmoLineRenderer : IGizmoLineRenderer
 {
 	private readonly EditorViewportStateBus _viewportStateBus;
 	private readonly EditorCameraContext _cameraContext;
@@ -61,7 +68,33 @@ public sealed class GizmoLineRenderer : IGizmoLineRenderer
 			return;
 		}
 
+		// Clipped to the viewport image, as icons are, so a line leaving the view does not cross the toolbar.
+		_drawList.PushClipRect(_viewportMin, _viewportMax, true);
 		_drawList.AddLine(startScreen, endScreen, ImGui.ColorConvertFloat4ToU32(color), thickness);
+		_drawList.PopClipRect();
+	}
+
+	public void DrawIcon(Vector3 positionWorld, nint textureId, float sizePixels, ColorRGBA tint)
+	{
+		if (_canDraw == false ||
+		    textureId == 0 ||
+		    TryProjectToScreen(positionWorld, out var centerScreen) == false)
+		{
+			return;
+		}
+
+		var halfSize = new Vector2(sizePixels * 0.5f);
+
+		// Clipped to the viewport image so an icon near the edge does not spill over the toolbar.
+		_drawList.PushClipRect(_viewportMin, _viewportMax, true);
+		_drawList.AddImage(
+			textureId,
+			centerScreen - halfSize,
+			centerScreen + halfSize,
+			Vector2.Zero,
+			Vector2.One,
+			ImGui.ColorConvertFloat4ToU32(tint));
+		_drawList.PopClipRect();
 	}
 
 	private bool TryProjectToScreen(Vector3 worldPoint, out Vector2 screenPoint)

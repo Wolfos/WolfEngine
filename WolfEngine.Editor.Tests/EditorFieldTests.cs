@@ -5,7 +5,7 @@ using WolfEngine.Editor.UI;
 namespace WolfEngine.Editor.Tests;
 
 [NonParallelizable]
-public sealed class EditorFieldTests
+internal sealed class EditorFieldTests
 {
 	private nint _context;
 	private string _text = "Idle";

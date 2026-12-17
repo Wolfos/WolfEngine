@@ -5,14 +5,17 @@ using WolfEngine.Profiling;
 
 namespace WolfEngine.Physics;
 
-public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedListener, IDisposable
+/// <summary>
+/// Steps each world's physics: it keeps Jolt bodies in step with the world's colliders and rigidbodies, runs the fixed
+/// step, writes dynamic bodies back to the world and calls the world's <see cref="IPhysicsSensors"/> callbacks. Gameplay
+/// reads the result through <see cref="IPhysicsQueries"/>.
+/// </summary>
+internal sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedListener, IDisposable
 {
 	private const int CollisionSteps = 1;
 	private static readonly Vector3 QueryShapeScale = Vector3.One;
 	private readonly PhysicsQueryBroadPhaseLayerFilter _broadPhaseLayerFilter = new();
 	private readonly PhysicsQueryShapeFilter _shapeFilter = new();
-	private readonly object _sensorCallbacksLock = new();
-	private readonly List<IPhysicsSensorCallbackRegistration> _sensorCallbacks = new();
 	private bool _disposed;
 
 	public RigidbodySystem()
@@ -31,6 +34,7 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 			var state = PhysicsWorldRegistry.GetOrCreateWorldState(world);
 			state.ContactEvents.Clear();
 			SynchronizeBodies(world, state, fixedDeltaTime);
+			FoliageCollisionStreaming.Update(world, state);
 
 			using (FrameProfiler.Instance.Measure("Physics.Step"))
 			{
@@ -75,7 +79,7 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 	/// A host that never calls this poses every body at its newest simulation sample, so interpolation
 	/// degrades to the behavior of <see cref="RigidbodyInterpolation.None"/> rather than to something worse.
 	/// </remarks>
-	public void PublishFixedStepAccumulator(World world, float accumulatedTime, float fixedDeltaTime)
+	internal void PublishFixedStepAccumulator(World world, float accumulatedTime, float fixedDeltaTime)
 	{
 		ArgumentNullException.ThrowIfNull(world);
 
@@ -83,30 +87,6 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 		{
 			state.InterpolationClock.PublishAccumulatedTime(accumulatedTime, fixedDeltaTime);
 		}
-	}
-
-	/// <summary>
-	/// Registers a callback for contacts where an entity with <typeparamref name="TSensor"/> is a sensor
-	/// and the other entity has <typeparamref name="TOther"/>. The callback receives the sensor entity first.
-	/// </summary>
-	/// <remarks>
-	/// Callbacks are dispatched after Jolt has completed its simulation step and dynamic bodies have been
-	/// synchronized back to the world. Dispose the returned subscription to stop receiving contacts.
-	/// </remarks>
-	public IDisposable RegisterSensorCallback<TSensor, TOther>(Action<World, Entity, Entity, PhysicsContactEvent> callback)
-		where TSensor : struct, IEntityComponent
-		where TOther : struct, IEntityComponent
-	{
-		ArgumentNullException.ThrowIfNull(callback);
-
-		var registration = new PhysicsSensorCallbackRegistration<TSensor, TOther>(callback);
-		lock (_sensorCallbacksLock)
-		{
-			ObjectDisposedException.ThrowIf(_disposed, this);
-			_sensorCallbacks.Add(registration);
-		}
-
-		return new PhysicsSensorCallbackSubscription(this, registration);
 	}
 
 	public void OnWorldRemoved(World world)
@@ -120,7 +100,7 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 		TerrainRuntimeRegistry.RemoveWorld(world);
 	}
 
-	public bool TryMoveKinematicBody(
+	internal bool TryMoveKinematicBody(
 		World world,
 		Entity entity,
 		Vector3 worldPosition,
@@ -150,9 +130,9 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 		return true;
 	}
 
-	/// <summary>Casts a valid world ray up to a maximum distance.</summary>
+	/// <summary>Casts a valid world ray up to a maximum distance, for <see cref="IPhysicsQueries"/>.</summary>
 	/// <remarks>The hit fraction is relative to <paramref name="maxDistance"/>. Invalid rays or distances return false.</remarks>
-	public bool TryRaycast(
+	internal bool TryRaycast(
 		World world,
 		in global::WolfEngine.Mathematics.Ray ray,
 		float maxDistance,
@@ -174,7 +154,7 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 	/// Casts a ray using a direction displacement. The displacement length determines the maximum query distance.
 	/// </summary>
 	/// <remarks>Prefer the overload accepting <see cref="global::WolfEngine.Mathematics.Ray"/> and a max distance when available.</remarks>
-	public bool TryRaycast(
+	internal bool TryRaycast(
 		World world,
 		Vector3 origin,
 		Vector3 direction,
@@ -215,12 +195,13 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 			var bodyShape = state.BodyInterface.GetTransformedShape(state.PhysicsSystem.BodyLockInterfaceNoLock, rayHit.BodyID);
 			var subShapeId = new SubShapeID(rayHit.subShapeID2);
 			var normal = NormalizeDirection(bodyShape.GetWorldSpaceSurfaceNormal(subShapeId, point));
-			hit = new PhysicsRaycastHit(entity, point, normal, rayHit.Fraction, isSensor, layer);
+			hit = new PhysicsRaycastHit(entity, point, normal, rayHit.Fraction, isSensor, layer, rayHit.Fraction * direction.Length(), rayHit.subShapeID2);
 			return true;
 		}
 	}
 
-	public bool TryCastCapsule(
+	/// <summary>Sweeps a capsule along a displacement, for <see cref="IPhysicsQueries.TryCastCapsule"/>.</summary>
+	internal bool TryCastCapsule(
 		World world,
 		Vector3 position,
 		Quaternion rotation,
@@ -286,7 +267,9 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 					Math.Clamp(shapeHit.Fraction, 0.0f, 1.0f),
 					shapeHit.PenetrationDepth,
 					isSensor,
-					layer);
+					layer,
+					Math.Clamp(shapeHit.Fraction, 0.0f, 1.0f) * direction.Length(),
+					shapeHit.SubShapeID2.Value);
 				return true;
 			}
 			finally
@@ -296,7 +279,8 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 		}
 	}
 
-	public int OverlapCapsule(
+	/// <summary>Collects the colliders that overlap a capsule, for <see cref="IPhysicsQueries.OverlapCapsule"/>.</summary>
+	internal int OverlapCapsule(
 		World world,
 		Vector3 position,
 		Quaternion rotation,
@@ -354,7 +338,8 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 						-NormalizeDirection(overlapHit.PenetrationAxis),
 						overlapHit.PenetrationDepth,
 						isSensor,
-						layer));
+						layer,
+						overlapHit.SubShapeID2.Value));
 				}
 
 				return hits.Count;
@@ -366,85 +351,10 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 		}
 	}
 
-	public IReadOnlyList<PhysicsContactEvent> GetContactEvents(World world)
+	internal IReadOnlyList<PhysicsContactEvent> GetContactEvents(World world)
 	{
 		ArgumentNullException.ThrowIfNull(world);
 		return PhysicsWorldRegistry.TryGetWorldState(world, out var state) ? state.ContactEvents : Array.Empty<PhysicsContactEvent>();
-	}
-
-	public bool TrySampleTerrainHeight(World world, Vector3 worldPosition, out float height, out Entity terrainEntity)
-	{
-		if (TrySampleTerrainSurface(world, worldPosition, out var sample))
-		{
-			height = sample.Point.Y;
-			terrainEntity = sample.Entity;
-			return true;
-		}
-
-		height = 0.0f;
-		terrainEntity = default;
-		return false;
-	}
-
-	public bool TrySampleTerrainNormal(World world, Vector3 worldPosition, out Vector3 normal, out Entity terrainEntity)
-	{
-		if (TrySampleTerrainSurface(world, worldPosition, out var sample))
-		{
-			normal = sample.Normal;
-			terrainEntity = sample.Entity;
-			return true;
-		}
-
-		normal = Vector3.UnitY;
-		terrainEntity = default;
-		return false;
-	}
-
-	public bool TrySampleTerrainSurface(World world, Vector3 worldPosition, out TerrainSurfaceSample sample)
-	{
-		ArgumentNullException.ThrowIfNull(world);
-		sample = default;
-		var foundHit = false;
-		var bestPoint = Vector3.Zero;
-		var bestNormal = Vector3.UnitY;
-		var bestEntity = default(Entity);
-		foreach (var entry in world.View<WorldTransform, TerrainComponent>())
-		{
-			if (world.IsEnabled(entry.Entity) == false)
-			{
-				continue;
-			}
-
-			if (world.TryGetWorldPoseAndScale(entry.Entity, out _, out _, out _) == false)
-			{
-				continue;
-			}
-
-			var runtime = TerrainRuntimeRegistry.GetOrCreateRuntime(world, entry.Entity);
-			if (runtime.EnsureBuilt(entry.Second) == false ||
-			    runtime.TrySampleSurface(entry.First.LocalToWorld, worldPosition, out var point, out var normal) == false)
-			{
-				continue;
-			}
-
-			if (foundHit && point.Y <= bestPoint.Y)
-			{
-				continue;
-			}
-
-			foundHit = true;
-			bestPoint = point;
-			bestNormal = normal;
-			bestEntity = entry.Entity;
-		}
-
-		if (foundHit == false)
-		{
-			return false;
-		}
-
-		sample = new TerrainSurfaceSample(bestEntity, bestPoint, bestNormal);
-		return true;
 	}
 
 	public void Dispose()
@@ -454,27 +364,20 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 			return;
 		}
 
+		_disposed = true;
+		DisposeQueries();
 		_broadPhaseLayerFilter.Dispose();
 		_shapeFilter.Dispose();
-		lock (_sensorCallbacksLock)
-		{
-			_disposed = true;
-			_sensorCallbacks.Clear();
-		}
 		PhysicsWorldRegistry.ReleaseOwner();
 	}
 
-	private void DispatchSensorCallbacks(World world, PhysicsWorldState state)
+	/// <summary>Calls the world's <see cref="IPhysicsSensors"/> callbacks for this step's contacts with sensors.</summary>
+	private static void DispatchSensorCallbacks(World world, PhysicsWorldState state)
 	{
-		IPhysicsSensorCallbackRegistration[] registrations;
-		lock (_sensorCallbacksLock)
+		if (state.ContactEvents.Count == 0 ||
+		    state.SensorCallbacks.TryCopy(out var registrations) == false)
 		{
-			if (_sensorCallbacks.Count == 0 || state.ContactEvents.Count == 0)
-			{
-				return;
-			}
-
-			registrations = _sensorCallbacks.ToArray();
+			return;
 		}
 
 		foreach (var contactEvent in state.ContactEvents)
@@ -498,14 +401,6 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 					registration.TryDispatch(world, contactEvent.EntityB, contactEvent.EntityA, contactEvent);
 				}
 			}
-		}
-	}
-
-	internal void UnregisterSensorCallback(IPhysicsSensorCallbackRegistration registration)
-	{
-		lock (_sensorCallbacksLock)
-		{
-			_sensorCallbacks.Remove(registration);
 		}
 	}
 
@@ -542,149 +437,6 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 		return false;
 	}
 
-	private static void SynchronizeBodies(World world, PhysicsWorldState state, float fixedDeltaTime)
-	{
-		using (FrameProfiler.Instance.Measure("Physics.SyncBodies"))
-		{
-			var changed = false;
-			var bodiesToRemove = new List<Entity>();
-			var totalColliderCount = world.GetComponentCount<BoxCollider>() +
-			                         world.GetComponentCount<SphereCollider>() +
-			                         world.GetComponentCount<CapsuleCollider>() +
-			                         world.GetComponentCount<MeshCollider>() +
-			                         world.GetComponentCount<TerrainComponent>();
-
-			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.ApplyChanges"))
-			{
-				foreach (var entry in state.BodiesByEntity)
-				{
-					var entity = entry.Key;
-					var bodyState = entry.Value;
-					if (bodyState.Owner != PhysicsBodyOwner.Rigidbody)
-					{
-						continue;
-					}
-
-					var transformMoved = HasTransformMoved(world, entity, bodyState);
-					var currentDefinition = CreateDefinition(world, entity, bodyState.Definition, transformMoved);
-					if (currentDefinition is null)
-					{
-						bodiesToRemove.Add(entity);
-						continue;
-					}
-
-					if (RequiresBodyRecreation(bodyState.Definition, currentDefinition.Value))
-					{
-						bodiesToRemove.Add(entity);
-						continue;
-					}
-
-					ApplyBodyChanges(state, bodyState, currentDefinition.Value, fixedDeltaTime);
-					bodyState.SyncedTransformVersion = GetTransformVersion(world, entity);
-				}
-			}
-
-			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.Remove"))
-			{
-				for (var i = 0; i < bodiesToRemove.Count; i++)
-				{
-					RemoveBody(state, bodiesToRemove[i]);
-					changed = true;
-				}
-			}
-
-			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.CreateBox"))
-			{
-				if (state.LastBoxColliderCount != world.GetComponentCount<BoxCollider>() ||
-				    state.BodiesByEntity.Count < totalColliderCount)
-				{
-					CreateBodiesForView(world, state, world.View<BoxCollider>(), ref changed);
-				}
-
-				state.LastBoxColliderCount = world.GetComponentCount<BoxCollider>();
-			}
-
-			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.CreateSphere"))
-			{
-				if (state.LastSphereColliderCount != world.GetComponentCount<SphereCollider>() ||
-				    state.BodiesByEntity.Count < totalColliderCount)
-				{
-					CreateBodiesForView(world, state, world.View<SphereCollider>(), ref changed);
-				}
-
-				state.LastSphereColliderCount = world.GetComponentCount<SphereCollider>();
-			}
-
-			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.CreateCapsule"))
-			{
-				if (state.LastCapsuleColliderCount != world.GetComponentCount<CapsuleCollider>() ||
-				    state.BodiesByEntity.Count < totalColliderCount)
-				{
-					CreateBodiesForView(world, state, world.View<CapsuleCollider>(), ref changed);
-				}
-
-				state.LastCapsuleColliderCount = world.GetComponentCount<CapsuleCollider>();
-			}
-
-			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.CreateMesh"))
-			{
-				if (state.LastMeshColliderCount != world.GetComponentCount<MeshCollider>() ||
-				    state.BodiesByEntity.Count < totalColliderCount)
-				{
-					CreateBodiesForView(world, state, world.View<MeshCollider>(), ref changed);
-				}
-
-				state.LastMeshColliderCount = world.GetComponentCount<MeshCollider>();
-			}
-
-			using (FrameProfiler.Instance.Measure("Physics.SyncBodies.CreateTerrain"))
-			{
-				if (state.LastTerrainColliderCount != world.GetComponentCount<TerrainComponent>() ||
-				    state.BodiesByEntity.Count < totalColliderCount)
-				{
-					CreateBodiesForView(world, state, world.View<TerrainComponent>(), ref changed);
-				}
-
-				state.LastTerrainColliderCount = world.GetComponentCount<TerrainComponent>();
-			}
-
-			if (changed)
-			{
-				using (FrameProfiler.Instance.Measure("Physics.SyncBodies.OptimizeBroadPhase"))
-				{
-					state.PhysicsSystem.OptimizeBroadPhase();
-				}
-			}
-		}
-	}
-
-	private static void CreateBodiesForView<TCollider>(
-		World world,
-		PhysicsWorldState state,
-		View<TCollider> view,
-		ref bool changed)
-		where TCollider : struct, IEntityComponent
-	{
-		foreach (var entry in view)
-		{
-			var entity = entry.Entity;
-			if (world.IsAlive(entity) == false || state.BodiesByEntity.ContainsKey(entity))
-			{
-				continue;
-			}
-
-			var definition = CreateDefinition(world, entity);
-			if (definition is null)
-			{
-				continue;
-			}
-
-			CreateBody(state, entity, definition.Value, PhysicsBodyOwner.Rigidbody);
-			state.BodiesByEntity[entity].SyncedTransformVersion = GetTransformVersion(world, entity);
-			changed = true;
-		}
-	}
-
 	private static PhysicsBodyDefinition? CreateDefinition(
 		World world,
 		Entity entity,
@@ -696,7 +448,7 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 			return null;
 		}
 
-		if (world.HasComponent<Vehicle>(entity))
+		if (world.IsEffectivelyEnabled<Vehicle>(entity))
 		{
 			return null;
 		}
@@ -721,18 +473,29 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 			return cachedDefinition;
 		}
 
-		var worldPosition = Vector3.Zero;
-		var worldRotation = Quaternion.Identity;
-		var worldScale = Vector3.One;
-		world.TryGetWorldPoseAndScale(entity, out worldPosition, out worldRotation, out worldScale);
-
 		if (colliderKind == PhysicsColliderKind.Mesh &&
 		    IsMeshColliderBodySupported(hasRigidbody, rigidbody) == false)
 		{
 			return null;
 		}
 
-		if (TryCreateShapeDefinition(world, entity, colliderKind, worldScale, collisionFilter, out var shapeDefinition) == false)
+		var worldPosition = Vector3.Zero;
+		var worldRotation = Quaternion.Identity;
+		var worldScale = Vector3.One;
+		world.TryGetWorldPoseAndSignedScale(entity, out worldPosition, out worldRotation, out worldScale);
+
+		// Moving or turning a body leaves its shape as it was. Keeping it matters most for a terrain, whose shape is
+		// built from every height sample, and whose world transform settles on the frame after it is created.
+		PhysicsShapeDefinition shapeDefinition;
+		if (previousDefinition is { } previous &&
+		    previous.Shape.Kind == colliderKind &&
+		    previous.WorldScale == worldScale &&
+		    shapeChanged == false &&
+		    collisionFilterChanged == false)
+		{
+			shapeDefinition = previous.Shape;
+		}
+		else if (TryCreateShapeDefinition(world, entity, colliderKind, worldScale, collisionFilter, out shapeDefinition) == false)
 		{
 			return null;
 		}
@@ -753,7 +516,8 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 			rigidbody.IsSensor,
 			ClampLayer(collisionFilter.Layer),
 			collisionFilter.CollidesWith,
-			GetMotionType(hasRigidbody, rigidbody));
+			GetMotionType(hasRigidbody, rigidbody),
+			worldScale);
 	}
 
 	private static bool TryCreateShapeDefinition(
@@ -819,26 +583,46 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 				return false;
 			}
 
-			var terrainScale = SanitizeTerrainScale(worldScale);
-			var halfWidth = runtime.ResolvedWorldSize.X * 0.5f * terrainScale.X;
-			var halfDepth = runtime.ResolvedWorldSize.Y * 0.5f * terrainScale.Z;
+			var terrainScale = SanitizeTerrainScale(Vector3.Abs(worldScale));
 			var sampleSpacing = new Vector3(
 				runtime.SampleSpacing.X * terrainScale.X,
 				runtime.ResolvedHeightScale * terrainScale.Y,
 				runtime.SampleSpacing.Y * terrainScale.Z);
-			var heightSamples = runtime.HeightSamples;
-			if (heightSamples.IsEmpty)
+			var tiles = new PhysicsHeightfieldTile[runtime.Tiles.Count];
+			for (var i = 0; i < tiles.Length; i++)
+			{
+				var tile = runtime.Tiles[i];
+				if (tile.HeightSamples.IsEmpty)
+				{
+					shapeDefinition = default;
+					return false;
+				}
+
+				var minCorner = runtime.TileLayout.GetTileMinCorner(tile.Coordinate);
+				var samples = tile.HeightSamples.ToArray();
+				var holePatch = Array.Empty<Vector3>();
+				if (tile.Source.HasHoles)
+				{
+					var source = tile.Source;
+					holePatch = HeightfieldHoles.Cut(samples, tile.SampleWidth, source.IsHole).PatchTriangles;
+				}
+
+				tiles[i] = new PhysicsHeightfieldTile(
+					samples,
+					new Vector3(minCorner.X * terrainScale.X, 0.0f, minCorner.Y * terrainScale.Z),
+					sampleSpacing,
+					(uint)tile.SampleWidth,
+					holePatch);
+			}
+
+			if (tiles.Length == 0)
 			{
 				shapeDefinition = default;
 				return false;
 			}
 
 			UpdateTerrainColliderCache(ref terrain, runtime.RuntimeVersion, collisionFilter);
-			shapeDefinition = PhysicsShapeDefinition.CreateTerrain(
-				heightSamples.ToArray(),
-				new Vector3(-halfWidth, 0.0f, -halfDepth),
-				sampleSpacing,
-				(uint)runtime.HeightSampleWidth);
+			shapeDefinition = PhysicsShapeDefinition.CreateTerrain(tiles);
 			return true;
 		}
 
@@ -848,7 +632,7 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 
 	private static PhysicsShapeDefinition CreateBoxShapeDefinition(BoxCollider collider, Vector3 worldScale)
 	{
-		var halfExtents = Vector3.Max(new Vector3(0.001f), Multiply(collider.HalfExtents, worldScale));
+		var halfExtents = Vector3.Max(new Vector3(0.001f), Vector3.Abs(Multiply(collider.HalfExtents, worldScale)));
 		var center = Multiply(collider.Center, worldScale);
 		return PhysicsShapeDefinition.CreateBox(halfExtents, center);
 	}
@@ -890,15 +674,13 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 			bodySettings,
 			definition.StartActivated ? Activation.Activate : Activation.DontActivate);
 		var bodyState = new PhysicsBodyState(entity, bodyId, definition, shapeHandle.BaseShape, shapeHandle.TranslatedShape, owner);
-		state.BodiesByEntity.Add(entity, bodyState);
-		state.BodiesByBodyId.Add(bodyId, bodyState);
+		state.AddBody(bodyState);
 	}
 
 	internal static void RemoveBody(PhysicsWorldState state, Entity entity)
 	{
-		if (state.BodiesByEntity.Remove(entity, out var bodyState))
+		if (state.RemoveBody(entity, out var bodyState))
 		{
-			state.BodiesByBodyId.Remove(bodyState.BodyId);
 			state.BodyInterface.RemoveAndDestroyBody(bodyState.BodyId);
 			bodyState.Dispose();
 		}
@@ -1005,7 +787,7 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 		using (FrameProfiler.Instance.Measure("Physics.SyncBack"))
 		{
 			var changedPoses = new List<PhysicsWorldPoseSyncItem>();
-			foreach (var pair in state.BodiesByEntity)
+			foreach (var pair in state.NonStaticBodies)
 			{
 				var bodyState = pair.Value;
 				if (bodyState.Definition.MotionType != MotionType.Dynamic || world.HasComponent<LocalTransform>(pair.Key) == false)
@@ -1079,7 +861,7 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 		var changedPoses = state.InterpolationPoseBuffer;
 		changedPoses.Clear();
 
-		foreach (var pair in state.BodiesByEntity)
+		foreach (var pair in state.NonStaticBodies)
 		{
 			var bodyState = pair.Value;
 			if (bodyState.Definition.MotionType != MotionType.Dynamic ||
@@ -1147,10 +929,19 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 
 	private static BodyID GetIgnoredBodyId(PhysicsWorldState state, Entity ignoredEntity)
 	{
-		if (ignoredEntity.IsValid &&
-		    state.BodiesByEntity.TryGetValue(ignoredEntity, out var ignoredBodyState))
+		if (ignoredEntity.IsValid == false)
+		{
+			return BodyID.Invalid;
+		}
+
+		if (state.BodiesByEntity.TryGetValue(ignoredEntity, out var ignoredBodyState))
 		{
 			return ignoredBodyState.BodyId;
+		}
+
+		if (state.CharactersByEntity.TryGetValue(ignoredEntity, out var ignoredCharacter))
+		{
+			return ignoredCharacter.Character.InnerBodyID;
 		}
 
 		return BodyID.Invalid;
@@ -1173,6 +964,12 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 		}
 
 		return GetTransformVersion(world, entity) != bodyState.SyncedTransformVersion;
+	}
+
+	/// <summary>Whether its local transform was set since the transform pass last resolved it.</summary>
+	private static bool IsLocalTransformDirty(World world, Entity entity)
+	{
+		return world.HasComponent<LocalTransform>(entity) && world.GetComponent<LocalTransform>(entity).IsDirty;
 	}
 
 	private static uint GetTransformVersion(World world, Entity entity)
@@ -1215,38 +1012,7 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 
 	private static bool TryGetColliderKind(World world, Entity entity, out PhysicsColliderKind colliderKind)
 	{
-		if (world.HasComponent<TerrainComponent>(entity))
-		{
-			colliderKind = PhysicsColliderKind.Terrain;
-			return true;
-		}
-
-		if (world.HasComponent<BoxCollider>(entity))
-		{
-			colliderKind = PhysicsColliderKind.Box;
-			return true;
-		}
-
-		if (world.HasComponent<SphereCollider>(entity))
-		{
-			colliderKind = PhysicsColliderKind.Sphere;
-			return true;
-		}
-
-		if (world.HasComponent<CapsuleCollider>(entity))
-		{
-			colliderKind = PhysicsColliderKind.Capsule;
-			return true;
-		}
-
-		if (world.HasComponent<MeshCollider>(entity))
-		{
-			colliderKind = PhysicsColliderKind.Mesh;
-			return true;
-		}
-
-		colliderKind = default;
-		return false;
+		return new ColliderPools(world).TryGetKind(entity, out colliderKind);
 	}
 
 	private static bool HasRigidbodyChanged(PhysicsBodyDefinition? previousDefinition, bool hasRigidbody, Rigidbody rigidbody)
@@ -1256,16 +1022,7 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 			return previousDefinition is { MotionType: not MotionType.Static };
 		}
 
-		return rigidbody.PhysicsCacheValid == false ||
-		       rigidbody.CachedBodyType != rigidbody.BodyType ||
-		       MathF.Abs(rigidbody.CachedMass - rigidbody.Mass) > 0.0001f ||
-		       rigidbody.CachedLinearVelocity != rigidbody.LinearVelocity ||
-		       rigidbody.CachedAngularVelocity != rigidbody.AngularVelocity ||
-		       MathF.Abs(rigidbody.CachedGravityFactor - rigidbody.GravityFactor) > 0.0001f ||
-		       rigidbody.CachedStartActivated != rigidbody.StartActivated ||
-		       rigidbody.CachedAllowSleeping != rigidbody.AllowSleeping ||
-		       rigidbody.CachedUseManifoldReduction != rigidbody.UseManifoldReduction ||
-		       rigidbody.CachedIsSensor != rigidbody.IsSensor;
+		return DiffersFromPhysics(ref rigidbody);
 	}
 
 	private static bool HasShapeChanged(World world, Entity entity, PhysicsColliderKind colliderKind)
@@ -1279,60 +1036,37 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 			       terrain.CachedRuntimeVersion != runtime.RuntimeVersion;
 		}
 
-		if (colliderKind == PhysicsColliderKind.Box)
+		return colliderKind switch
 		{
-			ref var collider = ref world.GetComponent<BoxCollider>(entity);
-			return collider.PhysicsCacheValid == false ||
-			       collider.CachedHalfExtents != collider.HalfExtents ||
-			       collider.CachedCenter != collider.Center;
-		}
-
-		if (colliderKind == PhysicsColliderKind.Sphere)
-		{
-			ref var collider = ref world.GetComponent<SphereCollider>(entity);
-			return collider.PhysicsCacheValid == false ||
-			       MathF.Abs(collider.CachedRadius - collider.Radius) > 0.0001f ||
-			       collider.CachedCenter != collider.Center;
-		}
-
-		if (colliderKind == PhysicsColliderKind.Mesh)
-		{
-			ref var collider = ref world.GetComponent<MeshCollider>(entity);
-			return collider.PhysicsCacheValid == false ||
-			       collider.CachedMeshAssetId != collider.MeshAsset.NodeId ||
-			       ReferenceEquals(collider.CachedMesh, collider.Mesh) == false;
-		}
-
-		ref var capsule = ref world.GetComponent<CapsuleCollider>(entity);
-		return capsule.PhysicsCacheValid == false ||
-		       MathF.Abs(capsule.CachedRadius - capsule.Radius) > 0.0001f ||
-		       MathF.Abs(capsule.CachedHalfHeight - capsule.HalfHeight) > 0.0001f ||
-		       capsule.CachedCenter != capsule.Center;
+			PhysicsColliderKind.Box => DiffersFromPhysics(ref world.GetComponent<BoxCollider>(entity)),
+			PhysicsColliderKind.Sphere => DiffersFromPhysics(ref world.GetComponent<SphereCollider>(entity)),
+			PhysicsColliderKind.Mesh => DiffersFromPhysics(ref world.GetComponent<MeshCollider>(entity)),
+			_ => DiffersFromPhysics(ref world.GetComponent<CapsuleCollider>(entity))
+		};
 	}
 
 	private static PhysicsShapeHandle CreateShape(PhysicsShapeDefinition definition)
 	{
+		IReadOnlyList<Shape>? children = null;
 		Shape baseShape = definition.Kind switch
 		{
-			PhysicsColliderKind.Terrain => CreateHeightfieldShape(
-				definition.HeightSamples!,
-				definition.HeightfieldOffset,
-				definition.HeightfieldScale,
-				definition.HeightfieldSampleCount),
+			PhysicsColliderKind.Terrain => CreateTerrainShape(definition.TerrainTiles!, out children),
 			PhysicsColliderKind.Box => new BoxShape(definition.BoxHalfExtents),
 			PhysicsColliderKind.Sphere => new SphereShape(definition.SphereRadius),
 			PhysicsColliderKind.Capsule => new CapsuleShape(definition.CapsuleHalfHeight, definition.CapsuleRadius),
-			PhysicsColliderKind.Mesh => CreateMeshShape(definition.Mesh!, definition.MeshScale),
+			PhysicsColliderKind.Mesh => PhysicsMeshShapes.CreateScaled(
+				definition.Mesh!,
+				SanitizeMeshScale(definition.MeshScale)),
 			_ => throw new InvalidOperationException($"Unsupported physics shape kind '{definition.Kind}'.")
 		};
 
 		if (definition.Center == Vector3.Zero)
 		{
-			return new PhysicsShapeHandle(baseShape, null, baseShape);
+			return new PhysicsShapeHandle(baseShape, null, baseShape, children);
 		}
 
 		var translatedShape = new RotatedTranslatedShape(definition.Center, Quaternion.Identity, baseShape);
-		return new PhysicsShapeHandle(baseShape, translatedShape, translatedShape);
+		return new PhysicsShapeHandle(baseShape, translatedShape, translatedShape, children);
 	}
 
 	private static Vector3 Multiply(Vector3 left, Vector3 right)
@@ -1388,7 +1122,7 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 		collider.CachedHalfExtents = collider.HalfExtents;
 		collider.CachedCenter = collider.Center;
 		collider.CachedWorldScale = worldScale;
-		collider.CachedScaledHalfExtents = Vector3.Max(new Vector3(0.001f), Multiply(collider.HalfExtents, worldScale));
+		collider.CachedScaledHalfExtents = Vector3.Max(new Vector3(0.001f), Vector3.Abs(Multiply(collider.HalfExtents, worldScale)));
 		collider.CachedScaledCenter = Multiply(collider.Center, worldScale);
 		collider.CachedLayer = ClampLayer(collisionFilter.Layer);
 		collider.CachedCollidesWith = collisionFilter.CollidesWith;
@@ -1474,56 +1208,86 @@ public sealed class RigidbodySystem : IPhysicsUpdate, IPreRender, IWorldRemovedL
 	private static PhysicsWorldState EnsureWorldStateForQueries(World world)
 	{
 		var state = PhysicsWorldRegistry.GetOrCreateWorldState(world);
-		SynchronizeBodies(world, state, 0.0f);
+		SynchronizeBodies(world, state, 0.0f, movedBodiesOnly: true);
 		return state;
 	}
 
-	private static Shape CreateMeshShape(Mesh mesh, Vector3 worldScale)
+	/// <summary>
+	/// One Jolt heightfield per terrain tile, each placed by its offset. A terrain of one tile is that heightfield alone;
+	/// more tiles are combined into a static compound, so the terrain stays one body however many tiles it has.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// A tile with holes has its hole cells' samples marked as no collision, and the solid triangles that marking took
+	/// with it come back as a small mesh beside the heightfield; see <see cref="HeightfieldHoles"/>.
+	/// </para>
+	/// <para>
+	/// The tiles' shapes are built in parallel, since building a heightfield is most of a terrain's cost and the tiles
+	/// do not depend on each other; they are returned in <paramref name="children"/> to be released with the compound.
+	/// </para>
+	/// </remarks>
+	private static Shape CreateTerrainShape(PhysicsHeightfieldTile[] tiles, out IReadOnlyList<Shape>? children)
 	{
-		var vertices = CreateMeshVertices(mesh, worldScale);
-		var triangles = CreateMeshTriangles(mesh);
-		using var settings = new MeshShapeSettings(vertices, triangles);
-		settings.Sanitize();
-		return new MeshShape(settings);
+		if (tiles.Length == 1 &&
+		    tiles[0].HolePatchTriangles.Length == 0)
+		{
+			children = null;
+			return CreateHeightfieldShape(tiles[0]);
+		}
+
+		var heightfields = new Shape[tiles.Length];
+		var patches = new Shape?[tiles.Length];
+		Parallel.For(0, tiles.Length, i =>
+		{
+			heightfields[i] = CreateHeightfieldShape(tiles[i]);
+			if (tiles[i].HolePatchTriangles.Length == 0)
+			{
+				return;
+			}
+
+			using var patchSettings = CreateHolePatchSettings(tiles[i]);
+			patches[i] = new MeshShape(patchSettings);
+		});
+
+		var built = new List<Shape>(tiles.Length * 2);
+		using var compoundSettings = new StaticCompoundShapeSettings();
+		for (var i = 0; i < tiles.Length; i++)
+		{
+			compoundSettings.AddShape(Vector3.Zero, Quaternion.Identity, heightfields[i]);
+			built.Add(heightfields[i]);
+			if (patches[i] is not { } patch)
+			{
+				continue;
+			}
+
+			compoundSettings.AddShape(Vector3.Zero, Quaternion.Identity, patch);
+			built.Add(patch);
+		}
+
+		children = built;
+		return new StaticCompoundShape(compoundSettings);
 	}
 
-	private static Shape CreateHeightfieldShape(
-		float[] heightSamples,
-		Vector3 offset,
-		Vector3 scale,
-		uint sampleCount)
+	/// <summary>The solid triangles beside a tile's holes, placed as the tile's heightfield places its samples.</summary>
+	private static MeshShapeSettings CreateHolePatchSettings(PhysicsHeightfieldTile tile)
 	{
-		using var settings = new HeightFieldShapeSettings(heightSamples.AsSpan(), offset, scale, sampleCount);
+		var corners = tile.HolePatchTriangles;
+		var triangles = new Triangle[corners.Length / 3];
+		for (var i = 0; i < triangles.Length; i++)
+		{
+			var a = tile.Offset + (corners[i * 3] * tile.Scale);
+			var b = tile.Offset + (corners[i * 3 + 1] * tile.Scale);
+			var c = tile.Offset + (corners[i * 3 + 2] * tile.Scale);
+			triangles[i] = new Triangle(a, b, c, 0);
+		}
+
+		return new MeshShapeSettings(triangles.AsSpan());
+	}
+
+	private static Shape CreateHeightfieldShape(PhysicsHeightfieldTile tile)
+	{
+		using var settings = new HeightFieldShapeSettings(tile.HeightSamples.AsSpan(), tile.Offset, tile.Scale, tile.SampleCount);
 		return new HeightFieldShape(settings);
-	}
-
-	private static Vector3[] CreateMeshVertices(Mesh mesh, Vector3 worldScale)
-	{
-		var scale = SanitizeMeshScale(worldScale);
-		var vertices = new Vector3[mesh.Vertices.Length];
-		for (var i = 0; i < mesh.Vertices.Length; i++)
-		{
-			var vertex = mesh.Vertices[i];
-			vertices[i] = new Vector3(vertex.X * scale.X, vertex.Y * scale.Y, vertex.Z * scale.Z);
-		}
-
-		return vertices;
-	}
-
-	private static IndexedTriangle[] CreateMeshTriangles(Mesh mesh)
-	{
-		var triangleCount = mesh.Indices.Length / 3;
-		var triangles = new IndexedTriangle[triangleCount];
-		for (var i = 0; i < triangleCount; i++)
-		{
-			var baseIndex = i * 3;
-			triangles[i] = new IndexedTriangle(
-				mesh.Indices[baseIndex],
-				mesh.Indices[baseIndex + 1],
-				mesh.Indices[baseIndex + 2]);
-		}
-
-		return triangles;
 	}
 
 	private static Vector3 SanitizeMeshScale(Vector3 scale)

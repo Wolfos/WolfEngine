@@ -2,7 +2,7 @@ using WolfEngine.Mathematics;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed class EditorAutomationOptions
+internal sealed class EditorAutomationOptions
 {
 	public const int DefaultWidth = 1280;
 	public const int DefaultHeight = 720;

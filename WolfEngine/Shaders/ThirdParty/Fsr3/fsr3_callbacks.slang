@@ -109,10 +109,10 @@ FfxInt32x2 ClampToRenderSize(FfxInt32x2 pixel)
 // ---------------------------------------------------------------------------
 // Exposure
 //
-// Upstream reads a 1x1 exposure texture written by the luma pyramid pass, with a
-// guard so a zeroed or uninitialised resource degrades to a no-op rather than
-// blacking out the frame. Until the luma pyramid lands, the C# side binds a 1x1
-// texture holding the tonemapper's exposure, which keeps this path exercised.
+// Upstream reads a 1x1 exposure texture, with a guard so a zeroed or uninitialised
+// resource degrades to a no-op rather than blacking out the frame. The C# side binds
+// the engine's exposure (AutoExposurePass), the multiplier tonemapping applies, so
+// FSR3 and the displayed image agree. The luma pyramid's own estimate is unused.
 // ---------------------------------------------------------------------------
 
 FfxFloat32 Exposure()

@@ -16,7 +16,7 @@ namespace WolfEngine.Rendering;
 /// says which view a pass belonged to.
 /// </param>
 /// <param name="Output">Whether the view renders into its own texture or straight to the backbuffer.</param>
-public readonly record struct RenderViewDescriptor(World World, string Name, RenderViewOutput Output);
+internal readonly record struct RenderViewDescriptor(World World, string Name, RenderViewOutput Output);
 
 /// <summary>
 /// Creates and destroys rendered views. A view is a world plus a camera, and it yields a texture.
@@ -27,7 +27,7 @@ public readonly record struct RenderViewDescriptor(World World, string Name, Ren
 /// republishes them every frame anyway and a second channel for the same values would be state to keep in
 /// sync rather than state to read.
 /// </remarks>
-public interface IRenderViewHost
+internal interface IRenderViewHost
 {
 	/// <summary>
 	/// Registers a view over <paramref name="descriptor"/>'s world.

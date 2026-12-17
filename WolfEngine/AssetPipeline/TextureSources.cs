@@ -9,13 +9,13 @@ namespace WolfEngine.AssetPipeline;
 /// Resolves a project source path, such as <c>/Assets/UI/Potion.png</c>, to the texture asset imported from it.
 /// The editor answers from its asset database; a built game answers from the paths its build packed.
 /// </summary>
-public interface ITextureSourceProvider
+internal interface ITextureSourceProvider
 {
 	bool TryResolve(string sourcePath, out Guid nodeId);
 }
 
 /// <summary>Finds and normalises the texture source paths gameplay UI refers to.</summary>
-public static partial class TextureSourceReferences
+internal static partial class TextureSourceReferences
 {
 	/// <summary>
 	/// Turns <c>/Assets/UI/Potion.png</c> or <c>Assets/UI/Potion.png</c> into the project-relative
@@ -107,7 +107,7 @@ public static partial class TextureSourceReferences
 	private static partial Regex LiteralPathPattern();
 }
 
-public sealed class WolfPackTextureSourceProvider(WolfPackCatalog catalog) : ITextureSourceProvider
+internal sealed class WolfPackTextureSourceProvider(WolfPackCatalog catalog) : ITextureSourceProvider
 {
 	public bool TryResolve(string sourcePath, out Guid nodeId)
 	{

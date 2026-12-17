@@ -4,7 +4,7 @@ using ModelContextProtocol.Server;
 namespace WolfEngine.Editor.Automation;
 
 [McpServerToolType]
-public sealed class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	private readonly EditorProcessController _controller;
 
@@ -22,22 +22,37 @@ public sealed class EditorAutomationTools
 	}
 
 	[McpServerTool(Name = "set_editor_camera"), Description("Move the primary editor camera to a position looking at a target, in memory only. Wait for render frames after loading a scene before calling this.")]
-	public async Task<string> SetEditorCamera(float x, float y, float z, float targetX, float targetY, float targetZ, CancellationToken cancellationToken)
+	public async Task<string> SetEditorCamera(
+		float x,
+		float y,
+		float z,
+		float targetX,
+		float targetY,
+		float targetZ,
+		CancellationToken cancellationToken,
+		[Description("Optional vertical field of view in degrees, for example the gameplay camera's, so an Edit-mode capture frames the same view as capture_gameplay_frame.")] float? fov = null,
+		[Description("Optional near clip plane distance. Shadow cascades and depth follow the clip range, so match the gameplay camera's for like-for-like comparisons.")] float? nearPlane = null,
+		[Description("Optional far clip plane distance.")] float? farPlane = null)
 	{
-		await _controller.SetEditorCameraAsync(new(x, y, z), new(targetX, targetY, targetZ), cancellationToken);
+		await _controller.SetEditorCameraAsync(
+			new(x, y, z),
+			new(targetX, targetY, targetZ),
+			new EditorCameraLens(fov, nearPlane, farPlane),
+			cancellationToken);
 		return "Editor camera updated in memory.";
 	}
 
-	[McpServerTool(Name = "create_entity"), Description("Create an entity in the running editor's authoring scene without saving the scene.")]
+	[McpServerTool(Name = "create_entity"), Description("Create an entity through scene authoring, the way the hierarchy's Create menu does, without saving the scene. In the authoring scene it is one undo step; during Play mode it is created in the runtime scene and not recorded.")]
 	public async Task<string> CreateEntity(
 		[Description("Optional entity name.")] string? name = null,
+		[Description("Optional Create menu preset: Empty (default), DirectionalLight, PointLight, Cube or Sphere.")] string? preset = null,
 		CancellationToken cancellationToken = default)
 	{
-		var result = await _controller.CreateEntityAsync(name, cancellationToken).ConfigureAwait(false);
+		var result = await _controller.CreateEntityAsync(name, preset, cancellationToken).ConfigureAwait(false);
 		return $"Created entity '{result.Name}' with id {result.EntityId:D}.";
 	}
 
-	[McpServerTool(Name = "delete_entity"), Description("Delete an entity by the persistent GUID returned by create_entity.")]
+	[McpServerTool(Name = "delete_entity"), Description("Delete an entity and its children by persistent GUID through scene authoring, the way the hierarchy's Delete does. In the authoring scene it is one undo step; during Play mode it acts on the runtime scene and is not recorded. Refused for entities inside a prefab instance: delete the prefab root instead.")]
 	public async Task<string> DeleteEntity(
 		[Description("Persistent entity GUID.")] string entityId,
 		CancellationToken cancellationToken)
@@ -46,7 +61,7 @@ public sealed class EditorAutomationTools
 		return $"Deleted entity {entityId}.";
 	}
 
-	[McpServerTool(Name = "instantiate_model"), Description("Instantiate an imported 3D model into the authoring scene by asset name, through the same path the Assets window uses. Reports how many skinned mesh renderers and animators the model brought with it.")]
+	[McpServerTool(Name = "instantiate_model"), Description("Instantiate an imported 3D model by asset name, searching the project's asset catalog including mounted engine assets, through scene authoring the way the Assets window's Add to Scene does. In the authoring scene it is one undo step, plus one more when a uniform scale is applied; during Play mode it goes into the runtime scene unrecorded. Reports how many mesh renderers, skinned mesh renderers and animators the model brought with it, and each mesh renderer's level of detail count.")]
 	public Task<InstantiatedModelResult> InstantiateModel(
 		[Description("Substring of the 3D model asset name, such as 'Macarena'.")] string assetName,
 		[Description("Optional spawn X in world units.")] float? x = null,
@@ -55,6 +70,64 @@ public sealed class EditorAutomationTools
 		[Description("Uniform scale applied to the instantiated root. Useful for sources authored in centimetres.")] float uniformScale = 1.0f,
 		CancellationToken cancellationToken = default) =>
 		_controller.InstantiateModelAsync(assetName, x, y, z, uniformScale, cancellationToken);
+
+	[McpServerTool(Name = "instantiate_prefab"), Description("Place a prefab asset by its project-relative path through scene authoring, the way dragging it from the Assets window does. In the authoring scene it is one undo step; during Play mode it goes into the runtime scene unrecorded. Reports the prefab instance's root entity GUID and how many skinned mesh renderers and animators it brought with it.")]
+	public Task<InstantiatedModelResult> InstantiatePrefab(
+		[Description("Project-relative path of the .prefab.json, such as 'Assets/Prefabs/Player.prefab.json'.")] string prefabPath,
+		[Description("Optional spawn X in world units.")] float? x = null,
+		[Description("Optional spawn Y in world units.")] float? y = null,
+		[Description("Optional spawn Z in world units.")] float? z = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.InstantiatePrefabAsync(prefabPath, x, y, z, cancellationToken);
+
+	[McpServerTool(Name = "set_entity_enabled"), Description("Enable or disable an entity, or with childNames the entity's descendants with those exact names, such as the parts of a modular character, through scene authoring: one undo step per entity changed in the authoring scene, unrecorded in Play mode. Reports which entities changed, which already had that state and which names matched nothing.")]
+	public Task<EntityEnabledResult> SetEntityEnabled(
+		[Description("Persistent entity GUID.")] string entityId,
+		bool enabled,
+		[Description("Optional names of descendants to change instead of the entity itself.")] string[]? childNames = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.SetEntityEnabledAsync(entityId, enabled, childNames, cancellationToken);
+
+	[McpServerTool(Name = "set_component_enabled"), Description("Switch one component of an entity on or off through scene authoring, the way the checkbox in a Components window header does: one undo step in the authoring scene, unrecorded in Play mode. A disabled component stays on the entity, is saved as \"Enabled\": false and is skipped by every system. With includeDescendants the entity's descendants that have the component change too, such as the mesh renderers under a prefab instance. Use set_entity_enabled for a whole entity.")]
+	public Task<ComponentEnabledResult> SetComponentEnabled(
+		[Description("Persistent entity GUID.")] string entityId,
+		[Description("Component type name, such as 'MeshRenderer', or full type name.")] string component,
+		bool enabled,
+		[Description("Also change the descendants that have the component.")] bool includeDescendants = false,
+		CancellationToken cancellationToken = default) =>
+		_controller.SetComponentEnabledAsync(entityId, component, enabled, includeDescendants, cancellationToken);
+
+	[McpServerTool(Name = "set_entity_position"), Description("Set an entity's world position in the active authoring or Play-mode scene, without saving, as one scene-authoring transform edit: undoable in the authoring scene, unrecorded in Play mode.")]
+	public async Task<string> SetEntityPosition(
+		[Description("Persistent entity GUID.")] string entityId,
+		float x,
+		float y,
+		float z,
+		CancellationToken cancellationToken)
+	{
+		await _controller.SetEntityPositionAsync(entityId, new System.Numerics.Vector3(x, y, z), cancellationToken).ConfigureAwait(false);
+		return $"Entity {entityId}: world position ({x}, {y}, {z}). Changed in memory only.";
+	}
+
+	[McpServerTool(Name = "add_component"), Description("Add a component with its default values to an entity through scene authoring, the way the Components window's Add Component menu does: one undo step in the authoring scene, unrecorded in Play mode. Returns the full type name added.")]
+	public Task<string> AddComponent(
+		[Description("Persistent entity GUID.")] string entityId,
+		[Description("Component type as the Add Component menu names it, such as 'Camera', or its full type name.")] string componentType,
+		CancellationToken cancellationToken) =>
+		_controller.AddComponentAsync(entityId, componentType, cancellationToken);
+
+	[McpServerTool(Name = "save_scene"), Description("Save the authoring scene through the File menu's Save Scene path. A scene that was never saved needs scenePath in place of the Save New Scene dialog; a saved scene is saved where it is. Refused during Play mode.")]
+	public Task<SceneSaveResult> SaveScene(
+		[Description("Project-relative .scene.json path under Assets for a scene that was never saved, such as 'Assets/Scenes/Lineup/Lineup.scene.json'. Omit for a saved scene.")] string? scenePath = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.SaveSceneAsync(scenePath, cancellationToken);
+
+	[McpServerTool(Name = "save_entity_as_prefab"), Description("Save an authoring-scene entity and its children as a prefab asset, through the same path as the hierarchy's Save as Prefab. The prefab is written to disk immediately; the authoring scene itself is not saved.")]
+	public Task<SavedPrefabResult> SaveEntityAsPrefab(
+		[Description("Persistent entity GUID, such as the rootEntityId from instantiate_model.")] string entityId,
+		[Description("Project-relative folder for the prefab, such as 'Assets/Prefabs'. The file is named after the entity.")] string folderPath,
+		CancellationToken cancellationToken = default) =>
+		_controller.SaveEntityAsPrefabAsync(entityId, folderPath, cancellationToken);
 
 	[McpServerTool(Name = "play_vfx"), Description("Play a VFX asset in the running Play-mode scene, at a world position or attached to an entity with that position as its offset. Effects advance with the gameplay world, so enter Play mode first.")]
 	public Task<VfxPlayResult> PlayVfx(
@@ -65,6 +138,15 @@ public sealed class EditorAutomationTools
 		[Description("Optional persistent entity GUID to attach the effect to.")] string? attachToEntityId = null,
 		CancellationToken cancellationToken = default) =>
 		_controller.PlayVfxAsync(assetPath, new System.Numerics.Vector3(x, y, z), attachToEntityId, cancellationToken);
+
+	[McpServerTool(Name = "sample_texture"), Description("Load an imported texture's runtime artifact for the running backend onto the GPU and sample it in a compute shader through the bindless GetTexture or GetTextureCube accessor. Returns RGBA per coordinate as the GPU decodes it, which checks block compression, cube face layout and the bindless view for the texture's dimension. Reports the texture's dimension, format and size.")]
+	public Task<TextureSampleResult> SampleTexture(
+		[Description("Project-relative path of the texture's source file, such as 'Assets/Skies/Sunset.hdr'.")] string assetPath,
+		[Description("Coordinates to sample: a direction [x, y, z] for a cube texture, or a UV [u, v] for a 2D texture. At most 4096.")] float[][] coordinates,
+		[Description("Mip level to sample.")] float mipLevel = 0.0f,
+		[Description("Sample with bilinear filtering instead of point sampling.")] bool linearFilter = false,
+		CancellationToken cancellationToken = default) =>
+		_controller.SampleTextureAsync(assetPath, coordinates, mipLevel, linearFilter, cancellationToken);
 
 	[McpServerTool(Name = "get_vfx_state"), Description("Report the Play-mode world's playing effects and how much of its particle pool they reserve.")]
 	public Task<VfxStateResult> GetVfxState(CancellationToken cancellationToken) =>
@@ -102,7 +184,7 @@ public sealed class EditorAutomationTools
 		CancellationToken cancellationToken) =>
 		_controller.CaptureVfxPreviewAsync(outputPath, cancellationToken);
 
-	[McpServerTool(Name = "get_animation_state"), Description("Report every animator in the authoring scene: bound clip and skeleton, bone and track counts, how many clip tracks resolved against the skeleton, playback time, and how far the current pose has moved from the bind pose.")]
+	[McpServerTool(Name = "get_animation_state"), Description("Report every animator in the active scene, the Play-mode scene while playing: bound clip and skeleton, bone and track counts, how many clip tracks resolved against the skeleton, playback time, how far the current pose has moved from the bind pose, and why the graph could not compile or bind.")]
 	public Task<AnimationStateResult> GetAnimationState(CancellationToken cancellationToken) =>
 		_controller.GetAnimationStateAsync(cancellationToken);
 
@@ -123,8 +205,18 @@ public sealed class EditorAutomationTools
 		CancellationToken cancellationToken) =>
 		_controller.LoadSceneAsync(scenePath, cancellationToken);
 
+	[McpServerTool(Name = "create_project"), Description("Create a new project and switch the running editor to it, through the same path as File > New Project: initialise Assets and Library, scaffold the gameplay project and open it. Start the editor on any existing project first. Fails if the project folder already exists.")]
+	public async Task<string> CreateProject(
+		[Description("Existing folder the project folder is created in.")] string parentFolder,
+		[Description("Project name, which is also the new folder's name.")] string projectName,
+		CancellationToken cancellationToken)
+	{
+		var projectRoot = await _controller.CreateProjectAsync(parentFolder, projectName, cancellationToken).ConfigureAwait(false);
+		return $"Created and opened project '{projectRoot}'.";
+	}
+
 	[McpServerTool(Name = "build_game"), Description("Build the open project into a runnable game in the output folder, through the same path as the editor's Build menu: compile gameplay, cook content and publish the runtime. Returns the output path and cooked asset count.")]
-	public Task<global::WolfEngine.Build.GameBuildResult> BuildGame(
+	public Task<global::WolfEngine.Editor.Build.GameBuildResult> BuildGame(
 		[Description("Folder to write the game to. Write builds below Artifacts/ and do not commit them.")] string outputPath,
 		CancellationToken cancellationToken,
 		[Description("Keep debug symbols and build gameplay unoptimized.")] bool debug = false,
@@ -231,6 +323,18 @@ public sealed class EditorAutomationTools
 		return $"Asset browser: {folderPath}.";
 	}
 
+	[McpServerTool(Name = "get_entities_window_state"), Description("Read the Entities window's search text and the rows it drew in the last frame, in tree order, with whether each row matches the search. Ancestors shown only to place a match report false.")]
+	public Task<UI.EntitiesWindowState> GetEntitiesWindowState(CancellationToken cancellationToken) =>
+		_controller.GetEntitiesWindowStateAsync(cancellationToken);
+
+	[McpServerTool(Name = "set_entities_search"), Description("Set the Entities window's search text, as typing into its search bar does. An empty string clears the search. Changes UI state only.")]
+	public async Task<string> SetEntitiesSearch(string search, CancellationToken cancellationToken)
+	{
+		await _controller.SetEntitiesSearchAsync(search, cancellationToken).ConfigureAwait(false);
+
+		return $"Entities search: '{search}'.";
+	}
+
 	[McpServerTool(Name = "set_editor_key"), Description("Press or release an ImGui editor key such as LeftShift, Space, Escape or Delete. Does not inject gameplay input.")]
 	public async Task<string> SetEditorKey(string key, bool pressed, CancellationToken cancellationToken)
 	{
@@ -294,7 +398,7 @@ public sealed class EditorAutomationTools
 		[Description("Persistent terrain entity GUID. May be omitted when the authoring scene contains exactly one terrain entity.")] string? terrainEntityId = null,
 		[Description("Terrain-local X coordinate in meters.")] float localX = 0.0f,
 		[Description("Terrain-local Z coordinate in meters.")] float localZ = 0.0f,
-		[Description("Zero-based terrain layer index to paint.")] int layerIndex = 1,
+		[Description("Layer to paint, numbered as the terrain tool's layer picker and the layer maps store it: 1 is the layer set's first layer, 2 its second, and 0 is Auto (the slope rules).")] int layerIndex = 1,
 		[Description("Brush radius in meters.")] float radiusMeters = 8.0f,
 		[Description("Brush strength from 0 through 1.")] float strength = 1.0f,
 		[Description("Positive brush falloff exponent.")] float falloff = 1.0f,
@@ -311,9 +415,152 @@ public sealed class EditorAutomationTools
 			invert,
 			cancellationToken);
 
-	[McpServerTool(Name = "undo"), Description("Undo the most recent editor authoring action, including a terrain stroke.")]
+	[McpServerTool(Name = "sculpt_terrain"), Description("Apply one raise or lower heightmap stamp through the editor's real authoring and undo path. Placed foliage under the brush moves with the ground in the same undo step.")]
+	public Task<TerrainSculptResult> SculptTerrain(
+		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,
+		[Description("Terrain-local X coordinate in metres.")] float localX = 0.0f,
+		[Description("Terrain-local Z coordinate in metres.")] float localZ = 0.0f,
+		[Description("Brush radius in metres.")] float radiusMeters = 8.0f,
+		[Description("Brush strength from 0 through 1.")] float strength = 1.0f,
+		[Description("Positive brush falloff exponent.")] float falloff = 1.0f,
+		[Description("Lower the terrain instead of raising it.")] bool invert = false,
+		CancellationToken cancellationToken = default) =>
+		_controller.SculptTerrainAsync(
+			terrainEntityId,
+			localX,
+			localZ,
+			radiusMeters,
+			strength,
+			falloff,
+			invert,
+			cancellationToken);
+
+	[McpServerTool(Name = "get_terrain_tiles"), Description("List a terrain's tiles with a checksum of each tile's heights and layers, and compare the two copies of every edge neighbouring tiles share: sharedEdgeMismatches is 0 for a seamless terrain.")]
+	public Task<TerrainTilesStateResult> GetTerrainTiles(
+		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.GetTerrainTilesAsync(terrainEntityId, cancellationToken);
+
+	[McpServerTool(Name = "add_terrain_tile"), Description("Add a terrain tile the way the terrain tool's Tiles mode does, as one undo step. Its shared edges are copied from the neighbouring tiles and its interior blends between them. In memory until the scene is saved.")]
+	public Task<TerrainTileEditResult> AddTerrainTile(
+		[Description("Tile X coordinate; tile (0, 0) is centred on the terrain entity.")] int x,
+		[Description("Tile Y coordinate, along the terrain's local Z.")] int y,
+		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.AddTerrainTileAsync(terrainEntityId, x, y, cancellationToken);
+
+	[McpServerTool(Name = "remove_terrain_tile"), Description("Remove a terrain tile the way Shift-click in the terrain tool's Tiles mode does, as one undo step. Saving deletes its files. The last tile cannot be removed.")]
+	public Task<TerrainTileEditResult> RemoveTerrainTile(
+		[Description("Tile X coordinate.")] int x,
+		[Description("Tile Y coordinate.")] int y,
+		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.RemoveTerrainTileAsync(terrainEntityId, x, y, cancellationToken);
+
+	[McpServerTool(Name = "stroke_terrain"), Description("Drag one terrain brush stroke in a straight line, across tile edges if it reaches them, through the editor's authoring path: one undo step. Returns the tiles it changed and the shared-edge check.")]
+	public Task<TerrainStrokeResult> StrokeTerrain(
+		[Description("raise, lower, flatten, smooth, paint (a layer) or erase (a layer).")] string tool,
+		[Description("Terrain-local X of the first stamp, in metres.")] float startX,
+		[Description("Terrain-local Z of the first stamp, in metres.")] float startZ,
+		[Description("Terrain-local X of the last stamp, in metres.")] float endX,
+		[Description("Terrain-local Z of the last stamp, in metres.")] float endZ,
+		[Description("Brush radius in metres.")] float radiusMeters = 16.0f,
+		[Description("Brush strength from 0 through 1.")] float strength = 0.5f,
+		[Description("Positive brush falloff exponent.")] float falloff = 1.5f,
+		[Description("Layer for paint and erase, numbered as the terrain tool's layer picker and the layer maps store it: 1 is the layer set's first layer, 2 its second, and 0 is Auto (the slope rules).")] int layerIndex = 1,
+		[Description("Distance between stamps in metres; 0 uses a quarter of the radius.")] float spacingMeters = 0.0f,
+		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.StrokeTerrainAsync(
+			terrainEntityId,
+			tool,
+			new System.Numerics.Vector2(startX, startZ),
+			new System.Numerics.Vector2(endX, endZ),
+			radiusMeters,
+			strength,
+			falloff,
+			layerIndex,
+			spacingMeters,
+			cancellationToken);
+
+	[McpServerTool(Name = "set_terrain_tool"), Description("Select a terrain and switch the scene view to one of its terrain tools, as the toolbar does, so capture_editor_window shows that tool's overlay. Tiles draws the tile grid.")]
+	public Task<string> SetTerrainTool(
+		[Description("RaiseLower, Flatten, Smooth, Brush, Eyedropper, Pen, Foliage or Tiles.")] string tool,
+		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.SetTerrainToolAsync(terrainEntityId, tool, cancellationToken);
+
+	[McpServerTool(Name = "snap_foliage_to_terrain"), Description("Put every placed-foliage instance of a terrain on its surface, as one undoable edit. Returns how many instances moved and the total.")]
+	public Task<FoliageSnapResult> SnapFoliageToTerrain(
+		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.SnapFoliageToTerrainAsync(terrainEntityId, cancellationToken);
+
+	[McpServerTool(Name = "import_unity_scene"), Description("Import a scene exported from Unity with WolfEngine.UnityExporter as a new scene in the open project, then open it. Creates the terrain, its layer set and textures, its trees as placed foliage, its prefab instances, the directional lights and the main camera, with prefabs, meshes and materials converted from the export. Returns what was imported, skipped and guessed.")]
+	public Task<UnitySceneImportResult> ImportUnityScene(
+		[Description("Folder the Unity exporter wrote, holding scene.json.")] string exportFolder,
+		[Description("The Unity project the export came from; its textures are read from there.")] string unityProjectPath,
+		[Description("Project folder under Assets for the imported assets, for example Assets/Imported/ForestDemo.")] string targetFolder,
+		[Description("Name of the new scene, saved as Assets/Scenes/Name/Name.scene.json. Must not exist yet.")] string sceneName,
+		[Description("Optional project path of a RenderConfig for the scene's world settings.")] string? renderConfigPath = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.ImportUnitySceneAsync(
+			exportFolder,
+			unityProjectPath,
+			targetFolder,
+			sceneName,
+			renderConfigPath,
+			cancellationToken);
+
+	[McpServerTool(Name = "import_unity_terrain_holes"), Description("Cut the terrain holes of a Unity export into the terrains of a scene an earlier import made, without reimporting anything else, and open the scene. Each terrain whose tiles are exactly a group of the export's terrains takes their holes; tile files whose holes changed are written and the terrain reimported. The scene file is not changed. Returns per terrain the tiles with holes, the hole cells and the tiles written.")]
+	public Task<UnityTerrainHolesImportResult> ImportUnityTerrainHoles(
+		[Description("Folder the Unity exporter wrote, holding scene.json and terrain_N_holes.u8 files.")] string exportFolder,
+		[Description("Project path of the scene whose terrains take the holes, for example Assets/Scenes/Terrains/Terrains.scene.json.")] string scenePath,
+		CancellationToken cancellationToken = default) =>
+		_controller.ImportUnityTerrainHolesAsync(exportFolder, scenePath, cancellationToken);
+
+	[McpServerTool(Name = "import_unity_water"), Description("Add the water of a Unity export to an existing scene, replacing any water bodies it has, save it, and open it. Rivers are rebuilt from the water tool's surface strips and lakes from their outlines, with Water materials converted from the export; Crest water becomes an ocean and a river or lake per spline that sets the water's height. Returns the rivers, lakes and ocean imported and what was skipped and approximated.")]
+	public Task<UnityWaterImportResult> ImportUnityWater(
+		[Description("Folder the Unity exporter wrote, holding scene.json.")] string exportFolder,
+		[Description("The Unity project the export came from; its textures are read from there.")] string unityProjectPath,
+		[Description("Project folder under Assets for the water materials and textures, for example Assets/Imported/ForestDemo.")] string targetFolder,
+		[Description("Project path of the scene to add the water to, for example Assets/Scenes/ForestDemo/ForestDemo.scene.json.")] string scenePath,
+		CancellationToken cancellationToken = default) =>
+		_controller.ImportUnityWaterAsync(exportFolder, unityProjectPath, targetFolder, scenePath, cancellationToken);
+
+	[McpServerTool(Name = "paint_foliage"), Description("Apply one undoable placed-foliage stamp. Foliage lives in the terrain asset, per tile, so a stamp across a tile edge writes both tiles. Returns added, removed and total instances, the terrain asset GUID and the tiles the stamp changed.")]
+	public Task<FoliagePaintResult> PaintFoliage(
+		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,
+		[Description("Terrain-local X coordinate in metres.")] float localX = 0.0f,
+		[Description("Terrain-local Z coordinate in metres.")] float localZ = 0.0f,
+		[Description("Brush radius in metres.")] float radiusMeters = 12.0f,
+		[Description("Target instances per 100 square metres in the brush circle.")] float density = 1.0f,
+		[Description("Project-relative FoliageType paths. In erase mode, an empty palette targets all types.")] string[]? foliageTypePaths = null,
+		[Description("Erase matching instances within the brush.")] bool erase = false,
+		[Description("Optional deterministic seed.")] int? seed = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.PaintFoliageAsync(
+			terrainEntityId,
+			localX,
+			localZ,
+			radiusMeters,
+			density,
+			foliageTypePaths ?? [],
+			erase,
+			seed,
+			cancellationToken);
+
+	[McpServerTool(Name = "reload_engine_shaders"), Description("Reload the engine shaders the way the editor's Reload Engine Shaders command does, and return how many shader artifacts were replaced, any compile failures, and the new shader revision. The renderer switches to the new shaders at the start of its next frame, so wait for render frames before capturing.")]
+	public Task<EngineShaderReloadResult> ReloadEngineShaders(CancellationToken cancellationToken) =>
+		_controller.ReloadEngineShadersAsync(cancellationToken);
+
+	[McpServerTool(Name = "undo"), Description("Undo the most recent editor authoring action, including entity create, delete, instantiate and transform edits and terrain strokes.")]
 	public Task<EditorUndoResult> Undo(CancellationToken cancellationToken) =>
 		_controller.UndoAsync(cancellationToken);
+
+	[McpServerTool(Name = "redo"), Description("Redo the most recently undone editor authoring action.")]
+	public Task<EditorUndoResult> Redo(CancellationToken cancellationToken) =>
+		_controller.RedoAsync(cancellationToken);
 
 	[McpServerTool(Name = "get_gameplay_state"), Description("Return the loaded gameplay assembly's generation and path, whether the gameplay source changed since that build (rescanned now), whether a build is running, and whether the last build failed for the current source.")]
 	public Task<GameplayStateResult> GetGameplayState(CancellationToken cancellationToken) =>
@@ -322,6 +569,26 @@ public sealed class EditorAutomationTools
 	[McpServerTool(Name = "get_ray_tracing_scene_state"), Description("Return the latest renderer-side TLAS, BLAS, terrain, retirement, and GPU-submission diagnostics without synchronizing or restarting the renderer.")]
 	public Task<RayTracingSceneStateResult> GetRayTracingSceneState(CancellationToken cancellationToken) =>
 		_controller.GetRayTracingSceneStateAsync(cancellationToken);
+
+	[McpServerTool(Name = "raycast"), Description("Cast a ray against the colliders of the Play-mode scene, or of the authoring scene outside Play mode, the way gameplay queries physics. Returns the entity hit, the point, normal and distance, or no hit.")]
+	public Task<PhysicsRaycastResult> Raycast(
+		[Description("Ray origin X in world space.")] float x,
+		[Description("Ray origin Y in world space.")] float y,
+		[Description("Ray origin Z in world space.")] float z,
+		[Description("Ray direction X; the direction is normalised.")] float directionX,
+		[Description("Ray direction Y.")] float directionY,
+		[Description("Ray direction Z.")] float directionZ,
+		[Description("How far to cast, in metres.")] float maxDistance = 1000.0f,
+		CancellationToken cancellationToken = default) =>
+		_controller.RaycastAsync(new(x, y, z), new(directionX, directionY, directionZ), maxDistance, cancellationToken);
+
+	[McpServerTool(Name = "get_scene_component_counts"), Description("Count the entities of the Play-mode scene, or of the authoring scene outside Play mode, and how many hold each component type, by full type name. Gameplay components are counted too, so this checks what an imported scene holds after it loads.")]
+	public Task<SceneComponentCountsResult> GetSceneComponentCounts(CancellationToken cancellationToken) =>
+		_controller.GetSceneComponentCountsAsync(cancellationToken);
+
+	[McpServerTool(Name = "get_foliage_state"), Description("Return the placed foliage in the last frame's draw tables: terrain foliage sets, instances, the renderer instances they could expand into, batch reservations and reserved visible slots, the foliage expansion region's capacity, and the TLAS instance count. Also lists each terrain tile's placed instances and cells in the authoring scene.")]
+	public Task<FoliageStateResult> GetFoliageState(CancellationToken cancellationToken) =>
+		_controller.GetFoliageStateAsync(cancellationToken);
 
 	[McpServerTool(Name = "profile_gpu_frames"), Description("Enable the existing GPU profiler and aggregate timing statistics over multiple completed GPU frames. Results include median, p95, and maximum per render pass and nested scope.")]
 	public Task<GpuFrameProfileResult> ProfileGpuFrames(
@@ -346,6 +613,77 @@ public sealed class EditorAutomationTools
 		[Description("Whether to sharpen TAA with CAS after tonemapping. Does not affect FSR3 RCAS.")] bool casSharpening = true,
 		CancellationToken cancellationToken = default) =>
 		_controller.SetAntiAliasingAsync(mode, enabled, casSharpening, cancellationToken);
+
+	[McpServerTool(Name = "set_sky"), Description("Switch the active scene's sky mode and its settings in memory without saving its render config asset. Settings left out keep their current values.")]
+	public Task<string> SetSky(
+		[Description("Procedural, Hdri or Gradient.")] string mode,
+		[Description("Project-relative source path of an imported HDR texture to use in HDRI mode, such as 'Assets/Skies/Sunset.hdr'.")] string? hdriAssetPath = null,
+		[Description("Clear the HDRI texture, which draws a black sky in HDRI mode.")] bool clearHdri = false,
+		[Description("HDRI rotation about the vertical axis, in degrees.")] float? hdriRotationDegrees = null,
+		[Description("HDRI radiance multiplier.")] float? hdriIntensity = null,
+		[Description("Gradient sky color multiplier.")] float? gradientIntensity = null,
+		[Description("Procedural sky: Mie scattering at sea level, 1/km.")] float? mieScatteringScale = null,
+		[Description("Procedural sky: Mie absorption at sea level, 1/km.")] float? mieAbsorptionScale = null,
+		[Description("Procedural sky: Mie anisotropy, 0 to just under 1.")] float? mieAnisotropy = null,
+		[Description("Procedural sky: Rayleigh scattering of the strongest channel at sea level, 1/km.")] float? rayleighScatteringScale = null,
+		[Description("Procedural sky: grey ground albedo, 0 to 1.")] float? groundAlbedo = null,
+		[Description("Sky lighting quality, High or Low. Left out keeps the current one.")] string? lightingQuality = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.SetSkyAsync(
+			mode,
+			hdriAssetPath,
+			clearHdri,
+			hdriRotationDegrees,
+			hdriIntensity,
+			gradientIntensity,
+			new ProceduralSkyOverrides(mieScatteringScale, mieAbsorptionScale, mieAnisotropy, rayleighScatteringScale, groundAlbedo),
+			lightingQuality,
+			cancellationToken);
+
+	[McpServerTool(Name = "set_clouds"), Description("Change the active scene's volumetric clouds in memory without saving its render config asset. Clouds only render with the Procedural sky. Settings left out keep their current values.")]
+	public Task<string> SetClouds(
+		[Description("Draw the cloud layer.")] bool? enabled = null,
+		[Description("Fraction of the sky covered, 0 to 1.")] float? coverage = null,
+		[Description("Density multiplier, 0 to 4.")] float? density = null,
+		[Description("Cloud base altitude above the ground, in metres.")] float? cloudBaseAltitude = null,
+		[Description("Layer thickness, in metres.")] float? cloudThickness = null,
+		[Description("Cloud size multiplier, 0.1 to 10.")] float? shapeScale = null,
+		[Description("Edge erosion strength, 0 to 1.")] float? detailStrength = null,
+		[Description("Compass direction the wind blows toward, in degrees: 0 toward +Z, 90 toward +X.")] float? windDirection = null,
+		[Description("Wind speed, in metres per second.")] float? windSpeed = null,
+		[Description("Skylight multiplier, 0 to 4.")] float? ambientStrength = null,
+		[Description("Multiple-scattering strength, 0 to 1.")] float? multipleScattering = null,
+		[Description("Low, Medium or High.")] string? quality = null,
+		[Description("Whether clouds shadow the sun.")] bool? castShadows = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.SetCloudsAsync(
+			new CloudOverrides(
+				enabled,
+				coverage,
+				density,
+				cloudBaseAltitude,
+				cloudThickness,
+				shapeScale,
+				detailStrength,
+				windDirection,
+				windSpeed,
+				ambientStrength,
+				multipleScattering,
+				quality,
+				castShadows),
+			cancellationToken);
+
+	[McpServerTool(Name = "set_sun"), Description("Point the active scene's first directional light at a sun elevation and azimuth in memory, without saving the scene. Azimuth 0 puts the sun toward +Z and 90 toward +X.")]
+	public Task<string> SetSun(
+		[Description("Sun elevation above the horizon, in degrees. Negative is below the horizon.")] float elevationDegrees,
+		[Description("Sun azimuth in degrees: 0 toward +Z, 90 toward +X.")] float azimuthDegrees = 0.0f,
+		[Description("Light intensity. Left out keeps the light's own.")] float? intensity = null,
+		CancellationToken cancellationToken = default) =>
+		_controller.SetSunAsync(elevationDegrees, azimuthDegrees, intensity, cancellationToken);
+
+	[McpServerTool(Name = "set_tonemapping_exposure"), Description("Set the active scene's tonemapping exposure in memory without saving its render config.")]
+	public Task<string> SetTonemappingExposure(float exposure, CancellationToken cancellationToken) =>
+		_controller.SetTonemappingExposureAsync(exposure, cancellationToken);
 
 	[McpServerTool(Name = "set_fsr3_settings"), Description("Set the active scene's FSR3 settings in memory without saving its render config: alpha-test reactivity, the transparency and composition mask scale, and RCAS sharpening.")]
 	public Task<string> SetFsr3Settings(
@@ -380,12 +718,52 @@ public sealed class EditorAutomationTools
 
 	[McpServerTool(Name = "set_render_effects"), Description("Set AO, reflections, diffuse GI and volumetric fog enabled states in memory without saving the render config. Disable temporal effects to isolate geometry and direct shadows for deterministic image comparisons.")]
 	public Task<string> SetRenderEffects(bool ambientOcclusion, bool reflections, bool diffuseGlobalIllumination,
-		bool volumetricFog, CancellationToken cancellationToken) =>
-		_controller.SetRenderEffectsAsync(ambientOcclusion, reflections, diffuseGlobalIllumination, volumetricFog, cancellationToken);
+		bool volumetricFog, CancellationToken cancellationToken,
+		[Description("Optional volumetric fog shadow dimming, from 0 to 1.")] float? fogShadowDimming = null) =>
+		_controller.SetRenderEffectsAsync(
+			ambientOcclusion, reflections, diffuseGlobalIllumination, volumetricFog, fogShadowDimming, cancellationToken);
 
 	[McpServerTool(Name = "set_shadow_caster_culling"), Description("Enable or disable tighter shadow-caster culling in memory without saving the render config. Use for identical-scene capture and GPU timing comparisons.")]
 	public Task<string> SetShadowCasterCulling(bool enabled, CancellationToken cancellationToken) =>
 		_controller.SetShadowCasterCullingAsync(enabled, cancellationToken);
+
+	[McpServerTool(Name = "set_gizmos"), Description("Change the scene view's Gizmos menu options and return them, with how many colliders the all-colliders overlay drew in the last frame. Gizmos are drawn over the scene view by the editor UI, so capture them with capture_editor_window, not capture_frame.")]
+	public Task<string> SetGizmos(
+		CancellationToken cancellationToken,
+		[Description("Optional: show entity icons.")] bool? entityIcons = null,
+		[Description("Optional: show every physics collider near the camera, not only the selection, in Edit and Play mode.")] bool? allColliders = null,
+		[Description("Optional: show what gameplay systems draw in OnDrawGizmos, in Play mode.")] bool? gameplay = null) =>
+		_controller.SetGizmosAsync(entityIcons, allColliders, gameplay, cancellationToken);
+
+	[McpServerTool(Name = "set_mesh_lod"), Description("Change mesh level of detail selection in the active scene's render config in memory, without saving the asset. Disabling it draws every mesh at level 0, for identical-scene capture and GPU timing comparisons.")]
+	public Task<string> SetMeshLod(
+		CancellationToken cancellationToken,
+		[Description("Optional: select levels (true) or draw every mesh at level 0 (false).")] bool? enabled = null,
+		[Description("Optional screen size multiplier. Above one keeps detail longer.")] float? bias = null,
+		[Description("Optional multiplier on the bias for shadow casters. Below one makes shadows coarser.")] float? shadowBias = null) =>
+		_controller.SetMeshLodAsync(enabled, bias, shadowBias, cancellationToken);
+
+	[McpServerTool(Name = "set_wind"), Description("Change the active scene's wind in memory, without saving the render config, and optionally hold the wind clock at a time so captures compare the same wind pose. Returns the resulting settings.")]
+	public Task<string> SetWind(
+		CancellationToken cancellationToken,
+		[Description("Optional: wind on (true) or every material at rest (false).")] bool? enabled = null,
+		[Description("Optional direction the wind blows towards, in degrees from +Z towards +X.")] float? directionDegrees = null,
+		[Description("Optional strength; one bends a 20 m tree about a metre.")] float? strength = null,
+		[Description("Optional gust strength, as a fraction of the strength.")] float? gustStrength = null,
+		[Description("Optional gust scroll speed, in gust cells per second.")] float? gustFrequency = null,
+		[Description("Optional gust cell size in metres.")] float? gustScale = null,
+		[Description("Optional: hold the wind clock at this many seconds.")] float? timeSeconds = null,
+		[Description("Optional: release a held wind clock so it runs again.")] bool releaseTime = false) =>
+		_controller.SetWindAsync(
+			enabled,
+			directionDegrees,
+			strength,
+			gustStrength,
+			gustFrequency,
+			gustScale,
+			timeSeconds,
+			releaseTime,
+			cancellationToken);
 
 	[McpServerTool(Name = "set_shadow_vertex_welding"), Description("Enable or disable lossless shadow vertex welding in memory without saving the render config. Use for identical-scene capture and GPU timing comparisons.")]
 	public Task<string> SetShadowVertexWelding(bool enabled, CancellationToken cancellationToken) =>
@@ -402,20 +780,35 @@ public sealed class EditorAutomationTools
 		CancellationToken cancellationToken) =>
 		_controller.SetDdgiFinalGatherAsync(enabled, resolution, cancellationToken);
 
+	[McpServerTool(Name = "set_reflection_mode"), Description("Set the render config's reflection mode in memory, without saving the asset: ScreenSpace or RayTraced. Use for A/B captures of the two tracers. Works in authoring and Play mode.")]
+	public Task<string> SetReflectionMode(
+		[Description("ScreenSpace or RayTraced.")] string mode,
+		CancellationToken cancellationToken) =>
+		_controller.SetReflectionModeAsync(mode, cancellationToken);
+
+	[McpServerTool(Name = "set_ray_traced_reflections"), Description("Change the render config's ray traced reflection settings in memory, without saving the asset. Each argument is optional; omitted ones keep their value. Returns the resulting settings.")]
+	public Task<string> SetRayTracedReflections(
+		CancellationToken cancellationToken,
+		[Description("Optional: Mirror (one mirror ray, footprint blur) or Stochastic (rays drawn from the GGX lobe, then resolved).")] string? sampling = null,
+		[Description("Optional per-axis trace resolution: Full, Half or Quarter.")] string? resolution = null,
+		[Description("Optional roughness above which traced reflections fade out to the probe and sky fallback.")] float? maxRoughness = null,
+		[Description("Optional, stochastic sampling only: denoise (true) or show the resolve alone (false).")] bool? denoise = null) =>
+		_controller.SetRayTracedReflectionsAsync(sampling, resolution, maxRoughness, denoise, cancellationToken);
+
 	[McpServerTool(Name = "set_indirect_light_minimum"), Description("Set the render config's indirect light minimum in memory, without saving the asset: the uniform ambient radiance that diffuse and specular indirect lighting never fall below. Zero disables it. Works in authoring and Play mode.")]
 	public Task<string> SetIndirectLightMinimum(
 		[Description("Minimum indirect radiance; zero disables the floor.")] float minimum,
 		CancellationToken cancellationToken) =>
 		_controller.SetIndirectLightMinimumAsync(minimum, cancellationToken);
 
-	[McpServerTool(Name = "set_entity_scale"), Description("Set an entity's local scale in the active authoring or Play-mode scene without saving. Supports per-axis negative scales for mirrored-geometry validation.")]
+	[McpServerTool(Name = "set_entity_scale"), Description("Set an entity's local scale in the active authoring or Play-mode scene without saving, as one scene-authoring transform edit: undoable in the authoring scene, unrecorded in Play mode. Supports per-axis negative scales for mirrored-geometry validation.")]
 	public async Task<string> SetEntityScale(string entityId, float x, float y, float z, CancellationToken cancellationToken)
 	{
 		await _controller.SetEntityScaleAsync(Guid.Parse(entityId), new System.Numerics.Vector3(x, y, z), cancellationToken);
 		return $"Entity {entityId}: scale ({x}, {y}, {z}). Changed in memory only.";
 	}
 
-	[McpServerTool(Name = "set_entity_rotation"), Description("Set an entity's local Euler rotation in degrees in the active authoring or Play-mode scene, without saving. Uses the same transform setter as the inspector.")]
+	[McpServerTool(Name = "set_entity_rotation"), Description("Set an entity's local Euler rotation in degrees in the active authoring or Play-mode scene, without saving, as one scene-authoring transform edit: undoable in the authoring scene, unrecorded in Play mode.")]
 	public async Task<string> SetEntityRotation(string entityId, float pitch, float yaw, float roll, CancellationToken cancellationToken)
 	{
 		await _controller.SetEntityRotationAsync(Guid.Parse(entityId), new System.Numerics.Vector3(pitch, yaw, roll), cancellationToken);
@@ -466,7 +859,7 @@ public sealed class EditorAutomationTools
     [McpServerTool(Name = "get_animation_graph"), Description("Inspect contributing clips, states, curves and markers. Omit entityId to inspect the isolated preview.")]
     public Task<AnimationGraphInspectionResult> GetAnimationGraph(string? entityId = null, CancellationToken cancellationToken = default) =>
         _controller.GetAnimationGraphAsync(entityId is null ? null : Guid.Parse(entityId), cancellationToken);
-    [McpServerTool(Name = "set_animation_parameter"), Description("Set a typed graph parameter; omit entityId to modify the isolated preview. Bool values are 0 or 1.")]
+    [McpServerTool(Name = "set_animation_parameter"), Description("Set a typed graph parameter; omit entityId to modify the isolated preview. Bool values are 0 or 1; a trigger is set by 1 and reset by 0.")]
     public Task<AnimationGraphInspectionResult> SetAnimationParameter(string name, float value, string? entityId = null, CancellationToken cancellationToken = default) =>
         _controller.SetAnimationParameterAsync(entityId is null ? null : Guid.Parse(entityId), name, value, cancellationToken);
     [McpServerTool(Name = "set_skinning_force_updates"), Description("Force skinning dispatches and BLAS updates for reference-image comparisons, or restore pose-generation scheduling.")]

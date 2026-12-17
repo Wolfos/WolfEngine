@@ -10,7 +10,7 @@ using System.Text.Json;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed class EditorAutomationController
+internal sealed class EditorAutomationController
 {
 	private const float FixedDeltaTime = 1.0f / 60.0f;
 	private readonly EditorAutomationOptions _options;
@@ -250,7 +250,11 @@ public sealed class EditorAutomationController
 	private static bool HasRuntimeCamera(World? world)
 	{
 		if (world is null) return false;
-		foreach (var entry in world.View<Camera>()) if (world.IsEnabled(entry.Entity)) return true;
+		foreach (var entry in world.View<Camera>())
+		{
+			return true;
+		}
+
 		return false;
 	}
 	private void Complete(int exitCode)

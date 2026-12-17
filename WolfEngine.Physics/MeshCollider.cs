@@ -4,7 +4,7 @@ using WolfEngine.ECS;
 
 namespace WolfEngine.Physics;
 
-public struct MeshCollider : IEntityComponent, IJsonOnDeserialized
+public struct MeshCollider : IEntityComponent, IJsonOnDeserialized, IPhysicsSyncedComponent
 {
 	public AssetRef<Mesh> MeshAsset;
 	[JsonIgnore]
@@ -54,7 +54,7 @@ public struct MeshCollider : IEntityComponent, IJsonOnDeserialized
 		Mesh = meshRenderer.Mesh ?? (meshRenderer.MeshAsset.IsValid ? meshRenderer.MeshAsset.Asset : null);
 	}
 
-	public bool TryValidate()
+	internal bool TryValidate()
 	{
 		if (Mesh == null && MeshAsset.IsValid)
 		{
@@ -68,5 +68,12 @@ public struct MeshCollider : IEntityComponent, IJsonOnDeserialized
 	{
 		Mesh = MeshAsset.IsValid ? MeshAsset.Asset : null;
 		PhysicsCacheValid = false;
+	}
+
+	bool IPhysicsSyncedComponent.DiffersFromPhysics()
+	{
+		return PhysicsCacheValid == false ||
+		       CachedMeshAssetId != MeshAsset.NodeId ||
+		       ReferenceEquals(CachedMesh, Mesh) == false;
 	}
 }

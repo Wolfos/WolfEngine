@@ -35,13 +35,28 @@ internal sealed class RazorTreeRenderer : Renderer
 
 	public override Dispatcher Dispatcher { get; }
 
-	public void DispatchMouse(ulong handler, MouseEventArgs args)
+	/// <summary>Invokes a Razor event handler on the gameplay thread. Exceptions are reported, not thrown.</summary>
+	public void DispatchEvent(ulong handler, EventArgs args)
 	{
 		_ = Dispatcher.InvokeAsync(async () =>
 		{
-			try { await DispatchEventAsync(handler, null, args); }
-			catch (Exception exception) { Console.Error.WriteLine($"[Gameplay UI] Mouse callback failed: {exception}"); }
+			try
+			{
+				await DispatchEventAsync(handler, null, args);
+			}
+			catch (Exception exception)
+			{
+				Console.Error.WriteLine($"[Gameplay UI] Event callback failed: {exception}");
+			}
 		});
+	}
+
+	/// <summary>A pooled text node that is not part of any component, such as the value an input shows.</summary>
+	public UiNode RentTextNode(string text)
+	{
+		var node = RentNode("#text");
+		node.Text = text;
+		return node;
 	}
 
 	public int AttachRoot(Type componentType)

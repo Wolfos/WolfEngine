@@ -1,0 +1,60 @@
+#nullable enable
+const WolfEngine.Testing.GameplayTestHost.DefaultDeltaTime = 0.016666668 -> float
+override WolfEngine.Testing.UiStatistics.GetHashCode() -> int
+static WolfEngine.Testing.UiStatistics.operator !=(WolfEngine.Testing.UiStatistics left, WolfEngine.Testing.UiStatistics right) -> bool
+static WolfEngine.Testing.UiStatistics.operator ==(WolfEngine.Testing.UiStatistics left, WolfEngine.Testing.UiStatistics right) -> bool
+WolfEngine.Testing.GameplayTestHost
+WolfEngine.Testing.GameplayTestHost.AddSystem<T>(T system) -> T
+WolfEngine.Testing.GameplayTestHost.Create<T>(params object![]! arguments) -> T
+WolfEngine.Testing.GameplayTestHost.Dispose() -> void
+WolfEngine.Testing.GameplayTestHost.FixedDeltaTime.get -> float
+WolfEngine.Testing.GameplayTestHost.FixedDeltaTime.set -> void
+WolfEngine.Testing.GameplayTestHost.GameplayTestHost(System.Action<Microsoft.Extensions.DependencyInjection.IServiceCollection!>? configureServices = null) -> void
+WolfEngine.Testing.GameplayTestHost.GameplayTestHost(WolfEngine.Gameplay.IGameplayModule? module, System.Action<Microsoft.Extensions.DependencyInjection.IServiceCollection!>? configureServices = null) -> void
+WolfEngine.Testing.GameplayTestHost.GetService<T>() -> T
+WolfEngine.Testing.GameplayTestHost.Input.get -> WolfEngine.Testing.TestInput!
+WolfEngine.Testing.GameplayTestHost.Log.get -> WolfEngine.Testing.TestLog!
+WolfEngine.Testing.GameplayTestHost.PreRender(float deltaTime = 0.016666668) -> void
+WolfEngine.Testing.GameplayTestHost.QuitRequested.get -> bool
+WolfEngine.Testing.GameplayTestHost.RegisterSceneTarget(WolfEngine.ECS.Entity entity, System.Guid sceneId) -> void
+WolfEngine.Testing.GameplayTestHost.Run(float seconds, float deltaTime = 0.016666668) -> void
+WolfEngine.Testing.GameplayTestHost.RunConsoleCommand(string! line) -> WolfEngine.ConsoleCommands.ConsoleCommandResult!
+WolfEngine.Testing.GameplayTestHost.Services.get -> System.IServiceProvider!
+WolfEngine.Testing.GameplayTestHost.Step(float deltaTime = 0.016666668) -> void
+WolfEngine.Testing.GameplayTestHost.StepPhysics() -> void
+WolfEngine.Testing.GameplayTestHost.Ui.get -> WolfEngine.Testing.TestUi!
+WolfEngine.Testing.GameplayTestHost.ViewportSize.get -> WolfEngine.Mathematics.Int2
+WolfEngine.Testing.GameplayTestHost.ViewportSize.set -> void
+WolfEngine.Testing.GameplayTestHost.World.get -> WolfEngine.ECS.World!
+WolfEngine.Testing.TestInput
+WolfEngine.Testing.TestInput.Click(System.Numerics.Vector2 position, WolfEngine.Input.InputActionBinding button = WolfEngine.Input.InputActionBinding.MouseButtonLeft) -> void
+WolfEngine.Testing.TestInput.MoveMouse(System.Numerics.Vector2 position) -> void
+WolfEngine.Testing.TestInput.Press(WolfEngine.Input.InputActionBinding binding) -> void
+WolfEngine.Testing.TestInput.SetAxis1D(WolfEngine.Input.InputActionBinding binding, float value) -> void
+WolfEngine.Testing.TestInput.SetAxis2D(WolfEngine.Input.InputActionBinding binding, System.Numerics.Vector2 value) -> void
+WolfEngine.Testing.TestInput.SetButton(WolfEngine.Input.InputActionBinding binding, bool pressed) -> void
+WolfEngine.Testing.TestInput.SetFocused(bool focused) -> void
+WolfEngine.Testing.TestInput.TypeText(string! text) -> void
+WolfEngine.Testing.TestLog
+WolfEngine.Testing.TestLog.Clear() -> void
+WolfEngine.Testing.TestLog.Errors.get -> System.Collections.Generic.IReadOnlyList<string!>!
+WolfEngine.Testing.TestLog.Infos.get -> System.Collections.Generic.IReadOnlyList<string!>!
+WolfEngine.Testing.TestLog.Warnings.get -> System.Collections.Generic.IReadOnlyList<string!>!
+WolfEngine.Testing.TestUi
+WolfEngine.Testing.TestUi.GetStatistics(WolfEngine.UI.IGameplayUiSurface! surface) -> WolfEngine.Testing.UiStatistics
+WolfEngine.Testing.TestUi.Statistics.get -> WolfEngine.Testing.UiStatistics
+WolfEngine.Testing.UiStatistics
+WolfEngine.Testing.UiStatistics.Deconstruct(out long Revision, out int NodeCount, out int VertexCount, out bool LayoutRan) -> void
+WolfEngine.Testing.UiStatistics.Equals(WolfEngine.Testing.UiStatistics other) -> bool
+WolfEngine.Testing.UiStatistics.LayoutRan.get -> bool
+WolfEngine.Testing.UiStatistics.LayoutRan.init -> void
+WolfEngine.Testing.UiStatistics.NodeCount.get -> int
+WolfEngine.Testing.UiStatistics.NodeCount.init -> void
+WolfEngine.Testing.UiStatistics.Revision.get -> long
+WolfEngine.Testing.UiStatistics.Revision.init -> void
+WolfEngine.Testing.UiStatistics.UiStatistics() -> void
+WolfEngine.Testing.UiStatistics.UiStatistics(long Revision, int NodeCount, int VertexCount, bool LayoutRan) -> void
+WolfEngine.Testing.UiStatistics.VertexCount.get -> int
+WolfEngine.Testing.UiStatistics.VertexCount.init -> void
+~override WolfEngine.Testing.UiStatistics.Equals(object obj) -> bool
+~override WolfEngine.Testing.UiStatistics.ToString() -> string

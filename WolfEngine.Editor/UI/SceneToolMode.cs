@@ -13,5 +13,9 @@ internal enum TerrainTool
 	Smooth,
 	Brush,
 	Eyedropper,
-	Pen
+	Pen,
+	Foliage,
+
+	/// <summary>Adds and removes the terrain's tiles. See <see cref="TerrainTileToolController"/>.</summary>
+	Tiles
 }

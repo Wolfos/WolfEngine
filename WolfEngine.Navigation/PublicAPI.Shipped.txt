@@ -1,0 +1,174 @@
+#nullable enable
+const WolfEngine.Navigation.NavMeshAreas.Count = 64 -> int
+const WolfEngine.Navigation.NavMeshAreas.NotWalkable = 0 -> byte
+const WolfEngine.Navigation.NavMeshAreas.Walkable = 63 -> byte
+const WolfEngine.Navigation.NavMeshBuildSettings.MaximumTileSizeCells = 240 -> int
+const WolfEngine.Navigation.NavMeshData.CurrentVersion = 1 -> int
+override WolfEngine.Navigation.NavMeshHit.GetHashCode() -> int
+override WolfEngine.Navigation.NavMeshState.GetHashCode() -> int
+static WolfEngine.Navigation.NavMeshAgent.CreateDefault() -> WolfEngine.Navigation.NavMeshAgent
+static WolfEngine.Navigation.NavMeshBuildSettings.CreateDefault() -> WolfEngine.Navigation.NavMeshBuildSettings
+static WolfEngine.Navigation.NavMeshHit.operator !=(WolfEngine.Navigation.NavMeshHit left, WolfEngine.Navigation.NavMeshHit right) -> bool
+static WolfEngine.Navigation.NavMeshHit.operator ==(WolfEngine.Navigation.NavMeshHit left, WolfEngine.Navigation.NavMeshHit right) -> bool
+static WolfEngine.Navigation.NavMeshObstacle.CreateDefault() -> WolfEngine.Navigation.NavMeshObstacle
+static WolfEngine.Navigation.NavMeshOffMeshLink.CreateDefault() -> WolfEngine.Navigation.NavMeshOffMeshLink
+static WolfEngine.Navigation.NavMeshState.operator !=(WolfEngine.Navigation.NavMeshState left, WolfEngine.Navigation.NavMeshState right) -> bool
+static WolfEngine.Navigation.NavMeshState.operator ==(WolfEngine.Navigation.NavMeshState left, WolfEngine.Navigation.NavMeshState right) -> bool
+static WolfEngine.Navigation.NavMeshSurface.CreateDefault() -> WolfEngine.Navigation.NavMeshSurface
+WolfEngine.Navigation.INavigationService
+WolfEngine.Navigation.INavigationService.FindPath(WolfEngine.ECS.World! world, System.Numerics.Vector3 start, System.Numerics.Vector3 end, WolfEngine.Navigation.NavMeshPath! path, float searchRange = 2) -> WolfEngine.Navigation.NavMeshPathStatus
+WolfEngine.Navigation.INavigationService.GetState(WolfEngine.ECS.World! world) -> WolfEngine.Navigation.NavMeshState
+WolfEngine.Navigation.INavigationService.Raycast(WolfEngine.ECS.World! world, System.Numerics.Vector3 start, System.Numerics.Vector3 end, out System.Numerics.Vector3 hitPoint, out System.Numerics.Vector3 hitNormal) -> bool
+WolfEngine.Navigation.INavigationService.Synchronize(WolfEngine.ECS.World! world) -> void
+WolfEngine.Navigation.INavigationService.TryGetNearest(WolfEngine.ECS.World! world, System.Numerics.Vector3 position, float maxDistance, out WolfEngine.Navigation.NavMeshHit hit) -> bool
+WolfEngine.Navigation.NavMeshAgent
+WolfEngine.Navigation.NavMeshAgent.Acceleration -> float
+WolfEngine.Navigation.NavMeshAgent.AngularSpeed -> float
+WolfEngine.Navigation.NavMeshAgent.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.Navigation.NavMeshAgent.AvoidOtherAgents -> bool
+WolfEngine.Navigation.NavMeshAgent.Destination.get -> System.Numerics.Vector3
+WolfEngine.Navigation.NavMeshAgent.Height -> float
+WolfEngine.Navigation.NavMeshAgent.IsOnOffMeshLink.get -> bool
+WolfEngine.Navigation.NavMeshAgent.NavMeshAgent() -> void
+WolfEngine.Navigation.NavMeshAgent.PlacementRange -> float
+WolfEngine.Navigation.NavMeshAgent.Radius -> float
+WolfEngine.Navigation.NavMeshAgent.RemainingDistance.get -> float
+WolfEngine.Navigation.NavMeshAgent.SetDestination(System.Numerics.Vector3 destination) -> void
+WolfEngine.Navigation.NavMeshAgent.Speed -> float
+WolfEngine.Navigation.NavMeshAgent.Status.get -> WolfEngine.Navigation.NavMeshAgentStatus
+WolfEngine.Navigation.NavMeshAgent.Stop() -> void
+WolfEngine.Navigation.NavMeshAgent.StoppingDistance -> float
+WolfEngine.Navigation.NavMeshAgent.Velocity.get -> System.Numerics.Vector3
+WolfEngine.Navigation.NavMeshAgentStatus
+WolfEngine.Navigation.NavMeshAgentStatus.Arrived = 4 -> WolfEngine.Navigation.NavMeshAgentStatus
+WolfEngine.Navigation.NavMeshAgentStatus.Failed = 6 -> WolfEngine.Navigation.NavMeshAgentStatus
+WolfEngine.Navigation.NavMeshAgentStatus.Idle = 0 -> WolfEngine.Navigation.NavMeshAgentStatus
+WolfEngine.Navigation.NavMeshAgentStatus.Moving = 3 -> WolfEngine.Navigation.NavMeshAgentStatus
+WolfEngine.Navigation.NavMeshAgentStatus.NotOnNavMesh = 1 -> WolfEngine.Navigation.NavMeshAgentStatus
+WolfEngine.Navigation.NavMeshAgentStatus.Partial = 5 -> WolfEngine.Navigation.NavMeshAgentStatus
+WolfEngine.Navigation.NavMeshAgentStatus.PathPending = 2 -> WolfEngine.Navigation.NavMeshAgentStatus
+WolfEngine.Navigation.NavMeshArea
+WolfEngine.Navigation.NavMeshArea.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.Navigation.NavMeshArea.Area -> byte
+WolfEngine.Navigation.NavMeshArea.NavMeshArea() -> void
+WolfEngine.Navigation.NavMeshAreas
+WolfEngine.Navigation.NavMeshBuildSettings
+WolfEngine.Navigation.NavMeshBuildSettings.AgentHeight -> float
+WolfEngine.Navigation.NavMeshBuildSettings.AgentMaxClimb -> float
+WolfEngine.Navigation.NavMeshBuildSettings.AgentMaxSlope -> float
+WolfEngine.Navigation.NavMeshBuildSettings.AgentRadius -> float
+WolfEngine.Navigation.NavMeshBuildSettings.BoundsMax -> System.Numerics.Vector3
+WolfEngine.Navigation.NavMeshBuildSettings.BoundsMin -> System.Numerics.Vector3
+WolfEngine.Navigation.NavMeshBuildSettings.CellHeight -> float
+WolfEngine.Navigation.NavMeshBuildSettings.CellSize -> float
+WolfEngine.Navigation.NavMeshBuildSettings.CollisionLayers -> uint
+WolfEngine.Navigation.NavMeshBuildSettings.EdgeMaxError -> float
+WolfEngine.Navigation.NavMeshBuildSettings.EdgeMaxLength -> float
+WolfEngine.Navigation.NavMeshBuildSettings.IncludeFoliage -> bool
+WolfEngine.Navigation.NavMeshBuildSettings.IncludeTerrain -> bool
+WolfEngine.Navigation.NavMeshBuildSettings.MergeRegionArea -> float
+WolfEngine.Navigation.NavMeshBuildSettings.MinRegionArea -> float
+WolfEngine.Navigation.NavMeshBuildSettings.NavMeshBuildSettings() -> void
+WolfEngine.Navigation.NavMeshBuildSettings.TileSizeCells -> int
+WolfEngine.Navigation.NavMeshBuildSettings.UseBounds -> bool
+WolfEngine.Navigation.NavMeshData
+WolfEngine.Navigation.NavMeshData.BoundsMax.get -> System.Numerics.Vector3
+WolfEngine.Navigation.NavMeshData.BoundsMax.set -> void
+WolfEngine.Navigation.NavMeshData.BuildId.get -> System.Guid
+WolfEngine.Navigation.NavMeshData.BuildId.set -> void
+WolfEngine.Navigation.NavMeshData.Layers.get -> System.Collections.Generic.List<WolfEngine.Navigation.NavMeshTileLayer!>!
+WolfEngine.Navigation.NavMeshData.Layers.set -> void
+WolfEngine.Navigation.NavMeshData.NavMeshData() -> void
+WolfEngine.Navigation.NavMeshData.Origin.get -> System.Numerics.Vector3
+WolfEngine.Navigation.NavMeshData.Origin.set -> void
+WolfEngine.Navigation.NavMeshData.Settings.get -> WolfEngine.Navigation.NavMeshBuildSettings
+WolfEngine.Navigation.NavMeshData.Settings.set -> void
+WolfEngine.Navigation.NavMeshData.TileCountX.get -> int
+WolfEngine.Navigation.NavMeshData.TileCountX.set -> void
+WolfEngine.Navigation.NavMeshData.TileCountZ.get -> int
+WolfEngine.Navigation.NavMeshData.TileCountZ.set -> void
+WolfEngine.Navigation.NavMeshData.TileSizeMeters.get -> float
+WolfEngine.Navigation.NavMeshData.Version.get -> int
+WolfEngine.Navigation.NavMeshData.Version.set -> void
+WolfEngine.Navigation.NavMeshHit
+WolfEngine.Navigation.NavMeshHit.Deconstruct(out System.Numerics.Vector3 Position, out float Distance) -> void
+WolfEngine.Navigation.NavMeshHit.Distance.get -> float
+WolfEngine.Navigation.NavMeshHit.Distance.init -> void
+WolfEngine.Navigation.NavMeshHit.Equals(WolfEngine.Navigation.NavMeshHit other) -> bool
+WolfEngine.Navigation.NavMeshHit.NavMeshHit() -> void
+WolfEngine.Navigation.NavMeshHit.NavMeshHit(System.Numerics.Vector3 Position, float Distance) -> void
+WolfEngine.Navigation.NavMeshHit.Position.get -> System.Numerics.Vector3
+WolfEngine.Navigation.NavMeshHit.Position.init -> void
+WolfEngine.Navigation.NavMeshObstacle
+WolfEngine.Navigation.NavMeshObstacle.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.Navigation.NavMeshObstacle.Center -> System.Numerics.Vector3
+WolfEngine.Navigation.NavMeshObstacle.Height -> float
+WolfEngine.Navigation.NavMeshObstacle.MoveThreshold -> float
+WolfEngine.Navigation.NavMeshObstacle.NavMeshObstacle() -> void
+WolfEngine.Navigation.NavMeshObstacle.Radius -> float
+WolfEngine.Navigation.NavMeshObstacle.Shape -> WolfEngine.Navigation.NavMeshObstacleShape
+WolfEngine.Navigation.NavMeshObstacle.Size -> System.Numerics.Vector3
+WolfEngine.Navigation.NavMeshObstacleShape
+WolfEngine.Navigation.NavMeshObstacleShape.Box = 0 -> WolfEngine.Navigation.NavMeshObstacleShape
+WolfEngine.Navigation.NavMeshObstacleShape.Cylinder = 1 -> WolfEngine.Navigation.NavMeshObstacleShape
+WolfEngine.Navigation.NavMeshOffMeshLink
+WolfEngine.Navigation.NavMeshOffMeshLink.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.Navigation.NavMeshOffMeshLink.Area -> byte
+WolfEngine.Navigation.NavMeshOffMeshLink.Bidirectional -> bool
+WolfEngine.Navigation.NavMeshOffMeshLink.End -> WolfEngine.ECS.Entity
+WolfEngine.Navigation.NavMeshOffMeshLink.EndOffset -> System.Numerics.Vector3
+WolfEngine.Navigation.NavMeshOffMeshLink.NavMeshOffMeshLink() -> void
+WolfEngine.Navigation.NavMeshOffMeshLink.Radius -> float
+WolfEngine.Navigation.NavMeshPath
+WolfEngine.Navigation.NavMeshPath.Corners.get -> System.Collections.Generic.List<System.Numerics.Vector3>!
+WolfEngine.Navigation.NavMeshPath.Length.get -> float
+WolfEngine.Navigation.NavMeshPath.NavMeshPath() -> void
+WolfEngine.Navigation.NavMeshPath.Status.get -> WolfEngine.Navigation.NavMeshPathStatus
+WolfEngine.Navigation.NavMeshPathStatus
+WolfEngine.Navigation.NavMeshPathStatus.Complete = 1 -> WolfEngine.Navigation.NavMeshPathStatus
+WolfEngine.Navigation.NavMeshPathStatus.Invalid = 0 -> WolfEngine.Navigation.NavMeshPathStatus
+WolfEngine.Navigation.NavMeshPathStatus.Partial = 2 -> WolfEngine.Navigation.NavMeshPathStatus
+WolfEngine.Navigation.NavMeshState
+WolfEngine.Navigation.NavMeshState.AgentCount.get -> int
+WolfEngine.Navigation.NavMeshState.AgentCount.init -> void
+WolfEngine.Navigation.NavMeshState.BuildId.get -> System.Guid
+WolfEngine.Navigation.NavMeshState.BuildId.init -> void
+WolfEngine.Navigation.NavMeshState.Deconstruct(out bool IsLoaded, out System.Guid BuildId, out int TileLayerCount, out int TileCount, out int PolygonCount, out int ObstacleCount, out int LinkCount, out int AgentCount, out bool ObstaclesUpToDate) -> void
+WolfEngine.Navigation.NavMeshState.Equals(WolfEngine.Navigation.NavMeshState other) -> bool
+WolfEngine.Navigation.NavMeshState.IsLoaded.get -> bool
+WolfEngine.Navigation.NavMeshState.IsLoaded.init -> void
+WolfEngine.Navigation.NavMeshState.LinkCount.get -> int
+WolfEngine.Navigation.NavMeshState.LinkCount.init -> void
+WolfEngine.Navigation.NavMeshState.NavMeshState() -> void
+WolfEngine.Navigation.NavMeshState.NavMeshState(bool IsLoaded, System.Guid BuildId, int TileLayerCount, int TileCount, int PolygonCount, int ObstacleCount, int LinkCount, int AgentCount, bool ObstaclesUpToDate) -> void
+WolfEngine.Navigation.NavMeshState.ObstacleCount.get -> int
+WolfEngine.Navigation.NavMeshState.ObstacleCount.init -> void
+WolfEngine.Navigation.NavMeshState.ObstaclesUpToDate.get -> bool
+WolfEngine.Navigation.NavMeshState.ObstaclesUpToDate.init -> void
+WolfEngine.Navigation.NavMeshState.PolygonCount.get -> int
+WolfEngine.Navigation.NavMeshState.PolygonCount.init -> void
+WolfEngine.Navigation.NavMeshState.TileCount.get -> int
+WolfEngine.Navigation.NavMeshState.TileCount.init -> void
+WolfEngine.Navigation.NavMeshState.TileLayerCount.get -> int
+WolfEngine.Navigation.NavMeshState.TileLayerCount.init -> void
+WolfEngine.Navigation.NavMeshSurface
+WolfEngine.Navigation.NavMeshSurface.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
+WolfEngine.Navigation.NavMeshSurface.AreaCosts -> float[]!
+WolfEngine.Navigation.NavMeshSurface.Build -> WolfEngine.Navigation.NavMeshBuildSettings
+WolfEngine.Navigation.NavMeshSurface.MaxObstacles -> int
+WolfEngine.Navigation.NavMeshSurface.NavMesh -> WolfEngine.AssetPipeline.AssetRef<WolfEngine.Navigation.NavMeshData!>
+WolfEngine.Navigation.NavMeshSurface.NavMeshSurface() -> void
+WolfEngine.Navigation.NavMeshTileLayer
+WolfEngine.Navigation.NavMeshTileLayer.Data.get -> byte[]!
+WolfEngine.Navigation.NavMeshTileLayer.Data.set -> void
+WolfEngine.Navigation.NavMeshTileLayer.Layer.get -> int
+WolfEngine.Navigation.NavMeshTileLayer.Layer.set -> void
+WolfEngine.Navigation.NavMeshTileLayer.NavMeshTileLayer() -> void
+WolfEngine.Navigation.NavMeshTileLayer.X.get -> int
+WolfEngine.Navigation.NavMeshTileLayer.X.set -> void
+WolfEngine.Navigation.NavMeshTileLayer.Z.get -> int
+WolfEngine.Navigation.NavMeshTileLayer.Z.set -> void
+~override WolfEngine.Navigation.NavMeshHit.Equals(object obj) -> bool
+~override WolfEngine.Navigation.NavMeshHit.ToString() -> string
+~override WolfEngine.Navigation.NavMeshState.Equals(object obj) -> bool
+~override WolfEngine.Navigation.NavMeshState.ToString() -> string

@@ -29,7 +29,13 @@ public sealed class FrameSnapshotGpuDrawTests
 	{
 		foreach (var lane in GpuDrawExecutionLanes.Definitions.ToArray().Where(lane => !lane.ReverseWinding))
 		{
-			Assert.That(GpuDrawExecutionLanes.TryGetDefinition(lane.Key with { ReverseWinding = true }, out var mirrored), Is.True);
+			var hasMirror = GpuDrawExecutionLanes.TryGetDefinition(lane.Key with { ReverseWinding = true }, out var mirrored);
+			Assert.That(hasMirror, Is.EqualTo(GpuDrawExecutionLanes.HasMirroredLane(lane)));
+			if (hasMirror == false)
+			{
+				continue;
+			}
+
 			Assert.That(mirrored.Participation, Is.EqualTo(lane.Participation));
 			Assert.That(mirrored.ResolveCullMode(global::WolfEngine.Rendering.Abstraction.CullMode.Back),
 				Is.EqualTo(lane.ResolveCullMode(global::WolfEngine.Rendering.Abstraction.CullMode.Back)));
@@ -228,6 +234,42 @@ public sealed class FrameSnapshotGpuDrawTests
 		Assert.That(updates, Is.Empty);
 		Assert.That(database.ConsumeDroppedUpdates(), Is.True);
 		Assert.That(database.ConsumeDroppedUpdates(), Is.False);
+	}
+
+	[Test]
+	public void GpuDrawDatabase_LodGroupChange_RewritesTheInstanceData()
+	{
+		var database = new GpuDrawDatabase();
+		var mesh = CreateTestMesh();
+		var material = new Material("leaves");
+		var entity = new Entity(1, 1);
+		var updates = new List<GpuDrawUpdate>();
+		var screenSizes = new[] { 0.3f, 0.1f };
+		var grouped = new GpuDrawLod(new Vector4(0.0f, 5.0f, 0.0f, 8.0f), screenSizes, 0, 1);
+
+		database.BeginSync();
+		database.TouchPersistentMesh(entity, mesh, material, Matrix4x4.Identity);
+		database.EndSync();
+		database.ConsumeUpdates(updates);
+		Assert.That(updates.Single().Lod.IsGrouped, Is.False);
+
+		database.BeginSync();
+		database.TouchPersistentMesh(entity, mesh, material, Matrix4x4.Identity, grouped);
+		database.EndSync();
+		database.ConsumeUpdates(updates);
+
+		Assert.That(updates.Single().Type, Is.EqualTo(GpuDrawUpdateType.UpdateTransform));
+		Assert.That(updates.Single().Lod, Is.EqualTo(grouped));
+
+		var entries = new List<GpuDrawEntry>();
+		database.CollectDrawEntries(entries);
+		Assert.That(entries.Single().Lod, Is.EqualTo(grouped), "a full GPU state refresh replays the membership");
+
+		database.BeginSync();
+		database.TouchPersistentMesh(entity, mesh, material, Matrix4x4.Identity, grouped);
+		database.EndSync();
+		database.ConsumeUpdates(updates);
+		Assert.That(updates, Is.Empty, "unchanged membership uploads nothing");
 	}
 
 	[Test]
@@ -1206,7 +1248,7 @@ public sealed class FrameSnapshotGpuDrawTests
 
 	private static TerrainDrawSurface CreateTerrainSurface(float heightBlendSharpness = 4.0f, float autoMaterialBlendDegrees = 6.0f)
 	{
-		return new TerrainDrawSurface(
+		return TerrainDrawSurface.ForSingleTile(
 			heightmap: null,
 			layerIndexMap: null,
 			layerWeightMap: null,

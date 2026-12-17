@@ -2,6 +2,7 @@ import "../Common/common_bindless.slang";
 import "../Common/common_lighting.slang";
 import "../Common/constants.slang";
 import "../Common/volumetric_fog.slang";
+import "../Common/cloud_sampling.slang";
 
 struct FogVolumeData { row_major float4x4 worldToLocal; float4 albedoExtinction; float4 parameters; };
 struct FogCellHeader { uint offset; uint count; };
@@ -40,7 +41,9 @@ cbuffer FogLightingParams : register(b2)
     float4 shadowSplitsBlend;
     float4 shadowTexelSizeEnabled;
     float4 shadowDepthBiases;
-    float shadowMaxDistance; float _lightingPadding0; float _lightingPadding1; float _lightingPadding2;
+    float shadowMaxDistance; float shadowDimming; float _lightingPadding1; float _lightingPadding2;
+    /// Only the sun shadow is read; the clouds themselves are composited by deferred lighting.
+    CloudComposite cloudComposite;
 };
 
 float Hash13(uint3 p)
@@ -83,11 +86,14 @@ float VolumeWeight(FogVolumeData volume, float3 worldPosition)
     return volume.parameters.y <= 1e-5f ? 1.0f : smoothstep(0.0f, volume.parameters.y, distanceInside);
 }
 
-float ShadowVisibility(float3 relativePosition, float viewDepth, float3 lightDirection)
+float ShadowVisibility(float3 relativePosition, float3 lightDirection)
 {
-    if (shadowTexelSizeEnabled.z < 0.5f || viewDepth > shadowMaxDistance) return 1.0f;
+    // Cascades cover a radius around the camera, so select them by distance, not view depth: off-axis
+    // froxels are farther than their depth and would project outside the cascade and read as unshadowed.
+    float receiverDistance = length(relativePosition);
+    if (shadowTexelSizeEnabled.z < 0.5f || receiverDistance > shadowMaxDistance) return 1.0f;
     // A medium sample has no surface: facing the light gives it no normal offset and a flat receiver plane.
-    return ComputeCascadedDirectionalShadow(relativePosition, lightDirection, lightDirection, viewDepth,
+    return ComputeCascadedDirectionalShadow(relativePosition, lightDirection, lightDirection, receiverDistance,
         shadowViewProjection0, shadowViewProjection1, shadowViewProjection2,
         shadowMapHandle0, shadowMapHandle1, shadowMapHandle2, shadowSamplerHandle,
         shadowSplitsBlend.xyz, shadowSplitsBlend.w, shadowTexelSizeEnabled.xy, shadowDepthBiases.xyz, 0.0f.xxx);
@@ -116,11 +122,13 @@ void VolumetricFogInjectCS(uint3 id : SV_DispatchThreadID)
     float phaseCosine = dot(normalize(relativePosition), lightDirection);
     float3 ambient = SampleEnvironment(irradianceHandle, linearSamplerHandle, float3(0.0f, 1.0f, 0.0f)) / PI;
     float3 sun = lightColorIntensity.rgb * lightColorIntensity.a * lightDirectionEnabled.w;
-    float visibility = ShadowVisibility(relativePosition, depth, lightDirection);
+    float visibility = ShadowVisibility(relativePosition, lightDirection) *
+        SampleCloudShadow(cloudComposite, linearSamplerHandle, relativePosition);
+    float densityScale = lerp(1.0f, visibility, shadowDimming);
     float3 source = 0.0f.xxx;
     float totalExtinction = 0.0f;
     float heightDensity = extinction * exp(-max(worldPosition.y - baseHeight, 0.0f) * max(heightFalloff, 0.0f));
-    AddMedium(heightDensity, albedo, anisotropy, ambient, sun, visibility, phaseCosine, source, totalExtinction);
+    AddMedium(heightDensity * densityScale, albedo, anisotropy, ambient, sun, visibility, phaseCosine, source, totalExtinction);
 
     uint3 cell = id / 4u;
     uint cellIndex = cell.x + cellGridSizeX * (cell.y + cellGridSizeY * cell.z);
@@ -131,7 +139,7 @@ void VolumetricFogInjectCS(uint3 id : SV_DispatchThreadID)
         if (volumeIndex >= volumeCount) continue;
         FogVolumeData volume = g_FogVolumes[volumeIndex];
         float weight = VolumeWeight(volume, worldPosition);
-        AddMedium(volume.albedoExtinction.a * weight, volume.albedoExtinction.rgb, volume.parameters.x,
+        AddMedium(volume.albedoExtinction.a * weight * densityScale, volume.albedoExtinction.rgb, volume.parameters.x,
             ambient, sun, visibility, phaseCosine, source, totalExtinction);
     }
     GetRWTexture3D(outputHandle)[id] = float4(source, totalExtinction);

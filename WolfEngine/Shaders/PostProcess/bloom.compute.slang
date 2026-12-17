@@ -6,6 +6,8 @@ cbuffer BindlessHandles : register(b0)
     uint secondaryHandle;
     uint outputHandle;
     uint samplerHandle;
+    // The view's 1x1 exposure (AutoExposurePass), read by the prefilter only.
+    uint exposureHandle;
 };
 
 cbuffer BloomSettings : register(b1)
@@ -21,7 +23,8 @@ cbuffer BloomSettings : register(b1)
     float scatter;
     float intensity;
     float3 tint;
-    float _padding0;
+    // Non-zero with auto exposure: the threshold then applies to the exposed image rather than to scene values.
+    uint thresholdOnExposedImage;
 };
 
 float3 SampleTent(Texture2D<float4> texture, SamplerState samplerState, float2 uv, float2 textureSize)
@@ -52,7 +55,13 @@ void BloomPrefilterCS(uint3 id : SV_DispatchThreadID)
     SamplerState samplerState = GetSampler(samplerHandle);
     float2 uv = (float2(id.xy) + 0.5f) / float2(outputSizeX, outputSizeY);
     float3 color = max(SampleTent(source, samplerState, uv, float2(sourceSizeX, sourceSizeY)), 0.0f.xxx);
-    float brightness = max(color.r, max(color.g, color.b));
+    // With auto exposure the threshold applies to the image as it is displayed, so a scene lit by a 100,000 lux
+    // sun does not bloom everywhere. The contribution is a ratio, so the output stays in scene units like the image
+    // it is added to. A manual exposure is constant, so there the threshold stays in scene values as it always was.
+    float exposure = thresholdOnExposedImage != 0u
+        ? GetTexture(exposureHandle).Load(int3(0, 0, 0)).x
+        : 1.0f;
+    float brightness = max(color.r, max(color.g, color.b)) * exposure;
     float knee = max(threshold * softKnee, 1e-5f);
     float soft = saturate((brightness - threshold + knee) / (2.0f * knee));
     soft = soft * soft * knee;

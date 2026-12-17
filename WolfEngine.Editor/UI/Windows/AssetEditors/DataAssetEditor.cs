@@ -9,7 +9,7 @@ using WolfEngine.Vfx;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class DataAssetEditor
+internal sealed class DataAssetEditor
 {
 	private static readonly PropertyInfo AnimationSetClipsProperty = typeof(AnimationSet).GetProperty(nameof(AnimationSet.Clips))!;
 
@@ -27,6 +27,10 @@ public sealed class DataAssetEditor
 	private AssetDatabaseEntry? _loadedAssetEntry;
 	private EditorAssetFileSnapshot? _pendingBeforeSnapshot;
 	private bool _hasPendingChanges;
+	private TerrainFoliage? _summarizedFoliage;
+	private int _summarizedFoliageRevision;
+	private int[] _foliageTypeCounts = [];
+	private int _foliageInstanceCount;
 
 	public DataAssetEditor(
 		IEditorProjectService projectService,
@@ -61,6 +65,21 @@ public sealed class DataAssetEditor
 			CommitPendingChanges();
 		}
 
+		if (FoliageAssetTypes.IsTerrainFoliage(asset))
+		{
+			var foliage = AssetDatabase.GetInstance<TerrainFoliage>(asset.Id);
+			if (foliage is null)
+			{
+				ImGui.TextUnformatted("Failed to load terrain foliage.");
+			}
+			else
+			{
+				DrawFoliageSummary(foliage);
+			}
+
+			return;
+		}
+
 		var loadedAsset = EnsureLoaded(asset);
 
 		if (loadedAsset is null)
@@ -81,6 +100,41 @@ public sealed class DataAssetEditor
 		if (_hasPendingChanges && ImGui.IsAnyItemActive() == false)
 		{
 			CommitPendingChanges();
+		}
+	}
+
+	private void DrawFoliageSummary(TerrainFoliage foliage)
+	{
+		if (ReferenceEquals(_summarizedFoliage, foliage) == false || _summarizedFoliageRevision != foliage.Revision)
+		{
+			_summarizedFoliage = foliage;
+			_summarizedFoliageRevision = foliage.Revision;
+			_foliageTypeCounts = new int[foliage.Types.Count];
+			_foliageInstanceCount = 0;
+			foreach (var cell in foliage.Cells)
+			{
+				_foliageInstanceCount += cell.InstanceCount;
+				for (var i = 0; i < cell.InstanceCount; i++)
+				{
+					var typeIndex = cell.GetInstance(i).TypeIndex;
+					if ((uint)typeIndex < (uint)_foliageTypeCounts.Length)
+					{
+						_foliageTypeCounts[typeIndex]++;
+					}
+				}
+			}
+		}
+
+		ImGui.TextWrapped("Paint and erase instances with the terrain's Foliage tool.");
+		ImGui.TextUnformatted($"Total instances: {_foliageInstanceCount:N0}");
+		ImGui.TextUnformatted($"Cells: {foliage.Cells.Count:N0}");
+		ImGui.TextUnformatted($"Cell size: {foliage.ResolvedCellSizeMeters:0.##} m");
+		ImGui.SeparatorText("Foliage types");
+		for (var i = 0; i < foliage.Types.Count; i++)
+		{
+			var id = foliage.Types[i].NodeId;
+			var name = _projectService.TryGetAsset(id, out var type) ? type.Name : $"Missing type ({id:D})";
+			ImGui.TextUnformatted($"{name}  {_foliageTypeCounts[i]:N0}");
 		}
 	}
 
@@ -131,6 +185,11 @@ public sealed class DataAssetEditor
 		}
 		if (target is AnimationSet set) return DrawAnimationSet(set);
 		if (target is BoneMask mask) return DrawBoneMask(mask);
+		if (target is TerrainFoliage foliage)
+		{
+			DrawFoliageSummary(foliage);
+			return false;
+		}
 
 		var changed = false;
 		foreach (var property in InspectorLayout.GetEditableProperties(targetType))
@@ -345,6 +404,7 @@ public sealed class DataAssetEditor
 					changed |= DrawTerrainLayerAssetRef(layer, nameof(TerrainLayerDefinition.Normal));
 					changed |= DrawTerrainLayerAssetRef(layer, nameof(TerrainLayerDefinition.Orm));
 					changed |= DrawTerrainLayerAssetRef(layer, nameof(TerrainLayerDefinition.Height));
+					changed |= DrawTerrainLayerAssetRef(layer, nameof(TerrainLayerDefinition.Biome));
 				}
 				finally
 				{
@@ -420,6 +480,11 @@ public sealed class DataAssetEditor
 		if (valueType.IsArray)
 		{
 			return DrawArray(label, valueType, value as Array);
+		}
+
+		if (valueType.IsGenericType && valueType.GetGenericTypeDefinition() == typeof(List<>))
+		{
+			return DrawList(label, valueType, value as System.Collections.IList);
 		}
 
 		var drawResult = _propertyDrawerRegistry.Draw(CreatePropertyDrawerContext(label, valueType, value, member));
@@ -522,6 +587,82 @@ public sealed class DataAssetEditor
 				if (ImGui.Button("Add element"))
 				{
 					next = DataAssetArrayEditing.AddElement(next, elementType);
+					elementsChanged = true;
+				}
+			}
+			finally
+			{
+				ImGui.EndDisabled();
+			}
+
+			if (canAdd == false)
+			{
+				ImGui.TextDisabled($"{elementType.Name} needs a public parameterless constructor to add elements.");
+			}
+
+			return elementsChanged;
+		});
+
+		return new PropertyDrawerResult(true, changed, next);
+	}
+
+	/// <summary>
+	/// Draws a <see cref="List{T}"/> like an array, editing the list in place. A null list is replaced by a new one when
+	/// an element is added.
+	/// </summary>
+	private PropertyDrawerResult DrawList(string label, Type listType, System.Collections.IList? value)
+	{
+		var elementType = listType.GetGenericArguments()[0];
+		var next = value;
+		// Keep the ImGui ID stable when the element count changes.
+		var changed = DrawCollapsibleGroup($"{label} ({value?.Count ?? 0})###List", () =>
+		{
+			var removeIndex = -1;
+			var elementsChanged = false;
+			if (next is null || next.Count == 0)
+			{
+				ImGui.TextDisabled("Empty list");
+			}
+
+			for (var index = 0; index < (next?.Count ?? 0); index++)
+			{
+				ImGui.PushID(index);
+				try
+				{
+					var elementResult = DrawValue($"[{index}]", elementType, next![index]);
+					if (elementResult.Changed)
+					{
+						next[index] = elementResult.Value;
+						elementsChanged = true;
+					}
+
+					if (ImGui.Button("Remove element"))
+					{
+						removeIndex = index;
+					}
+				}
+				finally
+				{
+					ImGui.PopID();
+				}
+
+				ImGui.Separator();
+			}
+
+			if (removeIndex >= 0)
+			{
+				next!.RemoveAt(removeIndex);
+				elementsChanged = true;
+			}
+
+			var canAdd = DataAssetArrayEditing.CanCreateElement(elementType);
+			ImGui.BeginDisabled(canAdd == false);
+			try
+			{
+				if (ImGui.Button("Add element"))
+				{
+					next ??= (System.Collections.IList)Activator.CreateInstance(listType)!;
+					next.Add(DataAssetArrayEditing.CreateElement(elementType));
 					elementsChanged = true;
 				}
 			}

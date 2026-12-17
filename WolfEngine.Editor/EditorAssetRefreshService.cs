@@ -4,21 +4,21 @@ using WolfEngine.Editor.UI;
 
 namespace WolfEngine.Editor;
 
-public interface IEditorAssetRefreshService
+internal interface IEditorAssetRefreshService
 {
 	EditorOpenSceneAssetRefreshSnapshot CaptureOpenSceneAssets();
 	void RefreshOpenSceneAssets();
 	void RefreshOpenSceneAssets(EditorOpenSceneAssetRefreshSnapshot snapshot);
 }
 
-public sealed class EditorOpenSceneAssetRefreshSnapshot
+internal sealed class EditorOpenSceneAssetRefreshSnapshot
 {
 	public required EditorSceneReloadSnapshot SceneSnapshot { get; init; }
 	public required WorldTag WorldTag { get; init; }
 	public required IReadOnlyList<Guid> SelectedEntityIds { get; init; }
 }
 
-public sealed class EditorAssetRefreshService : IEditorAssetRefreshService
+internal sealed class EditorAssetRefreshService : IEditorAssetRefreshService
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IEditorSceneWorkspace _sceneWorkspace;

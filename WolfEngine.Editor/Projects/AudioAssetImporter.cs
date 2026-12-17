@@ -4,12 +4,12 @@ using WolfEngine.Utility;
 
 namespace WolfEngine.Editor.Projects;
 
-public interface IAudioAssetImporter
+internal interface IAudioAssetImporter
 {
 	TextureImportOperationResult ImportAudio();
 }
 
-public sealed class AudioAssetImporter : IAudioAssetImporter
+internal sealed class AudioAssetImporter : IAudioAssetImporter
 {
 	private readonly IFileDialogService _dialogs;
 	private readonly IEditorProjectService _project;
@@ -37,7 +37,7 @@ public sealed class AudioAssetImporter : IAudioAssetImporter
 	}
 }
 
-public sealed class EditorAudioContentProvider : IAudioContentProvider
+internal sealed class EditorAudioContentProvider : IAudioContentProvider
 {
 	private readonly IEditorProjectService _project;
 	public EditorAudioContentProvider(IEditorProjectService project) => _project = project;

@@ -501,13 +501,14 @@ public sealed class AssetsWindowTests
 				@"..\WolfEngine\WolfEngine.Editor.Automation\WolfEngine.Editor.Automation.csproj",
 				@"..\WolfEngine\WolfEngine.Runtime\WolfEngine.Runtime.csproj",
 				@"..\WolfEngine\WolfEngine.Runtime.Desktop\WolfEngine.Runtime.Desktop.csproj",
-				@"..\WolfEngine\WolfEngine.Build\WolfEngine.Build.csproj",
 				@"..\WolfEngine\WolfEngine.Audio.Tests\WolfEngine.Audio.Tests.csproj",
 				@"..\WolfEngine\WolfEngine.Audio\WolfEngine.Audio.csproj"
 			})
 			{
 				Assert.That(solutionFileContents, Does.Contain(engineProjectReference));
 			}
+
+			Assert.That(solutionFileContents, Does.Not.Contain("WolfEngine.Build"));
 
 			Assert.That(solutionFileContents, Does.Contain(@"Project(""{2150E333-8FDC-42A3-9474-1A3956D46DE8}"") = ""Engine"", ""Engine"""));
 			Assert.That(solutionFileContents, Does.Contain(@"Project(""{2150E333-8FDC-42A3-9474-1A3956D46DE8}"") = ""Tests"", ""Tests"""));
@@ -815,7 +816,8 @@ public sealed class AssetsWindowTests
 			Substitute.For<IIconManager>(),
 			new EditorInteractionState(),
 			Substitute.For<IEditorCommandService>(),
-			Substitute.For<IFileManagerService>());
+			Substitute.For<IFileManagerService>(),
+			Substitute.For<ISceneAuthoringService>());
 
 		var movedSourcePath = window.MoveDragTargetForTesting("Source", "Assets/Models/Car.glb", "Assets/Vehicles");
 		var movedFolderPath = window.MoveDragTargetForTesting("Folder", "Assets/Models", "Assets/Vehicles");
@@ -859,7 +861,8 @@ public sealed class AssetsWindowTests
 			Substitute.For<IIconManager>(),
 			new EditorInteractionState(),
 			Substitute.For<IEditorCommandService>(),
-			Substitute.For<IFileManagerService>());
+			Substitute.For<IFileManagerService>(),
+			Substitute.For<ISceneAuthoringService>());
 		window.SetSelectedFolderForTesting("Assets/Models");
 		selection.Select(carId, requestFocus: false);
 
@@ -892,7 +895,8 @@ public sealed class AssetsWindowTests
 			Substitute.For<IIconManager>(),
 			new EditorInteractionState(),
 			Substitute.For<IEditorCommandService>(),
-			fileManagerService);
+			fileManagerService,
+			Substitute.For<ISceneAuthoringService>());
 
 		window.OpenFolderInFileManagerForTesting("Assets/Models");
 		window.RevealSourceInFileManagerForTesting("Assets/Models/Car.glb");
@@ -927,7 +931,8 @@ public sealed class AssetsWindowTests
 			Substitute.For<IIconManager>(),
 			new EditorInteractionState(),
 			Substitute.For<IEditorCommandService>(),
-			Substitute.For<IFileManagerService>());
+			Substitute.For<IFileManagerService>(),
+			Substitute.For<ISceneAuthoringService>());
 
 		window.HandleCreationResultForTesting(EditorAssetCreationResult.Succeeded(assetId));
 
@@ -1780,10 +1785,12 @@ public sealed class AssetsWindowTests
 			LastRemovedFolderPath = relativeFolderPath;
 		}
 
-		public void ReimportSource(string projectRootPath, string relativeSourcePath)
+		public AssetSourceImportStatus ReimportSource(string projectRootPath, string relativeSourcePath)
 		{
 			ReimportSourceCalls++;
 			LastReimportedSourcePath = relativeSourcePath;
+
+			return AssetSourceImportStatus.Imported;
 		}
 
 		public AssetDatabase LoadDatabase(string projectRootPath)
@@ -1822,8 +1829,9 @@ public sealed class AssetsWindowTests
 		{
 		}
 
-		public void InstantiatePrefab(string projectRootPath, Guid prefabNodeId, EditorScene scene, Vector3? spawnPosition = null)
+		public Entity InstantiatePrefab(string projectRootPath, Guid prefabNodeId, EditorScene scene, Vector3? spawnPosition = null)
 		{
+			return default;
 		}
 
 		public void ResetCounters()

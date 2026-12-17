@@ -1,0 +1,61 @@
+#nullable enable
+override WolfEngine.UI.UiSurfaceOptions.Equals(object? obj) -> bool
+override WolfEngine.UI.UiSurfaceOptions.GetHashCode() -> int
+override WolfEngine.UI.UiSurfaceOptions.ToString() -> string!
+override WolfEngine.UI.UiWorldAnchorOptions.GetHashCode() -> int
+static WolfEngine.UI.GameplayUiWorldViewExtensions.SetWorldViewFromCamera(this WolfEngine.UI.IGameplayUiHost! host, WolfEngine.ECS.World! world) -> bool
+static WolfEngine.UI.UiSurfaceOptions.operator !=(WolfEngine.UI.UiSurfaceOptions? left, WolfEngine.UI.UiSurfaceOptions? right) -> bool
+static WolfEngine.UI.UiSurfaceOptions.operator ==(WolfEngine.UI.UiSurfaceOptions? left, WolfEngine.UI.UiSurfaceOptions? right) -> bool
+static WolfEngine.UI.UiWorldAnchorOptions.operator !=(WolfEngine.UI.UiWorldAnchorOptions left, WolfEngine.UI.UiWorldAnchorOptions right) -> bool
+static WolfEngine.UI.UiWorldAnchorOptions.operator ==(WolfEngine.UI.UiWorldAnchorOptions left, WolfEngine.UI.UiWorldAnchorOptions right) -> bool
+WolfEngine.UI.GameplayUiWorldViewExtensions
+WolfEngine.UI.IGameplayUiHost
+WolfEngine.UI.IGameplayUiHost.ClearWorldView() -> void
+WolfEngine.UI.IGameplayUiHost.Create<TComponent>(WolfEngine.UI.UiSurfaceOptions! options, string? cssResourceName = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? initialParameters = null) -> WolfEngine.UI.IGameplayUiSurface!
+WolfEngine.UI.IGameplayUiHost.SetWorldView(in WolfEngine.Mathematics.ViewProjection view) -> void
+WolfEngine.UI.IGameplayUiSurface
+WolfEngine.UI.IGameplayUiSurface.ClearFocus() -> void
+WolfEngine.UI.IGameplayUiSurface.FocusElement(string! elementId) -> bool
+WolfEngine.UI.IGameplayUiSurface.HasKeyboardFocus.get -> bool
+WolfEngine.UI.IGameplayUiSurface.Id.get -> long
+WolfEngine.UI.IGameplayUiSurface.Invalidate() -> void
+WolfEngine.UI.IGameplayUiSurface.RemoveWorldAnchor(string! key) -> bool
+WolfEngine.UI.IGameplayUiSurface.SetParameters(System.Collections.Generic.IReadOnlyDictionary<string!, object?>! parameters) -> void
+WolfEngine.UI.IGameplayUiSurface.SetWorldAnchor(string! key, System.Numerics.Vector3 worldPosition, WolfEngine.UI.UiWorldAnchorOptions options = default(WolfEngine.UI.UiWorldAnchorOptions)) -> void
+WolfEngine.UI.IGameplayUiSurface.Texture.get -> WolfEngine.Texture?
+WolfEngine.UI.UiSurfaceKind
+WolfEngine.UI.UiSurfaceKind.Screen = 0 -> WolfEngine.UI.UiSurfaceKind
+WolfEngine.UI.UiSurfaceKind.Texture = 1 -> WolfEngine.UI.UiSurfaceKind
+WolfEngine.UI.UiSurfaceOptions
+WolfEngine.UI.UiSurfaceOptions.<Clone>$() -> WolfEngine.UI.UiSurfaceOptions!
+WolfEngine.UI.UiSurfaceOptions.ClearColor.get -> WolfEngine.Rendering.ColorRGBA
+WolfEngine.UI.UiSurfaceOptions.ClearColor.init -> void
+WolfEngine.UI.UiSurfaceOptions.Equals(WolfEngine.UI.UiSurfaceOptions? other) -> bool
+WolfEngine.UI.UiSurfaceOptions.Height.get -> int
+WolfEngine.UI.UiSurfaceOptions.Height.init -> void
+WolfEngine.UI.UiSurfaceOptions.Kind.get -> WolfEngine.UI.UiSurfaceKind
+WolfEngine.UI.UiSurfaceOptions.Kind.init -> void
+WolfEngine.UI.UiSurfaceOptions.Layer.get -> int
+WolfEngine.UI.UiSurfaceOptions.Layer.init -> void
+WolfEngine.UI.UiSurfaceOptions.Name.get -> string?
+WolfEngine.UI.UiSurfaceOptions.Name.init -> void
+WolfEngine.UI.UiSurfaceOptions.ReferenceHeight.get -> float
+WolfEngine.UI.UiSurfaceOptions.ReferenceHeight.init -> void
+WolfEngine.UI.UiSurfaceOptions.ReferenceWidth.get -> float
+WolfEngine.UI.UiSurfaceOptions.ReferenceWidth.init -> void
+WolfEngine.UI.UiSurfaceOptions.UiSurfaceOptions() -> void
+WolfEngine.UI.UiSurfaceOptions.Width.get -> int
+WolfEngine.UI.UiSurfaceOptions.Width.init -> void
+WolfEngine.UI.UiWorldAnchorOptions
+WolfEngine.UI.UiWorldAnchorOptions.ClampToScreen.get -> bool
+WolfEngine.UI.UiWorldAnchorOptions.ClampToScreen.init -> void
+WolfEngine.UI.UiWorldAnchorOptions.Deconstruct(out System.Numerics.Vector2 ScreenOffset, out bool ClampToScreen, out float ScreenMargin) -> void
+WolfEngine.UI.UiWorldAnchorOptions.Equals(WolfEngine.UI.UiWorldAnchorOptions other) -> bool
+WolfEngine.UI.UiWorldAnchorOptions.ScreenMargin.get -> float
+WolfEngine.UI.UiWorldAnchorOptions.ScreenMargin.init -> void
+WolfEngine.UI.UiWorldAnchorOptions.ScreenOffset.get -> System.Numerics.Vector2
+WolfEngine.UI.UiWorldAnchorOptions.ScreenOffset.init -> void
+WolfEngine.UI.UiWorldAnchorOptions.UiWorldAnchorOptions() -> void
+WolfEngine.UI.UiWorldAnchorOptions.UiWorldAnchorOptions(System.Numerics.Vector2 ScreenOffset = default(System.Numerics.Vector2), bool ClampToScreen = false, float ScreenMargin = 0) -> void
+~override WolfEngine.UI.UiWorldAnchorOptions.Equals(object obj) -> bool
+~override WolfEngine.UI.UiWorldAnchorOptions.ToString() -> string

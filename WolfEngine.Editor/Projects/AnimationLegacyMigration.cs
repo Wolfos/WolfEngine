@@ -8,7 +8,7 @@ using WolfEngine.AssetPipeline;
 namespace WolfEngine.Editor.Projects;
 
 /// <summary>Explicit, idempotent source-content migration. No legacy runtime playback path remains.</summary>
-public static class AnimationLegacyMigration
+internal static class AnimationLegacyMigration
 {
     public static int UpgradeProject(string projectRoot)
     {

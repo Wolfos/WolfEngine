@@ -1,33 +1,126 @@
 using System.Numerics;
 using WolfEngine.Rendering.Abstraction;
 using WolfEngine.Rendering.Shaders;
+using WolfEngine.Rendering.Atmosphere;
+using WolfEngine.Rendering.Clouds;
 
 namespace WolfEngine.Rendering.Passes;
 
 /// <summary>
 /// API-agnostic deferred lighting compute pass that shades the G-buffer into the output texture.
 /// </summary>
-public sealed class DeferredLightingPass
+internal sealed class DeferredLightingPass
 {
-	private readonly IShaderProvider _shaderCompiler;
+	private readonly ComputeKernel _kernel;
 	private readonly BindlessResourceRegistry _bindlessRegistry;
-	private IGfxPipeline? _pipeline;
-	private ReadOnlyMemory<byte> _computeShader;
-	private ComputeThreadGroupSize? _threadGroupSize;
-	private GraphicsBackendKind? _compiledBackendKind;
-	private ShaderPropertyWriter? _bindlessWriter;
-	private ShaderPropertyWriter? _cameraWriter;
-	private ShaderPropertyWriter? _lightingWriter;
 	private DescriptorHandle _linearSampler = DescriptorHandle.Invalid;
 	private DescriptorHandle _shadowSampler = DescriptorHandle.Invalid;
+	private readonly GpuDrawResources _gpuDrawResources;
+	private readonly ShadowMapPass _shadowMapPass;
+	private readonly Action<RenderGraphContext> _execute;
 
-	public DeferredLightingPass(IShaderProvider shaderCompiler, BindlessResourceRegistry bindlessRegistry)
+	public DeferredLightingPass(
+		ShaderSource shaderSource,
+		BindlessResourceRegistry bindlessRegistry,
+		GpuDrawResources gpuDrawResources,
+		ShadowMapPass shadowMapPass)
 	{
-		_shaderCompiler = shaderCompiler ?? throw new ArgumentNullException(nameof(shaderCompiler));
+		ArgumentNullException.ThrowIfNull(shaderSource);
+
+		_kernel = new ComputeKernel(shaderSource, EngineShaderPrograms.DeferredLighting, "DeferredLightingCS");
 		_bindlessRegistry = bindlessRegistry ?? throw new ArgumentNullException(nameof(bindlessRegistry));
+		_gpuDrawResources = gpuDrawResources ?? throw new ArgumentNullException(nameof(gpuDrawResources));
+		_shadowMapPass = shadowMapPass ?? throw new ArgumentNullException(nameof(shadowMapPass));
+		_execute = Execute;
 	}
 
-	public DeferredLightingPassConfig BuildConfig(
+	/// <summary>
+	/// Adds the Deferred Lighting node, which shades the GBuffer into the lighting buffer from the sun's shadow
+	/// maps, the clustered lights, the sky, and whichever of occlusion, reflections, DDGI and fog this frame has.
+	/// </summary>
+	internal void AddNodes(
+		RenderGraph graph,
+		in RenderViewResources resources,
+		in RenderFrameSharedResources sharedResources)
+	{
+		var builder = graph.AddPass("Deferred Lighting", PassKind.Compute)
+			.ReadTexture(resources.GBufferAlbedo, ResourceState.ShaderResource)
+			.ReadTexture(resources.GBufferNormal, ResourceState.ShaderResource)
+			.ReadTexture(resources.GBufferMaterial, ResourceState.ShaderResource)
+			.ReadTexture(resources.GBufferEmissive, ResourceState.ShaderResource)
+			.ReadTexture(resources.GBufferDepth, ResourceState.ShaderResource)
+			.ReadTexture(resources.ShadowMapDepth0, ResourceState.ShaderResource)
+			.ReadTexture(resources.ShadowMapDepth1, ResourceState.ShaderResource)
+			.ReadTexture(resources.ShadowMapDepth2, ResourceState.ShaderResource);
+		if (resources.AmbientOcclusionFinal.IsValid)
+		{
+			builder.ReadTexture(resources.AmbientOcclusionFinal, ResourceState.ShaderResource);
+		}
+		if (resources.ReflectionsRadiance.IsValid)
+		{
+			builder.ReadTexture(resources.ReflectionsRadiance, ResourceState.ShaderResource);
+		}
+		if (resources.DdgiFinalGatherIrradiance.IsValid)
+		{
+			builder.ReadTexture(resources.DdgiFinalGatherIrradiance, ResourceState.ShaderResource);
+		}
+		if (resources.FogIntegrated.IsValid)
+		{
+			builder.ReadTexture(resources.FogIntegrated, ResourceState.ShaderResource);
+		}
+		if (resources.DdgiProbeSample.IsValid &&
+		    resources.DdgiVisibilityHistoryWrite.IsValid &&
+		    resources.DdgiProbeRelocationDecision.IsValid)
+		{
+			builder
+				.ReadTexture(resources.DdgiProbeSample, ResourceState.ShaderResource)
+				.ReadTexture(resources.DdgiVisibilityHistoryWrite, ResourceState.ShaderResource)
+				.ReadTexture(resources.DdgiProbeRelocationDecision, ResourceState.ShaderResource);
+			if (resources.WriteDdgiFinalContributionDebug)
+			{
+				builder.WriteTexture(resources.DdgiFinalContribution, ResourceState.UnorderedAccess);
+			}
+			if (resources.WriteDdgiProbeDebug)
+			{
+				builder
+					.WriteTexture(resources.DdgiProbeBaseWeightDebug, ResourceState.UnorderedAccess)
+					.WriteTexture(resources.DdgiWeightedVisibilityDebug, ResourceState.UnorderedAccess)
+					.WriteTexture(resources.DdgiDominantProbeDebug, ResourceState.UnorderedAccess)
+					.WriteTexture(resources.DdgiDominantProbeCoordDebug, ResourceState.UnorderedAccess)
+					.WriteTexture(resources.DdgiProbeRelocationDebug, ResourceState.UnorderedAccess)
+					.WriteTexture(resources.DdgiProbeRelocationDecisionDebug, ResourceState.UnorderedAccess);
+			}
+		}
+		
+		builder.ReadSkyLighting(resources, sharedResources);
+		builder.ReadCloudShadow(resources);
+		if (resources.Clouds.Enabled)
+		{
+			builder
+				.ReadTexture(resources.Clouds.HistoryColorWrite, ResourceState.ShaderResource)
+				.ReadTexture(resources.Clouds.HistoryDepthWrite, ResourceState.ShaderResource);
+		}
+
+		builder
+			.WriteTexture(resources.LightingBuffer, ResourceState.UnorderedAccess)
+			.SetExecute(_execute);
+	}
+
+	private void Execute(RenderGraphContext context)
+	{
+		var resources = context.ViewState.FrameResources;
+		var config = BuildConfig(
+			context,
+			resources,
+			context.SharedResources,
+			context.Device,
+			_gpuDrawResources,
+			_shadowMapPass.GetFrameData(resources.Config.ShadowMaps),
+			context.SceneData);
+		Record(context, ref config, context.SceneData);
+	}
+
+	private DeferredLightingPassConfig BuildConfig(
 		RenderGraphContext context,
 		RenderViewResources resources,
 		RenderFrameSharedResources sharedResources,
@@ -41,7 +134,7 @@ public sealed class DeferredLightingPass
 		ArgumentNullException.ThrowIfNull(gpuDrawResources);
 		ArgumentNullException.ThrowIfNull(sceneData);
 
-		var pipeline = EnsurePipeline(device);
+		var pipeline = _kernel.GetPipeline(device);
 		_bindlessRegistry.EnsureInitialized(device);
 
 		if (_linearSampler.IsValid == false)
@@ -69,26 +162,11 @@ public sealed class DeferredLightingPass
 		var ddgiFinalGather = resources.DdgiFinalGatherIrradiance.IsValid
 			? context.GetTexture(resources.DdgiFinalGatherIrradiance)
 			: null;
-		var ddgiIrradianceL0 = resources.DdgiIrradianceL0HistoryWrite.IsValid
-			? context.GetTexture(resources.DdgiIrradianceL0HistoryWrite)
-			: null;
-		var ddgiIrradianceLy = resources.DdgiIrradianceLyHistoryWrite.IsValid
-			? context.GetTexture(resources.DdgiIrradianceLyHistoryWrite)
-			: null;
-		var ddgiIrradianceLz = resources.DdgiIrradianceLzHistoryWrite.IsValid
-			? context.GetTexture(resources.DdgiIrradianceLzHistoryWrite)
-			: null;
-		var ddgiIrradianceLx = resources.DdgiIrradianceLxHistoryWrite.IsValid
-			? context.GetTexture(resources.DdgiIrradianceLxHistoryWrite)
+		var ddgiProbeSample = resources.DdgiProbeSample.IsValid
+			? context.GetTexture(resources.DdgiProbeSample)
 			: null;
 		var ddgiVisibility = resources.DdgiVisibilityHistoryWrite.IsValid
 			? context.GetTexture(resources.DdgiVisibilityHistoryWrite)
-			: null;
-		var ddgiProbeState = resources.DdgiProbeStateWrite.IsValid
-			? context.GetTexture(resources.DdgiProbeStateWrite)
-			: null;
-		var ddgiProbeActivity = resources.DdgiProbeActivity.IsValid
-			? context.GetTexture(resources.DdgiProbeActivity)
 			: null;
 		var ddgiProbeRelocationDecision = resources.DdgiProbeRelocationDecision.IsValid
 			? context.GetTexture(resources.DdgiProbeRelocationDecision)
@@ -121,9 +199,6 @@ public sealed class DeferredLightingPass
 		var shadowMapDepth2 = context.GetTexture(resources.ShadowMapDepth2);
 		var fogIntegrated = resources.FogIntegrated.IsValid ? context.GetTexture(resources.FogIntegrated) : null;
 
-		var environment = resources.SkyboxEnvironment.IsValid
-			? context.GetTexture(resources.SkyboxEnvironment)
-			: emissive;
 		var irradiance = resources.SkyboxIrradiance.IsValid
 			? context.GetTexture(resources.SkyboxIrradiance)
 			: emissive;
@@ -138,13 +213,8 @@ public sealed class DeferredLightingPass
 		var shadowResolution = Math.Max(1, shadowData.MapResolution);
 		var ambientOcclusionHandle = _bindlessRegistry.GetTextureHandle(ambientOcclusion);
 		var ddgiEnabled = DdgiUtilities.IsRayTracedDdgiEnabled(resources.Config) &&
-		                  ddgiIrradianceL0 is not null &&
-		                  ddgiIrradianceLy is not null &&
-		                  ddgiIrradianceLz is not null &&
-		                  ddgiIrradianceLx is not null &&
+		                  ddgiProbeSample is not null &&
 		                  ddgiVisibility is not null &&
-		                  ddgiProbeState is not null &&
-		                  ddgiProbeActivity is not null &&
 		                  ddgiProbeRelocationDecision is not null;
 		var ddgiGridShape = DdgiUtilities.GetGridShape(resources.Config.DiffuseGlobalIllumination);
 
@@ -159,13 +229,8 @@ public sealed class DeferredLightingPass
 			AmbientOcclusion = ambientOcclusionHandle,
 			Reflections = _bindlessRegistry.GetTextureHandle(reflections),
 			DdgiFinalGather = _bindlessRegistry.GetTextureHandle(ddgiFinalGather),
-			DdgiIrradianceL0 = _bindlessRegistry.GetTextureHandle(ddgiIrradianceL0),
-			DdgiIrradianceLy = _bindlessRegistry.GetTextureHandle(ddgiIrradianceLy),
-			DdgiIrradianceLz = _bindlessRegistry.GetTextureHandle(ddgiIrradianceLz),
-			DdgiIrradianceLx = _bindlessRegistry.GetTextureHandle(ddgiIrradianceLx),
+			DdgiProbeSample = _bindlessRegistry.GetTextureHandle(ddgiProbeSample),
 			DdgiVisibility = _bindlessRegistry.GetTextureHandle(ddgiVisibility),
-			DdgiProbeState = _bindlessRegistry.GetTextureHandle(ddgiProbeState),
-			DdgiProbeActivity = _bindlessRegistry.GetTextureHandle(ddgiProbeActivity),
 			DdgiProbeRelocationDecision = _bindlessRegistry.GetTextureHandle(ddgiProbeRelocationDecision),
 			DdgiFinalContribution = ddgiFinalContribution is not null
 				? _bindlessRegistry.RegisterRwTexture(ddgiFinalContribution)
@@ -194,7 +259,9 @@ public sealed class DeferredLightingPass
 			ShadowMapDepth0 = _bindlessRegistry.RegisterDepthTexture(shadowMapDepth0),
 			ShadowMapDepth1 = _bindlessRegistry.RegisterDepthTexture(shadowMapDepth1),
 			ShadowMapDepth2 = _bindlessRegistry.RegisterDepthTexture(shadowMapDepth2),
-			SkyboxEnvironment = _bindlessRegistry.GetTextureHandle(environment),
+			SkyEnvironment = resources.SkyEnvironment.Resolve(context, _bindlessRegistry),
+			Atmosphere = AtmosphereBinding.Resolve(context, _bindlessRegistry, resources.Atmosphere),
+			Clouds = CloudCompositeBinding.Resolve(context, _bindlessRegistry, resources.Clouds, includeComposite: true),
 			SkyboxIrradiance = _bindlessRegistry.GetTextureHandle(irradiance),
 			SkyboxPrefilter = _bindlessRegistry.GetTextureHandle(prefilter),
 			SkyboxBrdfLut = _bindlessRegistry.GetTextureHandle(brdfLut),
@@ -244,7 +311,6 @@ public sealed class DeferredLightingPass
 				DdgiViewBias = Math.Max(resources.Config.DiffuseGlobalIllumination.ViewBias, 0.0f),
 				DdgiHorizontalBlendDistance = Math.Max(resources.Config.DiffuseGlobalIllumination.HorizontalBlendDistance, 0.001f),
 				DdgiVerticalBlendDistance = Math.Max(resources.Config.DiffuseGlobalIllumination.VerticalBlendDistance, 0.001f),
-				DdgiProbeRelocationEnabled = resources.Config.DiffuseGlobalIllumination.ProbeRelocationEnabled,
 				ClusterCountX = gpuDrawResources.ClusteredLightingLayout.Grid.X,
 			ClusterCountY = gpuDrawResources.ClusteredLightingLayout.Grid.Y,
 			ClusterCountZ = gpuDrawResources.ClusteredLightingLayout.Grid.Z,
@@ -254,7 +320,7 @@ public sealed class DeferredLightingPass
 		};
 	}
 
-	public void Record(RenderGraphContext context, ref DeferredLightingPassConfig config, SceneDrawData sceneData)
+	private void Record(RenderGraphContext context, ref DeferredLightingPassConfig config, SceneDrawData sceneData)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 
@@ -263,8 +329,7 @@ public sealed class DeferredLightingPass
 		// Bind pipeline
 		commandList.BindPipeline(config.Pipeline);
 
-		var bindlessWriter = _bindlessWriter
-			?? throw new InvalidOperationException("Deferred lighting bindless reflection writer was not initialized.");
+		var bindlessWriter = _kernel.Writer("BindlessHandles");
 		bindlessWriter.Clear();
 		bindlessWriter.SetUInt("gbufferAlbedoHandle", config.GBufferAlbedo.Value);
 		bindlessWriter.SetUInt("gbufferNormalHandle", config.GBufferNormal.Value);
@@ -273,13 +338,8 @@ public sealed class DeferredLightingPass
 		bindlessWriter.SetUInt("gbufferDepthHandle", config.GBufferDepth.Value);
 		bindlessWriter.SetUInt("ambientOcclusionHandle", config.AmbientOcclusion.Value);
 		bindlessWriter.SetUInt("reflectionsHandle", config.Reflections.Value);
-		bindlessWriter.SetUInt("ddgiIrradianceL0Handle", config.DdgiIrradianceL0.Value);
-		bindlessWriter.SetUInt("ddgiIrradianceLyHandle", config.DdgiIrradianceLy.Value);
-		bindlessWriter.SetUInt("ddgiIrradianceLzHandle", config.DdgiIrradianceLz.Value);
-		bindlessWriter.SetUInt("ddgiIrradianceLxHandle", config.DdgiIrradianceLx.Value);
+		bindlessWriter.SetUInt("ddgiProbeSampleHandle", config.DdgiProbeSample.Value);
 		bindlessWriter.SetUInt("ddgiVisibilityHandle", config.DdgiVisibility.Value);
-		bindlessWriter.SetUInt("ddgiProbeStateHandle", config.DdgiProbeState.Value);
-		bindlessWriter.SetUInt("ddgiProbeActivityHandle", config.DdgiProbeActivity.Value);
 		bindlessWriter.SetUInt("ddgiProbeRelocationDecisionHandle", config.DdgiProbeRelocationDecision.Value);
 		bindlessWriter.SetUInt("ddgiFinalContributionHandle", config.DdgiFinalContribution.Value);
 		bindlessWriter.SetUInt("ddgiProbeBaseWeightDebugHandle", config.DdgiProbeBaseWeightDebug.Value);
@@ -288,7 +348,7 @@ public sealed class DeferredLightingPass
 		bindlessWriter.SetUInt("ddgiDominantProbeCoordDebugHandle", config.DdgiDominantProbeCoordDebug.Value);
 		bindlessWriter.SetUInt("ddgiProbeRelocationDebugHandle", config.DdgiProbeRelocationDebug.Value);
 		bindlessWriter.SetUInt("ddgiProbeRelocationDecisionDebugHandle", config.DdgiProbeRelocationDecisionDebug.Value);
-		bindlessWriter.SetUInt("environmentHandle", config.SkyboxEnvironment.Value);
+		config.SkyEnvironment.Write(bindlessWriter);
 		bindlessWriter.SetUInt("irradianceHandle", config.SkyboxIrradiance.Value);
 		bindlessWriter.SetUInt("prefilteredHandle", config.SkyboxPrefilter.Value);
 		bindlessWriter.SetUInt("brdfLutHandle", config.SkyboxBrdfLut.Value);
@@ -302,8 +362,7 @@ public sealed class DeferredLightingPass
 		bindlessWriter.SetUInt("ddgiFinalGatherHandle", config.DdgiFinalGather.Value);
 		commandList.SetComputeConstants(bindlessWriter.RegisterIndex, bindlessWriter.AsBytes());
 
-		var cameraWriter = _cameraWriter
-			?? throw new InvalidOperationException("Deferred lighting camera reflection writer was not initialized.");
+		var cameraWriter = _kernel.Writer("CameraParams");
 		cameraWriter.Clear();
 		cameraWriter.SetMatrix4x4("camera.invProjection", sceneData.InverseProjection);
 		cameraWriter.SetMatrix4x4("camera.invViewProjection", sceneData.InverseViewProjection);
@@ -315,8 +374,7 @@ public sealed class DeferredLightingPass
 		cameraWriter.SetUInt("camera.frameSizeY", (uint)Math.Max(sceneData.SceneFramebufferSize.Y, 1));
 		commandList.SetComputeConstants(cameraWriter.RegisterIndex, cameraWriter.AsBytes());
 
-		var lightingWriter = _lightingWriter
-			?? throw new InvalidOperationException("Deferred lighting lighting reflection writer was not initialized.");
+		var lightingWriter = _kernel.Writer("LightingParams");
 		lightingWriter.Clear();
 		var directionalLightCount = 0;
 		for (var i = 0; i < sceneData.Lights.Count && directionalLightCount < ClusteredLightingShared.MaxDirectionalLights; i++)
@@ -335,12 +393,16 @@ public sealed class DeferredLightingPass
 			}
 
 			var position = packet.Transform.Translation;
-			var intensityScale = DirectionalLightUtility.GetIntensityScale(light, forward);
+			var colorScale = sceneData.SunLightAttenuation.GetColorScale(light, forward);
 
 			lightingWriter.SetColorRGBA(
-				$"directionalLights[{directionalLightCount}].colorIntensity",
-				new ColorRGBA(light.Color.R, light.Color.G, light.Color.B, light.Intensity * intensityScale));
-			lightingWriter.SetVector4($"directionalLights[{directionalLightCount}].directionAndType", new Vector4(forward, 0.0f));
+				CachedNames.Indexed("directionalLights", directionalLightCount, ".colorIntensity"),
+				new ColorRGBA(
+					light.Color.R * colorScale.X,
+					light.Color.G * colorScale.Y,
+					light.Color.B * colorScale.Z,
+					light.Intensity));
+			lightingWriter.SetVector4(CachedNames.Indexed("directionalLights", directionalLightCount, ".directionAndType"), new Vector4(forward, 0.0f));
 			directionalLightCount++;
 		}
 		lightingWriter.SetUInt("directionalLightCount", (uint)directionalLightCount);
@@ -396,7 +458,6 @@ public sealed class DeferredLightingPass
 			lightingWriter.SetFloat("ddgiViewBias", config.DdgiViewBias);
 			lightingWriter.SetFloat("ddgiHorizontalBlendDistance", config.DdgiHorizontalBlendDistance);
 			lightingWriter.SetFloat("ddgiVerticalBlendDistance", config.DdgiVerticalBlendDistance);
-			lightingWriter.SetUInt("ddgiProbeRelocationEnabled", config.DdgiProbeRelocationEnabled ? 1u : 0u);
 			lightingWriter.SetFloat("shadowMaxDistance", config.ShadowMaxDistance);
 		lightingWriter.SetFloat("nearPlane", config.NearPlane);
 		lightingWriter.SetFloat("farPlane", config.FarPlane);
@@ -405,75 +466,26 @@ public sealed class DeferredLightingPass
 		lightingWriter.SetUInt("fogEnabled", config.FogEnabled ? 1u : 0u);
 		lightingWriter.SetUInt("fogSliceCount", (uint)config.FogSliceCount);
 		lightingWriter.SetFloat("fogMaxDistance", config.FogMaxDistance);
+		var atmosphere = config.Atmosphere;
+		lightingWriter.SetUInt("atmosphereEnabled", atmosphere.Enabled ? 1u : 0u);
+		if (atmosphere.Enabled)
+		{
+			lightingWriter.SetUInt("skyViewLutHandle", atmosphere.SkyViewLut.Value);
+			lightingWriter.SetUInt("atmosphereTransmittanceLutHandle", atmosphere.TransmittanceLut.Value);
+			lightingWriter.SetUInt("aerialPerspectiveHandle", atmosphere.AerialPerspective.Value);
+			AtmosphereConstants.Write(lightingWriter, atmosphere.Frame);
+		}
+		config.Clouds.Write(lightingWriter);
 		commandList.SetComputeConstants(lightingWriter.RegisterIndex, lightingWriter.AsBytes());
 		commandList.SetComputeBuffer(3, config.PointLightBuffer);
 		commandList.SetComputeBuffer(4, config.ClusterHeaderBuffer);
 		commandList.SetComputeBuffer(5, config.ClusterLightIndexBuffer);
 
 		// Dispatch the compute shader
-		var threadGroupSize = _threadGroupSize
-			?? throw new InvalidOperationException("Deferred lighting threadgroup size was not initialized.");
+		var threadGroupSize = _kernel.ThreadGroupSize;
 		var (dispatchX, dispatchY, dispatchZ) = threadGroupSize.GetDispatchGroupCount(
 			(uint)Math.Max(config.DispatchSize.X, 1),
 			(uint)Math.Max(config.DispatchSize.Y, 1));
 		commandList.Dispatch(dispatchX, dispatchY, dispatchZ);
-	}
-
-	private IGfxPipeline EnsurePipeline(IGfxDevice device)
-	{
-		if (_pipeline is not null)
-		{
-			if (_compiledBackendKind.HasValue && _compiledBackendKind.Value != device.BackendKind)
-			{
-				throw new InvalidOperationException(
-					$"DeferredLightingPass is already compiled for backend '{_compiledBackendKind.Value}', " +
-					$"but was requested for '{device.BackendKind}'.");
-			}
-
-			return _pipeline;
-		}
-
-		EnsureReflectionWriters(device.BackendKind);
-
-		var pipelineKey = new PipelineKey(
-			PassKind.Compute,
-			vertexEntryPoint: null,
-			pixelEntryPoint: null,
-			computeEntryPoint: "DeferredLightingCS",
-			renderTargets: new RenderTargetFormats(Array.Empty<TextureFormat>()),
-			depthStencil: new DepthStencilFormat(TextureFormat.Unknown),
-			renderState: default,
-			shaderVariant: "deferred_lighting.compute.slang");
-
-		var shaderSet = new ShaderBytecodeSet(compute: _computeShader, computeThreadGroupSize: _threadGroupSize);
-		_pipeline = device.GetOrCreatePipeline(pipelineKey, shaderSet);
-		return _pipeline;
-	}
-
-	private void EnsureReflectionWriters(GraphicsBackendKind backendKind)
-	{
-		if (_compiledBackendKind.HasValue &&
-		    _compiledBackendKind.Value == backendKind &&
-		    _computeShader.IsEmpty == false &&
-		    _threadGroupSize.HasValue &&
-		    _bindlessWriter is not null &&
-		    _cameraWriter is not null &&
-		    _lightingWriter is not null)
-		{
-			return;
-		}
-
-		var compiled = _shaderCompiler.GetComputeShaderWithReflection(
-			EngineShaderPrograms.DeferredLighting,
-			"DeferredLightingCS",
-			backendKind);
-
-		_computeShader = compiled.Bytecode;
-		_threadGroupSize = compiled.ThreadGroupSize;
-		var reflection = compiled.ReflectionLayout;
-		_bindlessWriter = new ShaderPropertyWriter(reflection.GetConstantBuffer("BindlessHandles"));
-		_cameraWriter = new ShaderPropertyWriter(reflection.GetConstantBuffer("CameraParams"));
-		_lightingWriter = new ShaderPropertyWriter(reflection.GetConstantBuffer("LightingParams"));
-		_compiledBackendKind = backendKind;
 	}
 }

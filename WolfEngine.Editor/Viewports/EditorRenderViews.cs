@@ -5,7 +5,7 @@ namespace WolfEngine.Editor;
 /// <summary>
 /// A render view the editor publishes alongside the scene view — a preview, a prefab document's viewport.
 /// </summary>
-public interface IEditorRenderViewSource
+internal interface IEditorRenderViewSource
 {
 	RenderViewId View { get; }
 
@@ -20,7 +20,7 @@ public interface IEditorRenderViewSource
 /// The secondary views the editor renders each frame. The scene view is published by the editor itself; every
 /// other view registers here while it exists.
 /// </summary>
-public sealed class EditorRenderViews
+internal sealed class EditorRenderViews
 {
 	private readonly object _sync = new();
 	private readonly List<IEditorRenderViewSource> _sources = new();

@@ -1,13 +1,15 @@
 using WolfEngine.Rendering.Abstraction;
 using WolfEngine.Mathematics;
 using System.Numerics;
+using WolfEngine.Rendering.Atmosphere;
+using WolfEngine.Rendering.Clouds;
 
 namespace WolfEngine.Rendering.Passes;
 
 /// <summary>
 /// Describes the API-agnostic parameters required to record the deferred lighting compute pass.
 /// </summary>
-public struct DeferredLightingPassConfig
+internal struct DeferredLightingPassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 
@@ -19,13 +21,8 @@ public struct DeferredLightingPassConfig
 	public required DescriptorHandle AmbientOcclusion { get; init; }
 	public required DescriptorHandle Reflections { get; init; }
 	public required DescriptorHandle DdgiFinalGather { get; init; }
-	public required DescriptorHandle DdgiIrradianceL0 { get; init; }
-	public required DescriptorHandle DdgiIrradianceLy { get; init; }
-	public required DescriptorHandle DdgiIrradianceLz { get; init; }
-	public required DescriptorHandle DdgiIrradianceLx { get; init; }
+	public required DescriptorHandle DdgiProbeSample { get; init; }
 	public required DescriptorHandle DdgiVisibility { get; init; }
-	public required DescriptorHandle DdgiProbeState { get; init; }
-	public required DescriptorHandle DdgiProbeActivity { get; init; }
 	public required DescriptorHandle DdgiProbeRelocationDecision { get; init; }
 	public required DescriptorHandle DdgiFinalContribution { get; init; }
 	public required DescriptorHandle DdgiProbeBaseWeightDebug { get; init; }
@@ -40,7 +37,11 @@ public struct DeferredLightingPassConfig
 	public required DescriptorHandle ShadowMapDepth0 { get; init; }
 	public required DescriptorHandle ShadowMapDepth1 { get; init; }
 	public required DescriptorHandle ShadowMapDepth2 { get; init; }
-	public required DescriptorHandle SkyboxEnvironment { get; init; }
+	public required SkyEnvironmentBinding SkyEnvironment { get; init; }
+	public required AtmosphereBinding Atmosphere { get; init; }
+
+	/// <summary>The cloud layer's sun shadow, and for deferred lighting the clouds themselves.</summary>
+	internal CloudCompositeBinding Clouds { get; init; }
 	public required DescriptorHandle SkyboxIrradiance { get; init; }
 	public required DescriptorHandle SkyboxPrefilter { get; init; }
 	public required DescriptorHandle SkyboxBrdfLut { get; init; }
@@ -92,7 +93,6 @@ public struct DeferredLightingPassConfig
 	public required float DdgiViewBias { get; init; }
 	public required float DdgiHorizontalBlendDistance { get; init; }
 	public required float DdgiVerticalBlendDistance { get; init; }
-	public required bool DdgiProbeRelocationEnabled { get; init; }
 	public required int ClusterCountX { get; init; }
 	public required int ClusterCountY { get; init; }
 	public required int ClusterCountZ { get; init; }

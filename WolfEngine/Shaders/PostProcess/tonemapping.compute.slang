@@ -7,13 +7,15 @@ cbuffer BindlessHandles : register(b0)
     uint outputHandle;
     uint samplerHandle;
     uint lutHandle;
+    // The view's 1x1 exposure (AutoExposurePass): the linear multiplier in x.
+    uint exposureHandle;
 };
 
 cbuffer TonemappingSettings : register(b1)
 {
     uint renderSizeX;
     uint renderSizeY;
-    float exposure;
+    float _padding0;
     // Zero disables colour grading; lutHandle is then the invalid handle.
     float lutContribution;
     float3 lutDomainMin;
@@ -38,6 +40,7 @@ bool TryLoadExposedSceneHdr(uint2 pixel, out float3 exposedSceneHdr)
     float2 renderSize = float2(renderSizeX, renderSizeY);
     float2 uv = (float2(pixel) + 0.5f) / renderSize;
     float3 sceneHdr = inputTexture.SampleLevel(linearSampler, uv, 0.0f).rgb;
+    float exposure = GetTexture(exposureHandle).Load(int3(0, 0, 0)).x;
     exposedSceneHdr = max(sceneHdr * exposure, 0.0f.xxx);
     return true;
 }

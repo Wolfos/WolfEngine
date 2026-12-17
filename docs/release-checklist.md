@@ -7,7 +7,8 @@
 - [ ] `development` is up to date with `master` (`git merge master` into development first, resolve conflicts there, not on master)
 - [ ] Working tree clean, nothing unpushed
 - [ ] Skim `git log --oneline master..development` and `git diff --stat master...development` for anything that shouldn't go public:
-  - [ ] No game-specific code or content (KingsAndCastles / SwordAndSparrow names, assets, scenes)
+  - [ ] No game-specific code or content (names of internal games, their assets or scenes)
+    - [ ] The public documentation (`Manual/`, `Documentation/` and XML docs of public API) doesn't name internal games or their scenes (`~/WolfEngine/Agents.md` lists them); code comments, tests, commit messages and `docs/` may
   - [ ] No absolute personal paths (`/Users/...`, `C:\Users\...`), keys, signing identities or certificates
   - [ ] No large binaries or generated output (`bin/`, `obj/`, `Artifacts/`, `dist/`, `.wpix`, captures)
   - [ ] No leftover debug code: forced env flags, `RequestGpuCapture()` calls, temporary logging, disabled tests
@@ -67,9 +68,10 @@ Run with strict validation so silence means something:
 
 ## 6. Runtime builds
 
-Build each internal game with `WolfEngine.Build` (Release, self-contained) on both platforms:
+Build each internal game from the editor with **File > Build...** on both platforms, with Configuration set to Release and Self-contained on in **Edit > Project Settings > Build**:
 
 - [ ] Build succeeds; build log is written and readable
+- [ ] The command-line build, `dotnet run --project WolfEngine.Editor/WolfEngine.Editor.csproj -- --build <project> <output>`, also succeeds and exits 0 (see [command-line-builds.md](command-line-builds.md)). It runs the same build as File > Build... without the editor window, so it suits build machines and scripts
 - [ ] Package cooker includes everything: scenes, AnimationGraphs, prefabs, audio, UI images
 - [ ] No asset-ID misdetection (e.g. animation node IDs treated as asset IDs)
 - [ ] Built game launches outside the repo, on a machine/user without the dev setup if possible
@@ -83,7 +85,7 @@ Build each internal game with `WolfEngine.Build` (Release, self-contained) on bo
 
 ## 7. Downstream games
 
-- [ ] KingsAndCastles and SwordAndSparrow build against the new engine with no source changes, or the needed changes are listed under breaking changes below
+- [ ] The internal test games build against the new engine with no source changes, or the needed changes are listed under breaking changes below
 - [ ] Each opens in the editor and plays its main scene without errors
 - [ ] Before running, note `git status` of each game repo and confirm afterwards the editor didn't change tracked files unexpectedly
 
@@ -97,12 +99,23 @@ Build each internal game with `WolfEngine.Build` (Release, self-contained) on bo
 
 - [ ] README feature list and platform table still accurate
 - [ ] New features have a Manual page or an entry (graphics settings, VFX, animation, audio, prefabs) and the README links them
-- [ ] Breaking API changes written down (merge commit or release notes) with how to migrate
+- [ ] Every breaking API change is in `Documentation/releases/unreleased.md`, with how to migrate
+- [ ] Every line in a `PublicAPI.Unshipped.txt` is new API with XML docs, or a removal or change (`*REMOVED*` lines) that the migration guide covers
 - [ ] `LICENSE` and third-party notices cover any new dependency (e.g. FSR3)
 
-## 10. Merge
+## 10. Version
+
+Do these on `development`, so they are part of the merge. `X.Y.Z` is the new version.
+
+- [ ] Set `<Version>` in `Directory.Build.props` to `X.Y.Z`. Leave `<AssemblyVersion>` at `1.0.0.0`: saved scenes, prefabs and data assets name engine types by assembly-qualified name, which includes the assembly version, so changing it stops them from loading
+- [ ] Ship the public API baselines: in each project that has them, move the entries of `PublicAPI.Unshipped.txt` into `PublicAPI.Shipped.txt`, where a `*REMOVED*` entry deletes its line from the shipped file instead. Leave only the `#nullable enable` line in the unshipped file. The build checks the result, so it still succeeds afterwards
+- [ ] Rename the migration guide `Documentation/releases/unreleased.md` to `Documentation/releases/X.Y.Z.md`, change its title to `X.Y.Z`, and update its entry in `Documentation/releases/toc.yml` (newest first) and the Releases link in `Documentation/index.md`
+- [ ] The docs build (`dotnet run Documentation/GenerateApiMetadata.cs`, then `dotnet docfx build Documentation/docfx.json`) has no new warnings, such as a broken link to the renamed page
+
+## 11. Merge
 
 - [ ] Open a PR `development` → `master` so CI runs on it
 - [ ] Merge with a merge commit (keeps history traceable)
-- [ ] Tag the release on master, e.g. `v2026.11`
+- [ ] Tag the merge commit on master `vX.Y.Z` and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`
+- [ ] Create a GitHub Release from the tag whose notes link the migration guide, which the Docs workflow publishes after the merge: `gh release create vX.Y.Z --title "WolfEngine X.Y.Z" --notes "Breaking changes and how to migrate: https://wolfengine.eestudio.nl/docs/releases/X.Y.Z.html"`
 - [ ] Merge `master` back into `development`

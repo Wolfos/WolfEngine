@@ -8,7 +8,7 @@ namespace WolfEngine.Vfx;
 /// Register it after <see cref="TransformSystem"/>, so attached effects follow this frame's transforms; in the editor
 /// it belongs to the gameplay group, so effects pause with Play mode.
 /// </summary>
-public sealed class VfxSystem : IPreRender
+internal sealed class VfxSystem : IPreRender
 {
 	private readonly VfxService _vfx;
 	private readonly WorldTag _tag;
@@ -40,9 +40,7 @@ public sealed class VfxSystem : IPreRender
 		foreach (var entry in world.View<VisualEffect>())
 		{
 			ref var component = ref entry.First;
-			var wanted = component.Playing &&
-			             component.Effect.IsValid &&
-			             world.IsEnabled(entry.Entity);
+			var wanted = component.Playing && component.Effect.IsValid;
 			effects.TryGetValue(entry.Entity, out var current);
 
 			if (current.Requested && (wanted == false || current.AssetId != component.Effect.NodeId))
@@ -74,7 +72,7 @@ public sealed class VfxSystem : IPreRender
 				continue;
 			}
 
-			// The component or its entity is gone.
+			// The component or its entity is gone or disabled; views skip both.
 			runtime.Stop(effect.Handle, immediate: false);
 			_removed.Add(entity);
 		}

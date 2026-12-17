@@ -15,7 +15,7 @@ public enum TextureSemantic
 	BaseColorTransparent
 }
 
-public record ImportedScene(
+internal record ImportedScene(
 	string Name,
 	List<ImportedMaterial> Materials,
 	List<ImportedTexture> Textures,
@@ -24,7 +24,7 @@ public record ImportedScene(
 	List<ImportedAnimation> Animations
 );
 
-public record struct ImportedMaterial(
+internal record struct ImportedMaterial(
 	ColorRGBA BaseColor,
 	float MetallicFactor,
 	float RoughnessFactor,
@@ -41,20 +41,42 @@ public record struct ImportedMaterial(
 	bool DoubleSided
 );
 
-public record struct ImportedTexture(
+/// <summary>
+/// Decoded texture content before it is compiled for a backend.
+/// </summary>
+/// <param name="Format">
+/// Pixel layout of <see cref="MipLevels"/>: <see cref="TextureFormat.Rgba8Unorm"/> for 8-bit sources, or
+/// <see cref="TextureFormat.Rgba16Float"/> for HDR sources, whose linear values are kept as half floats.
+/// </param>
+/// <param name="AlphaCoverageCutoff">
+/// When above zero, the alpha cutoff whose coverage generated mips preserve; see
+/// <c>TextureImportSettings.PreserveAlphaCoverage</c>.
+/// </param>
+/// <param name="Dimension">
+/// <see cref="TextureDimension.Cube"/> once a source has been converted to six faces; <see cref="Width"/> and
+/// <see cref="Height"/> are then the face size and each mip holds the faces back to back.
+/// </param>
+internal record struct ImportedTexture(
 	string NameOrPath,
 	int Width,
 	int Height,
 	bool IsSrgb,
 	TextureSemantic Semantic,
-	TextureMipData[] MipLevels)
+	TextureMipData[] MipLevels,
+	TextureFormat Format = TextureFormat.Rgba8Unorm,
+	TextureDimension Dimension = TextureDimension.Texture2D,
+	float AlphaCoverageCutoff = 0.0f)
 {
 	public int Channels => 4;
 	public int MipCount => MipLevels?.Length ?? 0;
 	public byte[] PixelData => MipLevels is { Length: > 0 } ? MipLevels[0].Data : [];
+	public bool IsHdr => Format == TextureFormat.Rgba16Float;
+	public int Depth => Dimension == TextureDimension.Cube
+		? TextureDescriptor.CubeFaceCount
+		: 1;
 }
 
-public record ImportedNode(
+internal record ImportedNode(
 	string Name,
 	Matrix4x4 LocalTransform,
 	List<ImportedNodeMesh> Meshes,
@@ -63,7 +85,7 @@ public record ImportedNode(
 	Matrix4x4? SkinBindToRig = null
 );
 
-public record struct ImportedNodeMesh(
+internal record struct ImportedNodeMesh(
 	string Name,
 	Mesh Mesh,
 	int MaterialIndex,
@@ -74,7 +96,7 @@ public record struct ImportedNodeMesh(
 /// A bone hierarchy lifted out of the source node graph. Bones deliberately do not appear in
 /// <see cref="ImportedScene.Nodes"/>, so they never become entities.
 /// </summary>
-public record ImportedSkeleton(
+internal record ImportedSkeleton(
 	string Name,
 	string[] BoneNames,
 	int[] ParentIndices,
@@ -82,7 +104,7 @@ public record ImportedSkeleton(
 	Matrix4x4[] InverseBindMatrices
 );
 
-public record ImportedAnimation(
+internal record ImportedAnimation(
 	string Name,
 	float Duration,
 	float FramesPerSecond,

@@ -1,18 +1,19 @@
 using System.Numerics;
 using WolfEngine.Mathematics;
 using WolfEngine.Rendering.Abstraction;
+using WolfEngine.Rendering.Clouds;
 using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering.Passes;
 
-public enum VolumetricFogStage
+internal enum VolumetricFogStage
 {
 	Inject,
 	Temporal,
 	Integrate
 }
 
-public readonly struct VolumetricFogPassConfig
+internal readonly struct VolumetricFogPassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 	public required DescriptorHandle Current { get; init; }
@@ -37,19 +38,16 @@ public readonly struct VolumetricFogPassConfig
 	public required Vector4 LightDirectionEnabled { get; init; }
 	public required ShadowFrameData ShadowData { get; init; }
 	public required VolumetricFogConfig Settings { get; init; }
+
+	/// <summary>The cloud layer's sun shadow.</summary>
+	internal CloudCompositeBinding Clouds { get; init; }
 }
 
-public sealed class VolumetricFogPass
+internal sealed class VolumetricFogPass
 {
-	private readonly IShaderProvider _shaderCompiler;
+	private readonly ComputeKernel[] _kernels;
+	private readonly VolumetricFogBinner _binner = new();
 	private readonly BindlessResourceRegistry _bindlessRegistry;
-	private readonly IGfxPipeline?[] _pipelines = new IGfxPipeline?[3];
-	private readonly ReadOnlyMemory<byte>[] _shaders = new ReadOnlyMemory<byte>[3];
-	private readonly ComputeThreadGroupSize?[] _threadGroups = new ComputeThreadGroupSize?[3];
-	private GraphicsBackendKind? _backend;
-	private ShaderPropertyWriter? _bindlessWriter;
-	private ShaderPropertyWriter? _fogWriter;
-	private ShaderPropertyWriter? _lightingWriter;
 	private DescriptorHandle _linearSampler = DescriptorHandle.Invalid;
 	private DescriptorHandle _shadowSampler = DescriptorHandle.Invalid;
 	private uint _frameIndex;
@@ -67,11 +65,94 @@ public sealed class VolumetricFogPass
 		Vector4 LightDirectionEnabled,
 		ShadowFrameData ShadowData,
 		VolumetricFogConfig Settings);
+	private readonly GpuDrawResources _gpuDrawResources;
+	private readonly ShadowMapPass _shadowMapPass;
+	private readonly Action<RenderGraphContext> _injectExecute;
+	private readonly Action<RenderGraphContext> _temporalExecute;
+	private readonly Action<RenderGraphContext> _integrateExecute;
 
-	public VolumetricFogPass(IShaderProvider shaderCompiler, BindlessResourceRegistry bindlessRegistry)
+	public VolumetricFogPass(
+		ShaderSource shaderSource,
+		BindlessResourceRegistry bindlessRegistry,
+		GpuDrawResources gpuDrawResources,
+		ShadowMapPass shadowMapPass)
 	{
-		_shaderCompiler = shaderCompiler ?? throw new ArgumentNullException(nameof(shaderCompiler));
+		ArgumentNullException.ThrowIfNull(shaderSource);
+
+		// Indexed by VolumetricFogStage.
+		_kernels =
+		[
+			new ComputeKernel(shaderSource, EngineShaderPrograms.VolumetricFog, "VolumetricFogInjectCS"),
+			new ComputeKernel(shaderSource, EngineShaderPrograms.VolumetricFog, "VolumetricFogTemporalCS"),
+			new ComputeKernel(shaderSource, EngineShaderPrograms.VolumetricFog, "VolumetricFogIntegrateCS")
+		];
 		_bindlessRegistry = bindlessRegistry ?? throw new ArgumentNullException(nameof(bindlessRegistry));
+		_gpuDrawResources = gpuDrawResources ?? throw new ArgumentNullException(nameof(gpuDrawResources));
+		_shadowMapPass = shadowMapPass ?? throw new ArgumentNullException(nameof(shadowMapPass));
+		_injectExecute = context => Execute(context, VolumetricFogStage.Inject);
+		_temporalExecute = context => Execute(context, VolumetricFogStage.Temporal);
+		_integrateExecute = context => Execute(context, VolumetricFogStage.Integrate);
+	}
+
+	/// <summary>
+	/// Adds the fog's three nodes: Inject lights the froxel grid, Temporal blends it with last frame's history, and
+	/// Integrate accumulates the filtered grid along each view ray.
+	/// </summary>
+	internal void AddNodes(RenderGraph graph, in RenderViewResources resources)
+	{
+		var fogInjectBuilder = graph.AddPass("Volumetric Fog Inject", PassKind.Compute);
+		ReadStageInputs(fogInjectBuilder, resources);
+		fogInjectBuilder
+			.WriteTexture(resources.FogCurrent, ResourceState.UnorderedAccess)
+			.SetExecute(_injectExecute);
+		var fogTemporalBuilder = graph.AddPass("Volumetric Fog Temporal", PassKind.Compute)
+			.ReadTexture(resources.FogCurrent, ResourceState.ShaderResource);
+		ReadStageInputs(fogTemporalBuilder, resources);
+		fogTemporalBuilder
+			.WriteTexture(resources.FogHistoryWrite, ResourceState.UnorderedAccess)
+			.SetExecute(_temporalExecute);
+		var fogIntegrateBuilder = graph.AddPass("Volumetric Fog Integrate", PassKind.Compute)
+			.ReadTexture(resources.FogHistoryWrite, ResourceState.ShaderResource);
+		ReadStageInputs(fogIntegrateBuilder, resources);
+		fogIntegrateBuilder
+			.WriteTexture(resources.FogIntegrated, ResourceState.UnorderedAccess)
+			.SetExecute(_integrateExecute);
+	}
+
+	/// <summary>What every fog stage binds: the history, the sky irradiance and the shadow maps.</summary>
+	private static void ReadStageInputs(RenderGraphBuilder builder, in RenderViewResources resources)
+	{
+		builder
+			.ReadCloudShadow(resources)
+			.ReadTexture(resources.FogHistoryRead, ResourceState.ShaderResource)
+			.ReadTexture(resources.SkyboxIrradiance, ResourceState.ShaderResource)
+			.ReadTexture(resources.ShadowMapDepth0, ResourceState.ShaderResource)
+			.ReadTexture(resources.ShadowMapDepth1, ResourceState.ShaderResource)
+			.ReadTexture(resources.ShadowMapDepth2, ResourceState.ShaderResource);
+	}
+
+	private void Execute(RenderGraphContext context, VolumetricFogStage stage)
+	{
+		var resources = context.ViewState.FrameResources;
+		var device = context.Device;
+		if (stage == VolumetricFogStage.Inject)
+		{
+			PrepareFrame(
+				context,
+				resources,
+				device,
+				_gpuDrawResources,
+				_shadowMapPass.GetFrameData(resources.Config.ShadowMaps),
+				resources.FogHistoryValid);
+		}
+
+		var config = BuildConfig(
+			context,
+			resources,
+			device,
+			_gpuDrawResources,
+			stage);
+		Record(context, stage, in config);
 	}
 
 	public static Int3 ComputeGrid(Int2 framebufferSize, in VolumetricFogConfig settings)
@@ -97,8 +178,8 @@ public sealed class VolumetricFogPass
 	{
 		var fog = resources.Config.VolumetricFog;
 		var grid = ComputeGrid(resources.SceneFramebufferSize, fog);
-		var binning = VolumetricFogBinner.Build(context.SceneData, grid, fog.MaxDistance);
-		gpuDrawResources.EnsureFogVolumeCapacity(device, binning.Volumes.Length, binning.CellHeaders.Length, binning.VolumeIndices.Length);
+		var binning = _binner.Build(context.SceneData, grid, fog.MaxDistance, fog.LocalVolumeDensityScale);
+		gpuDrawResources.EnsureFogVolumeCapacity(device, binning.Volumes.Count, binning.CellHeaders.Count, binning.VolumeIndices.Count);
 		Write(gpuDrawResources.FogVolumeBuffer, binning.Volumes);
 		Write(gpuDrawResources.FogCellHeaderBuffer, binning.CellHeaders);
 		Write(gpuDrawResources.FogVolumeIndexBuffer, binning.VolumeIndices);
@@ -108,7 +189,7 @@ public sealed class VolumetricFogPass
 		_frame = new FrameState(
 			grid,
 			binning.CellGrid,
-			binning.Volumes.Length,
+			binning.Volumes.Count,
 			historyValid && !context.SceneData.ResetHistory,
 			inverseUnjitteredViewProjection,
 			_frameIndex++,
@@ -119,7 +200,7 @@ public sealed class VolumetricFogPass
 		_framePrepared = true;
 	}
 
-	public VolumetricFogPassConfig BuildConfig(
+	private VolumetricFogPassConfig BuildConfig(
 		RenderGraphContext context,
 		RenderViewResources resources,
 		IGfxDevice device,
@@ -127,7 +208,7 @@ public sealed class VolumetricFogPass
 		VolumetricFogStage stage)
 	{
 		if (!_framePrepared) throw new InvalidOperationException("VolumetricFogPass.PrepareFrame must run before building stage configs.");
-		var pipeline = EnsurePipeline(device, stage);
+		var pipeline = _kernels[(int)stage].GetPipeline(device);
 		_bindlessRegistry.EnsureInitialized(device);
 		_linearSampler = EnsureSampler(_linearSampler, FilterMode.Trilinear);
 		_shadowSampler = EnsureSampler(_shadowSampler, FilterMode.Bilinear);
@@ -170,7 +251,8 @@ public sealed class VolumetricFogPass
 			LightColorIntensity = frame.LightColorIntensity,
 			LightDirectionEnabled = frame.LightDirectionEnabled,
 			ShadowData = frame.ShadowData,
-			Settings = frame.Settings
+			Settings = frame.Settings,
+			Clouds = CloudCompositeBinding.Resolve(context, _bindlessRegistry, resources.Clouds, includeComposite: false)
 		};
 	}
 
@@ -192,19 +274,24 @@ public sealed class VolumetricFogPass
 			var forward = Vector3.TransformNormal(Vector3.UnitZ, packet.Transform);
 			if (forward == Vector3.Zero) forward = new Vector3(0, -1, 0);
 			forward = Vector3.Normalize(forward);
-			var scale = DirectionalLightUtility.GetIntensityScale(packet.Light, forward);
+			var colorScale = sceneData.SunLightAttenuation.GetColorScale(packet.Light, forward);
 			return (
-				new Vector4(packet.Light.Color.R, packet.Light.Color.G, packet.Light.Color.B, packet.Light.Intensity * scale),
+				new Vector4(
+					packet.Light.Color.R * colorScale.X,
+					packet.Light.Color.G * colorScale.Y,
+					packet.Light.Color.B * colorScale.Z,
+					packet.Light.Intensity),
 				new Vector4(forward, 1.0f));
 		}
 		return (Vector4.Zero, Vector4.Zero);
 	}
 
-	public void Record(RenderGraphContext context, VolumetricFogStage stage, in VolumetricFogPassConfig config)
+	private void Record(RenderGraphContext context, VolumetricFogStage stage, in VolumetricFogPassConfig config)
 	{
+		var kernel = _kernels[(int)stage];
 		var commandList = context.CommandList;
 		commandList.BindPipeline(config.Pipeline);
-		var bindless = _bindlessWriter!;
+		var bindless = kernel.Writer("BindlessHandles");
 		bindless.Clear();
 		bindless.SetUInt("currentHandle", config.Current.Value);
 		bindless.SetUInt("historyHandle", config.History.Value);
@@ -219,7 +306,7 @@ public sealed class VolumetricFogPass
 
 		var scene = context.SceneData;
 		var fog = config.Settings;
-		var parameters = _fogWriter!;
+		var parameters = kernel.Writer("FogParams");
 		parameters.Clear();
 		parameters.SetMatrix4x4("inverseUnjitteredViewProjection", config.InverseUnjitteredViewProjection);
 		parameters.SetMatrix4x4("viewMatrix", scene.ViewMatrix);
@@ -246,7 +333,7 @@ public sealed class VolumetricFogPass
 		commandList.SetComputeConstants(parameters.RegisterIndex, parameters.AsBytes());
 
 		var shadow = config.ShadowData;
-		var lighting = _lightingWriter!;
+		var lighting = kernel.Writer("FogLightingParams");
 		lighting.Clear();
 		lighting.SetVector4("lightColorIntensity", config.LightColorIntensity);
 		lighting.SetVector4("lightDirectionEnabled", config.LightDirectionEnabled);
@@ -258,46 +345,23 @@ public sealed class VolumetricFogPass
 		lighting.SetVector4("shadowTexelSizeEnabled", new Vector4(1.0f / resolution, 1.0f / resolution, shadow.Enabled ? 1.0f : 0.0f, shadow.Strength));
 		lighting.SetVector4("shadowDepthBiases", new Vector4(shadow.DepthBiases, 0.0f));
 		lighting.SetFloat("shadowMaxDistance", shadow.MaxDistance);
+		lighting.SetFloat("shadowDimming", fog.ShadowDimming);
+		config.Clouds.Write(lighting);
 		commandList.SetComputeConstants(lighting.RegisterIndex, lighting.AsBytes());
 		commandList.SetComputeReadOnlyBuffer(10, config.VolumeBuffer);
 		commandList.SetComputeReadOnlyBuffer(11, config.CellHeaderBuffer);
 		commandList.SetComputeReadOnlyBuffer(12, config.VolumeIndexBuffer);
-		var group = _threadGroups[(int)stage]!.Value;
+		var group = kernel.ThreadGroupSize;
 		var (x, y, z) = group.GetDispatchGroupCount((uint)config.Grid.X, (uint)config.Grid.Y, stage == VolumetricFogStage.Integrate ? 1u : (uint)config.Grid.Z);
 		commandList.Dispatch(x, y, z);
-	}
-
-	private IGfxPipeline EnsurePipeline(IGfxDevice device, VolumetricFogStage stage)
-	{
-		if (_backend.HasValue && _backend != device.BackendKind) throw new InvalidOperationException("Volumetric fog backend changed after pipeline compilation.");
-		var index = (int)stage;
-		if (_pipelines[index] is not null) return _pipelines[index]!;
-		var entry = stage switch { VolumetricFogStage.Inject => "VolumetricFogInjectCS", VolumetricFogStage.Temporal => "VolumetricFogTemporalCS", _ => "VolumetricFogIntegrateCS" };
-		var compiled = _shaderCompiler.GetComputeShaderWithReflection(EngineShaderPrograms.VolumetricFog, entry, device.BackendKind);
-		_shaders[index] = compiled.Bytecode;
-		_threadGroups[index] = compiled.ThreadGroupSize;
-		_bindlessWriter ??= new ShaderPropertyWriter(compiled.ReflectionLayout.GetConstantBuffer("BindlessHandles"));
-		_fogWriter ??= new ShaderPropertyWriter(compiled.ReflectionLayout.GetConstantBuffer("FogParams"));
-		_lightingWriter ??= new ShaderPropertyWriter(compiled.ReflectionLayout.GetConstantBuffer("FogLightingParams"));
-		_backend = device.BackendKind;
-		var key = new PipelineKey(
-			PassKind.Compute,
-			vertexEntryPoint: null,
-			pixelEntryPoint: null,
-			computeEntryPoint: entry,
-			renderTargets: new RenderTargetFormats(Array.Empty<TextureFormat>()),
-			depthStencil: new DepthStencilFormat(TextureFormat.Unknown),
-			renderState: default,
-			shaderVariant: "volumetric_fog.compute.slang");
-		return _pipelines[index] = device.GetOrCreatePipeline(key, new ShaderBytecodeSet(compute: compiled.Bytecode, computeThreadGroupSize: compiled.ThreadGroupSize));
 	}
 
 	private DescriptorHandle EnsureSampler(DescriptorHandle current, FilterMode filter) => current.IsValid
 		? current
 		: _bindlessRegistry.GetSamplerHandle(new SamplerDescriptor(filter, AddressMode.Clamp, AddressMode.Clamp, AddressMode.Clamp));
 
-	private static void Write<T>(IGfxBuffer? buffer, T[] values) where T : unmanaged
+	private static void Write<T>(IGfxBuffer? buffer, ArraySegment<T> values) where T : unmanaged
 	{
-		if (values.Length > 0 && buffer is IWritableGpuBuffer writable) writable.Write<T>(values);
+		if (values.Count > 0 && buffer is IWritableGpuBuffer writable) writable.Write<T>(values.AsSpan());
 	}
 }

@@ -1,13 +1,14 @@
 using System.Numerics;
 using ImGuiNET;
 using WolfEngine.ECS;
+using WolfEngine.Mathematics;
 using WolfEngine.Physics;
 using WolfEngine.Rendering;
 using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class TerrainToolSettings
+internal sealed class TerrainToolSettings
 {
 	public float RadiusMeters = 12.0f;
 	public float Strength = 0.35f;
@@ -15,35 +16,53 @@ public sealed class TerrainToolSettings
 	public int LayerIndex;
 }
 
-public sealed class TerrainToolController
+internal sealed class TerrainToolController
 {
 	private readonly EditorViewportStateBus _viewportStateBus;
 	private readonly EditorCameraContext _cameraContext;
 	private readonly ITerrainAuthoringService _terrainAuthoringService;
+	private readonly FoliageAuthoringService _foliageAuthoringService;
 	private readonly RigidbodySystem _rigidbodySystem;
 	private readonly TerrainBrushPreviewDecalController _terrainBrushPreviewDecalController;
+	private readonly TerrainTileToolController _tileTool;
 	private EditorScene? _previewScene;
 	private Entity _previewTerrainEntity;
+	private Vector2? _lastFoliageStamp;
+	private bool _lastFoliageErase;
 
 	public TerrainToolController(
 		EditorViewportStateBus viewportStateBus,
 		EditorCameraContext cameraContext,
 		ITerrainAuthoringService terrainAuthoringService,
+		FoliageAuthoringService foliageAuthoringService,
 		RigidbodySystem rigidbodySystem,
-		TerrainBrushPreviewDecalController terrainBrushPreviewDecalController)
+		TerrainBrushPreviewDecalController terrainBrushPreviewDecalController,
+		TerrainTileToolController tileTool)
 	{
 		_viewportStateBus = viewportStateBus ?? throw new ArgumentNullException(nameof(viewportStateBus));
 		_cameraContext = cameraContext ?? throw new ArgumentNullException(nameof(cameraContext));
 		_terrainAuthoringService = terrainAuthoringService ?? throw new ArgumentNullException(nameof(terrainAuthoringService));
+		_foliageAuthoringService = foliageAuthoringService ?? throw new ArgumentNullException(nameof(foliageAuthoringService));
 		_rigidbodySystem = rigidbodySystem ?? throw new ArgumentNullException(nameof(rigidbodySystem));
 		_terrainBrushPreviewDecalController = terrainBrushPreviewDecalController ?? throw new ArgumentNullException(nameof(terrainBrushPreviewDecalController));
+		_tileTool = tileTool ?? throw new ArgumentNullException(nameof(tileTool));
 	}
 
 	public TerrainToolSettings Settings { get; } = new();
+	internal FoliageBrushSettings FoliageSettings { get; } = new();
+	internal List<FoliagePaletteEntry> FoliagePalette { get; } = [];
+	internal string? FoliageError { get; private set; }
+
+	/// <summary>The tile mode's state, for its settings panel.</summary>
+	public TerrainTileToolController TileTool => _tileTool;
 
 	internal void DrawAndHandle(EditorScene scene, TerrainTool terrainTool)
 	{
 		ArgumentNullException.ThrowIfNull(scene);
+		if (terrainTool != TerrainTool.Foliage)
+		{
+			FinishFoliageStroke();
+		}
 
 		var viewportState = _viewportStateBus.GetUiState(RenderViewId.Primary);
 		if (viewportState.Visible == false ||
@@ -55,6 +74,14 @@ public sealed class TerrainToolController
 		{
 			ClearPreview();
 			HandleRelease();
+			return;
+		}
+
+		if (terrainTool == TerrainTool.Tiles)
+		{
+			ClearPreview();
+			HandleRelease();
+			DrawAndHandleTiles(scene, viewportState, MathF.Max(camera.FarPlane, 1000.0f));
 			return;
 		}
 
@@ -98,9 +125,21 @@ public sealed class TerrainToolController
 		var leftDown = viewportState.PointerCaptured && ImGui.IsMouseDown(ImGuiMouseButton.Left);
 		var localHit = Vector3.Transform(hit.Point, worldToLocal);
 		ref var terrain = ref scene.World.GetComponent<TerrainComponent>(EditorGui.SelectedEntity);
-		UpdatePreview(scene, EditorGui.SelectedEntity, ref terrain, localHit);
+		var isFoliage = terrainTool == TerrainTool.Foliage;
+		var radius = isFoliage ? FoliageSettings.RadiusMeters : Settings.RadiusMeters;
+		var falloff = isFoliage ? 4.0f : Settings.Falloff;
+		UpdatePreview(scene, EditorGui.SelectedEntity, ref terrain, localHit, radius, falloff);
 		if (leftDown)
 		{
+			var modifiers = new TerrainBrushModifierState(
+				ImGui.IsKeyDown(ImGuiKey.LeftShift) || ImGui.IsKeyDown(ImGuiKey.RightShift));
+			if (isFoliage)
+			{
+				_terrainAuthoringService.EndStroke();
+				PaintFoliage(scene, EditorGui.SelectedEntity, new Vector2(localHit.X, localHit.Z), modifiers);
+				return;
+			}
+
 			if (_terrainAuthoringService.HasActiveStroke == false)
 			{
 				_terrainAuthoringService.BeginStroke(scene, EditorGui.SelectedEntity, BuildStrokeRequest(terrainTool));
@@ -109,8 +148,7 @@ public sealed class TerrainToolController
 			_terrainAuthoringService.AppendStamp(
 				localHit,
 				pressure: 1.0f,
-				new TerrainBrushModifierState(
-					ImGui.IsKeyDown(ImGuiKey.LeftShift) || ImGui.IsKeyDown(ImGuiKey.RightShift)));
+				modifiers);
 		}
 		else
 		{
@@ -118,7 +156,107 @@ public sealed class TerrainToolController
 		}
 	}
 
-	private void UpdatePreview(EditorScene scene, Entity terrainEntity, ref TerrainComponent terrain, Vector3 localHit)
+	/// <summary>
+	/// The tile mode: the grid is drawn whenever a terrain is selected; the square under the pointer is picked, and a
+	/// click edits it, only while the pointer is over the scene view.
+	/// </summary>
+	private void DrawAndHandleTiles(EditorScene scene, in SceneViewportUiState viewportState, float maxDistance)
+	{
+		Ray? pointerRay = null;
+		var clicked = false;
+		if (viewportState.PointerAvailable)
+		{
+			var renderState = _viewportStateBus.GetRenderState(RenderViewId.Primary);
+			if (SceneViewportRayUtility.TryBuildWorldRay(viewportState, ImGui.GetIO().MousePos, renderState.ViewProjection, out var ray))
+			{
+				pointerRay = ray;
+				clicked = ImGui.IsMouseClicked(ImGuiMouseButton.Left);
+			}
+		}
+
+		var removeModifier = ImGui.IsKeyDown(ImGuiKey.LeftShift) || ImGui.IsKeyDown(ImGuiKey.RightShift);
+		_tileTool.DrawAndHandle(scene, EditorGui.SelectedEntity, pointerRay, maxDistance, clicked, removeModifier);
+	}
+
+	internal void SnapFoliageToTerrain(EditorScene scene)
+	{
+		ArgumentNullException.ThrowIfNull(scene);
+
+		FinishFoliageStroke();
+		if (EditorGui.HasSelectedEntity == false)
+		{
+			return;
+		}
+
+		try
+		{
+			FoliageError = null;
+			_foliageAuthoringService.SnapToTerrain(scene, EditorGui.SelectedEntity);
+		}
+		catch (Exception exception)
+		{
+			FoliageError = exception.Message;
+		}
+	}
+
+	internal void FinishFoliageStroke()
+	{
+		_foliageAuthoringService.EndStroke();
+		_lastFoliageStamp = null;
+	}
+
+	private void PaintFoliage(EditorScene scene, Entity entity, Vector2 localPosition, TerrainBrushModifierState modifiers)
+	{
+		if (FoliageError is not null && ImGui.IsMouseClicked(ImGuiMouseButton.Left) == false) return;
+
+		try
+		{
+			FoliageError = null;
+			if (_foliageAuthoringService.IsStrokeOn(scene, entity) == false)
+			{
+				_lastFoliageStamp = null;
+				if (_foliageAuthoringService.BeginStroke(scene, entity, FoliageSettings, FoliagePalette) == false)
+				{
+					FoliageError = "This terrain needs an editable terrain asset with at least one tile.";
+					return;
+				}
+			}
+
+			if (_lastFoliageStamp is not { } last || _lastFoliageErase != modifiers.Invert)
+			{
+				_foliageAuthoringService.AppendStamp(localPosition, modifiers);
+				_lastFoliageStamp = localPosition;
+				_lastFoliageErase = modifiers.Invert;
+				return;
+			}
+
+			var distance = Vector2.Distance(last, localPosition);
+			var step = FoliageSettings.RadiusMeters * 0.35f;
+			if (distance < step) return;
+
+			var count = (int)MathF.Min(MathF.Floor(distance / step), 64.0f);
+			step = MathF.Max(step, distance / 64.0f);
+			for (var i = 1; i <= count; i++)
+			{
+				var position = Vector2.Lerp(last, localPosition, i * step / distance);
+				_foliageAuthoringService.AppendStamp(position, modifiers);
+				_lastFoliageStamp = position;
+			}
+		}
+		catch (Exception exception)
+		{
+			FinishFoliageStroke();
+			FoliageError = exception.Message;
+		}
+	}
+
+	private void UpdatePreview(
+		EditorScene scene,
+		Entity terrainEntity,
+		ref TerrainComponent terrain,
+		Vector3 localHit,
+		float radius,
+		float falloff)
 	{
 		if (!ReferenceEquals(_previewScene, scene) || _previewTerrainEntity != terrainEntity)
 		{
@@ -127,7 +265,7 @@ public sealed class TerrainToolController
 			_previewTerrainEntity = terrainEntity;
 		}
 
-		_terrainBrushPreviewDecalController.ApplyPreview(ref terrain, localHit, Settings.RadiusMeters, Settings.Falloff);
+		_terrainBrushPreviewDecalController.ApplyPreview(ref terrain, localHit, radius, falloff);
 	}
 
 	internal void ClearPreview()
@@ -149,6 +287,11 @@ public sealed class TerrainToolController
 
 	private void HandleRelease()
 	{
+		if (ImGui.IsMouseDown(ImGuiMouseButton.Left) == false)
+		{
+			FinishFoliageStroke();
+		}
+
 		if (ImGui.IsMouseReleased(ImGuiMouseButton.Left))
 		{
 			_terrainAuthoringService.EndStroke();

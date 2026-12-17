@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.ComponentModel;
 using System.Numerics;
 using System.Text;
 using WolfEngine.ECS;
@@ -6,12 +7,17 @@ using WolfEngine.ECS;
 namespace WolfEngine.Serialization;
 
 /// <summary>Reads data written by <see cref="BinaryAssetWriter"/>. Reading past the end throws <see cref="InvalidDataException"/>.</summary>
+/// <remarks>
+/// The engine creates readers when it loads cooked content; generated serializers call the read methods. It is public
+/// only for that generated code, and game code does not use it.
+/// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public ref struct BinaryAssetReader
 {
 	private readonly ReadOnlySpan<byte> _data;
 	private int _position;
 
-	public BinaryAssetReader(ReadOnlySpan<byte> data, IEntityReferenceDecoder? entities = null)
+	internal BinaryAssetReader(ReadOnlySpan<byte> data, IEntityReferenceDecoder? entities = null)
 	{
 		_data = data;
 		_position = 0;
@@ -19,13 +25,13 @@ public ref struct BinaryAssetReader
 	}
 
 	/// <summary>Resolves entity references. Without one, every reference reads as the invalid entity.</summary>
-	public IEntityReferenceDecoder? Entities { get; set; }
+	internal IEntityReferenceDecoder? Entities { get; set; }
 
-	public int Position => _position;
+	internal int Position => _position;
 
-	public int Remaining => _data.Length - _position;
+	internal int Remaining => _data.Length - _position;
 
-	public bool IsAtEnd => _position == _data.Length;
+	internal bool IsAtEnd => _position == _data.Length;
 
 	public bool ReadBoolean()
 	{
@@ -104,7 +110,7 @@ public ref struct BinaryAssetReader
 		return new decimal(bits);
 	}
 
-	public uint ReadVarUInt32()
+	internal uint ReadVarUInt32()
 	{
 		uint value = 0;
 		for (var shift = 0; shift < 35; shift += 7)
@@ -142,7 +148,7 @@ public ref struct BinaryAssetReader
 	/// Reads a count of elements that each take at least one byte. A count beyond the remaining data is corrupt,
 	/// and rejecting it here stops it from becoming a huge allocation before the read fails.
 	/// </summary>
-	public int ReadBoundedCount()
+	internal int ReadBoundedCount()
 	{
 		var count = ReadCount();
 		if (count > Remaining)
@@ -169,13 +175,13 @@ public ref struct BinaryAssetReader
 		return Encoding.UTF8.GetString(Take(length));
 	}
 
-	public ReadOnlySpan<byte> ReadBytes(int length)
+	internal ReadOnlySpan<byte> ReadBytes(int length)
 	{
 		return Take(length);
 	}
 
 	/// <summary>Reads a block written by <see cref="BinaryAssetWriter.WriteBlock"/>.</summary>
-	public ReadOnlySpan<byte> ReadBlock()
+	internal ReadOnlySpan<byte> ReadBlock()
 	{
 		var length = ReadBoundedCount();
 		if (length < 0)

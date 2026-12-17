@@ -15,7 +15,7 @@ using Fence = Silk.NET.Direct3D12.ID3D12Fence;
 
 namespace WolfEngine.Rendering.Backend.D3D12;
 
-public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSubmissionTimeline, IGpuProfilerDevice, IDisposable
+internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSubmissionTimeline, IGpuProfilerDevice, IDisposable
 {
 	private const ulong DefaultConstantUploadPageSize = 256UL * 1024UL;
 	private const ulong ConstantUploadAlignment = 256UL;
@@ -502,37 +502,20 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 			null,
 			out ComPtr<ID3D12Resource> resource));
 
-		ComPtr<ID3D12Resource> upload = default;
-		if (cpuWritableDirect == false && cpuReadableDirect == false)
-		{
-			var uploadDesc = resourceDesc;
-			// Upload heap buffers cannot use UAV resource flags.
-			uploadDesc.Flags = ResourceFlags.None;
-
-			var uploadHeap = new HeapProperties(HeapType.Upload);
-			SilkMarshal.ThrowHResult(_device.CreateCommittedResource(
-				&uploadHeap,
-				HeapFlags.None,
-				in uploadDesc,
-				ResourceStates.GenericRead,
-				null,
-				out upload));
-		}
-
 		if (descriptor.Name is not null)
 		{
 			_ = resource.SetName(descriptor.Name);
 		}
 
+		// Default-heap buffers take CPU writes as copies staged per upload; readback buffers take none.
 		var buffer = new D3D12Buffer(
 			descriptor.Name,
 			descriptor,
 			resource,
 			sizeInBytes,
-			upload,
 			cpuWritableDirect: cpuWritableDirect,
 			cpuReadableDirect: cpuReadableDirect,
-			flushUploadRange: cpuWritableDirect ? null : FlushUploadRange,
+			flushUploadRange: cpuWritableDirect || cpuReadableDirect ? null : FlushUploadRange,
 			getDeviceRemovedReason: () => _device.GetDeviceRemovedReason(),
 			initialState: defaultState);
 		return buffer;
@@ -757,8 +740,11 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 	internal D3D12ConstantUploadPage RentConstantUploadPage(ulong requestedSize)
 	{
 		var alignedSize = Align(requestedSize, ConstantUploadAlignment);
+
+		// Pages are pooled by size. Rounding oversized ones up to a power of two lets the next large upload reuse
+		// one, rather than every distinct size (buffer uploads at a scene load, say) leaving its own page behind.
 		var pageSize = alignedSize > DefaultConstantUploadPageSize
-			? alignedSize
+			? System.Numerics.BitOperations.RoundUpToPowerOf2(alignedSize)
 			: DefaultConstantUploadPageSize;
 
 		lock (_constantUploadLock)
@@ -1189,65 +1175,29 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 		PumpCompleted();
 	}
 
-	private void FlushUploadRange(D3D12Buffer buffer, ulong byteOffset, ulong byteCount)
+	/// <summary>
+	/// Copies CPU data into a range of a GPU-only buffer. The copy goes on the graphics queue ahead of anything
+	/// submitted after it, so later GPU work sees the new data, but the CPU does not wait for it: the data is staged
+	/// in the copy's own command list, whose upload pages and allocator are only reused once the copy has finished.
+	/// </summary>
+	private void FlushUploadRange(D3D12Buffer buffer, ulong byteOffset, byte* source, ulong byteCount)
 	{
-		if (buffer.Resource.Handle is null || buffer.UploadResource.Handle is null || byteCount == 0)
+		if (buffer.Resource.Handle is null || byteCount == 0)
 		{
 			return;
 		}
 
+		// Serialises concurrent writers, so their copies reach the queue in the order they wrote.
 		lock (_uploadLock)
 		{
-			EnsureUploadCommandList();
-			SilkMarshal.ThrowHResult(_uploadAllocator.Reset());
-			SilkMarshal.ThrowHResult(_uploadCommandList.Reset(_uploadAllocator, (ID3D12PipelineState*)null));
-
-			var previousState = buffer.CurrentState;
-			if (previousState != ResourceStates.CopyDest)
+			var commandList = (D3D12CommandList)CreateCommandList(CommandListType.Direct);
+			commandList.SetDebugName("Buffer upload");
+			commandList.RecordBufferUpload(buffer, byteOffset, source, byteCount);
+			var fenceValue = SubmitCommandList(commandList);
+			lock (_commandListLock)
 			{
-				var toCopyDest = new ResourceBarrier
-				{
-					Type = ResourceBarrierType.Transition,
-					Flags = ResourceBarrierFlags.None
-				};
-				toCopyDest.Anonymous.Transition = new ResourceTransitionBarrier
-				{
-					PResource = buffer.Resource.Handle,
-					Subresource = D3D12Api.ResourceBarrierAllSubresources,
-					StateBefore = previousState,
-					StateAfter = ResourceStates.CopyDest
-				};
-				_uploadCommandList.ResourceBarrier(1, &toCopyDest);
+				_inFlightCommandLists.Add(new(commandList, fenceValue));
 			}
-
-			_uploadCommandList.CopyBufferRegion(
-				buffer.Resource,
-				byteOffset,
-				buffer.UploadResource,
-				byteOffset,
-				byteCount);
-
-			if (previousState != ResourceStates.CopyDest)
-			{
-				var toOriginal = new ResourceBarrier
-				{
-					Type = ResourceBarrierType.Transition,
-					Flags = ResourceBarrierFlags.None
-				};
-				toOriginal.Anonymous.Transition = new ResourceTransitionBarrier
-				{
-					PResource = buffer.Resource.Handle,
-					Subresource = D3D12Api.ResourceBarrierAllSubresources,
-					StateBefore = ResourceStates.CopyDest,
-					StateAfter = previousState
-				};
-				_uploadCommandList.ResourceBarrier(1, &toOriginal);
-			}
-
-			SilkMarshal.ThrowHResult(_uploadCommandList.Close());
-			ID3D12CommandList* uploadLists = (ID3D12CommandList*)_uploadCommandList.Handle;
-			var fenceValue = ExecuteCommandList(_graphicsQueue, uploadLists);
-			WaitForFence(fenceValue);
 		}
 	}
 
@@ -1659,7 +1609,7 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 		const uint maxUavDescriptors = 16384;
 		const uint maxSamplerDescriptors = 2048;
 
-		var ranges = stackalloc DescriptorRange[7];
+		var ranges = stackalloc DescriptorRange[8];
 		ranges[0] = new DescriptorRange
 		{
 			RangeType = DescriptorRangeType.Srv,
@@ -1668,9 +1618,10 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 			RegisterSpace = 1,
 			OffsetInDescriptorsFromTableStart = 0
 		};
-		// ranges[1] aliases ranges[0]: the same SRV descriptors seen as Texture3D<float4>, for
-		// volume textures. Legal because both start at the same offset in the table. It must
-		// stay adjacent to ranges[0] - the SRV root parameter points at the run of two.
+		// ranges[1] and ranges[2] alias ranges[0]: the same SRV descriptors seen as Texture3D<float4>,
+		// for volume textures, and as TextureCube<float4>, for cube textures. Legal because all three
+		// start at the same offset in the table. They must stay adjacent to ranges[0] - the SRV root
+		// parameter points at the run of three.
 		ranges[1] = new DescriptorRange
 		{
 			RangeType = DescriptorRangeType.Srv,
@@ -1681,18 +1632,26 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 		};
 		ranges[2] = new DescriptorRange
 		{
+			RangeType = DescriptorRangeType.Srv,
+			NumDescriptors = maxSrvDescriptors,
+			BaseShaderRegister = 0,
+			RegisterSpace = 3,
+			OffsetInDescriptorsFromTableStart = 0
+		};
+		ranges[3] = new DescriptorRange
+		{
 			RangeType = DescriptorRangeType.Uav,
 			NumDescriptors = maxUavDescriptors,
 			BaseShaderRegister = 0,
 			RegisterSpace = 1,
 			OffsetInDescriptorsFromTableStart = 0
 		};
-		// ranges[3] and ranges[4] alias ranges[2]: the same UAV descriptors seen as
+		// ranges[4] and ranges[5] alias ranges[3]: the same UAV descriptors seen as
 		// RWTexture2D<uint> (integer atomics, which a float-typed UAV cannot express) and as
 		// globallycoherent RWTexture2D<float4> (cross-thread-group visibility). Legal because
 		// all three start at the same offset in the table. They must stay adjacent to
-		// ranges[2] - the UAV root parameter points at the run of three.
-		ranges[3] = new DescriptorRange
+		// ranges[3] - the UAV root parameter points at the run of three.
+		ranges[4] = new DescriptorRange
 		{
 			RangeType = DescriptorRangeType.Uav,
 			NumDescriptors = maxUavDescriptors,
@@ -1700,7 +1659,7 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 			RegisterSpace = 2,
 			OffsetInDescriptorsFromTableStart = 0
 		};
-		ranges[4] = new DescriptorRange
+		ranges[5] = new DescriptorRange
 		{
 			RangeType = DescriptorRangeType.Uav,
 			NumDescriptors = maxUavDescriptors,
@@ -1708,7 +1667,7 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 			RegisterSpace = 3,
 			OffsetInDescriptorsFromTableStart = 0
 		};
-		ranges[5] = new DescriptorRange
+		ranges[6] = new DescriptorRange
 		{
 			RangeType = DescriptorRangeType.Uav,
 			NumDescriptors = maxUavDescriptors,
@@ -1716,7 +1675,7 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 			RegisterSpace = 4,
 			OffsetInDescriptorsFromTableStart = 0
 		};
-		ranges[6] = new DescriptorRange
+		ranges[7] = new DescriptorRange
 		{
 			RangeType = DescriptorRangeType.Sampler,
 			NumDescriptors = maxSamplerDescriptors,
@@ -1728,18 +1687,18 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 		var rootParameters = stackalloc RootParameter[(int)D3D12RootBindings.Graphics.ParameterCount];
 
 		rootParameters[D3D12RootBindings.Graphics.BindlessSrvTable].ParameterType = RootParameterType.TypeDescriptorTable;
-		rootParameters[D3D12RootBindings.Graphics.BindlessSrvTable].Anonymous.DescriptorTable.NumDescriptorRanges = 2;
+		rootParameters[D3D12RootBindings.Graphics.BindlessSrvTable].Anonymous.DescriptorTable.NumDescriptorRanges = 3;
 		rootParameters[D3D12RootBindings.Graphics.BindlessSrvTable].Anonymous.DescriptorTable.PDescriptorRanges = &ranges[0];
 		rootParameters[D3D12RootBindings.Graphics.BindlessSrvTable].ShaderVisibility = ShaderVisibility.All;
 
 		rootParameters[D3D12RootBindings.Graphics.BindlessUavTable].ParameterType = RootParameterType.TypeDescriptorTable;
 		rootParameters[D3D12RootBindings.Graphics.BindlessUavTable].Anonymous.DescriptorTable.NumDescriptorRanges = 4;
-		rootParameters[D3D12RootBindings.Graphics.BindlessUavTable].Anonymous.DescriptorTable.PDescriptorRanges = &ranges[2];
+		rootParameters[D3D12RootBindings.Graphics.BindlessUavTable].Anonymous.DescriptorTable.PDescriptorRanges = &ranges[3];
 		rootParameters[D3D12RootBindings.Graphics.BindlessUavTable].ShaderVisibility = ShaderVisibility.All;
 
 		rootParameters[D3D12RootBindings.Graphics.BindlessSamplerTable].ParameterType = RootParameterType.TypeDescriptorTable;
 		rootParameters[D3D12RootBindings.Graphics.BindlessSamplerTable].Anonymous.DescriptorTable.NumDescriptorRanges = 1;
-		rootParameters[D3D12RootBindings.Graphics.BindlessSamplerTable].Anonymous.DescriptorTable.PDescriptorRanges = &ranges[6];
+		rootParameters[D3D12RootBindings.Graphics.BindlessSamplerTable].Anonymous.DescriptorTable.PDescriptorRanges = &ranges[7];
 		rootParameters[D3D12RootBindings.Graphics.BindlessSamplerTable].ShaderVisibility = ShaderVisibility.All;
 
 		rootParameters[D3D12RootBindings.Graphics.BindlessCountsCbv].ParameterType = RootParameterType.TypeCbv;
@@ -1873,7 +1832,7 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 		const uint maxUavDescriptors = 16384;
 		const uint maxSamplerDescriptors = 2048;
 
-		var ranges = stackalloc DescriptorRange[7];
+		var ranges = stackalloc DescriptorRange[8];
 		ranges[0] = new DescriptorRange
 		{
 			RangeType = DescriptorRangeType.Srv,
@@ -1882,9 +1841,10 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 			RegisterSpace = 1,
 			OffsetInDescriptorsFromTableStart = 0
 		};
-		// ranges[1] aliases ranges[0]: the same SRV descriptors seen as Texture3D<float4>, for
-		// volume textures. Legal because both start at the same offset in the table. It must
-		// stay adjacent to ranges[0] - the SRV root parameter points at the run of two.
+		// ranges[1] and ranges[2] alias ranges[0]: the same SRV descriptors seen as Texture3D<float4>,
+		// for volume textures, and as TextureCube<float4>, for cube textures. Legal because all three
+		// start at the same offset in the table. They must stay adjacent to ranges[0] - the SRV root
+		// parameter points at the run of three.
 		ranges[1] = new DescriptorRange
 		{
 			RangeType = DescriptorRangeType.Srv,
@@ -1895,18 +1855,26 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 		};
 		ranges[2] = new DescriptorRange
 		{
+			RangeType = DescriptorRangeType.Srv,
+			NumDescriptors = maxSrvDescriptors,
+			BaseShaderRegister = 0,
+			RegisterSpace = 3,
+			OffsetInDescriptorsFromTableStart = 0
+		};
+		ranges[3] = new DescriptorRange
+		{
 			RangeType = DescriptorRangeType.Uav,
 			NumDescriptors = maxUavDescriptors,
 			BaseShaderRegister = 0,
 			RegisterSpace = 1,
 			OffsetInDescriptorsFromTableStart = 0
 		};
-		// ranges[3] and ranges[4] alias ranges[2]: the same UAV descriptors seen as
+		// ranges[4] and ranges[5] alias ranges[3]: the same UAV descriptors seen as
 		// RWTexture2D<uint> (integer atomics, which a float-typed UAV cannot express) and as
 		// globallycoherent RWTexture2D<float4> (cross-thread-group visibility). Legal because
 		// all three start at the same offset in the table. They must stay adjacent to
-		// ranges[2] - the UAV root parameter points at the run of three.
-		ranges[3] = new DescriptorRange
+		// ranges[3] - the UAV root parameter points at the run of three.
+		ranges[4] = new DescriptorRange
 		{
 			RangeType = DescriptorRangeType.Uav,
 			NumDescriptors = maxUavDescriptors,
@@ -1914,7 +1882,7 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 			RegisterSpace = 2,
 			OffsetInDescriptorsFromTableStart = 0
 		};
-		ranges[4] = new DescriptorRange
+		ranges[5] = new DescriptorRange
 		{
 			RangeType = DescriptorRangeType.Uav,
 			NumDescriptors = maxUavDescriptors,
@@ -1922,7 +1890,7 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 			RegisterSpace = 3,
 			OffsetInDescriptorsFromTableStart = 0
 		};
-		ranges[5] = new DescriptorRange
+		ranges[6] = new DescriptorRange
 		{
 			RangeType = DescriptorRangeType.Uav,
 			NumDescriptors = maxUavDescriptors,
@@ -1930,7 +1898,7 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 			RegisterSpace = 4,
 			OffsetInDescriptorsFromTableStart = 0
 		};
-		ranges[6] = new DescriptorRange
+		ranges[7] = new DescriptorRange
 		{
 			RangeType = DescriptorRangeType.Sampler,
 			NumDescriptors = maxSamplerDescriptors,
@@ -1942,18 +1910,18 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 		var rootParameters = stackalloc RootParameter[32];
 
 		rootParameters[D3D12RootBindings.Compute.BindlessSrvTable].ParameterType = RootParameterType.TypeDescriptorTable;
-		rootParameters[D3D12RootBindings.Compute.BindlessSrvTable].Anonymous.DescriptorTable.NumDescriptorRanges = 2;
+		rootParameters[D3D12RootBindings.Compute.BindlessSrvTable].Anonymous.DescriptorTable.NumDescriptorRanges = 3;
 		rootParameters[D3D12RootBindings.Compute.BindlessSrvTable].Anonymous.DescriptorTable.PDescriptorRanges = &ranges[0];
 		rootParameters[D3D12RootBindings.Compute.BindlessSrvTable].ShaderVisibility = ShaderVisibility.All;
 
 		rootParameters[D3D12RootBindings.Compute.BindlessUavTable].ParameterType = RootParameterType.TypeDescriptorTable;
 		rootParameters[D3D12RootBindings.Compute.BindlessUavTable].Anonymous.DescriptorTable.NumDescriptorRanges = 4;
-		rootParameters[D3D12RootBindings.Compute.BindlessUavTable].Anonymous.DescriptorTable.PDescriptorRanges = &ranges[2];
+		rootParameters[D3D12RootBindings.Compute.BindlessUavTable].Anonymous.DescriptorTable.PDescriptorRanges = &ranges[3];
 		rootParameters[D3D12RootBindings.Compute.BindlessUavTable].ShaderVisibility = ShaderVisibility.All;
 
 		rootParameters[D3D12RootBindings.Compute.BindlessSamplerTable].ParameterType = RootParameterType.TypeDescriptorTable;
 		rootParameters[D3D12RootBindings.Compute.BindlessSamplerTable].Anonymous.DescriptorTable.NumDescriptorRanges = 1;
-		rootParameters[D3D12RootBindings.Compute.BindlessSamplerTable].Anonymous.DescriptorTable.PDescriptorRanges = &ranges[6];
+		rootParameters[D3D12RootBindings.Compute.BindlessSamplerTable].Anonymous.DescriptorTable.PDescriptorRanges = &ranges[7];
 		rootParameters[D3D12RootBindings.Compute.BindlessSamplerTable].ShaderVisibility = ShaderVisibility.All;
 
 		rootParameters[D3D12RootBindings.Compute.BindlessCountsCbv].ParameterType = RootParameterType.TypeCbv;
@@ -2248,6 +2216,7 @@ public sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuSub
 		TextureFormat.Bc4Unorm => Format.FormatBC4Unorm,
 		TextureFormat.Bc5Unorm => Format.FormatBC5Unorm,
 		TextureFormat.Bc7Unorm => isSrgb ? Format.FormatBC7UnormSrgb : Format.FormatBC7Unorm,
+		TextureFormat.Bc6hUfloat => Format.FormatBC6HUF16,
 		TextureFormat.Unknown => Format.FormatUnknown,
 		_ => throw new ArgumentOutOfRangeException(nameof(format), format, "Unsupported texture format.")
 	};

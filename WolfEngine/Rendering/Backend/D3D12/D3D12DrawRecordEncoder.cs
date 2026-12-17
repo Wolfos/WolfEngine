@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Passes;
 
 namespace WolfEngine.Rendering.Backend.D3D12;
 
-public sealed class D3D12DrawRecordEncoder : IDrawRecordEncoder
+internal sealed class D3D12DrawRecordEncoder : IDrawRecordEncoder
 {
 	/// <summary>
 	/// Records hold only a draw index and draw arguments, so neither the pipeline nor the descriptor heap is

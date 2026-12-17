@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace WolfEngine.AssetPipeline;
 
-public static class AssetPipelinePaths
+internal static class AssetPipelinePaths
 {
 	public const string AssetsFolderName = "Assets";
 	public const string LibraryFolderName = "Library";
@@ -33,70 +33,24 @@ public static class AssetImporterIds
 	public const string SceneCell = "scene-cell";
 	public const string EditorPrefab = "editor-prefab";
 	public const string AnimationClip = "animation-clip";
+	public const string YarnProject = "yarn-project";
+	public const string YarnScript = "yarn-script";
 }
 
-public sealed class AssetSourceMetaFile
+/// <summary>
+/// Versions of importers whose output other code writes metadata for. Raising one re-imports every source of that
+/// importer the next time a project's library is refreshed.
+/// </summary>
+internal static class AssetImporterVersions
 {
-	public const int CurrentVersion = 1;
-
-	public int Version { get; set; } = CurrentVersion;
-	public Guid SourceId { get; set; }
-	public string ImporterId { get; set; } = string.Empty;
-	public int ImporterVersion { get; set; } = 1;
-	public string ImportSettingsJson { get; set; } = "{}";
-	public List<AssetSubAssetManifestEntry> SubAssets { get; set; } = new();
-	[JsonExtensionData]
-	public Dictionary<string, JsonElement>? ExtensionData { get; set; }
-
-	public bool TryGetImportSettings<T>(out T settings)
-	{
-		if (string.IsNullOrWhiteSpace(ImportSettingsJson) || string.Equals(ImportSettingsJson, "{}", StringComparison.Ordinal))
-		{
-			settings = default!;
-			return false;
-		}
-
-		try
-		{
-			settings = AssetPipelineSerialization.Deserialize<T>(ImportSettingsJson);
-			return settings is not null;
-		}
-		catch (JsonException)
-		{
-			settings = default!;
-			return false;
-		}
-	}
-
-	public T GetImportSettingsOrDefault<T>(Func<T> createDefault)
-	{
-		ArgumentNullException.ThrowIfNull(createDefault);
-		if (TryGetImportSettings<T>(out var settings))
-		{
-			return settings;
-		}
-
-		settings = createDefault();
-		SetImportSettings(settings);
-		return settings;
-	}
-
-	public void SetImportSettings<T>(T settings)
-	{
-		ArgumentNullException.ThrowIfNull(settings);
-		ImportSettingsJson = AssetPipelineSerialization.Serialize(settings);
-	}
+	/// <summary>
+	/// Version 2 imports <see cref="WolfEngine.Importing.TextureSemantic.BaseColorTransparent"/> as sRGB, like opaque
+	/// base colour; version 1 sampled it as stored.
+	/// </summary>
+	public const int Texture = 2;
 }
 
-public sealed class AssetSubAssetManifestEntry
-{
-	public string Key { get; set; } = string.Empty;
-	public Guid NodeId { get; set; }
-	public AssetType Type { get; set; }
-	public string Name { get; set; } = string.Empty;
-}
-
-public sealed class AssetSourceRecord
+internal sealed class AssetSourceRecord
 {
 	public Guid SourceId { get; set; }
 	public string RelativeSourcePath { get; set; } = string.Empty;
@@ -109,7 +63,7 @@ public sealed class AssetSourceRecord
 	public string ImportSettingsJson { get; set; } = "{}";
 }
 
-public sealed class AssetNodeRecord
+internal sealed class AssetNodeRecord
 {
 	public Guid NodeId { get; set; }
 	public Guid SourceId { get; set; }
@@ -123,7 +77,7 @@ public sealed class AssetNodeRecord
 	public string SummaryJson { get; set; } = "{}";
 }
 
-public sealed class AssetArtifactRecord
+internal sealed class AssetArtifactRecord
 {
 	public Guid NodeId { get; set; }
 	public string ArtifactKey { get; set; } = string.Empty;
@@ -138,7 +92,7 @@ public sealed class AssetArtifactRecord
 	public string MetadataJson { get; set; } = "{}";
 }
 
-public sealed class AssetDependencyRecord
+internal sealed class AssetDependencyRecord
 {
 	public Guid FromNodeId { get; set; }
 	public Guid ToNodeId { get; set; }
@@ -146,13 +100,13 @@ public sealed class AssetDependencyRecord
 	public bool IsHard { get; set; } = true;
 }
 
-public sealed class AssetImportResult
+internal sealed class AssetImportResult
 {
 	public Guid? PrimaryNodeId { get; init; }
 	public Guid? PrimarySourceId { get; init; }
 }
 
-public static class AssetPipelineSerialization
+internal static class AssetPipelineSerialization
 {
 	public static string Serialize<T>(T value)
 	{

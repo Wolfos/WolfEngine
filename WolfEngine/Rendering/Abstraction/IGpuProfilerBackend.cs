@@ -2,12 +2,12 @@ using WolfEngine.Profiling;
 
 namespace WolfEngine.Rendering.Abstraction;
 
-public interface IGpuProfilerDevice
+internal interface IGpuProfilerDevice
 {
 	IGpuProfilerBackend GpuProfilerBackend { get; }
 }
 
-public interface IGpuProfilerBackend
+internal interface IGpuProfilerBackend
 {
 	bool IsSupported { get; }
 	string? UnsupportedReason { get; }

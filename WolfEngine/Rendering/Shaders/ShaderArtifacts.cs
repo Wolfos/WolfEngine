@@ -2,13 +2,13 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Shaders;
 
-public enum ShaderRequestKind
+internal enum ShaderRequestKind
 {
 	Compute,
 	Graphics
 }
 
-public readonly record struct ShaderRequest
+internal readonly record struct ShaderRequest
 {
 	private ShaderRequest(ShaderProgramId programId, ShaderRequestKind kind, GraphicsBackendKind backendKind,
 		string? vertexEntryPoint, string? pixelEntryPoint, string? computeEntryPoint, string defines)
@@ -56,12 +56,12 @@ public readonly record struct ShaderRequest
 	}
 }
 
-public sealed class CompiledShaderArtifact
+internal sealed class CompiledShaderArtifact
 {
 	// 2: reflection no longer records resource bindings as constant fields.
 	public const int CurrentFormatVersion = 2;
 
-	public CompiledShaderArtifact(ShaderRequest request, string contentKey, ShaderBytecodeSet bytecode,
+	internal CompiledShaderArtifact(ShaderRequest request, string contentKey, ShaderBytecodeSet bytecode,
 		ShaderReflectionLayout reflectionLayout, ComputeThreadGroupSize? threadGroupSize = null)
 	{
 		Request = request;
@@ -74,14 +74,14 @@ public sealed class CompiledShaderArtifact
 	public int FormatVersion => CurrentFormatVersion;
 	public ShaderRequest Request { get; }
 	public string ContentKey { get; }
-	public ShaderBytecodeSet Bytecode { get; }
-	public ShaderReflectionLayout ReflectionLayout { get; }
-	public ComputeThreadGroupSize? ThreadGroupSize { get; }
+	internal ShaderBytecodeSet Bytecode { get; }
+	internal ShaderReflectionLayout ReflectionLayout { get; }
+	internal ComputeThreadGroupSize? ThreadGroupSize { get; }
 }
 
-public sealed record ShaderReloadFailure(ShaderRequest Request, string Error);
+internal sealed record ShaderReloadFailure(ShaderRequest Request, string Error);
 
-public sealed record ShaderReloadResult(int AppliedArtifactCount, IReadOnlyList<ShaderReloadFailure> Failures)
+internal sealed record ShaderReloadResult(int AppliedArtifactCount, IReadOnlyList<ShaderReloadFailure> Failures)
 {
 	public bool Succeeded => Failures.Count == 0;
 }

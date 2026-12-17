@@ -6,7 +6,7 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class ProjectSettingsWindow : EditorWindow
+internal sealed class ProjectSettingsWindow : EditorWindow
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IEditorNotificationService _notificationService;

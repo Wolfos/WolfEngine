@@ -2,7 +2,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering;
 
-public readonly struct CompiledGraphicsShaderWithReflection
+internal readonly struct CompiledGraphicsShaderWithReflection
 {
 	public CompiledGraphicsShaderWithReflection(ShaderBytecodeSet bytecode, ShaderReflectionLayout reflectionLayout)
 	{

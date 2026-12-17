@@ -1,6 +1,6 @@
 namespace WolfEngine.Rendering;
 
-public readonly struct CompiledComputeShaderWithReflection
+internal readonly struct CompiledComputeShaderWithReflection
 {
 	public CompiledComputeShaderWithReflection(
 		ReadOnlyMemory<byte> bytecode,

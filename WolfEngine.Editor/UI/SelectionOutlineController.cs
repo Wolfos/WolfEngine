@@ -4,19 +4,23 @@ using WolfEngine.Rendering;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>
-/// Keeps <see cref="OutlineHighlight"/> in step with the entity selection.
+/// Keeps <see cref="OutlineHighlight"/> in step with the entity selection, and
+/// <see cref="FoliageOutlineHighlight"/> with a selected foliage instance.
 ///
 /// This reconciles the whole set once per frame rather than hooking each of the
 /// selection mutators, so deletions, undo, scene loads and play-mode transitions
 /// need no special handling: whatever the selection is when the frame is drawn
 /// is what gets outlined.
 /// </summary>
-public sealed class SelectionOutlineController
+internal sealed class SelectionOutlineController
 {
 	/// <summary>Entities this controller added the component to, and may remove it from again.</summary>
 	private readonly HashSet<Entity> _owned = new();
 
 	private readonly HashSet<Entity> _desired = new();
+
+	private World? _foliageOutlineWorld;
+	private Entity _foliageOutlineTerrain;
 
 	/// <summary>
 	/// Outlines <paramref name="selection"/> and its descendants. Pass an empty
@@ -72,6 +76,47 @@ public sealed class SelectionOutlineController
 
 			return true;
 		});
+	}
+
+	/// <summary>
+	/// Outlines the selected foliage instance, or none for null. Call after the gizmo has handled the frame: a drag can
+	/// give the instance another id, and the outline must not name the old one.
+	/// </summary>
+	public void SyncFoliage(FoliageInstanceSelection? selection)
+	{
+		var world = selection?.Scene.World;
+		var terrain = selection?.Terrain ?? default;
+		if (_foliageOutlineWorld is { } previousWorld &&
+		    (ReferenceEquals(previousWorld, world) == false || _foliageOutlineTerrain != terrain))
+		{
+			if (previousWorld.IsAlive(_foliageOutlineTerrain) &&
+			    previousWorld.HasComponent<FoliageOutlineHighlight>(_foliageOutlineTerrain))
+			{
+				previousWorld.RemoveComponent<FoliageOutlineHighlight>(_foliageOutlineTerrain);
+			}
+
+			_foliageOutlineWorld = null;
+		}
+
+		if (selection is null || world is null) return;
+
+		var highlight = new FoliageOutlineHighlight
+		{
+			Instance = selection.Id,
+			Color = OutlineHighlight.DefaultColor,
+			ThicknessPixels = OutlineHighlight.DefaultThicknessPixels
+		};
+		if (world.HasComponent<FoliageOutlineHighlight>(terrain))
+		{
+			world.GetComponent<FoliageOutlineHighlight>(terrain) = highlight;
+		}
+		else
+		{
+			world.AddComponent(terrain, highlight);
+		}
+
+		_foliageOutlineWorld = world;
+		_foliageOutlineTerrain = terrain;
 	}
 
 	private void CollectSubtree(World world, Entity entity)

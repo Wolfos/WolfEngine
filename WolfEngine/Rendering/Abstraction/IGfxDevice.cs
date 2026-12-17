@@ -3,7 +3,7 @@ namespace WolfEngine.Rendering.Abstraction;
 /// <summary>
 /// API-agnostic device interface used by the render graph to allocate resources and create command lists.
 /// </summary>
-public interface IGfxDevice
+internal interface IGfxDevice
 {
 	GraphicsBackendKind BackendKind { get; }
 
@@ -102,13 +102,13 @@ public interface IGfxDevice
 	IGfxDescriptorSetBuilder CreateDescriptorSetBuilder();
 }
 
-public enum GpuSubmissionKind
+internal enum GpuSubmissionKind
 {
 	Auxiliary,
 	PrimaryFrame
 }
 
-public readonly struct GpuSubmissionToken : IEquatable<GpuSubmissionToken>
+internal readonly struct GpuSubmissionToken : IEquatable<GpuSubmissionToken>
 {
 	private readonly object? _owner;
 
@@ -136,7 +136,7 @@ public readonly struct GpuSubmissionToken : IEquatable<GpuSubmissionToken>
 	public override int GetHashCode() => HashCode.Combine(_owner, Value);
 }
 
-public static class GfxDeviceRetirementExtensions
+internal static class GfxDeviceRetirementExtensions
 {
 	public static void Retire(this IGfxDevice device, IDisposable resource, string? name = null)
 	{
@@ -160,7 +160,7 @@ public static class GfxDeviceRetirementExtensions
 /// <summary>
 /// Optionally implemented by backends that support pooling of transient textures.
 /// </summary>
-public interface ITexturePoolDevice
+internal interface ITexturePoolDevice
 {
 	/// <summary>
 	/// Attempts to return a texture to the pool instead of disposing it.

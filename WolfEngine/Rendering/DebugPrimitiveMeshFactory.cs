@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace WolfEngine.Rendering;
 
-public sealed class DebugPrimitiveMeshFactory
+internal sealed class DebugPrimitiveMeshFactory
 {
 	private readonly Dictionary<DebugPrimitiveType, Mesh> _meshes = new();
 

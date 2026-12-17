@@ -9,7 +9,7 @@ using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class MaterialAssetEditor
+internal sealed class MaterialAssetEditor
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IMaterialAssetStore _materialAssetStore;
@@ -245,6 +245,34 @@ public sealed class MaterialAssetEditor
 			});
 		}
 
+		if (HasProperty(propertyDefinitions, MaterialPropertyKind.FoliageTranslucency))
+		{
+			DrawFoliageEditor(asset, materialAsset.Foliage);
+		}
+
+		if (HasProperty(propertyDefinitions, MaterialPropertyKind.TracedReflections))
+		{
+			DrawBoolEditor("Traced Reflections", materialAsset.TracedReflections, value =>
+			{
+				BeginPendingChange(asset);
+				materialAsset.TracedReflections = value;
+				_hasPendingChanges = true;
+			});
+		}
+
+		if (HasProperty(propertyDefinitions, MaterialPropertyKind.WaterAbsorption))
+		{
+			DrawWaterEditor(asset, materialAsset.Water);
+		}
+
+		if (HasProperty(propertyDefinitions, MaterialPropertyKind.ImpostorFrames))
+		{
+			// The frames are laid out by the baker; rebake the prefab rather than edit them here.
+			var impostor = materialAsset.GetImpostorShading() ?? default;
+			ImGui.TextUnformatted($"Frames: {impostor.FramesPerSide} x {impostor.FramesPerSide}, {impostor.Projection}");
+		}
+		DrawWindEditor(asset, materialAsset);
+
 		ImGui.Separator();
 		ImGui.TextUnformatted("Textures");
 		DrawTextureAssignmentEditor(asset, properties.Textures, nameof(MaterialTextureAssignments.Albedo), "Albedo", properties.Textures.Albedo);
@@ -280,7 +308,12 @@ public sealed class MaterialAssetEditor
 		              !ReferenceEquals(material.EmissiveTexture, emissive) ||
 		              material.AlphaMode != descriptor.RuntimeAlphaMode ||
 		              material.AlphaCutoff != asset.AlphaCutoff ||
-		              material.DoubleSided != asset.DoubleSided;
+		              material.DoubleSided != asset.RendersDoubleSided() ||
+		              material.Foliage != asset.GetFoliageShading() ||
+		              material.Water != asset.GetWaterShading() ||
+		              material.Impostor != asset.GetImpostorShading() ||
+		              material.TracedReflections != asset.UsesTracedReflections() ||
+		              material.Wind != asset.Wind;
 		material.Color = properties.BaseColor;
 		material.UvOffsetScale = properties.UvOffsetScale;
 		material.MetallicFactor = properties.MetallicFactor;
@@ -294,7 +327,12 @@ public sealed class MaterialAssetEditor
 		material.EmissiveTexture = emissive;
 		material.AlphaMode = descriptor.RuntimeAlphaMode;
 		material.AlphaCutoff = asset.AlphaCutoff;
-		material.DoubleSided = asset.DoubleSided;
+		material.DoubleSided = asset.RendersDoubleSided();
+		material.Foliage = asset.GetFoliageShading();
+		material.Water = asset.GetWaterShading();
+		material.Impostor = asset.GetImpostorShading();
+		material.TracedReflections = asset.UsesTracedReflections();
+		material.Wind = asset.Wind;
 		if (changed) _renderGraph.EnsureMaterialResources(material);
 		return material;
 	}
@@ -372,6 +410,114 @@ public sealed class MaterialAssetEditor
 		}
 	}
 
+	private void DrawFoliageEditor(AssetDatabaseEntry asset, FoliageMaterialSettings foliage)
+	{
+		ImGui.Separator();
+		ImGui.TextUnformatted("Foliage");
+
+		DrawFloatEditor("Translucency", foliage.Translucency, value =>
+		{
+			BeginPendingChange(asset);
+			foliage.Translucency = Math.Clamp(value, 0.0f, 1.0f);
+			_hasPendingChanges = true;
+		});
+
+		EditorUIUtility.Combo("Normal Mode", foliage.NormalMode.ToString(), () =>
+		{
+			var modes = Enum.GetValues<FoliageNormalMode>();
+			for (var i = 0; i < modes.Length; i++)
+			{
+				var mode = modes[i];
+				var isSelected = mode == foliage.NormalMode;
+				if (ImGui.Selectable(mode.ToString(), isSelected))
+				{
+					BeginPendingChange(asset);
+					foliage.NormalMode = mode;
+					_hasPendingChanges = true;
+				}
+
+				if (isSelected)
+				{
+					ImGui.SetItemDefaultFocus();
+				}
+			}
+		});
+
+		DrawFloatEditor("Normal Blend", foliage.NormalBlend, value =>
+		{
+			BeginPendingChange(asset);
+			foliage.NormalBlend = Math.Clamp(value, 0.0f, 1.0f);
+			_hasPendingChanges = true;
+		});
+		DrawFloatEditor("Tint Variation", foliage.TintVariation, value =>
+		{
+			BeginPendingChange(asset);
+			foliage.TintVariation = Math.Clamp(value, 0.0f, 1.0f);
+			_hasPendingChanges = true;
+		});
+
+		var healthy = foliage.HealthyTint.ToVector3();
+		if (EditorUIUtility.ColorEdit3("Healthy Tint", ref healthy))
+		{
+			BeginPendingChange(asset);
+			foliage.HealthyTint = new ColorRGBA(healthy.X, healthy.Y, healthy.Z, 1.0f);
+			_hasPendingChanges = true;
+		}
+
+		var dry = foliage.DryTint.ToVector3();
+		if (EditorUIUtility.ColorEdit3("Dry Tint", ref dry))
+		{
+			BeginPendingChange(asset);
+			foliage.DryTint = new ColorRGBA(dry.X, dry.Y, dry.Z, 1.0f);
+			_hasPendingChanges = true;
+		}
+	}
+
+	private void DrawWaterEditor(AssetDatabaseEntry asset, WaterMaterialSettings water)
+	{
+		ImGui.Separator();
+		ImGui.TextUnformatted("Water");
+
+		var absorption = water.AbsorptionPerMeter;
+		if (EditorUIUtility.InputVector3("Absorption Per Meter", ref absorption))
+		{
+			BeginPendingChange(asset);
+			water.AbsorptionPerMeter = Vector3.Max(absorption, Vector3.Zero);
+			_hasPendingChanges = true;
+		}
+
+		DrawFloatEditor("Foam Amount", water.FoamAmount, value =>
+		{
+			BeginPendingChange(asset);
+			water.FoamAmount = Math.Max(0.0f, value);
+			_hasPendingChanges = true;
+		});
+		DrawFloatEditor("Normal Tiling", water.NormalTilingMeters, value =>
+		{
+			BeginPendingChange(asset);
+			water.NormalTilingMeters = Math.Max(0.01f, value);
+			_hasPendingChanges = true;
+		});
+		DrawFloatEditor("Refraction Strength", water.RefractionStrength, value =>
+		{
+			BeginPendingChange(asset);
+			water.RefractionStrength = Math.Clamp(value, 0.0f, 0.25f);
+			_hasPendingChanges = true;
+		});
+		DrawFloatEditor("Shore Fade", water.ShoreFadeMeters, value =>
+		{
+			BeginPendingChange(asset);
+			water.ShoreFadeMeters = Math.Max(0.001f, value);
+			_hasPendingChanges = true;
+		});
+		DrawFloatEditor("Flow Normal Strength", water.FlowNormalStrength, value =>
+		{
+			BeginPendingChange(asset);
+			water.FlowNormalStrength = Math.Clamp(value, 0.0f, 1.0f);
+			_hasPendingChanges = true;
+		});
+	}
+
 	private void DrawEmissiveFactorEditor(AssetDatabaseEntry asset, MaterialSurfaceProperties properties)
 	{
 		var emissiveColor = properties.EmissiveFactor;
@@ -381,6 +527,38 @@ public sealed class MaterialAssetEditor
 			properties.EmissiveFactor = emissiveColor;
 			_hasPendingChanges = true;
 		}
+	}
+
+	private void DrawWindEditor(AssetDatabaseEntry asset, MaterialAsset materialAsset)
+	{
+		ImGui.Separator();
+		ImGui.TextUnformatted("Wind");
+		var wind = materialAsset.Wind;
+		var drawResult = _propertyDrawerRegistry.Draw(CreatePropertyDrawerContext("Wind Mode", typeof(WindMode), wind.Mode));
+		if (drawResult.Changed && drawResult.Value is WindMode mode)
+		{
+			BeginPendingChange(asset);
+			materialAsset.Wind = wind with { Mode = mode };
+			_hasPendingChanges = true;
+		}
+
+		if (wind.Mode == WindMode.None)
+		{
+			return;
+		}
+
+		DrawFloatEditor("Wind Strength Scale", wind.StrengthScale, value =>
+		{
+			BeginPendingChange(asset);
+			materialAsset.Wind = materialAsset.Wind with { StrengthScale = MathF.Max(0.0f, value) };
+			_hasPendingChanges = true;
+		});
+		DrawFloatEditor("Wind Flutter Scale", wind.FlutterScale, value =>
+		{
+			BeginPendingChange(asset);
+			materialAsset.Wind = materialAsset.Wind with { FlutterScale = MathF.Max(0.0f, value) };
+			_hasPendingChanges = true;
+		});
 	}
 
 	private void DrawFloatEditor(string label, float currentValue, Action<float> setter)

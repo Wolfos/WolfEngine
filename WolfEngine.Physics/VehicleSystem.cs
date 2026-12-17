@@ -4,7 +4,7 @@ using WolfEngine.ECS;
 
 namespace WolfEngine.Physics;
 
-public sealed class VehicleSystem : IPhysicsUpdate, IWorldRemovedListener, IDisposable
+internal sealed class VehicleSystem : IPhysicsUpdate, IWorldRemovedListener, IDisposable
 {
 	private bool _disposed;
 
@@ -241,8 +241,7 @@ public sealed class VehicleSystem : IPhysicsUpdate, IWorldRemovedListener, IDisp
 		var bodyId = body.ID;
 		var bodyDefinition = definition.ToPhysicsBodyDefinition();
 		var bodyState = new PhysicsBodyState(entity, bodyId, bodyDefinition, shapeHandle.BaseShape, shapeHandle.TranslatedShape, PhysicsBodyOwner.Vehicle);
-		state.BodiesByEntity.Add(entity, bodyState);
-		state.BodiesByBodyId.Add(bodyId, bodyState);
+		state.AddBody(bodyState);
 
 		var controllerSettings = new WheeledVehicleControllerSettings
 		{
@@ -402,9 +401,9 @@ public sealed class VehicleSystem : IPhysicsUpdate, IWorldRemovedListener, IDisp
 	private static PhysicsVehicleDefinition? CreateDefinition(World world, Entity entity)
 	{
 		if (world.IsAlive(entity) == false ||
-		    world.HasComponent<Vehicle>(entity) == false ||
+		    world.IsEffectivelyEnabled<Vehicle>(entity) == false ||
 		    world.HasComponent<Rigidbody>(entity) == false ||
-		    world.HasComponent<BoxCollider>(entity) == false ||
+		    world.IsEffectivelyEnabled<BoxCollider>(entity) == false ||
 		    world.HasComponent<LocalTransform>(entity) == false ||
 		    world.HasComponent<WorldTransform>(entity) == false)
 		{
@@ -755,8 +754,7 @@ internal sealed class PhysicsVehicleState
 	{
 		state.PhysicsSystem.RemoveStepListener(Constraint);
 		state.PhysicsSystem.RemoveConstraint(Constraint);
-		state.BodiesByEntity.Remove(Entity);
-		state.BodiesByBodyId.Remove(BodyId);
+		state.RemoveBody(Entity, out _);
 		state.BodyInterface.RemoveAndDestroyBody(BodyId);
 		Constraint.Dispose();
 		CollisionTester.Dispose();

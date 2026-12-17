@@ -1,12 +1,12 @@
 namespace WolfEngine.Rendering;
 
-public enum RenderOutputMode
+internal enum RenderOutputMode
 {
 	EditorViewport,
 	FullWindow
 }
 
-public sealed class RenderPresentationOptions
+internal sealed class RenderPresentationOptions
 {
 	public RenderOutputMode OutputMode { get; init; } = RenderOutputMode.EditorViewport;
 }

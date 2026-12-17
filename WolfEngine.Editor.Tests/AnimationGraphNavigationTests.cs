@@ -17,7 +17,11 @@ public sealed class AnimationGraphNavigationTests
 	[TestCase(MouseWheelDirection.Flipped)]
 	public void MacScrollPreservesPrecisionAndNaturalDirectionForUi(MouseWheelDirection direction)
 	{
-		var input = Substitute.For<IInputSystem>();
+		var input = new InputSystem();
+		var scrolls = new List<Vector2>();
+		input.RegisterAxis2D(
+			new InputAction("Scroll", InputActionType.Axis2D, [InputActionBinding.MouseScroll]),
+			callback => scrolls.Add(callback.Value));
 		var ui = Substitute.For<IImGuiInputSink>();
 		var handler = new MacOsInputHandler(input, ui);
 		var nativeEvent = new Event
@@ -34,9 +38,8 @@ public sealed class AnimationGraphNavigationTests
 
 		ui.Received().AddMouseScroll(new Vector2(-0.125f, -0.25f));
 		var physicalScroll = new Vector2(0.125f, -0.25f);
-		input.Received().SetAxis2D(
-			InputActionBinding.MouseScroll,
-			direction == MouseWheelDirection.Flipped ? -physicalScroll : physicalScroll);
+		var expectedScroll = direction == MouseWheelDirection.Flipped ? -physicalScroll : physicalScroll;
+		Assert.That(scrolls, Is.EqualTo(new[] { expectedScroll }));
 	}
 
 	[Test]

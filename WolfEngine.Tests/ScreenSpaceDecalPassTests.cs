@@ -128,7 +128,7 @@ public sealed class ScreenSpaceDecalPassTests
 			sceneEnabled: true,
 			hasActiveDecals: true,
 			Vector3.UnitY,
-			1.0f,
+			Vector3.One,
 			config,
 			Vector3.Zero);
 		frameBuilder.Build(renderGraph);
@@ -175,7 +175,8 @@ public sealed class ScreenSpaceDecalPassTests
 	}
 
 	internal static (RenderGraph Graph, RenderGraphFrameBuilder FrameBuilder) CreateSchedulingFixture(
-		RenderGraphResourceRegistry registry)
+		RenderGraphResourceRegistry registry,
+		bool supportsRayTracing = false)
 	{
 		var texture = new Mock<IGfxTexture>();
 		texture.SetupGet(value => value.Descriptor).Returns(new TextureDescriptor(
@@ -185,15 +186,23 @@ public sealed class ScreenSpaceDecalPassTests
 			TextureUsage.ShaderResource | TextureUsage.UnorderedAccess));
 		var device = new Mock<IGfxDevice>();
 		device.Setup(value => value.CreateTexture(in It.Ref<TextureDescriptor>.IsAny)).Returns(texture.Object);
+		device.SetupGet(value => value.SupportsRayTracing).Returns(supportsRayTracing);
+		var buffer = new Mock<IGfxBuffer>();
+		device.Setup(value => value.CreateBuffer(in It.Ref<BufferDescriptor>.IsAny)).Returns(buffer.Object);
 		var renderer = new Mock<IRenderer>();
 		renderer.Setup(value => value.GetGfxDevice()).Returns(device.Object);
-		var shaderProvider = new Mock<IShaderProvider>();
+		if (supportsRayTracing)
+		{
+			renderer.Setup(value => value.GetPackedMeshIndexBuffer()).Returns(buffer.Object);
+		}
+
+		var shaderSource = new ShaderSource(new Mock<IShaderProvider>().Object);
 		var drawRecordEncoder = new Mock<IDrawRecordEncoder>();
 		var gpuDrawDiagnosticsSampler = new Mock<IGpuDrawDiagnosticsSampler>();
 		var bindlessRegistry = new BindlessResourceRegistry();
-		var gpuDrawResources = new GpuDrawResources(shaderProvider.Object);
+		var gpuDrawResources = new GpuDrawResources(shaderSource);
 		var hardeningStats = new GpuDrawHardeningStats();
-		var gameplayUiRenderer = new GameplayUiGpuRenderer(shaderProvider.Object, bindlessRegistry, renderer.Object);
+		var gameplayUiRenderer = new GameplayUiGpuRenderer(shaderSource, bindlessRegistry, renderer.Object);
 
 		var graph = new RenderGraph(
 			registry,
@@ -210,13 +219,13 @@ public sealed class ScreenSpaceDecalPassTests
 			new MainThreadDispatcher(),
 			NullImGuiRenderer.Instance,
 			gameplayUiRenderer,
-			shaderProvider.Object,
+			shaderSource,
 			bindlessRegistry,
 			drawRecordEncoder.Object,
 			gpuDrawDiagnosticsSampler.Object);
 		var passSet = new RenderGraphPassSet(
 			renderer.Object,
-			shaderProvider.Object,
+			shaderSource,
 			bindlessRegistry,
 			gpuDrawResources,
 			hardeningStats,
@@ -228,7 +237,7 @@ public sealed class ScreenSpaceDecalPassTests
 			passSet,
 			gpuDrawResources,
 			gameplayUiRenderer,
-			shaderProvider.Object,
+			shaderSource,
 			// Shared with the graph, as in production: the graph names and tags passes from the same view state
 			// the builder records into.
 			graph.ViewRegistry);

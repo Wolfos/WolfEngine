@@ -8,20 +8,20 @@ namespace WolfEngine.Rendering.Passes;
 /// material's intent rather than a cull mode, and <see cref="GpuDrawExecutionLaneDefinition.ResolveCullMode"/>
 /// maps it onto the pass's own choice.
 /// </summary>
-public enum GpuDrawSidedness
+internal enum GpuDrawSidedness
 {
 	SingleSided = 0,
 	DoubleSided = 1
 }
 
-public readonly record struct GpuDrawExecutionKey(
+internal readonly record struct GpuDrawExecutionKey(
 	GpuDrawKind DrawKind,
 	GpuDrawBucketId BucketId,
 	GpuDrawSidedness Sidedness,
 	bool IsSkinned = false,
 	bool ReverseWinding = false);
 
-public readonly struct GpuDrawExecutionLaneDefinition
+internal readonly struct GpuDrawExecutionLaneDefinition
 {
 	public GpuDrawExecutionLaneDefinition(
 		GpuDrawKind drawKind,
@@ -65,7 +65,7 @@ public readonly struct GpuDrawExecutionLaneDefinition
 		Sidedness == GpuDrawSidedness.DoubleSided ? CullMode.None : singleSidedCullMode;
 }
 
-public sealed class GpuDrawExecutionLaneRegistry
+internal sealed class GpuDrawExecutionLaneRegistry
 {
 	private readonly GpuDrawExecutionLaneDefinition[] _definitions;
 	private readonly Dictionary<GpuDrawExecutionKey, GpuDrawExecutionLaneDefinition> _definitionsByKey = new();
@@ -163,7 +163,7 @@ public sealed class GpuDrawExecutionLaneRegistry
 	}
 }
 
-public static class GpuDrawExecutionLanes
+internal static class GpuDrawExecutionLanes
 {
 	private static readonly GpuDrawExecutionLaneRegistry _registry = CreateRegistry();
 
@@ -263,14 +263,70 @@ public static class GpuDrawExecutionLanes
 	            DrawPassParticipation.GBuffer | DrawPassParticipation.ShadowCaster, isSkinned: true),
 			new GpuDrawExecutionLaneDefinition(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.DoubleSided,
 	            12, "GBuffer.ExecuteSkinnedMeshAlphaTestDoubleSided", "SkinnedMeshAlphaTestDoubleSided", "WOLF_ALPHA_CLIP",
-	            DrawPassParticipation.GBuffer | DrawPassParticipation.ShadowCaster, isSkinned: true)
+	            DrawPassParticipation.GBuffer | DrawPassParticipation.ShadowCaster, isSkinned: true),
+			new GpuDrawExecutionLaneDefinition(
+				GpuDrawKind.Mesh,
+				GpuDrawBucketId.Water,
+				GpuDrawSidedness.SingleSided,
+				executionIndex: 13,
+				"ForwardTransparent.ExecuteMeshWater",
+				"MeshWater",
+				"WOLF_WATER",
+				DrawPassParticipation.ForwardTransparent),
+			new GpuDrawExecutionLaneDefinition(
+				GpuDrawKind.Mesh,
+				GpuDrawBucketId.Water,
+				GpuDrawSidedness.DoubleSided,
+				executionIndex: 14,
+				"ForwardTransparent.ExecuteMeshWaterDoubleSided",
+				"MeshWaterDoubleSided",
+				"WOLF_WATER",
+				DrawPassParticipation.ForwardTransparent),
+			// Impostors build their own card facing the view, so only a lane without face culling is needed.
+			new GpuDrawExecutionLaneDefinition(
+				GpuDrawKind.Mesh,
+				GpuDrawBucketId.Impostor,
+				GpuDrawSidedness.DoubleSided,
+				executionIndex: 15,
+				"GBuffer.ExecuteMeshImpostor",
+				"MeshImpostor",
+				string.Empty,
+				DrawPassParticipation.GBuffer | DrawPassParticipation.ShadowCaster),
+			// Terrain chunks with holes in them. The alpha clip discards the hole cells, which costs early depth
+			// testing, so only chunks with a hole draw here; see docs/terrain.md.
+			new GpuDrawExecutionLaneDefinition(
+				GpuDrawKind.Terrain,
+				GpuDrawBucketId.AlphaTest,
+				GpuDrawSidedness.SingleSided,
+				executionIndex: 16,
+				"GBuffer.ExecuteTerrainAlphaTest",
+				"TerrainAlphaTest",
+				"WOLF_ALPHA_CLIP",
+				DrawPassParticipation.GBuffer | DrawPassParticipation.ShadowCaster)
 		];
-		// Preserve existing indices and append a mirrored counterpart for every lane.
-		var mirrored = normal.Select(lane => new GpuDrawExecutionLaneDefinition(
-			lane.DrawKind, lane.BucketId, lane.Sidedness, lane.ExecutionIndex + normal.Length,
-			lane.DebugName + "Mirrored", lane.ShaderVariant + "Mirrored", lane.PreprocessorDefine,
-			lane.Participation, lane.IsSkinned, reverseWinding: true));
+		// Preserve existing indices and append a mirrored counterpart for every lane that needs one. Culling holds a
+		// lane mask of 32 bits, so lanes whose winding cannot matter go without: impostors build a card facing the view
+		// and draw without face culling, and terrain is never mirrored in practice, so a mirrored terrain's holed
+		// chunks draw in the unmirrored lane (see GpuDrawClassification.ResolveExecutionKey).
+		var mirrored = normal
+			.Where(HasMirroredLane)
+			.Select((lane, index) => new GpuDrawExecutionLaneDefinition(
+				lane.DrawKind, lane.BucketId, lane.Sidedness, normal.Length + index,
+				lane.DebugName + "Mirrored", lane.ShaderVariant + "Mirrored", lane.PreprocessorDefine,
+				lane.Participation, lane.IsSkinned, reverseWinding: true));
 		return new GpuDrawExecutionLaneRegistry(normal.Concat(mirrored).ToArray());
+	}
+
+	/// <summary>Whether a lane has a mirrored counterpart for draws whose transform reverses winding.</summary>
+	public static bool HasMirroredLane(GpuDrawExecutionLaneDefinition lane)
+	{
+		if (lane.BucketId == GpuDrawBucketId.Impostor)
+		{
+			return false;
+		}
+
+		return lane.DrawKind != GpuDrawKind.Terrain ||
+		       lane.BucketId != GpuDrawBucketId.AlphaTest;
 	}
 
 	public static GpuDrawExecutionLaneRegistry Registry => _registry;

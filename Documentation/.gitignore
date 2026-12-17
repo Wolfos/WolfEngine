@@ -1,2 +1,4 @@
 _site/
-api/
+api/**/*.yml
+api/**/.manifest
+!releases/

@@ -8,7 +8,7 @@ namespace WolfEngine.Rendering;
 /// Lightweight description of a render pass recorded into the graph.
 /// Responsible for storing callbacks and metadata until execution time.
 /// </summary>
-public sealed class RenderGraphPass
+internal sealed class RenderGraphPass
 {
 	private Action<RenderGraphContext> _execute = static _ => { };
 	private readonly List<RenderGraphResourceHandle> _reads = new();
@@ -99,6 +99,12 @@ public sealed class RenderGraphPass
 		}
 		
 		_resourceUsages.Add(new ResourceUsage(handle, ResourceAccessMode.Write, state));
+	}
+
+	/// <summary>Whether this node declared <paramref name="handle"/> as a read or a write.</summary>
+	internal bool Declares(RenderGraphResourceHandle handle)
+	{
+		return _reads.Contains(handle) || _writes.Contains(handle);
 	}
 
 	internal void AddBarrier(ResourceBarrierDescription barrier)

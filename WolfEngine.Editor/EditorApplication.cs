@@ -6,6 +6,7 @@ using WolfEngine.Editor.Projects;
 using WolfEngine.Editor.UI;
 using WolfEngine.ECS;
 using WolfEngine.Physics;
+using WolfEngine.Platform;
 using WolfEngine.Rendering.UI;
 using WolfEngine.Rendering.Shaders;
 using WolfEngine.UI;
@@ -13,12 +14,23 @@ using WolfEngine.UI;
 namespace WolfEngine.Editor;
 
 /// <summary>Reusable host for the editor's service graph, update thread, and render loop.</summary>
-public sealed class EditorApplication : IDisposable
+internal sealed class EditorApplication : IDisposable
 {
 	private readonly ServiceProvider _services;
 	private bool _disposed;
 
 	private EditorApplication(ServiceProvider services) => _services = services;
+
+	/// <summary>Registers every service the editor runs with, as <see cref="Create"/> does.</summary>
+	internal static void AddEditorServices(IServiceCollection services, string engineContentRoot)
+	{
+		WolfEngine.ConfigureServices(services);
+		services.AddWolfEngineGameplayUi();
+		services.AddEditorToolingShaders(new EngineShaderOptions { EngineContentRoot = engineContentRoot });
+		services.AddEditorToolingImporter();
+		Program.ConfigureServices(services);
+		services.AddEngineAssetMount(engineContentRoot);
+	}
 
 	public static EditorApplication Create(string? engineContentRoot = null)
 	{
@@ -27,15 +39,7 @@ public sealed class EditorApplication : IDisposable
 		                      File.Exists(Path.Combine(AppContext.BaseDirectory, "Shaders", "Geometry", "gbuffer.slang"))
 			? AppContext.BaseDirectory
 			: Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "WolfEngine"));
-		WolfEngine.ConfigureServices(services);
-		services.AddWolfEngineGameplayUi();
-		services.AddEditorToolingShaders(new EngineShaderOptions { EngineContentRoot = engineContentRoot });
-		services.AddEditorToolingImporter();
-		Program.ConfigureServices(services);
-		services.AddSingleton<IEngineAssetMountProvider>(provider => new EngineAssetMountProvider(
-			engineContentRoot,
-			provider.GetRequiredService<IProjectAssetPipelineService>(),
-			provider.GetRequiredService<IRuntimeArtifactTargetProvider>()));
+		AddEditorServices(services, engineContentRoot);
 		var provider = services.BuildServiceProvider();
 		provider.GetRequiredService<IUiFrameProvider>().DisableAutomaticIniPersistence();
 		EditorPreferences.Load();
@@ -55,6 +59,10 @@ public sealed class EditorApplication : IDisposable
 		var worldManager = _services.GetRequiredService<IWorldManager>();
 		worldManager.AddSystem(new VehicleSystem(), SystemExecutionGroup.Gameplay);
 		worldManager.AddSystem(_services.GetRequiredService<RigidbodySystem>(), SystemExecutionGroup.Gameplay);
+		worldManager.AddSystem(_services.GetRequiredService<CharacterControllerSystem>(), SystemExecutionGroup.Gameplay);
+		worldManager.AddSystem(new BoneHitboxSystem(), SystemExecutionGroup.Gameplay);
+		worldManager.AddSystem(_services.GetRequiredService<Navigation.NavigationSystem>(), SystemExecutionGroup.Gameplay);
+		worldManager.AddSystem(_services.GetRequiredService<NavMeshGizmoDrawer>());
 		AssetDatabase.SetInstanceRegistry(_services.GetRequiredService<IAssetInstanceRegistry>());
 		_services.GetRequiredService<IUiFrameProvider>();
 		_services.GetRequiredService<IIconManager>();
@@ -111,6 +119,20 @@ public sealed class EditorApplication : IDisposable
 			AssetDatabase.ClearInstanceRegistry();
 			automationController?.NotifyStopped();
 		}
+	}
+
+	/// <summary>
+	/// Shows the process as an application, in the Dock and the app switcher, or takes it out of them. A host that
+	/// outlives its editor, such as the automation host between runs, hides itself: nothing handles macOS events while no
+	/// editor runs, and macOS would mark a visible application as not responding. Does nothing on other platforms.
+	/// </summary>
+	public static void SetShownAsApplication(bool shown)
+	{
+		if (OperatingSystem.IsMacOS() == false) return;
+
+		new NSApplicationInstance().SetActivationPolicy(shown
+			? NSApplicationActivationPolicy.Regular
+			: NSApplicationActivationPolicy.Prohibited);
 	}
 
 	public void Dispose()

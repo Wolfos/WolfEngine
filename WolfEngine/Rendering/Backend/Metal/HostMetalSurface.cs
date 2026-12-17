@@ -7,7 +7,7 @@ namespace WolfEngine.Rendering.Backend.Metal;
 /// A <c>CAMetalLayer</c> owned by the host application, such as the layer of an iOS view. The host keeps the layer
 /// alive for as long as the renderer runs and reports its size whenever the view lays out.
 /// </summary>
-public sealed class HostMetalSurface : IMetalSurface
+internal sealed class HostMetalSurface : IMetalSurface
 {
 	private readonly object _sync = new();
 	private readonly IntPtr _layerHandle;
@@ -113,7 +113,7 @@ public sealed class HostMetalSurface : IMetalSurface
 	}
 }
 
-public static class HostMetalSurfaceServiceCollectionExtensions
+internal static class HostMetalSurfaceServiceCollectionExtensions
 {
 	/// <summary>Makes the Metal renderer present into a layer the host application owns, instead of opening a window.</summary>
 	public static IServiceCollection AddHostMetalSurface(this IServiceCollection services, HostMetalSurface surface)

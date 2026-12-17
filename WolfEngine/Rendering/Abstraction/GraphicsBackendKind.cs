@@ -1,6 +1,6 @@
 namespace WolfEngine.Rendering.Abstraction;
 
-public enum GraphicsBackendKind
+internal enum GraphicsBackendKind
 {
 	Unknown = 0,
 	Metal = 1,

@@ -7,7 +7,7 @@ namespace WolfEngine.Rendering;
 /// The editor adds this to the current selection
 /// </summary>
 [ExcludeFromEditor, NotSerialized]
-public struct OutlineHighlight : IEntityComponent
+internal struct OutlineHighlight : IEntityComponent
 {
 	/// <summary>WolfEngine blue.</summary>
 	public static readonly ColorRGBA DefaultColor = new(0.675f, 0.78f, 0.984f, 1.0f);
@@ -32,7 +32,7 @@ public struct OutlineHighlight : IEntityComponent
 }
 
 /// <summary>One outlined mesh, resolved on the game thread for the render thread.</summary>
-public readonly struct OutlinePacket
+internal readonly struct OutlinePacket
 {
 	public OutlinePacket(Mesh mesh, System.Numerics.Matrix4x4 transform, ColorRGBA color, float thicknessPixels)
 	{

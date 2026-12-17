@@ -18,29 +18,54 @@ internal interface IMacOSInputHandler
 	internal bool UseNativeUiScroll { get; set; }
 }
 
-public class MacOsInputHandler: IMacOSInputHandler
+internal class MacOsInputHandler: IMacOSInputHandler
 {
-	private readonly IInputSystem _inputSystem;
+	private readonly IInputFeed _inputFeed;
 	private readonly IImGuiInputSink _imguiInputSink;
+	private readonly CursorLockState? _cursorLock;
 	private bool _hasMouseInput;
+	private bool _cursorLocked;
 	public bool UseNativeUiScroll { get; set; }
 	
-	public MacOsInputHandler(IInputSystem inputSystem, IImGuiInputSink imguiInputSink)
+	public MacOsInputHandler(IInputFeed inputFeed, IImGuiInputSink imguiInputSink, CursorLockState? cursorLock = null)
 	{
-		_inputSystem = inputSystem;
+		_inputFeed = inputFeed;
 		_imguiInputSink = imguiInputSink;
+		_cursorLock = cursorLock;
 	}
 
 	public void StartInputFrame()
 	{
 		_hasMouseInput = false;
+		ApplyCursorLock();
+	}
+
+	/// <summary>
+	/// SDL's relative mouse mode hides the cursor, keeps it in the window and still reports motion, which is what a
+	/// locked cursor needs. It is changed here, on the thread that owns the window, because macOS only allows that there.
+	/// </summary>
+	private void ApplyCursorLock()
+	{
+		var locked = _cursorLock?.IsLocked ?? false;
+		if (locked == _cursorLocked)
+		{
+			return;
+		}
+
+		var sdl = Sdl.GetApi();
+		if (sdl.SetRelativeMouseMode(locked ? SdlBool.True : SdlBool.False) != 0)
+		{
+			return;
+		}
+
+		_cursorLocked = locked;
 	}
 	
 	public void EndInputFrame()
 	{
 		if (_hasMouseInput == false)
 		{
-			_inputSystem.SetAxis2D(InputActionBinding.MouseDelta, Vector2.Zero);
+			_inputFeed.SetAxis2D(InputActionBinding.MouseDelta, Vector2.Zero);
 		}
 	}
 
@@ -59,8 +84,8 @@ public class MacOsInputHandler: IMacOSInputHandler
 		switch ((EventType)@event.Type)
 		{
 			case EventType.Windowevent:
-				if (@event.Window.Event == (byte)WindowEventID.FocusLost) _inputSystem.SetPointerFocus(false);
-				else if (@event.Window.Event == (byte)WindowEventID.FocusGained) _inputSystem.SetPointerFocus(true);
+				if (@event.Window.Event == (byte)WindowEventID.FocusLost) _inputFeed.SetPointerFocus(false);
+				else if (@event.Window.Event == (byte)WindowEventID.FocusGained) _inputFeed.SetPointerFocus(true);
 				break;
 			case EventType.Keydown:
 				HandleKeyDown(@event.Key);
@@ -91,7 +116,7 @@ public class MacOsInputHandler: IMacOSInputHandler
 		var scancode = keyEvent.Keysym.Scancode;
 		if (TryMapKey(scancode, out var binding))
 		{
-			_inputSystem.SetButton(binding, true);
+			_inputFeed.SetButton(binding, true);
 		}
 
 		if (TryConvertKey(scancode, out var imguiKey))
@@ -105,7 +130,7 @@ public class MacOsInputHandler: IMacOSInputHandler
 		var scancode = keyEvent.Keysym.Scancode;
 		if (TryMapKey(scancode, out var binding))
 		{
-			_inputSystem.SetButton(binding, false);
+			_inputFeed.SetButton(binding, false);
 		}
 
 		if (TryConvertKey(scancode, out var imguiKey))
@@ -133,6 +158,7 @@ public class MacOsInputHandler: IMacOSInputHandler
 			}
 
 			var text = Encoding.UTF8.GetString(span);
+			_inputFeed.AddTextInput(text);
 			for (var i = 0; i < text.Length; i++)
 			{
 				_imguiInputSink.AddChar(text[i]);
@@ -143,23 +169,23 @@ public class MacOsInputHandler: IMacOSInputHandler
 	private void HandleMouseMotion(MouseMotionEvent motionEvent)
 	{
 		var position = new Vector2(motionEvent.X, motionEvent.Y);
-		_inputSystem.SetAxis2D(InputActionBinding.MousePosition, position);
+		_inputFeed.SetAxis2D(InputActionBinding.MousePosition, position);
 		_imguiInputSink.SetMousePosition(position);
 
 		var delta = new Vector2(motionEvent.Xrel, motionEvent.Yrel);
 
-		_inputSystem.SetAxis2D(InputActionBinding.MouseDelta, delta);
+		_inputFeed.SetAxis2D(InputActionBinding.MouseDelta, delta);
 		_hasMouseInput = true;
 	}
 
 	private void HandleMouseButton(MouseButtonEvent buttonEvent, bool isDown)
 	{
 		var position = new Vector2(buttonEvent.X, buttonEvent.Y);
-		_inputSystem.SetAxis2D(InputActionBinding.MousePosition, position);
+		_inputFeed.SetAxis2D(InputActionBinding.MousePosition, position);
 		_imguiInputSink.SetMousePosition(position);
 		if (TryMapMouseButton(buttonEvent.Button, out var binding))
 		{
-			_inputSystem.SetButton(binding, isDown);
+			_inputFeed.SetButton(binding, isDown);
 		}
 
 		var imguiIndex = buttonEvent.Button switch
@@ -197,7 +223,7 @@ public class MacOsInputHandler: IMacOSInputHandler
 			scroll = -scroll;
 		}
 
-		_inputSystem.SetAxis2D(InputActionBinding.MouseScroll, scroll);
+		_inputFeed.SetAxis2D(InputActionBinding.MouseScroll, scroll);
 	}
 
 	private static bool TryMapMouseButton(byte button, out InputActionBinding binding)

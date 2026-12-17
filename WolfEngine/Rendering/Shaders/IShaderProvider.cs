@@ -2,7 +2,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Shaders;
 
-public interface IShaderProvider
+internal interface IShaderProvider
 {
 	long Revision { get; }
 	event Action<long>? RevisionChanged;
@@ -11,7 +11,7 @@ public interface IShaderProvider
 	ShaderReloadResult Reload(GraphicsBackendKind backendKind);
 }
 
-public static class ShaderProviderExtensions
+internal static class ShaderProviderExtensions
 {
 	public static CompiledComputeShaderWithReflection GetComputeShaderWithReflection(this IShaderProvider provider,
 		ShaderProgramId programId, string entryPoint, GraphicsBackendKind backendKind, params string[] defines)

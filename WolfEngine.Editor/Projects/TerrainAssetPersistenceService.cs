@@ -1,126 +1,167 @@
 using WolfEngine.AssetPipeline;
-using WolfEngine.Editor.UI;
 
 namespace WolfEngine.Editor.Projects;
 
-public interface ITerrainAssetPersistenceService
+/// <summary>
+/// Keeps edited terrain tiles until the scene is saved, then writes only those tiles' files and the terrain header.
+/// Undo and redo hand tile snapshots back here. See docs/terrain.md.
+/// </summary>
+internal interface ITerrainAssetPersistenceService
 {
-	void RecordPendingTerrainAssetState(IReadOnlyList<TerrainAssetSnapshot> snapshots);
-	void ApplyTerrainAssetStates(IReadOnlyList<TerrainAssetSnapshot> snapshots);
+	/// <summary>Records tiles as they now are, to be written on the next save.</summary>
+	void RecordPendingTerrainTileStates(IReadOnlyList<TerrainTileSnapshot> snapshots);
+
+	/// <summary>
+	/// Puts tiles back as snapshots recorded them, adding and removing tiles as needed, and records them to be written on
+	/// the next save.
+	/// </summary>
+	void ApplyTerrainTileStates(IReadOnlyList<TerrainTileSnapshot> snapshots);
+
+	/// <summary>Records that a terrain's shared settings changed, so the next save writes its header.</summary>
+	void RecordPendingTerrainHeader(Guid assetId);
+
 	void SaveDirtyTerrainAssets();
 }
 
-public sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceService
+internal sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceService
 {
 	private readonly IEditorProjectService _projectService;
-	private readonly ITerrainTexturePreviewRegistry _texturePreviewRegistry;
-	private readonly ITerrainBrushGpuExecutor _brushGpuExecutor;
-	private readonly Dictionary<Guid, TerrainAssetSnapshot> _dirtyStates = new();
+	private readonly TerrainFoliageAssetService? _foliageAssets;
+	private readonly Dictionary<Guid, Dictionary<TerrainTileCoordinate, TerrainTileSnapshot>> _dirtyTiles = new();
+	private readonly HashSet<Guid> _dirtyHeaders = new();
 
 	public TerrainAssetPersistenceService(
 		IEditorProjectService projectService,
-		ITerrainTexturePreviewRegistry texturePreviewRegistry,
-		ITerrainBrushGpuExecutor brushGpuExecutor)
+		TerrainFoliageAssetService? foliageAssets = null)
 	{
 		_projectService = projectService ?? throw new ArgumentNullException(nameof(projectService));
-		_texturePreviewRegistry = texturePreviewRegistry ?? throw new ArgumentNullException(nameof(texturePreviewRegistry));
-		_brushGpuExecutor = brushGpuExecutor ?? throw new ArgumentNullException(nameof(brushGpuExecutor));
+		_foliageAssets = foliageAssets;
 	}
 
-	public void RecordPendingTerrainAssetState(IReadOnlyList<TerrainAssetSnapshot> snapshots)
+	public void RecordPendingTerrainTileStates(IReadOnlyList<TerrainTileSnapshot> snapshots)
 	{
 		ArgumentNullException.ThrowIfNull(snapshots);
 		for (var i = 0; i < snapshots.Count; i++)
 		{
-			var snapshot = snapshots[i];
-			if (snapshot.AssetId == Guid.Empty)
-			{
-				continue;
-			}
-
-			_dirtyStates[snapshot.AssetId] = CloneSnapshot(snapshot);
+			MarkDirty(snapshots[i].CloneMaps());
 		}
 	}
 
-	public void ApplyTerrainAssetStates(IReadOnlyList<TerrainAssetSnapshot> snapshots)
+	public void ApplyTerrainTileStates(IReadOnlyList<TerrainTileSnapshot> snapshots)
 	{
 		ArgumentNullException.ThrowIfNull(snapshots);
+
+		var byAsset = new Dictionary<Guid, List<TerrainTileSnapshot>>();
 		for (var i = 0; i < snapshots.Count; i++)
 		{
-			var snapshot = CloneSnapshot(snapshots[i]);
-			var terrainAsset = AssetDatabase.GetInstance<TerrainAsset>(snapshot.AssetId);
-			if (terrainAsset is not null)
+			var snapshot = snapshots[i].CloneMaps();
+			if (byAsset.TryGetValue(snapshot.AssetId, out var assetSnapshots) == false)
 			{
-				terrainAsset.ApplyMaps(snapshot.Heightmap, snapshot.LayerIndexMap, snapshot.LayerWeightMap);
-				SynchronizeRegisteredPreviews(snapshot.AssetId, terrainAsset);
+				assetSnapshots = new List<TerrainTileSnapshot>();
+				byAsset.Add(snapshot.AssetId, assetSnapshots);
 			}
 
-			if (snapshot.AssetId != Guid.Empty)
-			{
-				_dirtyStates[snapshot.AssetId] = snapshot;
-			}
+			assetSnapshots.Add(snapshot);
+			MarkDirty(snapshot);
 		}
-	}
 
-	private void SynchronizeRegisteredPreviews(Guid assetId, TerrainAsset terrainAsset)
-	{
-		var previews = _texturePreviewRegistry.GetPreviews(assetId);
-		for (var i = 0; i < previews.Count; i++)
+		foreach (var (assetId, assetSnapshots) in byAsset)
 		{
-			var preview = previews[i];
-			if (preview.SurfaceTarget != TerrainAuthoringSurfaceTarget.Heightmap)
+			var terrainAsset = AssetDatabase.GetInstance<TerrainAsset>(assetId);
+			if (terrainAsset is null)
 			{
 				continue;
 			}
 
-			_brushGpuExecutor.SynchronizePreviewTexture(
-				preview.PreviewTexture,
-				terrainAsset.Heightmap,
-				preview.SurfaceTarget);
+			terrainAsset.ApplyTileSnapshots(assetSnapshots);
 		}
+	}
+
+	public void RecordPendingTerrainHeader(Guid assetId)
+	{
+		if (assetId == Guid.Empty)
+		{
+			return;
+		}
+
+		_dirtyHeaders.Add(assetId);
+	}
+
+	private void MarkDirty(TerrainTileSnapshot snapshot)
+	{
+		if (snapshot.AssetId == Guid.Empty)
+		{
+			return;
+		}
+
+		if (_dirtyTiles.TryGetValue(snapshot.AssetId, out var tiles) == false)
+		{
+			tiles = new Dictionary<TerrainTileCoordinate, TerrainTileSnapshot>();
+			_dirtyTiles.Add(snapshot.AssetId, tiles);
+		}
+
+		tiles[snapshot.Coordinate] = snapshot;
 	}
 
 	public void SaveDirtyTerrainAssets()
 	{
-		if (_dirtyStates.Count == 0)
+		_foliageAssets?.SaveDirtyAssets();
+		if (_dirtyTiles.Count == 0 &&
+		    _dirtyHeaders.Count == 0)
 		{
 			return;
 		}
 
-		var dirtySnapshots = _dirtyStates.Values.ToArray();
-		for (var i = 0; i < dirtySnapshots.Length; i++)
+		foreach (var (assetId, tiles) in _dirtyTiles.ToArray())
 		{
-			SaveSnapshot(dirtySnapshots[i]);
+			SaveTiles(assetId, tiles.Values.ToArray());
+			_dirtyHeaders.Remove(assetId);
 		}
 
-		_dirtyStates.Clear();
+		foreach (var assetId in _dirtyHeaders.ToArray())
+		{
+			SaveTiles(assetId, []);
+		}
+
+		_dirtyTiles.Clear();
+		_dirtyHeaders.Clear();
 	}
 
-	private void SaveSnapshot(TerrainAssetSnapshot snapshot)
+	/// <summary>
+	/// Writes the dirty tiles' files, deleting those of removed tiles, then the header with
+	/// the terrain's current settings and tile list. A terrain still in the one-heightmap format becomes a header and tile
+	/// files here.
+	/// </summary>
+	private void SaveTiles(Guid assetId, IReadOnlyList<TerrainTileSnapshot> snapshots)
 	{
-		if (_projectService.TryGetAsset(snapshot.AssetId, out var asset) == false ||
+		if (_projectService.TryGetAsset(assetId, out var asset) == false ||
 		    asset.Type != AssetType.Terrain)
 		{
 			return;
 		}
-		if (_projectService.IsAssetReadOnly(snapshot.AssetId))
-			throw new InvalidOperationException($"Terrain asset '{snapshot.AssetId}' belongs to a read-only mount.");
 
-		var terrainAsset = new TerrainAsset(
-			snapshot.Name,
-			TerrainAsset.CloneTexture(snapshot.Heightmap),
-			TerrainAsset.CloneTexture(snapshot.LayerIndexMap),
-			TerrainAsset.CloneTexture(snapshot.LayerWeightMap));
-		TerrainAssetSerializer.Write(_projectService.GetAbsoluteAssetPath(asset.Id, asset.RelativeAssetPath), terrainAsset);
-	}
+		if (_projectService.IsAssetReadOnly(assetId))
+		{
+			throw new InvalidOperationException($"Terrain asset '{assetId}' belongs to a read-only mount.");
+		}
 
-	private static TerrainAssetSnapshot CloneSnapshot(TerrainAssetSnapshot snapshot)
-	{
-		return new TerrainAssetSnapshot(
-			snapshot.AssetId,
-			snapshot.Name,
-			TerrainAsset.CloneTexture(snapshot.Heightmap),
-			TerrainAsset.CloneTexture(snapshot.LayerIndexMap),
-			TerrainAsset.CloneTexture(snapshot.LayerWeightMap));
+		var path = _projectService.GetAbsoluteAssetPath(asset.Id, asset.RelativeAssetPath);
+		var terrainAsset = AssetDatabase.GetInstance<TerrainAsset>(assetId);
+		if (terrainAsset is not null &&
+		    TerrainAssetSerializer.IsLegacyFormat(path))
+		{
+			// The one-heightmap file is about to become a header, so its tile must be on disk too.
+			TerrainAssetSerializer.Write(path, terrainAsset);
+		}
+
+		for (var i = 0; i < snapshots.Count; i++)
+		{
+			TerrainAssetSerializer.WriteTile(path, snapshots[i]);
+		}
+
+		if (terrainAsset is not null)
+		{
+			TerrainAssetSerializer.WriteHeader(path, terrainAsset);
+		}
 	}
 }

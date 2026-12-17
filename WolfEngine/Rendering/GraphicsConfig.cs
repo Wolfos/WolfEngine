@@ -5,7 +5,7 @@ namespace WolfEngine.Rendering;
 /// <summary>
 /// Global render configuration toggles.
 /// </summary>
-public static class GraphicsConfig
+internal static class GraphicsConfig
 {
 	/// <summary>
 	/// Enable the D3D12 debug layer when creating the device (Windows only). The layer costs frame time,

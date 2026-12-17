@@ -11,7 +11,7 @@ using WolfEngine.Vfx;
 namespace WolfEngine.Editor;
 
 /// <summary>How the preview moves the effect, so movement effects such as dust and trails can be judged.</summary>
-public enum VfxPreviewMotion
+internal enum VfxPreviewMotion
 {
 	Still,
 
@@ -27,7 +27,7 @@ public enum VfxPreviewMotion
 /// advanced only by its own transport, never by scene Play mode, and renders through the normal frame graph, so
 /// what it shows is what the game shows.
 /// </summary>
-public sealed class VfxPreviewScene : IEditorRenderViewSource, IDisposable
+internal sealed class VfxPreviewScene : IEditorRenderViewSource, IDisposable
 {
 	private const float CircleRadius = 2.0f;
 	private const float CircleSpeed = 2.5f;
@@ -37,7 +37,7 @@ public sealed class VfxPreviewScene : IEditorRenderViewSource, IDisposable
 	private readonly IRenderViewHost _host;
 	private readonly EditorRenderViews _views;
 	private readonly EditorViewportStateBus _ui;
-	private readonly IVfxService _vfx;
+	private readonly VfxService _vfx;
 	private readonly AnimationSystem _animation = new();
 	private readonly TransformSystem _transforms = new();
 	private readonly Entity _camera;
@@ -52,6 +52,10 @@ public sealed class VfxPreviewScene : IEditorRenderViewSource, IDisposable
 		ShadowMaps = new ShadowMapConfig
 		{
 			Enabled = false
+		},
+		Sky = new SkyConfig
+		{
+			Mode = SkyConfigMode.Gradient
 		}
 	};
 	private readonly List<Entity> _modelEntities = new();
@@ -62,7 +66,7 @@ public sealed class VfxPreviewScene : IEditorRenderViewSource, IDisposable
 	private int _framesSinceDrawn;
 	private bool _disposed;
 
-	public VfxPreviewScene(IRenderViewHost host, EditorRenderViews views, EditorViewportStateBus ui, IVfxService vfx)
+	public VfxPreviewScene(IRenderViewHost host, EditorRenderViews views, EditorViewportStateBus ui, VfxService vfx)
 	{
 		_host = host ?? throw new ArgumentNullException(nameof(host));
 		_views = views ?? throw new ArgumentNullException(nameof(views));

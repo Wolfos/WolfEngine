@@ -2,7 +2,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Passes;
 
-public readonly struct Fsr3ShadingChangePyramidPassConfig
+internal readonly struct Fsr3ShadingChangePyramidPassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 
@@ -27,7 +27,7 @@ public readonly struct Fsr3ShadingChangePyramidPassConfig
 	public required Fsr3SpdSetup SpdSetup { get; init; }
 }
 
-public readonly struct Fsr3ShadingChangePassConfig
+internal readonly struct Fsr3ShadingChangePassConfig
 {
 	public required IGfxPipeline Pipeline { get; init; }
 

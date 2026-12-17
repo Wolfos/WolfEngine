@@ -7,7 +7,7 @@ using WolfEngine.Rendering.UI;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>The clip editor's preview: the posed model with its bone overlay, orbit camera and bone picking.</summary>
-public sealed class AnimationClipViewportWindow : EditorWindow
+internal sealed class AnimationClipViewportWindow : EditorWindow
 {
 	private const float OrbitRadiansPerPixel = 0.008f;
 	private const float ZoomPerWheelStep = 0.88f;

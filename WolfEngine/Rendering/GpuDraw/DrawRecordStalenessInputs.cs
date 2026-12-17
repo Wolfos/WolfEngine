@@ -5,7 +5,7 @@ namespace WolfEngine.Rendering;
 /// remembers the inputs it was encoded against; any difference from the current inputs means it must be
 /// re-encoded before it is executed.
 /// </summary>
-public readonly record struct DrawRecordStalenessInputs(
+internal readonly record struct DrawRecordStalenessInputs(
 	ulong SharedDrawBufferGeneration,
 	ulong PackedGeometryGeneration,
 	ulong BindlessTableGeneration);

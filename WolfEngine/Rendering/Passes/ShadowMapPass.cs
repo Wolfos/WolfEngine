@@ -5,7 +5,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering.Passes;
 
-public sealed class ShadowMapPass
+internal sealed class ShadowMapPass
 {
 	public const int MaxCascadeCount = 3;
 	public const int DefaultCascadeResolution = 2048;
@@ -26,26 +26,30 @@ public sealed class ShadowMapPass
 		DefaultMaxShadowDistance
 	];
 
-	private readonly IShaderProvider _shaderCompiler;
-	private readonly Dictionary<(int CascadeIndex, GpuDrawExecutionKey ExecutionKey), IGfxPipeline> _pipelinesByCascadeExecutionKey = new();
-	private readonly Dictionary<(int CascadeIndex, GpuDrawExecutionKey ExecutionKey), SharedDrawGraphicsBufferBindings> _bufferBindingsByCascadeExecutionKey = new();
-	private readonly Dictionary<(int CascadeIndex, GpuDrawExecutionKey ExecutionKey), ShaderReflectionLayout> _reflectionByCascadeExecutionKey = new();
+	private readonly ShaderSource _shaderSource;
+	// One per cascade and lane, built on demand. Its generation is the lanes' binding generation, so records encoded
+	// against replaced pipelines re-encode.
+	private readonly ShaderVariantSet<(int CascadeIndex, GpuDrawExecutionKey ExecutionKey), ShadowLane> _lanes;
+	// The shadow shader the camera constant buffer is reflected from.
+	private readonly GraphicsShader _cameraShader;
 	// One set per cascade, per view; see PerViewIndirectCommandSets.
 	private readonly GpuDrawResources _gpuDrawResources;
+	private readonly Dictionary<string, IGfxBuffer?> _passResources = new(StringComparer.Ordinal);
+	private readonly GraphicsPassBindingSetCache _passBindingSets = new();
+	private readonly ScratchList<ShadowMapExecutionBucket> _buckets = new();
+	private readonly Dictionary<(int Cascade, int ExecutionIndex), string> _bucketProfileNames = new();
 	private readonly PerViewIndirectCommandSets _indirectCommandSets;
-	// Raised whenever a lane pipeline is created, so records encoded against the previous pipelines re-encode.
-	private ulong _laneBindingGeneration;
 	private ShadowFrameData _currentFrameData = CreateDisabledFrameData();
-	private GraphicsBackendKind? _reflectionBackendKind;
-	private ShaderPropertyWriter? _cameraWriter;
 
 	// Set per cascade by the cull pass, which is where compaction runs, and read back when that
 	// cascade's draw config is built.
 	private readonly bool[] _compactedExecutionByCascade = new bool[MaxCascadeCount];
 
-	public ShadowMapPass(IShaderProvider shaderCompiler, IndirectDrawRecords records, GpuDrawResources gpuDrawResources)
+	public ShadowMapPass(ShaderSource shaderSource, IndirectDrawRecords records, GpuDrawResources gpuDrawResources)
 	{
-		_shaderCompiler = shaderCompiler ?? throw new ArgumentNullException(nameof(shaderCompiler));
+		_shaderSource = shaderSource ?? throw new ArgumentNullException(nameof(shaderSource));
+		_lanes = new ShaderVariantSet<(int CascadeIndex, GpuDrawExecutionKey ExecutionKey), ShadowLane>(shaderSource, BuildLane);
+		_cameraShader = new GraphicsShader(shaderSource, EngineShaderPrograms.ShadowMap, "vertexShader", "fragmentShader");
 		_gpuDrawResources = gpuDrawResources ?? throw new ArgumentNullException(nameof(gpuDrawResources));
 		var cascadeLanes = new ILaneBindingProvider[MaxCascadeCount];
 		for (var cascadeIndex = 0; cascadeIndex < cascadeLanes.Length; cascadeIndex++)
@@ -66,7 +70,13 @@ public sealed class ShadowMapPass
 			_currentFrameData = CreateDisabledFrameData(resolvedConfig);
 			return;
 		}
-		if (TryBuildShadowCascades(sceneData, resolvedConfig, out var matrices, out var splits, out var shadowedLightIndex))
+		if (TryBuildShadowCascades(
+				sceneData,
+				resolvedConfig,
+				out var matrices,
+				out var splits,
+				out var shadowedLightIndex,
+				out var shadowStrength))
 		{
 			_currentFrameData = new ShadowFrameData(
 				enabled: true,
@@ -82,7 +92,7 @@ public sealed class ShadowMapPass
 				shadowedDirectionalLightIndex: shadowedLightIndex,
 				depthBiases: ComputeCascadeDepthBiases(splits, resolvedConfig),
 				normalOffsets: ComputeCascadeNormalOffsets(splits, resolvedConfig),
-				strength: DefaultStrength,
+				strength: shadowStrength,
 				mapResolution: resolvedConfig.CascadeResolution);
 			return;
 		}
@@ -97,7 +107,7 @@ public sealed class ShadowMapPass
 	{
 		ValidateCascadeIndex(cascadeIndex);
 		var matrix = _currentFrameData.GetCascadeViewProjection(cascadeIndex);
-		if (!tightCulling || !TryGetShadowedDirectionalLight(sceneData, out var lightDirection, out _))
+		if (!tightCulling || !TryGetShadowedDirectionalLight(sceneData, out var lightDirection, out _, out _))
 		{
 			FrustumCulling.ExtractPlanes(matrix, destination);
 			return 6;
@@ -107,6 +117,17 @@ public sealed class ShadowMapPass
 		var filterPadding = 4 * (receiverDepth * 2 / _currentFrameData.MapResolution);
 		return FrustumCulling.BuildShadowCasterPlanes(sceneData, matrix, lightDirection,
 			receiverDepth, filterPadding, destination);
+	}
+
+	/// <summary>
+	/// The shadow data lighting reads this frame: the cascades the shadow cull prepared, or neutral data when
+	/// shadow maps are off.
+	/// </summary>
+	internal ShadowFrameData GetFrameData(in ShadowMapConfig config)
+	{
+		return config.Enabled
+			? GetCurrentFrameData()
+			: GetDisabledFrameData(config);
 	}
 
 	internal static ShadowFrameData GetDisabledFrameData(in ShadowMapConfig config) =>
@@ -135,7 +156,7 @@ public sealed class ShadowMapPass
 		var laneDefinitions = GpuDrawExecutionLanes.GetDefinitionsForPass(DrawPassParticipation.ShadowCaster);
 		for (var i = 0; i < laneDefinitions.Length; i++)
 		{
-			EnsurePipeline(device, laneDefinitions[i], cascadeIndex);
+			_lanes.Get((cascadeIndex, laneDefinitions[i].Key), device);
 		}
 
 		_indirectCommandSets.Get(viewIndex, cascadeIndex).EnsureCreated(device);
@@ -144,38 +165,37 @@ public sealed class ShadowMapPass
 	public bool HasIndirectLane(int cascadeIndex, GpuDrawExecutionLaneDefinition lane)
 	{
 		ValidateCascadeIndex(cascadeIndex);
-		return _pipelinesByCascadeExecutionKey.ContainsKey((cascadeIndex, lane.Key));
+		return _lanes.TryGet((cascadeIndex, lane.Key), out _);
 	}
 
 	private IGfxPipeline? GetPipeline(int cascadeIndex, GpuDrawExecutionLaneDefinition lane)
 	{
 		ValidateCascadeIndex(cascadeIndex);
-		return _pipelinesByCascadeExecutionKey.TryGetValue((cascadeIndex, lane.Key), out var pipeline)
-			? pipeline
+		return _lanes.TryGet((cascadeIndex, lane.Key), out var variant)
+			? variant.Pipeline
 			: null;
 	}
 
 	private SharedDrawGraphicsBufferBindings? GetBufferBindings(int cascadeIndex, GpuDrawExecutionLaneDefinition lane)
 	{
 		ValidateCascadeIndex(cascadeIndex);
-		return _bufferBindingsByCascadeExecutionKey.TryGetValue((cascadeIndex, lane.Key), out var bindings)
-			? bindings
+		return _lanes.TryGet((cascadeIndex, lane.Key), out var variant)
+			? variant.BufferBindings
 			: null;
 	}
 
 	private GraphicsPassBindingSet? GetPassBindingSet(int cascadeIndex, GpuDrawExecutionLaneDefinition lane)
 	{
 		ValidateCascadeIndex(cascadeIndex);
-		if (_reflectionByCascadeExecutionKey.TryGetValue((cascadeIndex, lane.Key), out var reflection) == false)
+		if (_lanes.TryGet((cascadeIndex, lane.Key), out var variant) == false)
 			return null;
-		return GraphicsPassBindingSet.FromReflection(reflection,
-			new Dictionary<string, IGfxBuffer?>(StringComparer.Ordinal)
-			{
-				["CameraParams"] = _gpuDrawResources.ShadowCameraBuffer,
-				["g_TerrainMaterialTable"] = _gpuDrawResources.TerrainMaterialBuffer,
-				["g_TerrainLayerTable"] = _gpuDrawResources.TerrainLayerBuffer
-			},
-			SharedDrawPerDrawBindings.ResourceNames);
+
+		// Refilled in place each time: the cache compares buffers, so replaced ones still rebuild the set.
+		var resources = _passResources;
+		resources["CameraParams"] = _gpuDrawResources.ShadowCameraBuffer;
+		resources["g_TerrainMaterialTable"] = _gpuDrawResources.TerrainMaterialBuffer;
+		resources["g_TerrainLayerTable"] = _gpuDrawResources.TerrainLayerBuffer;
+		return _passBindingSets.Get(variant.Reflection, resources, SharedDrawPerDrawBindings.ResourceNames);
 	}
 
 	public ShadowMapPassConfig BuildConfig(
@@ -189,26 +209,27 @@ public sealed class ShadowMapPass
 		ArgumentNullException.ThrowIfNull(depthTarget);
 		ArgumentNullException.ThrowIfNull(device);
 		ArgumentNullException.ThrowIfNull(gpuDrawResources);
-		EnsureCameraWriter(device.BackendKind);
+		_cameraShader.EnsureCurrent(device);
 
 		ValidateCascadeIndex(cascadeIndex);
 
 		var laneDefinitions = GpuDrawExecutionLanes.GetDefinitionsForPass(DrawPassParticipation.ShadowCaster);
-		var buckets = new List<ShadowMapExecutionBucket>(laneDefinitions.Length);
+		var buckets = _buckets;
+		buckets.Clear();
 		var activeIndirectSlot = gpuDrawResources.ActiveIndirectCommandSlot;
 		var commandSet = _indirectCommandSets.Get(gpuDrawResources.ActiveViewIndex, cascadeIndex);
 		commandSet.EnsureCreated(device);
 		for (var i = 0; i < laneDefinitions.Length; i++)
 		{
 			var laneDefinition = laneDefinitions[i];
-			var pipeline = EnsurePipeline(device, laneDefinition, cascadeIndex);
+			var lane = _lanes.Get((cascadeIndex, laneDefinition.Key), device);
 			buckets.Add(new ShadowMapExecutionBucket(
 				laneDefinition.DrawKind,
 				laneDefinition.BucketId,
 				laneDefinition.ExecutionIndex,
 				laneDefinition.DebugName,
-				_bufferBindingsByCascadeExecutionKey[(cascadeIndex, laneDefinition.Key)],
-				pipeline,
+				lane.BufferBindings,
+				lane.Pipeline,
 				commandSet.GetAllocatedPages(activeIndirectSlot, laneDefinition.ExecutionIndex)));
 		}
 
@@ -228,7 +249,7 @@ public sealed class ShadowMapPass
 			MaterialGenerationBuffer = gpuDrawResources.MaterialGenerationBuffer,
 			DrawExecutionRangePerBucketBuffer = gpuDrawResources.ShadowDrawExecutionRangePerBucketBuffer,
 			DrawArgsBaseOffsetBytes = gpuDrawResources.GetShadowDrawArgsOffsetBytes(cascadeIndex),
-			Buckets = buckets.ToArray(),
+			Buckets = buckets.AsMemory(),
 			FallbackMaxCommandCount = gpuDrawResources.ActiveDrawCommandUpperBound,
 			IndirectCommandSlot = activeIndirectSlot,
 			PackedVertexBuffer = gpuDrawResources.PackedMeshVertexBuffer,
@@ -238,6 +259,18 @@ public sealed class ShadowMapPass
 				? commandSet.CompactedExecutionRangeBuffer
 				: null
 		};
+	}
+
+	private string GetBucketProfileName(int cascadeIndex, in ShadowMapExecutionBucket bucket)
+	{
+		var key = (cascadeIndex, bucket.ExecutionIndex);
+		if (_bucketProfileNames.TryGetValue(key, out var name) == false)
+		{
+			name = $"Shadow.C{cascadeIndex}.{bucket.DebugName}";
+			_bucketProfileNames.Add(key, name);
+		}
+
+		return name;
 	}
 
 	public void Record(RenderGraphContext context, in ShadowMapPassConfig config)
@@ -282,7 +315,7 @@ public sealed class ShadowMapPass
 		for (var i = 0; i < buckets.Length; i++)
 		{
 			var bucket = buckets[i];
-			using (FrameProfiler.Instance.Measure($"Shadow.C{config.CascadeIndex}.{bucket.DebugName}"))
+			using (FrameProfiler.Instance.Measure(GetBucketProfileName(config.CascadeIndex, bucket)))
 			{
 				commandList.BindPipeline(bucket.Pipeline);
 				commandList.BindConstantBuffer(bucket.BufferBindings.InstanceRegisterIndex, config.InstanceBuffer);
@@ -310,7 +343,7 @@ public sealed class ShadowMapPass
 				}
 
 				commandList.BindConstantBuffer(
-					_cameraWriter?.RegisterIndex ?? throw new InvalidOperationException("Shadow camera writer was not initialized."),
+					_cameraShader.Writer("CameraParams").RegisterIndex,
 					config.CameraBuffer);
 				if (config.CompactedExecutionRangeBuffer is { } executionRangeBuffer)
 				{
@@ -333,15 +366,11 @@ public sealed class ShadowMapPass
 		commandList.EndPass();
 	}
 
-	private IGfxPipeline EnsurePipeline(
-		IGfxDevice device,
-		in GpuDrawExecutionLaneDefinition lane,
-		int cascadeIndex)
+	private ShadowLane BuildLane((int CascadeIndex, GpuDrawExecutionKey ExecutionKey) key, IGfxDevice device)
 	{
-		var pipelineKeyByCascadeBucket = (cascadeIndex, lane.Key);
-		if (_pipelinesByCascadeExecutionKey.TryGetValue(pipelineKeyByCascadeBucket, out var pipeline))
+		if (GpuDrawExecutionLanes.TryGetDefinition(key.ExecutionKey, out var lane) == false)
 		{
-			return pipeline;
+			throw new InvalidOperationException($"No shadow execution lane is defined for '{key.ExecutionKey}'.");
 		}
 
 		var renderState = new RenderStateDescriptor(
@@ -350,48 +379,40 @@ public sealed class ShadowMapPass
 			depthTestEnabled: true,
 			depthWriteEnabled: true,
 			BlendMode.Opaque,
-				reverseWinding: lane.ReverseWinding);
-
-		var key = new PipelineKey(
-			PassKind.Graphics,
-			vertexEntryPoint: "vertexShader",
-			pixelEntryPoint: "fragmentShader",
-			computeEntryPoint: null,
-			renderTargets: new RenderTargetFormats(Array.Empty<TextureFormat>()),
-			depthStencil: new DepthStencilFormat(TextureFormat.D32Float),
-			renderState: renderState,
-			layout: GraphicsLayoutKind.Material,
-			shaderVariant: $"Shadow:{lane.ShaderVariant}:C{cascadeIndex}");
-
-		var cascadeDefine = $"WOLF_SHADOW_CASCADE_INDEX={cascadeIndex}";
-		var compiled = GraphicsShaderCompiler.CompileWithReflection(
-			_shaderCompiler,
-			device.BackendKind,
-			EngineShaderPrograms.ShadowMap,
+			reverseWinding: lane.ReverseWinding);
+		var state = new GraphicsPipelineState(
+			new RenderTargetFormats(Array.Empty<TextureFormat>()),
+			new DepthStencilFormat(TextureFormat.D32Float),
+			renderState,
+			GraphicsLayoutKind.Material,
+			$"Shadow:{lane.ShaderVariant}:C{key.CascadeIndex}");
+		var shader = new GraphicsShader(
+			_shaderSource,
+			lane.BucketId == GpuDrawBucketId.Impostor ? EngineShaderPrograms.ImpostorShadow : EngineShaderPrograms.ShadowMap,
 			"vertexShader",
 			"fragmentShader",
 			lane.PreprocessorDefine,
 			lane.DrawKind == GpuDrawKind.Terrain ? "WOLF_SHADOW_TERRAIN" : string.Empty,
-			cascadeDefine);
-		pipeline = device.GetOrCreatePipeline(key, compiled.Bytecode);
-		_pipelinesByCascadeExecutionKey[pipelineKeyByCascadeBucket] = pipeline;
-		_laneBindingGeneration++;
-		_bufferBindingsByCascadeExecutionKey[pipelineKeyByCascadeBucket] =
-			SharedDrawGraphicsBufferBindings.FromShadowReflection(compiled.ReflectionLayout);
-		_reflectionByCascadeExecutionKey[pipelineKeyByCascadeBucket] = compiled.ReflectionLayout;
-		return pipeline;
+			$"WOLF_SHADOW_CASCADE_INDEX={key.CascadeIndex}");
+		var pipeline = shader.GetPipeline(device, state);
+		var reflection = shader.ReflectionLayout;
+
+		return new ShadowLane(
+			pipeline,
+			SharedDrawGraphicsBufferBindings.FromShadowReflection(reflection),
+			reflection);
 	}
 
 	private void UploadCameraConstants(RenderGraphContext context, in ShadowMapPassConfig config, IGfxCommandList commandList)
 	{
-		var cameraWriter = _cameraWriter
-			?? throw new InvalidOperationException("Shadow camera writer was not initialized.");
+		var cameraWriter = _cameraShader.Writer("CameraParams");
 		cameraWriter.Clear();
 		cameraWriter.SetMatrix4x4("viewProjection0", _currentFrameData.CascadeViewProjection0);
 		cameraWriter.SetMatrix4x4("viewProjection1", _currentFrameData.CascadeViewProjection1);
 		cameraWriter.SetMatrix4x4("viewProjection2", _currentFrameData.CascadeViewProjection2);
 		var sceneData = context.SceneData;
 		cameraWriter.SetVector3("cameraPosition", sceneData.CameraOrigin);
+		WindFrameState.Write(cameraWriter, sceneData.Wind, sceneData.Wind, includePrevious: false);
 
 		if (config.CameraBuffer is IWritableGpuBuffer writableCameraBuffer)
 		{
@@ -400,25 +421,6 @@ public sealed class ShadowMapPass
 		}
 
 		commandList.SetGraphicsConstants(cameraWriter.RegisterIndex, cameraWriter.AsBytes());
-	}
-
-	private void EnsureCameraWriter(GraphicsBackendKind backendKind)
-	{
-		if (_reflectionBackendKind.HasValue &&
-		    _reflectionBackendKind.Value == backendKind &&
-		    _cameraWriter is not null)
-		{
-			return;
-		}
-
-		var compiled = GraphicsShaderCompiler.CompileWithReflection(
-			_shaderCompiler,
-			backendKind,
-			EngineShaderPrograms.ShadowMap,
-			"vertexShader",
-			"fragmentShader");
-		_cameraWriter = new ShaderPropertyWriter(compiled.ReflectionLayout.GetConstantBuffer("CameraParams"));
-		_reflectionBackendKind = backendKind;
 	}
 
 	private static void ValidateCascadeIndex(int cascadeIndex)
@@ -467,13 +469,14 @@ public sealed class ShadowMapPass
 		in ResolvedShadowMapConfig config,
 		out Matrix4x4[] cascadeMatrices,
 		out float[] cascadeSplits,
-		out int shadowedLightIndex)
+		out int shadowedLightIndex,
+		out float shadowStrength)
 	{
 		cascadeMatrices = new Matrix4x4[MaxCascadeCount];
 		cascadeSplits = new float[MaxCascadeCount];
 		shadowedLightIndex = -1;
 
-		if (TryGetShadowedDirectionalLight(sceneData, out var lightDirection, out shadowedLightIndex) == false)
+		if (TryGetShadowedDirectionalLight(sceneData, out var lightDirection, out shadowedLightIndex, out shadowStrength) == false)
 		{
 			return false;
 		}
@@ -495,10 +498,12 @@ public sealed class ShadowMapPass
 	private static bool TryGetShadowedDirectionalLight(
 		SceneDrawData sceneData,
 		out Vector3 lightDirection,
-		out int shadowedLightIndex)
+		out int shadowedLightIndex,
+		out float shadowStrength)
 	{
 		lightDirection = Vector3.Zero;
 		shadowedLightIndex = -1;
+		shadowStrength = DefaultStrength;
 		var directionalLightCount = 0;
 		if (sceneData.Lights.Count == 0)
 		{
@@ -521,6 +526,7 @@ public sealed class ShadowMapPass
 
 			lightDirection = Vector3.Normalize(forward);
 			shadowedLightIndex = directionalLightCount;
+			shadowStrength = Math.Clamp(packet.Light.ShadowStrength, 0.0f, 1.0f);
 			return true;
 		}
 
@@ -685,7 +691,7 @@ public sealed class ShadowMapPass
 			_cascadeIndex = cascadeIndex;
 		}
 
-		public ulong Generation => _pass._laneBindingGeneration;
+		public ulong Generation => _pass._lanes.Generation;
 
 		public bool IsLaneDrawn(GpuDrawExecutionLaneDefinition lane) => _pass.HasIndirectLane(_cascadeIndex, lane);
 
@@ -697,4 +703,10 @@ public sealed class ShadowMapPass
 
 		public IGfxPipeline? GetPipeline(GpuDrawExecutionLaneDefinition lane) => _pass.GetPipeline(_cascadeIndex, lane);
 	}
+
+	/// <summary>What a cascade lane's draws need from its shader variant.</summary>
+	private sealed record ShadowLane(
+		IGfxPipeline Pipeline,
+		SharedDrawGraphicsBufferBindings BufferBindings,
+		ShaderReflectionLayout Reflection);
 }

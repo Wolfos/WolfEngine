@@ -5,7 +5,7 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.Projects;
 
-public interface IEditorAssetSnapshotService
+internal interface IEditorAssetSnapshotService
 {
 	EditorAssetFileSnapshot CaptureMaterialAssetSnapshot(AssetDatabaseEntry asset);
 	EditorAssetFileSnapshot CaptureMaterialAssetSnapshot(AssetDatabaseEntry asset, MaterialAsset materialAsset);
@@ -17,7 +17,7 @@ public interface IEditorAssetSnapshotService
 	void ApplyDataAssetSnapshot(EditorAssetFileSnapshot snapshot);
 }
 
-public sealed class EditorAssetSnapshotService : IEditorAssetSnapshotService
+internal sealed class EditorAssetSnapshotService : IEditorAssetSnapshotService
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IMaterialAssetStore _materialAssetStore;
@@ -87,7 +87,14 @@ public sealed class EditorAssetSnapshotService : IEditorAssetSnapshotService
 	{
 		EnsureWritable(asset.Id);
 		_dataAssetStore.SaveAsset(_projectService.GetAbsoluteAssetPath(asset.Id, asset.RelativeAssetPath), dataAssetType, dataAsset);
-		_projectService.RefreshAssetSource(asset.RelativeSourcePath);
+		if (dataAsset is TerrainFoliage && ReferenceEquals(dataAsset, AssetDatabase.GetInstance<TerrainFoliage>(asset.Id)))
+		{
+			_projectService.RefreshAssetSource(asset.RelativeSourcePath, asset.Id);
+		}
+		else
+		{
+			_projectService.RefreshAssetSource(asset.RelativeSourcePath);
+		}
 	}
 
 	public void ApplyMaterialAssetSnapshot(EditorAssetFileSnapshot snapshot)
@@ -152,7 +159,12 @@ public sealed class EditorAssetSnapshotService : IEditorAssetSnapshotService
 		runtimeMaterial.EmissiveTexture = ResolveTexture(properties.Textures.Emissive) ?? _textureFactory.GetWhiteTexture();
 		runtimeMaterial.AlphaMode = descriptor.RuntimeAlphaMode;
 		runtimeMaterial.AlphaCutoff = materialAsset.AlphaCutoff;
-		runtimeMaterial.DoubleSided = materialAsset.DoubleSided;
+		runtimeMaterial.DoubleSided = materialAsset.RendersDoubleSided();
+		runtimeMaterial.Foliage = materialAsset.GetFoliageShading();
+		runtimeMaterial.Water = materialAsset.GetWaterShading();
+		runtimeMaterial.Impostor = materialAsset.GetImpostorShading();
+		runtimeMaterial.TracedReflections = materialAsset.UsesTracedReflections();
+		runtimeMaterial.Wind = materialAsset.Wind;
 		_renderGraph.RefreshMaterialResources(runtimeMaterial);
 	}
 

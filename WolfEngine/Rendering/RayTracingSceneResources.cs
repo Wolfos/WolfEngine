@@ -5,7 +5,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Rendering;
 
-public interface IRayTracingSceneResources
+internal interface IRayTracingSceneResources
 {
 	IGfxTopLevelAccelerationStructure? TopLevelAccelerationStructure { get; }
 	IGfxBuffer? InstanceIndexToInstanceHandleBuffer { get; }
@@ -14,7 +14,7 @@ public interface IRayTracingSceneResources
 }
 
 [Flags]
-public enum RayTracingSceneRebuildReason
+internal enum RayTracingSceneRebuildReason
 {
 	None = 0,
 	Bootstrap = 1 << 0,
@@ -25,7 +25,7 @@ public enum RayTracingSceneRebuildReason
 	Capacity = 1 << 5
 }
 
-public readonly struct RayTracingSceneStats
+internal readonly struct RayTracingSceneStats
 {
 	public RayTracingSceneStats(
 		int bottomLevelAccelerationStructureCount,
@@ -34,7 +34,7 @@ public readonly struct RayTracingSceneStats
 		int topLevelRebuildCount,
 		RayTracingSceneRebuildReason topLevelRebuildReason,
 		int skippedTerrainCount,
-		int skippedTransparentOrAlphaCount,
+		int skippedTransparentCount,
 		bool sidecarHitShadingAvailable)
 	{
 		BottomLevelAccelerationStructureCount = bottomLevelAccelerationStructureCount;
@@ -43,7 +43,7 @@ public readonly struct RayTracingSceneStats
 		TopLevelRebuildCount = topLevelRebuildCount;
 		TopLevelRebuildReason = topLevelRebuildReason;
 		SkippedTerrainCount = skippedTerrainCount;
-		SkippedTransparentOrAlphaCount = skippedTransparentOrAlphaCount;
+		SkippedTransparentCount = skippedTransparentCount;
 		SidecarHitShadingAvailable = sidecarHitShadingAvailable;
 	}
 
@@ -53,12 +53,12 @@ public readonly struct RayTracingSceneStats
 	public int TopLevelRebuildCount { get; }
 	public RayTracingSceneRebuildReason TopLevelRebuildReason { get; }
 	public int SkippedTerrainCount { get; }
-	public int SkippedTransparentOrAlphaCount { get; }
+	public int SkippedTransparentCount { get; }
 	public bool SidecarHitShadingAvailable { get; }
 }
 
 /// <summary>Renderer-thread snapshot used to diagnose ray-tracing scene transitions.</summary>
-public sealed record RayTracingSceneState(
+internal sealed record RayTracingSceneState(
 	string? TopLevelAccelerationStructureIdentity,
 	long TopLevelAccelerationStructureGeneration,
 	int TopLevelInstanceCount,
@@ -85,13 +85,20 @@ public sealed record RayTracingSceneState(
 		0);
 }
 
-public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDisposable
+internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDisposable
 {
 	private const uint TerrainRayTracingVertexStrideBytes = 12;
+	private static readonly string[] NeighborHeightmapFields = Enumerable.Range(0, 9).Select(index => $"neighborHeightmap{index}").ToArray();
+	private static readonly string[] NeighborResidentMipFields = Enumerable.Range(0, 9).Select(index => $"neighborResidentMip{index}").ToArray();
 	// Each TLAS instance belongs to one geometry category. Queries using 0xFF
-	// see both; DDGI visibility and relocation request static geometry only.
+	// see all of them; DDGI visibility and relocation request static geometry only.
+	// Alpha-tested instances are non-opaque and have their own bits, so a trace without
+	// an alpha test can leave them out rather than hit their cards as solid quads.
+	// Mirrors the WOLF_RT_MASK_ constants in raytracing_common.slang.
 	private const uint DynamicGeometryMask = 0x01;
 	private const uint StaticGeometryMask = 0x02;
+	private const uint AlphaTestedDynamicGeometryMask = 0x04;
+	private const uint AlphaTestedStaticGeometryMask = 0x08;
 	private readonly Dictionary<Mesh, MeshAccelerationStructureRecord> _meshRecords = new(new ReferenceComparer<Mesh>());
 	private readonly Dictionary<uint, InstanceRecord> _instances = new();
 	private readonly Dictionary<uint, TerrainInstanceRecord> _terrainInstances = new();
@@ -104,29 +111,35 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 	private readonly List<TerrainVertexUpdateRecord> _pendingTerrainVertexUpdates = new();
 	private readonly List<uint> _pendingTerrainRetryHandles = new();
 	private readonly List<GpuDrawEntry> _drawEntries = new();
-	private readonly IShaderProvider _shaderCompiler;
+	private readonly ComputeKernel _terrainVertexUpdate;
 	private IGfxTopLevelAccelerationStructure? _topLevelAccelerationStructure;
 	private IGfxBuffer? _instanceIndexToInstanceHandleBuffer;
 	private IGfxBuffer? _instanceIndexToTerrainRayTracingResolutionBuffer;
 	private IGfxDevice? _sidecarDevice;
-	private IGfxPipeline? _terrainVertexUpdatePipeline;
-	private ShaderPropertyWriter? _terrainVertexUpdateParamsWriter;
-	private ComputeThreadGroupSize? _terrainVertexUpdateThreadGroupSize;
-	private ReadOnlyMemory<byte> _terrainVertexUpdateShaderBytecode;
 	private RayTracingSceneStats _lastStats;
 	private long _topLevelAccelerationStructureGeneration;
 	private int _topLevelCapacity;
 	private RayTracingSceneRebuildReason _lastTopLevelUpdateReason;
 	private int _pendingResourceRetirementCount;
 	private bool _bootstrapPending = true;
+	// The TLAS has to be built again.
 	private bool _tlasDirty;
+	// _instanceDescriptions has to be gathered again, as instances came, went or changed. Moved ones are updated in place.
+	private bool _instanceDescriptionsDirty;
+	// Where each mesh instance is in _instanceDescriptions, by instance handle, while they aren't dirty.
+	private readonly Dictionary<uint, int> _instanceDescriptionIndices = new();
 
 	/// <summary>TLAS instances the scene starts with room for; the TLAS doubles as the scene outgrows it.</summary>
 	public const int InitialTopLevelCapacity = 4096;
 
-	public RayTracingSceneResources(IShaderProvider shaderCompiler)
+	public RayTracingSceneResources(ShaderSource shaderSource)
 	{
-		_shaderCompiler = shaderCompiler ?? throw new ArgumentNullException(nameof(shaderCompiler));
+		ArgumentNullException.ThrowIfNull(shaderSource);
+
+		_terrainVertexUpdate = new ComputeKernel(
+			shaderSource,
+			EngineShaderPrograms.TerrainRayTracingVertexUpdate,
+			"TerrainRayTracingVertexUpdateCS");
 	}
 
 	public IGfxTopLevelAccelerationStructure? TopLevelAccelerationStructure => _topLevelAccelerationStructure;
@@ -202,14 +215,20 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 		_pendingBlasBuilds.Clear();
 
 		var tlasRebuildCount = 0;
-		if (EnsureTopLevelCapacity(device, _instances.Count + CountValidTerrainInstances()))
+		var terrainInstanceCount = CountValidTerrainInstances();
+		if (EnsureTopLevelCapacity(device, _instances.Count + terrainInstanceCount))
 		{
 			statsBuilder.TopLevelRebuildReason |= RayTracingSceneRebuildReason.Capacity;
 		}
 
 		if (_tlasDirty)
 		{
-			BuildInstanceDescriptions();
+			if (_instanceDescriptionsDirty)
+			{
+				BuildInstanceDescriptions();
+				_instanceDescriptionsDirty = false;
+			}
+
 			commandList.BuildTopLevelAccelerationStructure(_topLevelAccelerationStructure, CollectionsMarshalAsSpan(_instanceDescriptions));
 			_tlasDirty = false;
 			tlasRebuildCount = 1;
@@ -217,13 +236,13 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 		}
 
 		_lastStats = new RayTracingSceneStats(
-			_meshRecords.Count + CountValidTerrainInstances(),
-			_instances.Count + CountValidTerrainInstances(),
+			_meshRecords.Count + terrainInstanceCount,
+			_instances.Count + terrainInstanceCount,
 			pendingBlasBuildCount,
 			tlasRebuildCount,
 			tlasRebuildCount > 0 ? statsBuilder.TopLevelRebuildReason : RayTracingSceneRebuildReason.None,
 			statsBuilder.SkippedTerrainCount,
-			statsBuilder.SkippedTransparentOrAlphaCount,
+			statsBuilder.SkippedTransparentCount,
 			_instanceIndexToInstanceHandleBuffer is not null);
 	}
 
@@ -281,6 +300,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 		_topLevelCapacity = capacity;
 		_sidecarDevice = device;
 		_tlasDirty = true;
+		_instanceDescriptionsDirty = true;
 		return true;
 	}
 
@@ -314,7 +334,8 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 				continue;
 			}
 
-			if (IsRayTraceable(entry.DrawKind, entry.Material, ref statsBuilder) == false)
+			if (entry.Role == GpuDrawRole.ResourcesOnly ||
+			    IsRayTraceable(entry.DrawKind, entry.Material, ref statsBuilder) == false)
 			{
 				continue;
 			}
@@ -327,10 +348,12 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 				entry.World,
 				entry.InstanceHandle.Value,
 				entry.Material,
-				entry.PreviousWorld != entry.World);
+				entry.PreviousWorld != entry.World,
+				IsAlphaTested(entry.Material));
 		}
 
 		_tlasDirty = true;
+		_instanceDescriptionsDirty = true;
 	}
 
 	private void ApplyUpdate(
@@ -363,9 +386,16 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			if (update.DrawKind == GpuDrawKind.Terrain)
 			{
 				ApplyTerrainUpdate(update, device, ref statsBuilder);
+				return;
 			}
 
-			return;
+			// Shaders read material parameters such as the alpha cutoff from the material table, so most material
+			// changes leave the TLAS alone. Only a change that adds the instance, removes it or flips its opacity
+			// falls through to the add-or-replace path below.
+			if (MaterialUpdateChangesInstance(update, ref statsBuilder) == false)
+			{
+				return;
+			}
 		}
 
 		if (update.Type == GpuDrawUpdateType.UpdateTransform)
@@ -374,6 +404,13 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			{
 				if (_terrainInstances.TryGetValue(update.InstanceHandle.Value, out var terrainRecord))
 				{
+					if (ReferenceEquals(terrainRecord.RayTracingChunk.HoleQuads, update.TerrainRayTracingChunk.HoleQuads) == false)
+					{
+						// Holes change the index buffer, so the chunk's geometry is built again.
+						ReacquireTerrain(terrainRecord, update.World, terrainRecord.TerrainSurface, update.TerrainRayTracingChunk, device, ref statsBuilder);
+						return;
+					}
+
 					var updatedRecord = terrainRecord with
 					{
 						World = update.World,
@@ -392,6 +429,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 
 					_terrainInstances[update.InstanceHandle.Value] = updatedRecord;
 					_tlasDirty = true;
+					_instanceDescriptionsDirty = true;
 					statsBuilder.TopLevelRebuildReason |= RayTracingSceneRebuildReason.Transform;
 				}
 
@@ -400,11 +438,13 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 
 			if (_instances.TryGetValue(update.InstanceHandle.Value, out var record))
 			{
-				_instances[update.InstanceHandle.Value] = record with
+				var movedRecord = record with
 				{
 					World = update.World,
 					HasMoved = record.HasMoved || record.World != update.World
 				};
+				_instances[update.InstanceHandle.Value] = movedRecord;
+				UpdateInstanceDescription(movedRecord);
 				_tlasDirty = true;
 				statsBuilder.TopLevelRebuildReason |= RayTracingSceneRebuildReason.Transform;
 			}
@@ -420,7 +460,10 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 
 		var hasExistingRecord = _instances.TryGetValue(update.InstanceHandle.Value, out var oldRecord);
 		var material = update.Material ?? (hasExistingRecord ? oldRecord.Material : null);
-		if (update.Mesh is null || material is null || IsRayTraceable(update.DrawKind, material, ref statsBuilder) == false)
+		if (update.Mesh is null ||
+		    material is null ||
+		    update.Role == GpuDrawRole.ResourcesOnly ||
+		    IsRayTraceable(update.DrawKind, material, ref statsBuilder) == false)
 		{
 			if (RemoveInstance(update.InstanceHandle.Value, device))
 			{
@@ -444,8 +487,10 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			update.World,
 			update.InstanceHandle.Value,
 			material,
-			(hasExistingRecord && oldRecord.HasMoved) || update.PreviousWorld != update.World);
+			(hasExistingRecord && oldRecord.HasMoved) || update.PreviousWorld != update.World,
+			IsAlphaTested(material));
 		_tlasDirty = true;
+		_instanceDescriptionsDirty = true;
 		statsBuilder.TopLevelRebuildReason |= update.Type == GpuDrawUpdateType.UpdateMesh
 			? RayTracingSceneRebuildReason.Mesh
 			: RayTracingSceneRebuildReason.Add;
@@ -467,6 +512,13 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			return;
 		}
 
+		if (hasExistingRecord &&
+		    ReferenceEquals(oldRecord.RayTracingChunk.HoleQuads, update.TerrainRayTracingChunk.HoleQuads) == false)
+		{
+			ReacquireTerrain(oldRecord, update.World, update.TerrainSurface.Value, update.TerrainRayTracingChunk, device, ref statsBuilder);
+			return;
+		}
+
 		if (hasExistingRecord == false ||
 		    oldRecord.RayTracingChunk.ResolutionInQuads != update.TerrainRayTracingChunk.ResolutionInQuads)
 		{
@@ -481,6 +533,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 				if (newRecord.HasValidGeometry || hasExistingRecord)
 				{
 					_tlasDirty = true;
+					_instanceDescriptionsDirty = true;
 					statsBuilder.TopLevelRebuildReason |= hasExistingRecord
 						? RayTracingSceneRebuildReason.Mesh
 						: RayTracingSceneRebuildReason.Add;
@@ -502,7 +555,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 		};
 
 		if (oldRecord.RayTracingChunk.GeometryRevision != update.TerrainRayTracingChunk.GeometryRevision ||
-		    !ReferenceEquals(oldRecord.TerrainSurface.Heightmap, update.TerrainSurface.Value.Heightmap))
+		    TerrainHeightNeighborhoodChanged(oldRecord, updatedRecord))
 		{
 			updatedRecord = QueueTerrainVertexUpdate(updatedRecord)
 				? updatedRecord with { HasValidGeometry = true, VertexUpdatePending = false }
@@ -513,12 +566,36 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 				if (oldRecord.HasValidGeometry == false)
 				{
 					_tlasDirty = true;
+					_instanceDescriptionsDirty = true;
 					statsBuilder.TopLevelRebuildReason |= RayTracingSceneRebuildReason.Add;
 				}
 			}
 		}
 
 		_terrainInstances[update.InstanceHandle.Value] = updatedRecord;
+	}
+
+	/// <summary>Replaces a terrain chunk's geometry with geometry built for new ray-tracing chunk data.</summary>
+	private void ReacquireTerrain(
+		in TerrainInstanceRecord oldRecord,
+		Matrix4x4 world,
+		in TerrainDrawSurface surface,
+		in TerrainRayTracingChunkData rayTracingChunk,
+		IGfxDevice device,
+		ref RayTracingSceneStatsBuilder statsBuilder)
+	{
+		DisposeTerrainRecord(oldRecord, device);
+		_terrainInstances.Remove(oldRecord.InstanceHandle);
+		_tlasDirty = true;
+		_instanceDescriptionsDirty = true;
+		statsBuilder.TopLevelRebuildReason |= RayTracingSceneRebuildReason.Mesh;
+		if (TryAcquireTerrain(oldRecord.InstanceHandle, world, surface, rayTracingChunk, device, out var newRecord))
+		{
+			_terrainInstances[oldRecord.InstanceHandle] = newRecord;
+			return;
+		}
+
+		statsBuilder.SkippedTerrainCount++;
 	}
 
 	private bool TryAcquireTerrain(in GpuDrawEntry entry, IGfxDevice device, out TerrainInstanceRecord record)
@@ -575,7 +652,11 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			(ulong)vertexCount * TerrainRayTracingVertexStrideBytes,
 			BufferUsage.Vertex | BufferUsage.Structured,
 			BufferFlags.AllowUnorderedAccess | BufferFlags.AllowShaderResource));
-		var indexRecord = GetOrCreateTerrainIndexBuffer(device, resolution);
+		var ownsIndexBuffer = rayTracingChunk.HoleQuads is not null &&
+		                      rayTracingChunk.HoleQuads.ResolutionInQuads == resolution;
+		var indexRecord = ownsIndexBuffer
+			? CreateTerrainIndexBuffer(device, BuildTerrainIndices(resolution, rayTracingChunk.HoleQuads))
+			: GetOrCreateTerrainIndexBuffer(device, resolution);
 		var descriptor = new BottomLevelAccelerationStructureDescriptor(
 			vertexBuffer,
 			0,
@@ -594,7 +675,8 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			indexRecord.IndexBuffer,
 			accelerationStructure,
 			false,
-			true);
+			true,
+			ownsIndexBuffer);
 		if (QueueTerrainVertexUpdate(record))
 		{
 			record = record with { HasValidGeometry = true, VertexUpdatePending = false };
@@ -611,7 +693,13 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			return existing;
 		}
 
-		var indices = BuildTerrainIndices(resolution);
+		var record = CreateTerrainIndexBuffer(device, BuildTerrainIndices(resolution, null));
+		_terrainIndexBuffers[resolution] = record;
+		return record;
+	}
+
+	private static TerrainIndexBufferRecord CreateTerrainIndexBuffer(IGfxDevice device, uint[] indices)
+	{
 		var indexBuffer = device.CreateBuffer(new BufferDescriptor(
 			(ulong)indices.Length * sizeof(uint),
 			BufferUsage.Index,
@@ -621,12 +709,14 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			writableBuffer.Write<uint>(indices);
 		}
 
-		var record = new TerrainIndexBufferRecord(indexBuffer, (uint)indices.Length);
-		_terrainIndexBuffers[resolution] = record;
-		return record;
+		return new TerrainIndexBufferRecord(indexBuffer, (uint)indices.Length);
 	}
 
-	private static uint[] BuildTerrainIndices(int resolution)
+	/// <summary>
+	/// Two triangles per quad, row by row. A quad a hole removes keeps its place as two degenerate triangles, which
+	/// never intersect a ray, so a hit's primitive index still names its quad (see RtTryResolveTerrainUv).
+	/// </summary>
+	internal static uint[] BuildTerrainIndices(int resolution, TerrainChunkHoleQuads? holeQuads)
 	{
 		var indices = new uint[resolution * resolution * 6];
 		var write = 0;
@@ -639,6 +729,17 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 				var i1 = i0 + 1;
 				var i2 = i0 + (uint)vertsPerAxis;
 				var i3 = i2 + 1;
+				if (holeQuads is not null &&
+				    holeQuads.IsHole(x, y))
+				{
+					for (var corner = 0; corner < 6; corner++)
+					{
+						indices[write++] = i0;
+					}
+
+					continue;
+				}
+
 				indices[write++] = i0;
 				indices[write++] = i2;
 				indices[write++] = i1;
@@ -682,20 +783,87 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 
 	private bool QueueTerrainVertexUpdate(in TerrainInstanceRecord record)
 	{
-		if (record.TerrainSurface.Heightmap is not { } heightmap ||
-		    heightmap.Resources?.ShaderResourceView.IsValid != true)
+		var tileSet = record.TerrainSurface.TileSet;
+		var home = record.RayTracingChunk.Tile;
+		if (tileSet.TryGetTile(home, out _) == false)
 		{
 			return false;
 		}
 
+		var heightmaps = new uint[9];
+		var residentMips = new uint[9];
+		var presentMask = 0u;
+		for (var index = 0; index < 9; index++)
+		{
+			var coordinate = home.Offset(index % 3 - 1, index / 3 - 1);
+			if (tileSet.TryGetTile(coordinate, out var tile) == false)
+			{
+				continue;
+			}
+
+			// Every tile the chunk samples must be on the GPU, or the BLAS would be built from an edge that is not there.
+			if (tile.Heightmap is not { } heightmap ||
+			    heightmap.Resources?.ShaderResourceView.IsValid != true)
+			{
+				return false;
+			}
+
+			heightmaps[index] = heightmap.Resources.ShaderResourceView.Value;
+			residentMips[index] = (uint)tile.ResidentMip;
+			presentMask |= 1u << index;
+		}
+
 		_pendingTerrainVertexUpdates.Add(new TerrainVertexUpdateRecord(
 			record.VertexBuffer,
-			heightmap.Resources.ShaderResourceView.Value,
+			heightmaps,
+			residentMips,
+			presentMask,
 			record.RayTracingChunk,
 			record.TerrainSurface.HeightScale,
-			heightmap.Width,
-			heightmap.Height));
+			tileSet.Layout.HeightmapWidth,
+			tileSet.Layout.HeightmapHeight));
 		return true;
+	}
+
+	/// <summary>
+	/// Whether any of the nine tiles a chunk's BLAS vertices sample now draws a different heightmap, as during a sculpt
+	/// stroke's preview; a change elsewhere in the terrain leaves the chunk's geometry alone.
+	/// </summary>
+	private static bool TerrainHeightNeighborhoodChanged(in TerrainInstanceRecord before, in TerrainInstanceRecord after)
+	{
+		var beforeTiles = before.TerrainSurface.TileSet;
+		var afterTiles = after.TerrainSurface.TileSet;
+		if (ReferenceEquals(beforeTiles, afterTiles))
+		{
+			return false;
+		}
+
+		if (beforeTiles.Layout != afterTiles.Layout ||
+		    before.RayTracingChunk.Tile != after.RayTracingChunk.Tile)
+		{
+			return true;
+		}
+
+		var home = after.RayTracingChunk.Tile;
+		for (var index = 0; index < 9; index++)
+		{
+			var coordinate = home.Offset(index % 3 - 1, index / 3 - 1);
+			var hadTile = beforeTiles.TryGetTile(coordinate, out var beforeTile);
+			var hasTile = afterTiles.TryGetTile(coordinate, out var afterTile);
+			if (hadTile != hasTile)
+			{
+				return true;
+			}
+
+			if (hasTile &&
+			    (ReferenceEquals(beforeTile.Heightmap, afterTile.Heightmap) == false ||
+			     beforeTile.ResidentMip != afterTile.ResidentMip))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private void RetryPendingTerrainVertexUpdates(
@@ -732,6 +900,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			if (record.HasValidGeometry == false)
 			{
 				_tlasDirty = true;
+				_instanceDescriptionsDirty = true;
 				statsBuilder.TopLevelRebuildReason |= RayTracingSceneRebuildReason.Add;
 			}
 		}
@@ -746,18 +915,22 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			return;
 		}
 
-		var pipeline = EnsureTerrainVertexUpdatePipeline(device);
-		var writer = _terrainVertexUpdateParamsWriter
-			?? throw new InvalidOperationException("Terrain RT vertex update parameters were not reflected.");
-		var threadGroupSize = _terrainVertexUpdateThreadGroupSize
-			?? throw new InvalidOperationException("Terrain RT vertex update thread group size was not reflected.");
+		var pipeline = _terrainVertexUpdate.GetPipeline(device);
+		var writer = _terrainVertexUpdate.Writer("TerrainRtVertexUpdateParams");
+		var threadGroupSize = _terrainVertexUpdate.ThreadGroupSize;
 
 		commandList.BindPipeline(pipeline);
 		for (var i = 0; i < _pendingTerrainVertexUpdates.Count; i++)
 		{
 			var update = _pendingTerrainVertexUpdates[i];
 			writer.Clear();
-			writer.SetUInt("heightmapHandle", update.HeightmapHandle);
+			for (var neighbor = 0; neighbor < 9; neighbor++)
+			{
+				writer.SetUInt(NeighborHeightmapFields[neighbor], update.NeighborHeightmaps[neighbor]);
+				writer.SetUInt(NeighborResidentMipFields[neighbor], update.NeighborResidentMips[neighbor]);
+			}
+
+			writer.SetUInt("neighborPresentMask", update.NeighborPresentMask);
 			writer.SetUInt("resolutionInQuads", (uint)update.RayTracingChunk.ResolutionInQuads);
 			writer.SetUInt("heightmapWidth", (uint)Math.Max(update.HeightmapWidth, 1));
 			writer.SetUInt("heightmapHeight", (uint)Math.Max(update.HeightmapHeight, 1));
@@ -773,35 +946,6 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 		}
 
 		_pendingTerrainVertexUpdates.Clear();
-	}
-
-	private IGfxPipeline EnsureTerrainVertexUpdatePipeline(IGfxDevice device)
-	{
-		if (_terrainVertexUpdatePipeline is not null)
-		{
-			return _terrainVertexUpdatePipeline;
-		}
-
-		var compiled = _shaderCompiler.GetComputeShaderWithReflection(
-			EngineShaderPrograms.TerrainRayTracingVertexUpdate,
-			"TerrainRayTracingVertexUpdateCS",
-			device.BackendKind);
-		_terrainVertexUpdateShaderBytecode = compiled.Bytecode;
-		_terrainVertexUpdateThreadGroupSize = compiled.ThreadGroupSize;
-		_terrainVertexUpdateParamsWriter = new ShaderPropertyWriter(compiled.ReflectionLayout.GetConstantBuffer("TerrainRtVertexUpdateParams"));
-		var pipelineKey = new PipelineKey(
-			PassKind.Compute,
-			null,
-			null,
-			"TerrainRayTracingVertexUpdateCS",
-			default,
-			default,
-			default,
-			shaderVariant: "terrain_rt_vertex_update.compute.slang");
-		_terrainVertexUpdatePipeline = device.GetOrCreatePipeline(
-			pipelineKey,
-			new ShaderBytecodeSet(compute: _terrainVertexUpdateShaderBytecode, computeThreadGroupSize: _terrainVertexUpdateThreadGroupSize));
-		return _terrainVertexUpdatePipeline;
 	}
 
 	private IGfxBottomLevelAccelerationStructure AcquireMesh(Mesh mesh, IGfxDevice device)
@@ -859,6 +1003,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 
 		ReleaseMesh(record.Mesh, device);
 		_tlasDirty = true;
+		_instanceDescriptionsDirty = true;
 		return true;
 	}
 
@@ -871,6 +1016,7 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 
 		DisposeTerrainRecord(record, device);
 		_tlasDirty = true;
+		_instanceDescriptionsDirty = true;
 		return true;
 	}
 
@@ -888,6 +1034,10 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 	{
 		QueueResourceRetirement(record.AccelerationStructure, device);
 		QueueResourceRetirement(record.VertexBuffer, device);
+		if (record.OwnsIndexBuffer)
+		{
+			QueueResourceRetirement(record.IndexBuffer, device);
+		}
 	}
 
 	private void QueueResourceRetirement(object resource, IGfxDevice device)
@@ -915,19 +1065,42 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			(resource as IGfxResource)?.Name ?? resource.GetType().Name);
 	}
 
+	/// <summary>Moves one instance's description, so that moving a few doesn't gather all of them again.</summary>
+	private void UpdateInstanceDescription(in InstanceRecord record)
+	{
+		if (_instanceDescriptionsDirty) return;
+
+		if (_instanceDescriptionIndices.TryGetValue(record.InstanceHandle, out var index) == false)
+		{
+			_instanceDescriptionsDirty = true;
+			return;
+		}
+
+		_instanceDescriptions[index] = CreateInstanceDescription(record, (uint)index);
+	}
+
+	private static RayTracingInstanceDescription CreateInstanceDescription(in InstanceRecord record, uint instanceIndex)
+	{
+		return new RayTracingInstanceDescription(
+			instanceIndex,
+			record.AccelerationStructure,
+			record.World,
+			GetInstanceMask(record.HasMoved, record.AlphaTested),
+			active: true,
+			opaque: record.AlphaTested == false);
+	}
+
 	private void BuildInstanceDescriptions()
 	{
 		_instanceDescriptions.Clear();
+		_instanceDescriptionIndices.Clear();
 		Array.Clear(_instanceIndexToInstanceHandle);
 		Array.Clear(_instanceIndexToTerrainRayTracingResolution);
 		foreach (var record in _instances.Values)
 		{
 			var instanceIndex = (uint)_instanceDescriptions.Count;
-			_instanceDescriptions.Add(new RayTracingInstanceDescription(
-				instanceIndex,
-				record.AccelerationStructure,
-				record.World,
-				record.HasMoved ? DynamicGeometryMask : StaticGeometryMask));
+			_instanceDescriptions.Add(CreateInstanceDescription(record, instanceIndex));
+			_instanceDescriptionIndices[record.InstanceHandle] = (int)instanceIndex;
 			if (instanceIndex < _instanceIndexToInstanceHandle.Length)
 			{
 				_instanceIndexToInstanceHandle[instanceIndex] = record.InstanceHandle;
@@ -986,13 +1159,66 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 			return false;
 		}
 
-		if (material.AlphaMode != AlphaMode.Opaque)
+		// Alpha-blended surfaces are left out: a ray has no single hit to report for partial coverage.
+		if (material.AlphaMode == AlphaMode.AlphaBlend)
 		{
-			statsBuilder.SkippedTransparentOrAlphaCount++;
+			statsBuilder.SkippedTransparentCount++;
+			return false;
+		}
+
+		// An impostor's card only means something seen from the view it was built for.
+		if (material.Impostor is not null)
+		{
 			return false;
 		}
 
 		return true;
+	}
+
+	private bool MaterialUpdateChangesInstance(in GpuDrawUpdate update, ref RayTracingSceneStatsBuilder statsBuilder)
+	{
+		var hasRecord = _instances.TryGetValue(update.InstanceHandle.Value, out var record);
+		var wantsRecord =
+			update.Mesh is not null &&
+			update.Material is not null &&
+			IsRayTraceable(update.DrawKind, update.Material, ref statsBuilder);
+
+		if (hasRecord != wantsRecord)
+		{
+			return true;
+		}
+
+		if (hasRecord == false)
+		{
+			return false;
+		}
+
+		if (record.AlphaTested != IsAlphaTested(update.Material!))
+		{
+			return true;
+		}
+
+		_instances[update.InstanceHandle.Value] = record with
+		{
+			Material = update.Material!
+		};
+
+		return false;
+	}
+
+	private static bool IsAlphaTested(Material material)
+	{
+		return material.AlphaMode == AlphaMode.AlphaTest;
+	}
+
+	private static uint GetInstanceMask(bool hasMoved, bool alphaTested)
+	{
+		if (alphaTested)
+		{
+			return hasMoved ? AlphaTestedDynamicGeometryMask : AlphaTestedStaticGeometryMask;
+		}
+
+		return hasMoved ? DynamicGeometryMask : StaticGeometryMask;
 	}
 
 	private static bool TerrainRayTracingVertexDataChanged(
@@ -1058,13 +1284,17 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 	{
 		(record.AccelerationStructure as IDisposable)?.Dispose();
 		(record.VertexBuffer as IDisposable)?.Dispose();
+		if (record.OwnsIndexBuffer)
+		{
+			(record.IndexBuffer as IDisposable)?.Dispose();
+		}
 	}
 
 	private struct RayTracingSceneStatsBuilder
 	{
 		public RayTracingSceneRebuildReason TopLevelRebuildReason;
 		public int SkippedTerrainCount;
-		public int SkippedTransparentOrAlphaCount;
+		public int SkippedTransparentCount;
 	}
 
 	private readonly record struct InstanceRecord(
@@ -1073,7 +1303,8 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 		Matrix4x4 World,
 		uint InstanceHandle,
 		Material Material,
-		bool HasMoved);
+		bool HasMoved,
+		bool AlphaTested);
 
 	private readonly record struct TerrainInstanceRecord(
 		uint InstanceHandle,
@@ -1084,13 +1315,17 @@ public sealed class RayTracingSceneResources : IRayTracingSceneResources, IDispo
 		IGfxBuffer IndexBuffer,
 		IGfxBottomLevelAccelerationStructure AccelerationStructure,
 		bool HasValidGeometry,
-		bool VertexUpdatePending);
+		bool VertexUpdatePending,
+		bool OwnsIndexBuffer);
 
 	private readonly record struct TerrainIndexBufferRecord(IGfxBuffer IndexBuffer, uint IndexCount);
 
+	/// <summary>One BLAS vertex rebuild: the chunk's tile and its neighbours, indexed as in terrain_rt_vertex_update.</summary>
 	private readonly record struct TerrainVertexUpdateRecord(
 		IGfxBuffer VertexBuffer,
-		uint HeightmapHandle,
+		uint[] NeighborHeightmaps,
+		uint[] NeighborResidentMips,
+		uint NeighborPresentMask,
 		TerrainRayTracingChunkData RayTracingChunk,
 		float HeightScale,
 		int HeightmapWidth,

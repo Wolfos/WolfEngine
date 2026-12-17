@@ -7,7 +7,7 @@ namespace WolfEngine.Rendering;
 /// Writes draw records into a backend's indirect command buffers. Deciding when a record is stale is not part of
 /// this port: an encoder writes what it is given and keeps no memory of what it wrote before.
 /// </summary>
-public interface IDrawRecordEncoder
+internal interface IDrawRecordEncoder
 {
 	/// <summary>Creates one page of draw records, which the caller owns and disposes.</summary>
 	IGfxIndirectCommandBuffer CreatePage(IGfxDevice device, uint commandCapacity, string name)

@@ -6,7 +6,7 @@ namespace WolfEngine.Importing;
 /// <summary>
 /// A 3D colour lookup table parsed from an Adobe/Resolve .cube file.
 /// </summary>
-public sealed class CubeLut
+internal sealed class CubeLut
 {
 	public CubeLut(string title, int size, Vector3 domainMin, Vector3 domainMax, Vector3[] values)
 	{
@@ -47,7 +47,7 @@ public sealed class CubeLut
 	public Vector3[] Values { get; }
 }
 
-public static class CubeLutParser
+internal static class CubeLutParser
 {
 	public const int MinSize = 2;
 

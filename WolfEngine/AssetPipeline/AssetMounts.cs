@@ -9,11 +9,11 @@ public interface IAssetMount
 	bool IsReadOnly { get; }
 	string RootPath { get; }
 	AssetDatabase Database { get; }
-	IReadOnlyList<AssetDependencyRecord> Dependencies { get; }
+	internal IReadOnlyList<AssetDependencyRecord> Dependencies { get; }
 	string GetAbsolutePath(string relativePath);
 }
 
-public sealed class DirectoryAssetMount : IAssetMount
+internal sealed class DirectoryAssetMount : IAssetMount
 {
 	public DirectoryAssetMount(
 		string id,
@@ -66,7 +66,7 @@ public interface IAssetCatalog
 	MountedAsset GetAsset(Guid assetId);
 }
 
-public sealed class AssetCatalog : IAssetCatalog
+internal sealed class AssetCatalog : IAssetCatalog
 {
 	private readonly Dictionary<Guid, MountedAsset> _assets;
 
@@ -119,7 +119,7 @@ public sealed class AssetCatalog : IAssetCatalog
 		: throw new KeyNotFoundException($"Asset '{assetId}' was not found in any mounted asset database.");
 }
 
-public static class ReadOnlyAssetMountLoader
+internal static class ReadOnlyAssetMountLoader
 {
 	public const int CurrentContentVersion = 1;
 	public const string ManifestFileName = "mount.json";
@@ -237,7 +237,7 @@ public static class ReadOnlyAssetMountLoader
 	}
 }
 
-public sealed class AssetMountManifest
+internal sealed class AssetMountManifest
 {
 	public int Version { get; set; } = ReadOnlyAssetMountLoader.CurrentContentVersion;
 	public string Id { get; set; } = string.Empty;

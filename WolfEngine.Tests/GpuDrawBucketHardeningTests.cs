@@ -1,7 +1,9 @@
+using System.Numerics;
 using Moq;
 using WolfEngine.Rendering;
 using WolfEngine.Rendering.Abstraction;
 using WolfEngine.Rendering.Passes;
+using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Tests;
 
@@ -97,7 +99,7 @@ public sealed class GpuDrawBucketHardeningTests
 
 	private static GpuDrawResources CreateResources()
 	{
-		var resources = new GpuDrawResources(new ShaderCompiler());
+		var resources = new GpuDrawResources(new ShaderSource(new ShaderCompiler()));
 		resources.EnsureTableCapacity(CreateDevice(), 1, 1, 1);
 		return resources;
 	}
@@ -128,7 +130,9 @@ public sealed class GpuDrawBucketHardeningTests
 		{
 			GpuDrawBucketId.Opaque,
 			GpuDrawBucketId.AlphaBlend,
-			GpuDrawBucketId.AlphaTest
+			GpuDrawBucketId.AlphaTest,
+			GpuDrawBucketId.Water,
+			GpuDrawBucketId.Impostor
 		}));
 		Assert.That(GBufferDrawBuckets.ResolveBucketId(AlphaMode.Opaque), Is.EqualTo(GpuDrawBucketId.Opaque));
 		Assert.That(GBufferDrawBuckets.ResolveBucketId(AlphaMode.AlphaBlend), Is.EqualTo(GpuDrawBucketId.AlphaBlend));
@@ -142,6 +146,12 @@ public sealed class GpuDrawBucketHardeningTests
 		Assert.That(GpuDrawClassification.ResolveBucketId(GpuDrawKind.Mesh, opaqueMaterial), Is.EqualTo(GpuDrawBucketId.Opaque));
 		Assert.That(GpuDrawClassification.ResolveBucketId(GpuDrawKind.Mesh, alphaBlendMaterial), Is.EqualTo(GpuDrawBucketId.AlphaBlend));
 		Assert.That(GpuDrawClassification.ResolveBucketId(GpuDrawKind.Mesh, alphaTestMaterial), Is.EqualTo(GpuDrawBucketId.AlphaTest));
+		var waterMaterial = new Material("water")
+		{
+			AlphaMode = AlphaMode.AlphaBlend,
+			Water = new WaterShading(Vector3.One, 1.0f, 4.0f, 0.03f, 0.3f, 0.5f)
+		};
+		Assert.That(GpuDrawClassification.ResolveBucketId(GpuDrawKind.Mesh, waterMaterial), Is.EqualTo(GpuDrawBucketId.Water));
 	}
 
 	[Test]
@@ -221,7 +231,9 @@ public sealed class GpuDrawBucketHardeningTests
 		{
 			GpuDrawBucketId.Opaque,
 			GpuDrawBucketId.AlphaBlend,
-			GpuDrawBucketId.AlphaTest
+			GpuDrawBucketId.AlphaTest,
+			GpuDrawBucketId.Water,
+			GpuDrawBucketId.Impostor
 		}));
 
 		var opaque = snapshot.BucketDiagnostics[0];
@@ -298,11 +310,15 @@ public sealed class GpuDrawBucketHardeningTests
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Opaque, GpuDrawSidedness.SingleSided, true),
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.SingleSided, true),
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Opaque, GpuDrawSidedness.DoubleSided, true),
-			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.DoubleSided, true)
+			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.DoubleSided, true),
+			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Water, GpuDrawSidedness.SingleSided),
+			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Water, GpuDrawSidedness.DoubleSided),
+			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Impostor, GpuDrawSidedness.DoubleSided),
+			new GpuDrawExecutionKey(GpuDrawKind.Terrain, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.SingleSided)
 		}));
 		Assert.That(
 			definitions.Select(definition => definition.ExecutionIndex),
-			Is.EqualTo(Enumerable.Range(0, 26)));
+			Is.EqualTo(Enumerable.Range(0, 32)));
 	}
 
 	[Test]
@@ -353,13 +369,17 @@ public sealed class GpuDrawBucketHardeningTests
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Opaque, GpuDrawSidedness.SingleSided, true),
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.SingleSided, true),
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Opaque, GpuDrawSidedness.DoubleSided, true),
-			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.DoubleSided, true)
+			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.DoubleSided, true),
+			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Impostor, GpuDrawSidedness.DoubleSided),
+			new GpuDrawExecutionKey(GpuDrawKind.Terrain, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.SingleSided)
 		}));
 		Assert.That(transparent.Where(definition => !definition.ReverseWinding).Select(definition => definition.Key), Is.EqualTo(new[]
 		{
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaBlend, GpuDrawSidedness.SingleSided),
 			new GpuDrawExecutionKey(GpuDrawKind.DebugPrimitive, GpuDrawBucketId.AlphaBlend, GpuDrawSidedness.SingleSided),
-			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaBlend, GpuDrawSidedness.DoubleSided)
+			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaBlend, GpuDrawSidedness.DoubleSided),
+			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Water, GpuDrawSidedness.SingleSided),
+			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Water, GpuDrawSidedness.DoubleSided)
 		}));
 		Assert.That(shadow.Where(definition => !definition.ReverseWinding).Select(definition => definition.Key), Is.EqualTo(new[]
 		{
@@ -371,7 +391,9 @@ public sealed class GpuDrawBucketHardeningTests
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Opaque, GpuDrawSidedness.SingleSided, true),
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.SingleSided, true),
 			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Opaque, GpuDrawSidedness.DoubleSided, true),
-			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.DoubleSided, true)
+			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.DoubleSided, true),
+			new GpuDrawExecutionKey(GpuDrawKind.Mesh, GpuDrawBucketId.Impostor, GpuDrawSidedness.DoubleSided),
+			new GpuDrawExecutionKey(GpuDrawKind.Terrain, GpuDrawBucketId.AlphaTest, GpuDrawSidedness.SingleSided)
 		}));
 	}
 }

@@ -2,17 +2,17 @@ using System.Numerics;
 
 namespace WolfEngine.Rendering.Abstraction;
 
-public interface IGfxBottomLevelAccelerationStructure : IGfxResource
+internal interface IGfxBottomLevelAccelerationStructure : IGfxResource
 {
 	BottomLevelAccelerationStructureDescriptor Descriptor { get; }
 }
 
-public interface IGfxTopLevelAccelerationStructure : IGfxResource
+internal interface IGfxTopLevelAccelerationStructure : IGfxResource
 {
 	TopLevelAccelerationStructureDescriptor Descriptor { get; }
 }
 
-public readonly struct BottomLevelAccelerationStructureDescriptor
+internal readonly struct BottomLevelAccelerationStructureDescriptor
 {
 	public BottomLevelAccelerationStructureDescriptor(
 		IGfxBuffer vertexBuffer,
@@ -42,7 +42,7 @@ public readonly struct BottomLevelAccelerationStructureDescriptor
 	public uint TriangleCount => IndexCount / 3;
 }
 
-public readonly struct TopLevelAccelerationStructureDescriptor
+internal readonly struct TopLevelAccelerationStructureDescriptor
 {
 	public TopLevelAccelerationStructureDescriptor(uint maxInstanceCount)
 	{
@@ -57,20 +57,22 @@ public readonly struct TopLevelAccelerationStructureDescriptor
 	public uint MaxInstanceCount { get; }
 }
 
-public readonly struct RayTracingInstanceDescription
+internal readonly struct RayTracingInstanceDescription
 {
 	public RayTracingInstanceDescription(
 		uint instanceIndex,
 		IGfxBottomLevelAccelerationStructure accelerationStructure,
 		Matrix4x4 transform,
 		uint mask = 0xFF,
-		bool active = true)
+		bool active = true,
+		bool opaque = true)
 	{
 		InstanceIndex = instanceIndex;
 		AccelerationStructure = accelerationStructure ?? throw new ArgumentNullException(nameof(accelerationStructure));
 		Transform = transform;
 		Mask = mask;
 		Active = active;
+		Opaque = opaque;
 	}
 
 	public uint InstanceIndex { get; }
@@ -78,4 +80,11 @@ public readonly struct RayTracingInstanceDescription
 	public Matrix4x4 Transform { get; }
 	public uint Mask { get; }
 	public bool Active { get; }
+
+	/// <summary>
+	/// False forces the instance's triangles to be non-opaque, so a ray query reports each hit on them as a
+	/// candidate for the shader to accept or reject, such as by alpha testing. Traversal that forces opacity
+	/// treats them as opaque regardless.
+	/// </summary>
+	public bool Opaque { get; }
 }

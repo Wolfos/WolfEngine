@@ -1,3 +1,4 @@
+using WolfEngine.Rendering.Clouds;
 using WolfEngine.Rendering.Passes;
 using WolfEngine.Rendering.Shaders;
 
@@ -7,7 +8,7 @@ internal sealed class RenderGraphPassSet
 {
 	public RenderGraphPassSet(
 		IRenderer renderer,
-		IShaderProvider shaderCompiler,
+		ShaderSource shaderSource,
 		BindlessResourceRegistry bindlessResourceRegistry,
 		GpuDrawResources gpuDrawResources,
 		GpuDrawHardeningStats gpuDrawHardeningStats,
@@ -15,53 +16,58 @@ internal sealed class RenderGraphPassSet
 		IGpuDrawDiagnosticsSampler gpuDrawDiagnosticsSampler)
 	{
 		ArgumentNullException.ThrowIfNull(renderer);
-		ArgumentNullException.ThrowIfNull(shaderCompiler);
+		ArgumentNullException.ThrowIfNull(shaderSource);
 		ArgumentNullException.ThrowIfNull(bindlessResourceRegistry);
 		ArgumentNullException.ThrowIfNull(gpuDrawResources);
 		ArgumentNullException.ThrowIfNull(gpuDrawHardeningStats);
 		ArgumentNullException.ThrowIfNull(drawRecordEncoder);
 		ArgumentNullException.ThrowIfNull(gpuDrawDiagnosticsSampler);
 
+		RayTracingScene = new RayTracingScene(shaderSource);
 		var batches = new GpuDrawBatches(renderer.EnsureMeshResources);
 		var stalenessInputs = new GpuDrawStalenessInputSource(gpuDrawResources, renderer);
 		var drawRecords = new IndirectDrawRecords(drawRecordEncoder, batches, stalenessInputs);
 
-		AmbientOcclusionPass = new(shaderCompiler, bindlessResourceRegistry);
-		AmbientOcclusionBlurPass = new(shaderCompiler, bindlessResourceRegistry);
-		AmbientOcclusionUpsamplePass = new(shaderCompiler, bindlessResourceRegistry);
-		DdgiPass = new(shaderCompiler, bindlessResourceRegistry);
-		ClusteredLightingPass = new(shaderCompiler);
-		GBufferDecalSeedPass = new(shaderCompiler, bindlessResourceRegistry);
-		ScreenSpaceDecalPass = new(renderer, shaderCompiler, bindlessResourceRegistry);
-		SelectionOutlinePass = new(shaderCompiler, bindlessResourceRegistry);
-		DeferredLightingPass = new(shaderCompiler, bindlessResourceRegistry);
-		VolumetricFogPass = new(shaderCompiler, bindlessResourceRegistry);
-		ReflectionsPass = new(shaderCompiler, bindlessResourceRegistry);
-		ReflectionsUpsamplePass = new(shaderCompiler, bindlessResourceRegistry);
-		DdgiFinalGatherPass = new(shaderCompiler, bindlessResourceRegistry);
-		DdgiFinalGatherSvgfPass = new(shaderCompiler, bindlessResourceRegistry);
-		TemporalAntiAliasingPass = new(shaderCompiler, bindlessResourceRegistry);
-		TemporalHistoryStorePass = new(shaderCompiler, bindlessResourceRegistry);
-		Fsr3ClearPass = new(shaderCompiler, bindlessResourceRegistry);
-		Fsr3PrepareInputsPass = new(shaderCompiler, bindlessResourceRegistry);
-		Fsr3LumaPyramidPass = new(shaderCompiler, bindlessResourceRegistry);
-		Fsr3ShadingChangePyramidPass = new(shaderCompiler, bindlessResourceRegistry);
-		Fsr3ShadingChangePass = new(shaderCompiler, bindlessResourceRegistry);
-		Fsr3PrepareReactivityPass = new(shaderCompiler, bindlessResourceRegistry);
-		Fsr3LumaInstabilityPass = new(shaderCompiler, bindlessResourceRegistry);
-		Fsr3AccumulatePass = new(shaderCompiler, bindlessResourceRegistry);
-		Fsr3RcasPass = new(shaderCompiler, bindlessResourceRegistry);
-		Fsr3DebugViewPass = new(shaderCompiler, bindlessResourceRegistry);
-		TransparentForwardPass = new(shaderCompiler, bindlessResourceRegistry, drawRecords, gpuDrawResources);
-		BloomPass = new(shaderCompiler, bindlessResourceRegistry);
-		ColorPyramidPass = new(shaderCompiler, bindlessResourceRegistry);
-		TonemappingPass = new(shaderCompiler, bindlessResourceRegistry);
-		CasSharpenPass = new(shaderCompiler, bindlessResourceRegistry);
-		CopyToFinalPass = new(shaderCompiler, bindlessResourceRegistry);
-		MotionVectorDebugPass = new(shaderCompiler, bindlessResourceRegistry);
-		ShadowMapPass = new(shaderCompiler, drawRecords, gpuDrawResources);
+		// Built first: lighting, fog, reflections and the final gather read its shadow data when their nodes execute.
+		ShadowMapPass = new(shaderSource, drawRecords, gpuDrawResources);
+		AmbientOcclusionPass = new(shaderSource, bindlessResourceRegistry, renderer, gpuDrawResources, RayTracingScene);
+		AmbientOcclusionBlurPass = new(shaderSource, bindlessResourceRegistry);
+		AmbientOcclusionUpsamplePass = new(shaderSource, bindlessResourceRegistry);
+		DdgiPass = new(shaderSource, bindlessResourceRegistry, renderer, gpuDrawResources, RayTracingScene);
+		ClusteredLightingPass = new(shaderSource, gpuDrawResources);
+		GBufferDecalSeedPass = new(shaderSource, bindlessResourceRegistry);
+		ScreenSpaceDecalPass = new(renderer, shaderSource, bindlessResourceRegistry, gpuDrawResources);
+		SelectionOutlinePass = new(shaderSource, bindlessResourceRegistry);
+		DeferredLightingPass = new(shaderSource, bindlessResourceRegistry, gpuDrawResources, ShadowMapPass);
+		VolumetricFogPass = new(shaderSource, bindlessResourceRegistry, gpuDrawResources, ShadowMapPass);
+		CloudPass = new(renderer, shaderSource, bindlessResourceRegistry);
+		ReflectionsPass = new(shaderSource, bindlessResourceRegistry, renderer, gpuDrawResources, RayTracingScene, ShadowMapPass);
+		ReflectionsUpsamplePass = new(shaderSource, bindlessResourceRegistry);
+		ReflectionsResolvePass = new(shaderSource, bindlessResourceRegistry);
+		ReflectionsTemporalPass = new(shaderSource, bindlessResourceRegistry);
+		ReflectionsFilterPass = new(shaderSource, bindlessResourceRegistry);
+		DdgiFinalGatherPass = new(
+			shaderSource,
+			bindlessResourceRegistry,
+			renderer,
+			gpuDrawResources,
+			RayTracingScene,
+			ShadowMapPass);
+		DdgiFinalGatherSvgfPass = new(shaderSource, bindlessResourceRegistry);
+		TemporalAntiAliasingPass = new(shaderSource, bindlessResourceRegistry);
+		TemporalHistoryStorePass = new(shaderSource, bindlessResourceRegistry);
+		Fsr3Pass = new(shaderSource, bindlessResourceRegistry);
+		AutoExposurePass = new(shaderSource, bindlessResourceRegistry);
+		TransparentForwardPass = new(shaderSource, bindlessResourceRegistry, drawRecords, gpuDrawResources);
+		WaterPass = new(shaderSource, bindlessResourceRegistry);
+		BloomPass = new(shaderSource, bindlessResourceRegistry);
+		ColorPyramidPass = new(shaderSource, bindlessResourceRegistry);
+		TonemappingPass = new(shaderSource, bindlessResourceRegistry);
+		CasSharpenPass = new(shaderSource, bindlessResourceRegistry);
+		CopyToFinalPass = new(shaderSource, bindlessResourceRegistry);
+		MotionVectorDebugPass = new(shaderSource, bindlessResourceRegistry);
 		GpuDrawPass = new(
-			shaderCompiler,
+			shaderSource,
 			bindlessResourceRegistry,
 			gpuDrawResources,
 			gpuDrawHardeningStats,
@@ -70,12 +76,15 @@ internal sealed class RenderGraphPassSet
 			batches,
 			stalenessInputs,
 			gpuDrawDiagnosticsSampler);
-		SkyboxPass = new(renderer, shaderCompiler, bindlessResourceRegistry);
-		VfxPass = new(shaderCompiler, bindlessResourceRegistry);
+		SkyboxPass = new(renderer, shaderSource, bindlessResourceRegistry);
+		VfxPass = new(shaderSource, bindlessResourceRegistry);
 		BindlessResourceRegistry = bindlessResourceRegistry;
 	}
 
 	public BindlessResourceRegistry BindlessResourceRegistry { get; }
+
+	/// <summary>The scene's acceleration structures, which the ray-traced passes read when their nodes execute.</summary>
+	public RayTracingScene RayTracingScene { get; }
 
 	public AmbientOcclusionPass AmbientOcclusionPass { get; }
 	public AmbientOcclusionBlurPass AmbientOcclusionBlurPass { get; }
@@ -88,23 +97,20 @@ internal sealed class RenderGraphPassSet
 	public SelectionOutlinePass SelectionOutlinePass { get; }
 	public DeferredLightingPass DeferredLightingPass { get; }
 	public VolumetricFogPass VolumetricFogPass { get; }
+	public CloudPass CloudPass { get; }
 	public ReflectionsPass ReflectionsPass { get; }
 	public ReflectionsUpsamplePass ReflectionsUpsamplePass { get; }
+	public ReflectionsResolvePass ReflectionsResolvePass { get; }
+	public ReflectionsTemporalPass ReflectionsTemporalPass { get; }
+	public ReflectionsFilterPass ReflectionsFilterPass { get; }
 	public DdgiFinalGatherPass DdgiFinalGatherPass { get; }
 	public DdgiFinalGatherSvgfPass DdgiFinalGatherSvgfPass { get; }
 	public TemporalAntiAliasingPass TemporalAntiAliasingPass { get; }
 	public TemporalHistoryStorePass TemporalHistoryStorePass { get; }
-	public Fsr3ClearPass Fsr3ClearPass { get; }
-	public Fsr3PrepareInputsPass Fsr3PrepareInputsPass { get; }
-	public Fsr3LumaPyramidPass Fsr3LumaPyramidPass { get; }
-	public Fsr3ShadingChangePyramidPass Fsr3ShadingChangePyramidPass { get; }
-	public Fsr3ShadingChangePass Fsr3ShadingChangePass { get; }
-	public Fsr3PrepareReactivityPass Fsr3PrepareReactivityPass { get; }
-	public Fsr3LumaInstabilityPass Fsr3LumaInstabilityPass { get; }
-	public Fsr3AccumulatePass Fsr3AccumulatePass { get; }
-	public Fsr3RcasPass Fsr3RcasPass { get; }
-	public Fsr3DebugViewPass Fsr3DebugViewPass { get; }
+	public Fsr3Pass Fsr3Pass { get; }
+	public AutoExposurePass AutoExposurePass { get; }
 	public TransparentForwardPass TransparentForwardPass { get; }
+	public WaterPass WaterPass { get; }
 	public BloomPass BloomPass { get; }
 	public ColorPyramidPass ColorPyramidPass { get; }
 	public TonemappingPass TonemappingPass { get; }
@@ -115,12 +121,4 @@ internal sealed class RenderGraphPassSet
 	public GpuDrawPass GpuDrawPass { get; }
 	public SkyboxPass SkyboxPass { get; }
 	public VfxPass VfxPass { get; }
-
-	public void InvalidateShaderPipelines()
-	{
-		foreach (var property in GetType().GetProperties())
-		{
-			if (property.GetValue(this) is { } pass) ShaderPipelineInvalidation.Invalidate(pass);
-		}
-	}
 }

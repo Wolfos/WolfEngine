@@ -58,9 +58,24 @@
     </ItemGroup>
 
     <ItemGroup>
-        <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
-            <_Parameter1>WolfEngine.UI</_Parameter1>
-        </AssemblyAttribute>
+        <InternalsVisibleTo Include="WolfEngine.Audio" />
+        <InternalsVisibleTo Include="WolfEngine.Dialogue" />
+        <InternalsVisibleTo Include="WolfEngine.Editor" />
+        <InternalsVisibleTo Include="WolfEngine.Editor.Tooling" />
+        <InternalsVisibleTo Include="WolfEngine.Navigation" />
+        <InternalsVisibleTo Include="WolfEngine.Physics" />
+        <InternalsVisibleTo Include="WolfEngine.Runtime" />
+        <InternalsVisibleTo Include="WolfEngine.Runtime.Desktop" />
+        <InternalsVisibleTo Include="$(WolfEngineGameName)" Condition="'$(WolfEngineGameName)' != ''" />
+        <InternalsVisibleTo Include="WolfEngine.Runtime.iOS" />
+        <InternalsVisibleTo Include="WolfEngine.UI" />
+        <InternalsVisibleTo Include="WolfEngine.Testing" />
+        <InternalsVisibleTo Include="WolfEngine.Editor.Tests" />
+        <InternalsVisibleTo Include="WolfEngine.Navigation.Tests" />
+        <InternalsVisibleTo Include="WolfEngine.Physics.Tests" />
+        <InternalsVisibleTo Include="WolfEngine.Tests" />
+        <InternalsVisibleTo Include="WolfEngine.UI.Tests" />
+        <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
     </ItemGroup>
 
 </Project>

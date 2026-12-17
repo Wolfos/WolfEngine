@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Backend.D3D12;
 
-public sealed class D3D12GpuDrawDiagnosticsSampler : IGpuDrawDiagnosticsSampler
+internal sealed class D3D12GpuDrawDiagnosticsSampler : IGpuDrawDiagnosticsSampler
 {
 	private int _frameIndex;
 	private IGfxBuffer? _counterReadback;

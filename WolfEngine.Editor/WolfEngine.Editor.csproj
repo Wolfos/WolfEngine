@@ -19,10 +19,16 @@
       <ProjectReference Include="..\WolfEngine.ECS\WolfEngine.ECS.csproj" />
       <ProjectReference Include="..\WolfEngine\WolfEngine.csproj" />
       <ProjectReference Include="..\WolfEngine.Physics\WolfEngine.Physics.csproj" />
-      <ProjectReference Include="..\WolfEngine.Build\WolfEngine.Build.csproj" />
+      <ProjectReference Include="..\WolfEngine.Navigation\WolfEngine.Navigation.csproj" />
 	  <ProjectReference Include="..\WolfEngine.Editor.Tooling\WolfEngine.Editor.Tooling.csproj" />
       <ProjectReference Include="..\WolfEngine.Audio\WolfEngine.Audio.csproj" />
       <ProjectReference Include="..\WolfEngine.UI\WolfEngine.UI.csproj" />
+      <ProjectReference Include="..\WolfEngine.Dialogue\WolfEngine.Dialogue.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <!-- Compiles .yarnproject sources at import. Games get only the runtime, through WolfEngine.Dialogue. -->
+      <PackageReference Include="YarnSpinner.Compiler" Version="3.3.1" />
     </ItemGroup>
 
     <ItemGroup>
@@ -43,6 +49,9 @@
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       </None>
       <None Update="Assets\Icons\light.png">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </None>
+      <None Update="Assets\Icons\camera.png">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       </None>
       <None Update="Assets\Icons\object.png">
@@ -123,5 +132,10 @@
       </None>
     </ItemGroup>
 
+    <ItemGroup>
+      <InternalsVisibleTo Include="WolfEngine.Editor.Automation" />
+      <InternalsVisibleTo Include="WolfEngine.Editor.Tests" />
+      <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
+    </ItemGroup>
 
 </Project>

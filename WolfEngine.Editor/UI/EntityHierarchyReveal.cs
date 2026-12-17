@@ -5,7 +5,7 @@ namespace WolfEngine.Editor.UI;
 /// <summary>
 /// Works out which hierarchy nodes have to be unfolded for an entity to be on screen.
 /// </summary>
-public static class EntityHierarchyReveal
+internal static class EntityHierarchyReveal
 {
 	/// <summary>
 	/// Fills <paramref name="ancestors"/> with every parent above <paramref name="entity"/>, clearing

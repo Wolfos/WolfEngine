@@ -1,7 +1,7 @@
 namespace WolfEngine.Rendering;
 
 /// <summary>CPU-readable pixels from a completed renderer frame.</summary>
-public sealed class FrameCapture
+internal sealed class FrameCapture
 {
 	public FrameCapture(int width, int height, byte[] rgba8)
 	{
@@ -16,7 +16,7 @@ public sealed class FrameCapture
 }
 
 /// <summary>Which composited target a frame capture reads back.</summary>
-public enum FrameCaptureTarget
+internal enum FrameCaptureTarget
 {
 	/// <summary>The rendered scene on its own, without the editor's UI composited over it.</summary>
 	SceneColor,
@@ -25,12 +25,12 @@ public enum FrameCaptureTarget
 	Window
 }
 
-public interface IFrameCaptureSource
+internal interface IFrameCaptureSource
 {
-	Task<FrameCapture> CaptureNextFrameAsync(CancellationToken cancellationToken = default) =>
+	internal Task<FrameCapture> CaptureNextFrameAsync(CancellationToken cancellationToken = default) =>
 		CaptureNextFrameAsync(FrameCaptureTarget.SceneColor, cancellationToken);
 
-	Task<FrameCapture> CaptureNextFrameAsync(FrameCaptureTarget target, CancellationToken cancellationToken = default) =>
+	internal Task<FrameCapture> CaptureNextFrameAsync(FrameCaptureTarget target, CancellationToken cancellationToken = default) =>
 		Task.FromException<FrameCapture>(new PlatformNotSupportedException("Frame capture is not supported by this renderer."));
 	void RequestShutdown() { }
 }

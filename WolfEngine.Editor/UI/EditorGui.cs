@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using ImGuiNET;
@@ -6,7 +7,7 @@ using WolfEngine.Profiling;
 
 namespace WolfEngine.Editor.UI;
 
-public class EditorGui
+internal class EditorGui
 {
 	// TODO: Maybe not public?
 	public static readonly List<Type> SelectedComponentTypes = new();
@@ -14,6 +15,7 @@ public class EditorGui
 	public static Entity SelectedEntity;
 	public static bool HasSelectedEntity = false;
 	public static Entity? SelectionRangeAnchor;
+	private static FoliageInstanceSelection? _selectedFoliage;
 	private static Entity? _selectionRevealRequest;
 	private static bool _componentsWindowFocusRequested;
 	private readonly IMenuBar _menuBar;
@@ -261,10 +263,11 @@ public class EditorGui
 
 		if (SelectedEntities.Count == 0)
 		{
-			ClearEntitySelection();
+			ResetEntitySelection();
 			return;
 		}
 
+		_selectedFoliage = null;
 		HasSelectedEntity = true;
 		SelectedEntity = SelectedEntities[0];
 
@@ -304,7 +307,41 @@ public class EditorGui
 		}
 	}
 
+	/// <summary>
+	/// Selects a placed foliage instance in place of whatever is selected. The selection is either entities or one
+	/// foliage instance: selecting an entity drops the instance in turn.
+	/// </summary>
+	public static void SelectFoliageInstance(FoliageInstanceSelection selection)
+	{
+		ArgumentNullException.ThrowIfNull(selection);
+
+		ResetEntitySelection();
+		_selectedFoliage = selection;
+	}
+
+	/// <summary>
+	/// The selected foliage instance as it is in <paramref name="scene"/> now, dropping the selection when the instance
+	/// is gone.
+	/// </summary>
+	public static bool TryGetSelectedFoliage(EditorScene scene, [NotNullWhen(true)] out FoliageInstanceSelection? selection)
+	{
+		selection = null;
+		if (_selectedFoliage is null) return false;
+
+		_selectedFoliage.TryRefresh(scene, out selection);
+		_selectedFoliage = selection;
+
+		return selection is not null;
+	}
+
+	/// <summary>Deselects everything: every entity, or the foliage instance.</summary>
 	public static void ClearEntitySelection()
+	{
+		ResetEntitySelection();
+		_selectedFoliage = null;
+	}
+
+	private static void ResetEntitySelection()
 	{
 		HasSelectedEntity = false;
 		SelectedEntity = default;
@@ -424,6 +461,7 @@ public class EditorGui
 			Dock(EditorWindowIds.Assets, centerTopId);
 		}
 		Dock(EditorWindowIds.Log, bottomId);
+		Dock(EditorWindowIds.Console, bottomId);
 		Dock(EditorWindowIds.Components, rightId);
 		Dock(EditorWindowIds.AssetEditor, rightId);
 		NativeDockBuilder.Finish(dockspaceId);

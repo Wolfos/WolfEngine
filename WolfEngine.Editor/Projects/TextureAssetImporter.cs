@@ -2,19 +2,19 @@ using WolfEngine.Utility;
 
 namespace WolfEngine.Editor.Projects;
 
-public readonly record struct TextureImportOperationResult(bool Success, bool Cancelled, string? ErrorMessage)
+internal readonly record struct TextureImportOperationResult(bool Success, bool Cancelled, string? ErrorMessage)
 {
 	public static TextureImportOperationResult Succeeded() => new(true, false, null);
 	public static TextureImportOperationResult CancelledByUser() => new(false, true, null);
 	public static TextureImportOperationResult Failed(string errorMessage) => new(false, false, errorMessage);
 }
 
-public interface ITextureAssetImporter
+internal interface ITextureAssetImporter
 {
 	TextureImportOperationResult ImportTexture();
 }
 
-public sealed class TextureAssetImporter : ITextureAssetImporter
+internal sealed class TextureAssetImporter : ITextureAssetImporter
 {
 	private static readonly string[] SupportedExtensions =
 	[

@@ -12,7 +12,7 @@ namespace WolfEngine.Rendering.Passes;
 /// so a direct draw per mesh is cheaper than teaching culling, bucketing and
 /// indirect encoding about a selection, and it leaves that path untouched.
 /// </summary>
-public sealed class SelectionOutlinePass
+internal sealed class SelectionOutlinePass
 {
 	/// <summary>
 	/// Pulls the hull toward the camera before the depth comparison. Without it a
@@ -21,20 +21,41 @@ public sealed class SelectionOutlinePass
 	/// </summary>
 	private const float DepthBias = 1e-5f;
 
-	private readonly IShaderProvider _shaderCompiler;
-	private readonly BindlessResourceRegistry _bindlessRegistry;
-	private IGfxPipeline? _pipeline;
-	private GraphicsBackendKind? _compiledBackendKind;
-	private ShaderPropertyWriter? _viewWriter;
-	private ShaderPropertyWriter? _drawWriter;
+	private static readonly GraphicsPipelineState PipelineState = CreatePipelineState();
 
-	public SelectionOutlinePass(IShaderProvider shaderCompiler, BindlessResourceRegistry bindlessRegistry)
+	private readonly GraphicsShader _shader;
+	private readonly BindlessResourceRegistry _bindlessRegistry;
+	private readonly Action<RenderGraphContext> _execute;
+
+	public SelectionOutlinePass(ShaderSource shaderSource, BindlessResourceRegistry bindlessRegistry)
 	{
-		_shaderCompiler = shaderCompiler ?? throw new ArgumentNullException(nameof(shaderCompiler));
+		ArgumentNullException.ThrowIfNull(shaderSource);
+
+		_shader = new GraphicsShader(shaderSource, EngineShaderPrograms.SelectionOutline, "vertexShader", "fragmentShader");
 		_bindlessRegistry = bindlessRegistry ?? throw new ArgumentNullException(nameof(bindlessRegistry));
+		_execute = Execute;
 	}
 
-	public SelectionOutlinePassConfig BuildConfig(
+	/// <summary>
+	/// Adds the Selection Outline node. It draws after tonemapping and upscaling so the outline colour reaches the
+	/// viewport exactly as authored, and only into the encoded scene colour, so the presented game image and Play
+	/// mode stay clean. capture_frame reads that target, which is what makes the outline verifiable.
+	/// </summary>
+	internal void AddNodes(RenderGraph graph, in RenderViewResources resources)
+	{
+		graph.AddPass("Selection Outline", PassKind.Graphics)
+			.ReadTexture(resources.GBufferDepth, ResourceState.ShaderResource)
+			.WriteTexture(resources.EncodedSceneColor, ResourceState.RenderTarget)
+			.SetExecute(_execute);
+	}
+
+	private void Execute(RenderGraphContext context)
+	{
+		var config = BuildConfig(context, context.ViewState.FrameResources, context.Device);
+		Record(context, in config, context.SceneData);
+	}
+
+	private SelectionOutlinePassConfig BuildConfig(
 		RenderGraphContext context,
 		RenderViewResources resources,
 		IGfxDevice device)
@@ -42,7 +63,6 @@ public sealed class SelectionOutlinePass
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(device);
 
-		EnsurePipeline(device);
 		_bindlessRegistry.EnsureInitialized(device);
 
 		return new SelectionOutlinePassConfig
@@ -53,11 +73,11 @@ public sealed class SelectionOutlinePass
 			DepthHeight = resources.SceneFramebufferSize.Y,
 			TargetColor = context.GetTexture(resources.EncodedSceneColor),
 			DepthTexture = context.GetTexture(resources.GBufferDepth),
-			Pipeline = _pipeline ?? throw new InvalidOperationException("Selection outline pipeline was not initialized.")
+			Pipeline = _shader.GetPipeline(device, PipelineState)
 		};
 	}
 
-	public void Record(RenderGraphContext context, in SelectionOutlinePassConfig config, SceneDrawData sceneData)
+	private void Record(RenderGraphContext context, in SelectionOutlinePassConfig config, SceneDrawData sceneData)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(sceneData);
@@ -77,8 +97,7 @@ public sealed class SelectionOutlinePass
 		commandList.BindPipeline(config.Pipeline);
 		commandList.SetPrimitiveTopology(PrimitiveTopology.TriangleList);
 
-		var viewWriter = _viewWriter
-			?? throw new InvalidOperationException("Selection outline view writer was not initialized.");
+		var viewWriter = _shader.Writer("OutlineViewParams");
 		viewWriter.Clear();
 		viewWriter.SetMatrix4x4("unjitteredViewProjection", sceneData.UnjitteredViewProjection);
 		viewWriter.SetVector3("cameraPosition", sceneData.CameraOrigin);
@@ -93,8 +112,7 @@ public sealed class SelectionOutlinePass
 		viewWriter.SetVector2("jitterPixels", sceneData.JitterPixels);
 		commandList.SetGraphicsConstants(viewWriter.RegisterIndex, viewWriter.AsBytes());
 
-		var drawWriter = _drawWriter
-			?? throw new InvalidOperationException("Selection outline draw writer was not initialized.");
+		var drawWriter = _shader.Writer("OutlineDrawParams");
 		for (var i = 0; i < sceneData.Outlines.Count; i++)
 		{
 			var outline = sceneData.Outlines[i];
@@ -132,27 +150,8 @@ public sealed class SelectionOutlinePass
 		commandList.EndPass();
 	}
 
-	private void EnsurePipeline(IGfxDevice device)
+	private static GraphicsPipelineState CreatePipelineState()
 	{
-		if (_pipeline is not null)
-		{
-			if (_compiledBackendKind.HasValue && _compiledBackendKind.Value != device.BackendKind)
-			{
-				throw new InvalidOperationException(
-					$"SelectionOutlinePass is already compiled for backend '{_compiledBackendKind.Value}', " +
-					$"but was requested for '{device.BackendKind}'.");
-			}
-
-			return;
-		}
-
-		var compiled = GraphicsShaderCompiler.CompileWithReflection(
-			_shaderCompiler,
-			device.BackendKind,
-			EngineShaderPrograms.SelectionOutline,
-			"vertexShader",
-			"fragmentShader");
-
 		// Front-face culling is what makes this an outline rather than a silhouette:
 		// only the hull's back faces are drawn, and the fragment shader then rejects
 		// the ones the object itself covers.
@@ -162,20 +161,11 @@ public sealed class SelectionOutlinePass
 			depthTestEnabled: false,
 			depthWriteEnabled: false,
 			BlendMode.Opaque);
-		var key = new PipelineKey(
-			PassKind.Graphics,
-			vertexEntryPoint: "vertexShader",
-			pixelEntryPoint: "fragmentShader",
-			computeEntryPoint: null,
-			renderTargets: new(new[] { TextureFormat.Bgra8Unorm }),
-			depthStencil: new DepthStencilFormat(TextureFormat.Unknown),
-			renderState: renderState,
-			shaderVariant: "SelectionOutline");
-		_pipeline = device.GetOrCreatePipeline(key, compiled.Bytecode);
 
-		var reflection = compiled.ReflectionLayout;
-		_viewWriter = new ShaderPropertyWriter(reflection.GetConstantBuffer("OutlineViewParams"));
-		_drawWriter = new ShaderPropertyWriter(reflection.GetConstantBuffer("OutlineDrawParams"));
-		_compiledBackendKind = device.BackendKind;
+		return new GraphicsPipelineState(
+			new RenderTargetFormats(new[] { TextureFormat.Bgra8Unorm }),
+			new DepthStencilFormat(TextureFormat.Unknown),
+			renderState,
+			Variant: "SelectionOutline");
 	}
 }

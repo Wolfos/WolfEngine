@@ -7,14 +7,14 @@ namespace WolfEngine.AssetPipeline;
 /// Cooked form of a colour lookup table: the lattice as RGBA16F texels in x/y/z (red-fastest) order,
 /// ready to upload as a volume texture without further conversion.
 /// </summary>
-public sealed record ColorLookupTableArtifact(
+internal sealed record ColorLookupTableArtifact(
 	string Title,
 	int Size,
 	Vector3 DomainMin,
 	Vector3 DomainMax,
 	byte[] Rgba16FloatTexels);
 
-public static class ColorLookupTableArtifactSerializer
+internal static class ColorLookupTableArtifactSerializer
 {
 	private static ReadOnlySpan<byte> Magic => "WECL"u8;
 	public const int CurrentVersion = 1;

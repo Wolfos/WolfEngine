@@ -13,7 +13,7 @@ namespace WolfEngine.Rendering.Shaders;
 /// back to the whole-tree fingerprint; over-approximating costs a recompile, under-approximating serves
 /// stale bytecode.
 /// </summary>
-public sealed class ShaderSourceIndex
+internal sealed class ShaderSourceIndex
 {
 	private static readonly string[] DependencyDirectives = ["import", "__import", "__include", "#include", "module", "implementing"];
 

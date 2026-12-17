@@ -4,7 +4,7 @@ using WolfEngine.AssetPipeline;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>The skeleton a clip is edited against and the model the clip editor previews it on.</summary>
-public readonly record struct AnimationClipBinding(Guid SkeletonId, Guid PreviewModelId);
+internal readonly record struct AnimationClipBinding(Guid SkeletonId, Guid PreviewModelId);
 
 /// <summary>
 /// Works out which skeleton and preview model belong to a clip asset. Authored clips name their

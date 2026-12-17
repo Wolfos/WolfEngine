@@ -27,9 +27,19 @@ public sealed class DdgiVisibilityResolutionTests
 			Is.EqualTo(new Int2(460, 450)));
 	}
 
-	[TestCase(GraphicsBackendKind.Metal)]
-	[TestCase(GraphicsBackendKind.D3D12)]
-	public void CatalogDeclaresTheHalfResolutionIntegrateVariant(GraphicsBackendKind backend)
+	[Test]
+	public void CatalogDeclaresTheHalfResolutionIntegrateVariantMetal()
+	{
+		AssertCatalogDeclaresTheHalfResolutionIntegrateVariant(GraphicsBackendKind.Metal);
+	}
+
+	[Test]
+	public void CatalogDeclaresTheHalfResolutionIntegrateVariantD3D12()
+	{
+		AssertCatalogDeclaresTheHalfResolutionIntegrateVariant(GraphicsBackendKind.D3D12);
+	}
+
+	private static void AssertCatalogDeclaresTheHalfResolutionIntegrateVariant(GraphicsBackendKind backend)
 	{
 		var catalog = new EngineShaderCatalog();
 		var define = DdgiUtilities.GetVisibilityIntegrateDefine(DdgiUtilities.HalfVisibilityTileInteriorSize)!;

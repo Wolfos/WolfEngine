@@ -14,7 +14,7 @@ namespace WolfEngine.Importing;
 /// <param name="Positions">One <see cref="Vector4"/> per vertex; only XYZ is treated as the position.</param>
 /// <param name="BoneIndices">Flattened, <see cref="Mesh.InfluencesPerVertex"/> entries per vertex.</param>
 /// <param name="BoneWeights">Flattened, <see cref="Mesh.InfluencesPerVertex"/> entries per vertex.</param>
-public sealed record MeshGeometry(
+internal sealed record MeshGeometry(
     Vector4[] Positions,
     Vector3[]? Normals,
     Vector2[]? Uvs,
@@ -39,7 +39,7 @@ public sealed record MeshGeometry(
 /// because the runtime vertex format is float32 end to end, so quantizing here would cost precision
 /// without saving a byte.
 /// </summary>
-public static class MeshOptimization
+internal static class MeshOptimization
 {
     /// <summary>
     /// Bytes of each position compared when detecting degenerate triangles. Positions are stored as a

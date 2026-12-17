@@ -1,19 +1,19 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using ImGuiNET;
-using WolfEngine.Build;
+using WolfEngine.Editor.Build;
 using WolfEngine.Editor.Projects;
 using WolfEngine.Platform;
 using WolfEngine.Utility;
 
 namespace WolfEngine.Editor.UI;
 
-public interface IMenuBar
+internal interface IMenuBar
 {
 	public void Draw(EditorScene scene);
 }
 
-public sealed class MenuBar : IMenuBar
+internal sealed class MenuBar : IMenuBar
 {
 	private const string NewProjectPopupId = "New Project";
 	private const string NotificationPopupId = "Editor Notification";

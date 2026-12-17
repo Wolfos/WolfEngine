@@ -6,11 +6,16 @@ namespace WolfEngine.Gameplay;
 
 /// <summary>Asset-reference type for a scene. Scenes are loaded by the host, not resolved as asset instances.</summary>
 [RuntimeAsset(AssetType.Scene, typeof(SceneAsset), typeof(SceneAssetResolver))]
-public sealed class SceneAsset { }
-
-public sealed class SceneAssetResolver : IRuntimeAssetResolver
+public sealed class SceneAsset
 {
-	public object Resolve(RuntimeAssetResolveContext context) => new SceneAsset();
+	internal SceneAsset()
+	{
+	}
+}
+
+internal sealed class SceneAssetResolver : IRuntimeAssetResolver
+{
+	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context) => new SceneAsset();
 }
 
 public interface ISceneLoadService
@@ -23,7 +28,7 @@ public interface ISceneLoadService
 }
 
 /// <summary>Shared by the standalone host and editor Play mode. Requests belong to their originating world.</summary>
-public sealed class SceneLoadRequests : ISceneLoadService
+internal sealed class SceneLoadRequests : ISceneLoadService
 {
 	private readonly ConcurrentQueue<SceneLoadRequest> _pending = new();
 
@@ -54,7 +59,7 @@ public sealed class SceneLoadRequests : ISceneLoadService
 	}
 }
 
-public sealed class SceneLoadRequest
+internal sealed class SceneLoadRequest
 {
 	private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 	internal SceneLoadRequest(World world, Guid sceneId) { World = world; SceneId = sceneId; }

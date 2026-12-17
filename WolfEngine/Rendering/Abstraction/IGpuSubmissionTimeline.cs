@@ -1,6 +1,6 @@
 namespace WolfEngine.Rendering.Abstraction;
 
-public interface IGpuSubmissionTimeline
+internal interface IGpuSubmissionTimeline
 {
 	ulong LastSubmittedId { get; }
 	ulong CompletedId { get; }

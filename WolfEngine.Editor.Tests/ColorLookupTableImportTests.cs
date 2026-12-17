@@ -60,13 +60,13 @@ public sealed class ColorLookupTableImportTests
 
 		var textureFactory = Substitute.For<ITextureFactory>();
 		textureFactory.GetTexture(Arg.Any<Texture>()).Returns(call => call.Arg<Texture>());
-		var resolver = new ColorLookupTableRuntimeAssetResolver(textureFactory);
+		IRuntimeAssetResolver resolver = new ColorLookupTableRuntimeAssetResolver(textureFactory);
 		var lookupTable = (ColorLookupTable)resolver.Resolve(new RuntimeAssetResolveContext(
 			asset.Id,
 			asset,
 			typeof(ColorLookupTable),
 			_projectRoot,
-			static (_, _) => null));
+			static (_, _) => null))!;
 
 		Assert.That(lookupTable.Size, Is.EqualTo(4));
 		Assert.That(lookupTable.Texture.Dimension, Is.EqualTo(TextureDimension.Texture3D));

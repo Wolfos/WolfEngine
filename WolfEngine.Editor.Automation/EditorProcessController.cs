@@ -1,12 +1,12 @@
 namespace WolfEngine.Editor.Automation;
 
-public sealed record CreatedEntity(Guid EntityId, string Name);
+internal sealed record CreatedEntity(Guid EntityId, string Name);
 
 /// <summary>
 /// Coordinates an in-process editor. Its run loop stays on the Automation process's main thread,
 /// while MCP requests are served by the hosted server on background threads.
 /// </summary>
-public sealed class EditorProcessController : IAsyncDisposable
+internal sealed partial class EditorProcessController : IAsyncDisposable
 {
 	private sealed record StartRequest(string ProjectPath, TaskCompletionSource Ready, global::WolfEngine.Mathematics.Int2? WindowSize);
 
@@ -56,6 +56,7 @@ public sealed class EditorProcessController : IAsyncDisposable
 			EditorRemoteAutomationController? editor = null;
 			try
 			{
+				EditorApplication.SetShownAsApplication(true);
 				application = EditorApplication.Create();
 				editor = application.CreateAutomationController(request.ProjectPath);
 				lock (_sync)
@@ -86,16 +87,34 @@ public sealed class EditorProcessController : IAsyncDisposable
 					_application = null;
 					_editor = null;
 				}
+
+				// This thread now only waits for the next start, so macOS would see an application that stopped
+				// responding.
+				EditorApplication.SetShownAsApplication(false);
 			}
 		}
 	}
 
-	public Task SetEditorCameraAsync(System.Numerics.Vector3 position, System.Numerics.Vector3 target, CancellationToken cancellationToken) =>
-		GetRunningEditor().SetEditorCameraAsync(position, target, cancellationToken);
+	public Task SetEditorCameraAsync(
+		System.Numerics.Vector3 position,
+		System.Numerics.Vector3 target,
+		EditorCameraLens lens,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().SetEditorCameraAsync(position, target, lens, cancellationToken);
 
-	public async Task<CreatedEntity> CreateEntityAsync(string? name, CancellationToken cancellationToken)
+	public async Task<CreatedEntity> CreateEntityAsync(string? name, string? preset, CancellationToken cancellationToken)
 	{
-		var entity = await GetRunningEditor().CreateEntityAsync(name, cancellationToken).ConfigureAwait(false);
+		var creationPreset = EntityCreationPreset.Empty;
+		if (string.IsNullOrWhiteSpace(preset) == false &&
+			Enum.TryParse(preset, ignoreCase: true, out creationPreset) == false)
+		{
+			var presets = string.Join(", ", Enum.GetNames<EntityCreationPreset>());
+			throw new InvalidOperationException($"Unknown preset '{preset}'. Presets: {presets}.");
+		}
+
+		var entity = await GetRunningEditor()
+			.CreateEntityAsync(name, creationPreset, cancellationToken)
+			.ConfigureAwait(false);
 		return new CreatedEntity(entity.EntityId, entity.Name);
 	}
 
@@ -103,6 +122,19 @@ public sealed class EditorProcessController : IAsyncDisposable
 	{
 		if (Guid.TryParse(entityId, out var parsedId) == false) throw new InvalidOperationException("entity_id must be a GUID.");
 		await GetRunningEditor().DeleteEntityAsync(parsedId, cancellationToken).ConfigureAwait(false);
+	}
+
+	public Task<SavedPrefabResult> SaveEntityAsPrefabAsync(
+		string entityId,
+		string folderPath,
+		CancellationToken cancellationToken)
+	{
+		if (Guid.TryParse(entityId, out var parsedId) == false)
+		{
+			throw new InvalidOperationException("entity_id must be a GUID.");
+		}
+
+		return GetRunningEditor().SaveEntityAsPrefabAsync(parsedId, folderPath, cancellationToken);
 	}
 
 	public Task<InstantiatedModelResult> InstantiateModelAsync(
@@ -119,8 +151,53 @@ public sealed class EditorProcessController : IAsyncDisposable
 		return GetRunningEditor().InstantiateModelAsync(assetName, spawnPosition, uniformScale, cancellationToken);
 	}
 
+	public Task<InstantiatedModelResult> InstantiatePrefabAsync(
+		string prefabPath,
+		float? x,
+		float? y,
+		float? z,
+		CancellationToken cancellationToken)
+	{
+		System.Numerics.Vector3? spawnPosition = x.HasValue || y.HasValue || z.HasValue
+			? new System.Numerics.Vector3(x ?? 0.0f, y ?? 0.0f, z ?? 0.0f)
+			: null;
+		return GetRunningEditor().InstantiatePrefabAsync(prefabPath, spawnPosition, cancellationToken);
+	}
+
+	public Task<EntityEnabledResult> SetEntityEnabledAsync(
+		string entityId,
+		bool enabled,
+		IReadOnlyList<string>? childNames,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().SetEntityEnabledAsync(ParseEntityId(entityId), enabled, childNames, cancellationToken);
+
+	public Task<ComponentEnabledResult> SetComponentEnabledAsync(
+		string entityId,
+		string component,
+		bool enabled,
+		bool includeDescendants,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().SetComponentEnabledAsync(ParseEntityId(entityId), component, enabled, includeDescendants, cancellationToken);
+
+	public Task SetEntityPositionAsync(string entityId, System.Numerics.Vector3 position, CancellationToken cancellationToken) =>
+		GetRunningEditor().SetEntityPositionAsync(ParseEntityId(entityId), position, cancellationToken);
+
+	public Task<string> AddComponentAsync(string entityId, string componentType, CancellationToken cancellationToken) =>
+		GetRunningEditor().AddComponentAsync(ParseEntityId(entityId), componentType, cancellationToken);
+
+	public Task<SceneSaveResult> SaveSceneAsync(string? scenePath, CancellationToken cancellationToken) =>
+		GetRunningEditor().SaveSceneAsync(scenePath, cancellationToken);
+
 	public Task<AnimationStateResult> GetAnimationStateAsync(CancellationToken cancellationToken) =>
 		GetRunningEditor().GetAnimationStateAsync(cancellationToken);
+
+	public Task<TextureSampleResult> SampleTextureAsync(
+		string assetPath,
+		float[][] coordinates,
+		float mipLevel,
+		bool linearFilter,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().SampleTextureAsync(assetPath, coordinates, mipLevel, linearFilter, cancellationToken);
 
 	public Task<VfxPlayResult> PlayVfxAsync(
 		string assetPath,
@@ -168,7 +245,10 @@ public sealed class EditorProcessController : IAsyncDisposable
 	public Task<SceneLoadResult> LoadSceneAsync(string scenePath, CancellationToken cancellationToken) =>
 		GetRunningEditor().LoadSceneAsync(scenePath, cancellationToken);
 
-	public Task<global::WolfEngine.Build.GameBuildResult> BuildGameAsync(string outputPath, bool debug, string? target, CancellationToken cancellationToken) =>
+	public Task<string> CreateProjectAsync(string parentFolder, string projectName, CancellationToken cancellationToken) =>
+		GetRunningEditor().CreateProjectAsync(parentFolder, projectName, cancellationToken);
+
+	public Task<global::WolfEngine.Editor.Build.GameBuildResult> BuildGameAsync(string outputPath, bool debug, string? target, CancellationToken cancellationToken) =>
 		GetRunningEditor().BuildGameAsync(outputPath, debug, target, cancellationToken);
 
 	public Task<SceneLoadResult> LoadPlaySceneAsync(string scenePath, CancellationToken cancellationToken) =>
@@ -252,6 +332,12 @@ public sealed class EditorProcessController : IAsyncDisposable
 			subAssetSearch,
 			cancellationToken);
 
+	public Task<UI.EntitiesWindowState> GetEntitiesWindowStateAsync(CancellationToken cancellationToken) =>
+		GetRunningEditor().GetEntitiesWindowStateAsync(cancellationToken);
+
+	public Task SetEntitiesSearchAsync(string search, CancellationToken cancellationToken) =>
+		GetRunningEditor().SetEntitiesSearchAsync(search, cancellationToken);
+
 	public Task SetEditorKeyAsync(string key, bool pressed, CancellationToken cancellationToken) =>
 		GetRunningEditor().SetEditorKeyAsync(key, pressed, cancellationToken);
 
@@ -295,14 +381,140 @@ public sealed class EditorProcessController : IAsyncDisposable
 			invert,
 			cancellationToken);
 
+	public Task<EngineShaderReloadResult> ReloadEngineShadersAsync(CancellationToken cancellationToken) =>
+		GetRunningEditor().ReloadEngineShadersAsync(cancellationToken);
+
 	public Task<EditorUndoResult> UndoAsync(CancellationToken cancellationToken) =>
 		GetRunningEditor().UndoAsync(cancellationToken);
+
+	public Task<EditorUndoResult> RedoAsync(CancellationToken cancellationToken) =>
+		GetRunningEditor().RedoAsync(cancellationToken);
+
+	public Task<TerrainSculptResult> SculptTerrainAsync(
+		string? terrainEntityId,
+		float localX,
+		float localZ,
+		float radiusMeters,
+		float strength,
+		float falloff,
+		bool invert,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().SculptTerrainAsync(
+			terrainEntityId,
+			localX,
+			localZ,
+			radiusMeters,
+			strength,
+			falloff,
+			invert,
+			cancellationToken);
+
+	public Task<TerrainTilesStateResult> GetTerrainTilesAsync(string? terrainEntityId, CancellationToken cancellationToken) =>
+		GetRunningEditor().GetTerrainTilesAsync(terrainEntityId, cancellationToken);
+
+	public Task<TerrainTileEditResult> AddTerrainTileAsync(string? terrainEntityId, int x, int y, CancellationToken cancellationToken) =>
+		GetRunningEditor().AddTerrainTileAsync(terrainEntityId, x, y, cancellationToken);
+
+	public Task<TerrainTileEditResult> RemoveTerrainTileAsync(string? terrainEntityId, int x, int y, CancellationToken cancellationToken) =>
+		GetRunningEditor().RemoveTerrainTileAsync(terrainEntityId, x, y, cancellationToken);
+
+	public Task<TerrainStrokeResult> StrokeTerrainAsync(
+		string? terrainEntityId,
+		string tool,
+		System.Numerics.Vector2 start,
+		System.Numerics.Vector2 end,
+		float radiusMeters,
+		float strength,
+		float falloff,
+		int layerIndex,
+		float spacingMeters,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().StrokeTerrainAsync(
+			terrainEntityId,
+			tool,
+			start,
+			end,
+			radiusMeters,
+			strength,
+			falloff,
+			layerIndex,
+			spacingMeters,
+			cancellationToken);
+
+	public Task<string> SetTerrainToolAsync(string? terrainEntityId, string tool, CancellationToken cancellationToken) =>
+		GetRunningEditor().SetTerrainToolAsync(terrainEntityId, tool, cancellationToken);
+
+	public Task<FoliageSnapResult> SnapFoliageToTerrainAsync(string? terrainEntityId, CancellationToken cancellationToken) =>
+		GetRunningEditor().SnapFoliageToTerrainAsync(terrainEntityId, cancellationToken);
+
+	public Task<UnitySceneImportResult> ImportUnitySceneAsync(
+		string exportFolder,
+		string unityProjectPath,
+		string targetFolder,
+		string sceneName,
+		string? renderConfigPath,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().ImportUnitySceneAsync(
+			exportFolder,
+			unityProjectPath,
+			targetFolder,
+			sceneName,
+			renderConfigPath,
+			cancellationToken);
+
+	public Task<UnityTerrainHolesImportResult> ImportUnityTerrainHolesAsync(
+		string exportFolder,
+		string scenePath,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().ImportUnityTerrainHolesAsync(exportFolder, scenePath, cancellationToken);
+
+	public Task<UnityWaterImportResult> ImportUnityWaterAsync(
+		string exportFolder,
+		string unityProjectPath,
+		string targetFolder,
+		string scenePath,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().ImportUnityWaterAsync(exportFolder, unityProjectPath, targetFolder, scenePath, cancellationToken);
+
+	public Task<FoliagePaintResult> PaintFoliageAsync(
+		string? terrainEntityId,
+		float localX,
+		float localZ,
+		float radiusMeters,
+		float density,
+		IReadOnlyList<string> foliageTypePaths,
+		bool erase,
+		int? seed,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().PaintFoliageAsync(
+			terrainEntityId,
+			localX,
+			localZ,
+			radiusMeters,
+			density,
+			foliageTypePaths,
+			erase,
+			seed,
+			cancellationToken);
 
 	public Task<GameplayStateResult> GetGameplayStateAsync(CancellationToken cancellationToken) =>
 		GetRunningEditor().GetGameplayStateAsync(cancellationToken);
 
 	public Task<RayTracingSceneStateResult> GetRayTracingSceneStateAsync(CancellationToken cancellationToken) =>
 		GetRunningEditor().GetRayTracingSceneStateAsync(cancellationToken);
+
+	public Task<PhysicsRaycastResult> RaycastAsync(
+		System.Numerics.Vector3 origin,
+		System.Numerics.Vector3 direction,
+		float maxDistance,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().RaycastAsync(origin, direction, maxDistance, cancellationToken);
+
+	public Task<SceneComponentCountsResult> GetSceneComponentCountsAsync(CancellationToken cancellationToken) =>
+		GetRunningEditor().GetSceneComponentCountsAsync(cancellationToken);
+
+	public Task<FoliageStateResult> GetFoliageStateAsync(CancellationToken cancellationToken) =>
+		GetRunningEditor().GetFoliageStateAsync(cancellationToken);
 
 	public Task<GpuFrameProfileResult> ProfileGpuFramesAsync(int frameCount, CancellationToken cancellationToken) =>
 		GetRunningEditor().ProfileGpuFramesAsync(frameCount, cancellationToken);
@@ -329,6 +541,36 @@ public sealed class EditorProcessController : IAsyncDisposable
 			sharpness,
 			cancellationToken);
 
+	public Task<string> SetSkyAsync(
+		string mode,
+		string? hdriAssetPath,
+		bool clearHdri,
+		float? hdriRotationDegrees,
+		float? hdriIntensity,
+		float? gradientIntensity,
+		ProceduralSkyOverrides procedural,
+		string? lightingQuality,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().SetSkyAsync(
+			mode,
+			hdriAssetPath,
+			clearHdri,
+			hdriRotationDegrees,
+			hdriIntensity,
+			gradientIntensity,
+			procedural,
+			lightingQuality,
+			cancellationToken);
+
+	public Task<string> SetCloudsAsync(CloudOverrides overrides, CancellationToken cancellationToken) =>
+		GetRunningEditor().SetCloudsAsync(overrides, cancellationToken);
+
+	public Task<string> SetSunAsync(float elevationDegrees, float azimuthDegrees, float? intensity, CancellationToken cancellationToken) =>
+		GetRunningEditor().SetSunAsync(elevationDegrees, azimuthDegrees, intensity, cancellationToken);
+
+	public Task<string> SetTonemappingExposureAsync(float exposure, CancellationToken cancellationToken) =>
+		GetRunningEditor().SetTonemappingExposureAsync(exposure, cancellationToken);
+
 	public Task<string> SetRenderScaleAsync(float renderScale, CancellationToken cancellationToken) =>
 		GetRunningEditor().SetRenderScaleAsync(renderScale, cancellationToken);
 
@@ -336,11 +578,39 @@ public sealed class EditorProcessController : IAsyncDisposable
 		GetRunningEditor().SetSceneDebugViewAsync(debugViewId, cancellationToken);
 
 	public Task<string> SetRenderEffectsAsync(bool ambientOcclusion, bool reflections, bool diffuseGlobalIllumination,
-		bool volumetricFog, CancellationToken cancellationToken) =>
-		GetRunningEditor().SetRenderEffectsAsync(ambientOcclusion, reflections, diffuseGlobalIllumination, volumetricFog, cancellationToken);
+		bool volumetricFog, float? fogShadowDimming, CancellationToken cancellationToken) =>
+		GetRunningEditor().SetRenderEffectsAsync(
+			ambientOcclusion, reflections, diffuseGlobalIllumination, volumetricFog, fogShadowDimming, cancellationToken);
 
 	public Task<string> SetShadowCasterCullingAsync(bool enabled, CancellationToken cancellationToken) =>
 		GetRunningEditor().SetShadowCasterCullingAsync(enabled, cancellationToken);
+
+	public Task<string> SetGizmosAsync(bool? entityIcons, bool? allColliders, bool? gameplay, CancellationToken cancellationToken) =>
+		GetRunningEditor().SetGizmosAsync(entityIcons, allColliders, gameplay, cancellationToken);
+
+	public Task<string> SetMeshLodAsync(bool? enabled, float? bias, float? shadowBias, CancellationToken cancellationToken) =>
+		GetRunningEditor().SetMeshLodAsync(enabled, bias, shadowBias, cancellationToken);
+
+	public Task<string> SetWindAsync(
+		bool? enabled,
+		float? directionDegrees,
+		float? strength,
+		float? gustStrength,
+		float? gustFrequency,
+		float? gustScale,
+		float? timeSeconds,
+		bool releaseTime,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().SetWindAsync(
+			enabled,
+			directionDegrees,
+			strength,
+			gustStrength,
+			gustFrequency,
+			gustScale,
+			timeSeconds,
+			releaseTime,
+			cancellationToken);
 
 	public Task<string> SetShadowVertexWeldingAsync(bool enabled, CancellationToken cancellationToken) =>
 		GetRunningEditor().SetShadowVertexWeldingAsync(enabled, cancellationToken);
@@ -350,6 +620,22 @@ public sealed class EditorProcessController : IAsyncDisposable
 
 	public Task<string> SetDdgiFinalGatherAsync(bool enabled, string resolution, CancellationToken cancellationToken) =>
 		GetRunningEditor().SetDdgiFinalGatherAsync(enabled, resolution, cancellationToken);
+
+	public Task<string> SetReflectionModeAsync(string mode, CancellationToken cancellationToken) =>
+		GetRunningEditor().SetReflectionModeAsync(mode, cancellationToken);
+
+	public Task<string> SetRayTracedReflectionsAsync(
+		string? sampling,
+		string? resolution,
+		float? maxRoughness,
+		bool? denoise,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().SetRayTracedReflectionsAsync(
+			sampling,
+			resolution,
+			maxRoughness,
+			denoise,
+			cancellationToken);
 
 	public Task<string> SetIndirectLightMinimumAsync(float minimum, CancellationToken cancellationToken) =>
 		GetRunningEditor().SetIndirectLightMinimumAsync(minimum, cancellationToken);
@@ -391,6 +677,16 @@ public sealed class EditorProcessController : IAsyncDisposable
 			}
 			await Task.Delay(10, cancellationToken).ConfigureAwait(false);
 		}
+	}
+
+	private static Guid ParseEntityId(string entityId)
+	{
+		if (Guid.TryParse(entityId, out var parsedId) == false)
+		{
+			throw new InvalidOperationException("entity_id must be a GUID.");
+		}
+
+		return parsedId;
 	}
 
 	private EditorRemoteAutomationController GetRunningEditor()

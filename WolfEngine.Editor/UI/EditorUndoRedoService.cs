@@ -2,7 +2,7 @@ using WolfEngine.Editor.Projects;
 
 namespace WolfEngine.Editor.UI;
 
-public interface IEditorUndoRedoService
+internal interface IEditorUndoRedoService
 {
 	bool CanUndo { get; }
 	bool CanRedo { get; }
@@ -20,13 +20,13 @@ public interface IEditorUndoRedoService
 /// <see cref="IEditorSceneWorkspace.CurrentScene"/>, so they are only valid for edits made to the
 /// authoring scene, never for edits made to the isolated play-mode runtime scene.
 /// </summary>
-public enum EditorUndoRedoScope
+internal enum EditorUndoRedoScope
 {
 	AuthoringScene,
 	Asset
 }
 
-public interface IEditorUndoRedoEntry
+internal interface IEditorUndoRedoEntry
 {
 	string Description { get; }
 	EditorUndoRedoScope Scope { get; }
@@ -34,7 +34,7 @@ public interface IEditorUndoRedoEntry
 	void Redo(EditorUndoRedoContext context);
 }
 
-public sealed class EditorUndoRedoContext
+internal sealed class EditorUndoRedoContext
 {
 	public required IEditorSceneWorkspace SceneWorkspace { get; init; }
 	public required IEditorInteractionState InteractionState { get; init; }
@@ -43,13 +43,13 @@ public sealed class EditorUndoRedoContext
 	public required ITerrainAssetPersistenceService TerrainAssetPersistenceService { get; init; }
 }
 
-public readonly record struct EditorAssetFileSnapshot(
+internal readonly record struct EditorAssetFileSnapshot(
 	Guid AssetId,
 	string RelativeAssetPath,
 	string RelativeSourcePath,
 	string Json);
 
-public sealed class SceneComponentEditUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class SceneComponentEditUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly IReadOnlyList<SceneComponentSnapshot> _before;
 	private readonly IReadOnlyList<SceneComponentSnapshot> _after;
@@ -78,7 +78,7 @@ public sealed class SceneComponentEditUndoRedoEntry : IEditorUndoRedoEntry
 	}
 }
 
-public sealed class SceneComponentRemovalUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class SceneComponentRemovalUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly IReadOnlyList<SceneComponentSnapshot> _removedSnapshots;
 
@@ -107,7 +107,128 @@ public sealed class SceneComponentRemovalUndoRedoEntry : IEditorUndoRedoEntry
 	}
 }
 
-public sealed class EntityDeletionUndoRedoEntry : IEditorUndoRedoEntry
+/// <summary>Records adding components: undo removes them again, redo puts them back with the values they were added with.</summary>
+internal sealed class SceneComponentAdditionUndoRedoEntry : IEditorUndoRedoEntry
+{
+	private readonly IReadOnlyList<SceneComponentSnapshot> _addedSnapshots;
+
+	public SceneComponentAdditionUndoRedoEntry(string description, IReadOnlyList<SceneComponentSnapshot> addedSnapshots)
+	{
+		Description = string.IsNullOrWhiteSpace(description) ? "Add Component" : description;
+		_addedSnapshots = addedSnapshots ?? throw new ArgumentNullException(nameof(addedSnapshots));
+	}
+
+	public string Description { get; }
+
+	public EditorUndoRedoScope Scope => EditorUndoRedoScope.AuthoringScene;
+
+	public void Undo(EditorUndoRedoContext context)
+	{
+		context.SceneSnapshotService.RemoveComponents(context.SceneWorkspace.CurrentScene, _addedSnapshots);
+		EditorGui.RefreshSelectedEntity(context.SceneWorkspace.CurrentScene.World, requestFocus: false);
+		context.InteractionState.MarkSceneDirty();
+	}
+
+	public void Redo(EditorUndoRedoContext context)
+	{
+		context.SceneSnapshotService.ApplyComponentSnapshots(context.SceneWorkspace.CurrentScene, _addedSnapshots);
+		EditorGui.RefreshSelectedEntity(context.SceneWorkspace.CurrentScene.World, requestFocus: false);
+		context.InteractionState.MarkSceneDirty();
+	}
+}
+
+internal sealed class EntityEnabledUndoRedoEntry : IEditorUndoRedoEntry
+{
+	private readonly Guid _entityId;
+	private readonly bool _before;
+	private readonly bool _after;
+
+	public EntityEnabledUndoRedoEntry(string description, Guid entityId, bool before, bool after)
+	{
+		Description = string.IsNullOrWhiteSpace(description) ? "Enable Entity" : description;
+		_entityId = entityId;
+		_before = before;
+		_after = after;
+	}
+
+	public string Description { get; }
+
+	public EditorUndoRedoScope Scope => EditorUndoRedoScope.AuthoringScene;
+
+	public void Undo(EditorUndoRedoContext context)
+	{
+		Apply(context, _before);
+	}
+
+	public void Redo(EditorUndoRedoContext context)
+	{
+		Apply(context, _after);
+	}
+
+	private void Apply(EditorUndoRedoContext context, bool enabled)
+	{
+		var scene = context.SceneWorkspace.CurrentScene;
+		if (scene.TryGetEntity(_entityId, out var entity) == false)
+		{
+			return;
+		}
+
+		scene.World.SetEnabled(entity, enabled);
+		context.InteractionState.MarkSceneDirty();
+	}
+}
+
+/// <summary>Records an entity's hierarchy icon. A null icon means the entity had none and uses the default.</summary>
+internal sealed class EntityIconUndoRedoEntry : IEditorUndoRedoEntry
+{
+	private readonly Guid _entityId;
+	private readonly string? _before;
+	private readonly string? _after;
+
+	public EntityIconUndoRedoEntry(string description, Guid entityId, string? before, string? after)
+	{
+		Description = string.IsNullOrWhiteSpace(description) ? "Change Icon" : description;
+		_entityId = entityId;
+		_before = before;
+		_after = after;
+	}
+
+	public string Description { get; }
+
+	public EditorUndoRedoScope Scope => EditorUndoRedoScope.AuthoringScene;
+
+	public void Undo(EditorUndoRedoContext context)
+	{
+		Apply(context, _before);
+	}
+
+	public void Redo(EditorUndoRedoContext context)
+	{
+		Apply(context, _after);
+	}
+
+	private void Apply(EditorUndoRedoContext context, string? icon)
+	{
+		var scene = context.SceneWorkspace.CurrentScene;
+		if (scene.TryGetEntity(_entityId, out var entity) == false)
+		{
+			return;
+		}
+
+		if (icon is null)
+		{
+			scene.EntityIcons.Remove(entity);
+		}
+		else
+		{
+			scene.EntityIcons[entity] = icon;
+		}
+
+		context.InteractionState.MarkSceneDirty();
+	}
+}
+
+internal sealed class EntityDeletionUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly IReadOnlyList<DeletedEntitySnapshot> _deletedEntities;
 
@@ -145,7 +266,7 @@ public sealed class EntityDeletionUndoRedoEntry : IEditorUndoRedoEntry
 	}
 }
 
-public sealed class EntityCreationUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class EntityCreationUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly IReadOnlyList<DeletedEntitySnapshot> _createdEntities;
 
@@ -183,7 +304,7 @@ public sealed class EntityCreationUndoRedoEntry : IEditorUndoRedoEntry
 	}
 }
 
-public sealed class EntityHierarchyUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class EntityHierarchyUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly IReadOnlyList<EntityHierarchySnapshot> _before;
 	private readonly IReadOnlyList<EntityHierarchySnapshot> _after;
@@ -216,14 +337,14 @@ public sealed class EntityHierarchyUndoRedoEntry : IEditorUndoRedoEntry
 	{
 		for (var i = 0; i < snapshots.Count; i++)
 		{
-			EntityHierarchyEditorOperations.ApplySnapshot(context.SceneWorkspace.CurrentScene, snapshots[i]);
+			SceneAuthoringService.ApplyHierarchySnapshot(context.SceneWorkspace.CurrentScene, snapshots[i]);
 		}
 
 		context.InteractionState.MarkSceneDirty();
 	}
 }
 
-public sealed class MaterialAssetEditUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class MaterialAssetEditUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly EditorAssetFileSnapshot _before;
 	private readonly EditorAssetFileSnapshot _after;
@@ -250,7 +371,7 @@ public sealed class MaterialAssetEditUndoRedoEntry : IEditorUndoRedoEntry
 	}
 }
 
-public sealed class DataAssetEditUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class DataAssetEditUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly EditorAssetFileSnapshot _before;
 	private readonly EditorAssetFileSnapshot _after;
@@ -277,15 +398,19 @@ public sealed class DataAssetEditUndoRedoEntry : IEditorUndoRedoEntry
 	}
 }
 
-public sealed class TerrainAssetEditUndoRedoEntry : IEditorUndoRedoEntry
+/// <summary>
+/// An edit of some tiles of terrain assets: the touched tiles before and after, each a snapshot of its maps or of its
+/// absence, so adding and removing tiles undo too. Only the tiles an edit touched are kept.
+/// </summary>
+internal sealed class TerrainAssetEditUndoRedoEntry : IEditorUndoRedoEntry
 {
-	private readonly IReadOnlyList<TerrainAssetSnapshot> _before;
-	private readonly IReadOnlyList<TerrainAssetSnapshot> _after;
+	private readonly IReadOnlyList<TerrainTileSnapshot> _before;
+	private readonly IReadOnlyList<TerrainTileSnapshot> _after;
 
 	public TerrainAssetEditUndoRedoEntry(
 		string description,
-		IReadOnlyList<TerrainAssetSnapshot> before,
-		IReadOnlyList<TerrainAssetSnapshot> after)
+		IReadOnlyList<TerrainTileSnapshot> before,
+		IReadOnlyList<TerrainTileSnapshot> after)
 	{
 		Description = string.IsNullOrWhiteSpace(description) ? "Terrain Stroke" : description;
 		_before = before ?? throw new ArgumentNullException(nameof(before));
@@ -298,18 +423,66 @@ public sealed class TerrainAssetEditUndoRedoEntry : IEditorUndoRedoEntry
 
 	public void Undo(EditorUndoRedoContext context)
 	{
-		context.TerrainAssetPersistenceService.ApplyTerrainAssetStates(_before);
-		context.InteractionState.MarkSceneDirty();
+		Apply(context, _before);
 	}
 
 	public void Redo(EditorUndoRedoContext context)
 	{
-		context.TerrainAssetPersistenceService.ApplyTerrainAssetStates(_after);
+		Apply(context, _after);
+	}
+
+	private static void Apply(EditorUndoRedoContext context, IReadOnlyList<TerrainTileSnapshot> snapshots)
+	{
+		context.TerrainAssetPersistenceService.ApplyTerrainTileStates(snapshots);
 		context.InteractionState.MarkSceneDirty();
+		if (context.SceneWorkspace.CurrentScene?.World is { } world)
+		{
+			TerrainColliderRefresh.MarkTerrainAssetsChanged(world, snapshots);
+		}
 	}
 }
 
-public sealed class EditorUndoRedoService : IEditorUndoRedoService
+/// <summary>
+/// Several edits made by one action, undone together in reverse order. Blocked in Play mode when any part edits the
+/// authoring scene.
+/// </summary>
+internal sealed class CompositeUndoRedoEntry : IEditorUndoRedoEntry
+{
+	private readonly IReadOnlyList<IEditorUndoRedoEntry> _entries;
+
+	public CompositeUndoRedoEntry(string description, IReadOnlyList<IEditorUndoRedoEntry> entries)
+	{
+		ArgumentNullException.ThrowIfNull(entries);
+
+		Description = string.IsNullOrWhiteSpace(description) ? "Edit" : description;
+		_entries = entries.ToArray();
+		Scope = _entries.Any(entry => entry.Scope == EditorUndoRedoScope.AuthoringScene)
+			? EditorUndoRedoScope.AuthoringScene
+			: EditorUndoRedoScope.Asset;
+	}
+
+	public string Description { get; }
+
+	public EditorUndoRedoScope Scope { get; }
+
+	public void Undo(EditorUndoRedoContext context)
+	{
+		for (var i = _entries.Count - 1; i >= 0; i--)
+		{
+			_entries[i].Undo(context);
+		}
+	}
+
+	public void Redo(EditorUndoRedoContext context)
+	{
+		foreach (var entry in _entries)
+		{
+			entry.Redo(context);
+		}
+	}
+}
+
+internal sealed class EditorUndoRedoService : IEditorUndoRedoService
 {
 	private readonly EditorUndoRedoContext _context;
 	private readonly IEditorPlaySession _playSession;

@@ -44,6 +44,7 @@ Like the leading game engines, WolfEngine uses generative AI to speed up develop
 
 ## Manual
 
+- [Gameplay modules and services](Manual/Gameplay.md)
 - [Screen points and world rays](Manual/ScreenToRay.md)
 - [Animation graphs](Manual/Animation.md)
 - [Audio](Manual/Audio.md)

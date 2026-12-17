@@ -7,17 +7,18 @@ using WolfEngine.Editor.UI;
 
 namespace WolfEngine.Editor;
 
-public readonly record struct SceneComponentSnapshot(
+internal readonly record struct SceneComponentSnapshot(
 	Guid EntityId,
 	string ComponentType,
 	string ComponentTypeId,
-	JsonElement Data);
+	JsonElement Data,
+	bool Enabled = true);
 
-public readonly record struct DeletedEntitySnapshot(
+internal readonly record struct DeletedEntitySnapshot(
 	SceneCellKey CellKey,
 	SavedEntity Entity);
 
-public interface IEditorSceneSnapshotService
+internal interface IEditorSceneSnapshotService
 {
 	SceneComponentSnapshot CaptureComponent(EditorScene scene, Entity entity, Type componentType);
 	IReadOnlyList<DeletedEntitySnapshot> CaptureDeletedEntities(EditorScene scene, IReadOnlyList<Entity> entities);
@@ -28,7 +29,7 @@ public interface IEditorSceneSnapshotService
 	Guid EnsurePersistentEntityId(EditorScene scene, Entity entity);
 }
 
-public sealed class EditorSceneSnapshotService : IEditorSceneSnapshotService
+internal sealed class EditorSceneSnapshotService : IEditorSceneSnapshotService
 {
 	private readonly IProjectTypeResolver _typeResolver;
 
@@ -53,7 +54,8 @@ public sealed class EditorSceneSnapshotService : IEditorSceneSnapshotService
 			entityId,
 			_typeResolver.GetTypeName(componentType),
 			_typeResolver.GetStableTypeId(componentType),
-			data.Clone());
+			data.Clone(),
+			scene.World.IsComponentEnabled(entity, componentType));
 	}
 
 	public IReadOnlyList<DeletedEntitySnapshot> CaptureDeletedEntities(EditorScene scene, IReadOnlyList<Entity> entities)
@@ -104,6 +106,7 @@ public sealed class EditorSceneSnapshotService : IEditorSceneSnapshotService
 			var componentValue = EditorEntityReferenceUtility.DeserializeComponentData(scene, snapshot.Data, componentType)
 			                   ?? ProjectTypeStateTransferUtility.CreateDefaultValue(componentType);
 			RuntimeComponentAccessor.WriteBoxed(scene.World, entity, componentType, componentValue);
+			scene.World.SetComponentEnabled(entity, componentType, snapshot.Enabled);
 		}
 	}
 
@@ -263,6 +266,7 @@ public sealed class EditorSceneSnapshotService : IEditorSceneSnapshotService
 			{
 				Type = _typeResolver.GetTypeName(componentType),
 				TypeId = _typeResolver.GetStableTypeId(componentType),
+				Enabled = world.IsComponentEnabled(entity, componentType),
 				Data = EditorEntityReferenceUtility.SerializeComponentData(
 					scene,
 					componentType,
@@ -284,6 +288,7 @@ public sealed class EditorSceneSnapshotService : IEditorSceneSnapshotService
 		var componentValue = EditorEntityReferenceUtility.DeserializeComponentData(scene, component.Data, componentType)
 		                   ?? ProjectTypeStateTransferUtility.CreateDefaultValue(componentType);
 		RuntimeComponentAccessor.WriteBoxed(scene.World, entity, componentType, componentValue);
+		scene.World.SetComponentEnabled(entity, componentType, component.Enabled);
 	}
 
 	private bool TryResolveComponentType(SceneComponentSnapshot snapshot, out Type componentType)

@@ -5,7 +5,7 @@ using WolfEngine.Gameplay;
 
 namespace WolfEngine.Editor.Projects;
 
-public sealed class GameplayBuildResult
+internal sealed class GameplayBuildResult
 {
 	public required bool Succeeded { get; init; }
 	public required string Output { get; init; }
@@ -19,7 +19,7 @@ public sealed class GameplayBuildResult
 	public GameplaySourceSnapshot? Source { get; init; }
 }
 
-public record struct GameplayLoadResult
+internal record struct GameplayLoadResult
 {
 	public long Generation { get; init; }
 	public Assembly? Assembly { get; init; }
@@ -32,7 +32,7 @@ public record struct GameplayLoadResult
 	public string? BuildFailureOutput { get; init; }
 }
 
-public interface IGameplayAssemblyHost
+internal interface IGameplayAssemblyHost
 {
 	long CurrentGeneration { get; }
 	bool IsBuildInProgress { get; }
@@ -68,7 +68,7 @@ public interface IGameplayAssemblyHost
 	void UnloadCurrent();
 }
 
-public sealed class GameplayAssemblyHost : IGameplayAssemblyHost
+internal sealed class GameplayAssemblyHost : IGameplayAssemblyHost
 {
 	private readonly Func<IEditorProjectService> _projectServiceAccessor;
 	private readonly object _sync = new();

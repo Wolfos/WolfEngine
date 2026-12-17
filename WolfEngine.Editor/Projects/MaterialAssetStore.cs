@@ -10,7 +10,7 @@ public interface IMaterialAssetStore
 	void SaveAsset(string assetFilePath, MaterialAsset assetFile);
 }
 
-public sealed class MaterialAssetStore : IMaterialAssetStore
+internal sealed class MaterialAssetStore : IMaterialAssetStore
 {
 	public MaterialAsset CreateDefault(MaterialAssetType materialType = MaterialAssetType.Opaque)
 	{
@@ -37,6 +37,8 @@ public sealed class MaterialAssetStore : IMaterialAssetStore
 		}
 
 		assetFile.Textures ??= new MaterialTextureAssignments();
+		assetFile.Foliage ??= new FoliageMaterialSettings();
+		assetFile.Water ??= new WaterMaterialSettings();
 		return assetFile;
 	}
 

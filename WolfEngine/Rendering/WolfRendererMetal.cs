@@ -33,16 +33,15 @@ internal unsafe class WolfRendererMetal : IRenderer
 
     private int _width;
     private int _height;
-    private readonly IShaderProvider _shaderCompiler;
+    private readonly GraphicsShader _materialShader;
     private readonly IMetalSurface _surface;
     private readonly BindlessResourceRegistry _bindlessRegistry;
     private readonly GpuDrawHardeningStats _hardeningStats;
-    private readonly Dictionary<Mesh, MeshResources> _meshResources = new();
+    private readonly WeaklyOwnedResources<Mesh, PackedMeshRanges> _meshResources = new();
     private MetalBuffer? _packedVertexBuffer;
     private MetalBuffer? _packedIndexBuffer;
-    private ulong _packedVertexBufferUsedBytes;
-    private ulong _packedIndexBufferUsedBytes;
-    private readonly SkinnedInstanceVertexAllocator _skinnedInstanceVertexAllocator = new();
+    private readonly PackedRangeAllocator _packedVertexRanges = new();
+    private readonly PackedRangeAllocator _packedIndexRanges = new();
     private ulong _packedGeometryGeneration;
     private MTLTexture _depthTexture;
     private MTLDepthStencilState _depthState;
@@ -98,25 +97,6 @@ internal unsafe class WolfRendererMetal : IRenderer
     private static readonly Selector SetAllowsNextDrawableTimeoutSelector = new("setAllowsNextDrawableTimeout:");
     private static readonly Selector AllowsNextDrawableTimeoutSelector = new("allowsNextDrawableTimeout");
 
-    private sealed class MeshResources
-    {
-        public MeshResources(ulong vertexOffsetBytes, ulong indexOffsetBytes, int baseVertex, ulong indexCount)
-        {
-            VertexOffsetBytes = vertexOffsetBytes;
-            IndexOffsetBytes = indexOffsetBytes;
-            BaseVertex = baseVertex;
-            IndexCount = indexCount;
-        }
-
-        public ulong VertexOffsetBytes { get; }
-
-        public ulong IndexOffsetBytes { get; }
-
-        public int BaseVertex { get; }
-
-        public ulong IndexCount { get; }
-    }
-    
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
     private struct VertexData
     {
@@ -127,14 +107,16 @@ internal unsafe class WolfRendererMetal : IRenderer
     }
 
     public WolfRendererMetal(
-        IShaderProvider shaderCompiler,
+        ShaderSource shaderSource,
         IMetalSurface surface,
         BindlessResourceRegistry bindlessRegistry,
         GpuDrawHardeningStats hardeningStats)
     {
         _width = 1600;
         _height = 900;
-        _shaderCompiler = shaderCompiler;
+        ArgumentNullException.ThrowIfNull(shaderSource);
+
+        _materialShader = new GraphicsShader(shaderSource, EngineShaderPrograms.GBuffer, "vertexShader", "fragmentShader");
         _surface = surface ?? throw new ArgumentNullException(nameof(surface));
         _bindlessRegistry = bindlessRegistry ?? throw new ArgumentNullException(nameof(bindlessRegistry));
         _hardeningStats = hardeningStats ?? throw new ArgumentNullException(nameof(hardeningStats));
@@ -416,9 +398,8 @@ internal unsafe class WolfRendererMetal : IRenderer
         _bindlessRegistry.UnregisterBuffer(_packedIndexBuffer);
         _packedVertexBuffer = null;
         _packedIndexBuffer = null;
-        _packedVertexBufferUsedBytes = 0;
-        _packedIndexBufferUsedBytes = 0;
-        _skinnedInstanceVertexAllocator.Clear();
+        _packedVertexRanges.Clear();
+        _packedIndexRanges.Clear();
         _meshResources.Clear();
 
         if (_surfaceInitialized)
@@ -437,12 +418,8 @@ internal unsafe class WolfRendererMetal : IRenderer
             depthWriteEnabled: true,
             AbstractionBlendMode.Opaque);
 
-        var pipelineKey = new PipelineKey(
-            PassKind.Graphics,
-            vertexEntryPoint: "vertexShader",
-            pixelEntryPoint: "fragmentShader",
-            computeEntryPoint: null,
-            renderTargets: new(new[]
+        var pipelineState = new GraphicsPipelineState(
+            new(new[]
             {
                 TextureFormat.Bgra8Unorm,
                 TextureFormat.Rgba16Float,
@@ -450,13 +427,11 @@ internal unsafe class WolfRendererMetal : IRenderer
                 TextureFormat.Rgba16Float,
                 TextureFormat.Rgba16Float
             }),
-            depthStencil: new DepthStencilFormat(TextureFormat.D32Float),
-            renderState: renderState,
-            layout: GraphicsLayoutKind.Material);
-
-        var shaderBytes = _shaderCompiler.GetGraphicsShaderWithReflection(
-            EngineShaderPrograms.GBuffer, "vertexShader", "fragmentShader", GraphicsBackendKind.Metal).Bytecode;
-        var pipeline = _gfxDevice.GetOrCreatePipeline(pipelineKey, shaderBytes);
+            new DepthStencilFormat(TextureFormat.D32Float),
+            renderState,
+            GraphicsLayoutKind.Material,
+            "GBuffer:Material");
+        var pipeline = _materialShader.GetPipeline(_gfxDevice, pipelineState);
 
         if (_linearSamplerHandle.IsValid == false)
         {
@@ -905,8 +880,9 @@ internal unsafe class WolfRendererMetal : IRenderer
         {
             var mip = source.MipLevels[mipLevel];
             var isVolume = source.Dimension == TextureDimension.Texture3D;
-            var depth = isVolume ? mip.Depth : 1;
-            var expectedBytes = TextureFormatUtilities.GetMipDataSize(source.Format, mip.Width, mip.Height, depth);
+            var isCube = source.Dimension == TextureDimension.Cube;
+            var sliceCount = TextureFormatUtilities.GetMipSliceCount(source.Dimension, source.Depth, mipLevel);
+            var expectedBytes = TextureFormatUtilities.GetMipDataSize(source.Format, mip.Width, mip.Height, sliceCount);
             if (mip.Data.Length < expectedBytes)
             {
                 throw new ArgumentException(
@@ -915,17 +891,27 @@ internal unsafe class WolfRendererMetal : IRenderer
             }
 
             var origin = new MTLOrigin { x = 0, y = 0, z = 0 };
-            var size = new MTLSize { width = (ulong)mip.Width, height = (ulong)mip.Height, depth = (ulong)depth };
+            var regionDepth = isVolume ? sliceCount : 1;
+            var size = new MTLSize { width = (ulong)mip.Width, height = (ulong)mip.Height, depth = (ulong)regionDepth };
             var region = new MTLRegion { origin = origin, size = size };
             var bytesPerRow = (ulong)TextureFormatUtilities.GetBytesPerRow(source.Format, mip.Width);
+            var bytesPerImage = (ulong)TextureFormatUtilities.GetMipDataSize(source.Format, mip.Width, mip.Height);
 
             fixed (byte* ptr = mip.Data)
             {
                 if (isVolume)
                 {
                     // The two-argument overload is 2D only; volumes need bytesPerImage to find each slice.
-                    var bytesPerImage = (ulong)TextureFormatUtilities.GetMipDataSize(source.Format, mip.Width, mip.Height);
                     texture.ReplaceRegion(region, (ulong)mipLevel, 0, (IntPtr)ptr, bytesPerRow, bytesPerImage);
+                }
+                else if (isCube)
+                {
+                    // Cube faces are slices of the texture, one region each, stored back to back in the mip.
+                    for (var face = 0; face < sliceCount; face++)
+                    {
+                        var facePointer = (IntPtr)(ptr + (long)face * (long)bytesPerImage);
+                        texture.ReplaceRegion(region, (ulong)mipLevel, (ulong)face, facePointer, bytesPerRow, bytesPerImage);
+                    }
                 }
                 else
                 {
@@ -1048,7 +1034,10 @@ internal unsafe class WolfRendererMetal : IRenderer
                     return false;
                 }
 
-                CopyBufferBytes(_packedVertexBuffer.Buffer, newVertexMetalBuffer, _packedVertexBufferUsedBytes);
+                CopyBufferBytes(
+                    _packedVertexBuffer.Buffer,
+                    newVertexMetalBuffer,
+                    Math.Min(_packedVertexRanges.EndBytes, currentVertexCapacity));
                 newVertexBuffer = new MetalBuffer(
                     "PackedMeshVertexBuffer",
                     new BufferDescriptor(targetVertexCapacity, BufferUsage.Vertex),
@@ -1064,7 +1053,10 @@ internal unsafe class WolfRendererMetal : IRenderer
                     return false;
                 }
 
-                CopyBufferBytes(_packedIndexBuffer.Buffer, newIndexMetalBuffer, _packedIndexBufferUsedBytes);
+                CopyBufferBytes(
+                    _packedIndexBuffer.Buffer,
+                    newIndexMetalBuffer,
+                    Math.Min(_packedIndexRanges.EndBytes, currentIndexCapacity));
                 newIndexBuffer = new MetalBuffer(
                     "PackedMeshIndexBuffer",
                     new BufferDescriptor(targetIndexCapacity, BufferUsage.Index),
@@ -1073,7 +1065,7 @@ internal unsafe class WolfRendererMetal : IRenderer
 
             if (newVertexBuffer is not null)
             {
-                foreach (var mesh in _meshResources.Keys)
+                foreach (var mesh in _meshResources.Owners)
                 {
                     mesh.VertexBuffer = newVertexBuffer;
                 }
@@ -1087,7 +1079,7 @@ internal unsafe class WolfRendererMetal : IRenderer
 
             if (newIndexBuffer is not null)
             {
-                foreach (var mesh in _meshResources.Keys)
+                foreach (var mesh in _meshResources.Owners)
                 {
                     mesh.IndexBuffer = newIndexBuffer;
                 }
@@ -1142,7 +1134,7 @@ internal unsafe class WolfRendererMetal : IRenderer
         bytes.CopyTo(destination);
     }
 
-    private MeshResources UploadMesh(Mesh mesh)
+    private PackedMeshRanges UploadMesh(Mesh mesh)
     {
         if (mesh.Vertices.Length == 0)
         {
@@ -1180,12 +1172,15 @@ internal unsafe class WolfRendererMetal : IRenderer
             throw new InvalidOperationException("Packed mesh geometry buffers were not initialized.");
         }
 
-        // baseVertex addressing requires offsets aligned to full vertex strides.
-        var vertexOffsetBytes = BufferAlignment.AlignUp(_packedVertexBufferUsedBytes, vertexStrideBytes);
-        var indexOffsetBytes = BufferAlignment.AlignUp(_packedIndexBufferUsedBytes, sizeof(uint));
+        // baseVertex addressing requires offsets aligned to full vertex strides, which whole vertices keep them at.
+        var indexBufferLength = ShadowIndexBuffers.GetSizeInBytes(mesh);
+        var vertexOffsetBytes = _packedVertexRanges.Allocate(vertexBufferLength);
+        var indexOffsetBytes = _packedIndexRanges.Allocate(indexBufferLength);
         var shadowIndices = new ShadowIndexBuffers(mesh, indexOffsetBytes);
-        if (EnsurePackedGeometryCapacity(vertexOffsetBytes + vertexBufferLength, shadowIndices.EndOffsetBytes) == false)
+        if (EnsurePackedGeometryCapacity(_packedVertexRanges.EndBytes, _packedIndexRanges.EndBytes) == false)
         {
+            _packedVertexRanges.Release(vertexOffsetBytes, vertexBufferLength);
+            _packedIndexRanges.Release(indexOffsetBytes, indexBufferLength);
             _hardeningStats.IncrementFallbackProxySubstitutions();
             throw new InvalidOperationException(
                 $"Packed geometry capacity exceeded for mesh upload. requiredVertexBytes={vertexOffsetBytes + vertexBufferLength}, requiredIndexBytes={shadowIndices.EndOffsetBytes}.");
@@ -1206,19 +1201,17 @@ internal unsafe class WolfRendererMetal : IRenderer
         shadowIndices.AssignOffsets(mesh);
         mesh.PackedBaseVertex = checked((int)(vertexOffsetBytes / vertexStrideBytes));
 
-        _packedVertexBufferUsedBytes = vertexOffsetBytes + vertexBufferLength;
-        _packedIndexBufferUsedBytes = shadowIndices.EndOffsetBytes;
-
-        return new MeshResources(vertexOffsetBytes, indexOffsetBytes, mesh.PackedBaseVertex, (ulong)mesh.Indices.Length);
+        return new PackedMeshRanges(vertexOffsetBytes, vertexBufferLength, indexOffsetBytes, indexBufferLength);
     }
 
     public void EnsureMeshResources(Mesh mesh)
     {
-        if (_meshResources.TryGetValue(mesh, out var resources) == false)
+        if (_meshResources.Contains(mesh) == false)
         {
+            PackedMeshRanges ranges;
             try
             {
-                resources = UploadMesh(mesh);
+                ranges = UploadMesh(mesh);
                 mesh.ReleaseCpuGeometryAfterUpload();
             }
             catch (InvalidOperationException ex)
@@ -1240,7 +1233,7 @@ internal unsafe class WolfRendererMetal : IRenderer
                 mesh.PackedShadowOpaqueIndexOffsetBytes = 0;
                 mesh.PackedShadowAlphaTestIndexOffsetBytes = 0;
                 mesh.PackedBaseVertex = 0;
-                resources = new MeshResources(0, 0, 0, 0);
+                ranges = default;
                 if (_loggedPackedCapacityLimit == false)
                 {
                     _loggedPackedCapacityLimit = true;
@@ -1248,8 +1241,8 @@ internal unsafe class WolfRendererMetal : IRenderer
                 }
             }
 
-            _meshResources[mesh] = resources;
-        } 
+            _meshResources.Set(mesh, ranges);
+        }
     }
 
     public void EnsureSkinnedInstanceResources(Mesh skinnedInstance)
@@ -1267,7 +1260,7 @@ internal unsafe class WolfRendererMetal : IRenderer
             return;
         }
 
-        if (_meshResources.ContainsKey(skinnedInstance))
+        if (_meshResources.Contains(skinnedInstance))
         {
             return;
         }
@@ -1275,17 +1268,13 @@ internal unsafe class WolfRendererMetal : IRenderer
         var vertexStrideBytes = (ulong)Marshal.SizeOf<VertexData>();
         var vertexRangeBytes = (ulong)skinnedInstance.VertexCount * vertexStrideBytes;
 
-        if (_skinnedInstanceVertexAllocator.TryReuse(vertexRangeBytes, out var vertexOffsetBytes) == false)
+        var vertexOffsetBytes = _packedVertexRanges.Allocate(vertexRangeBytes);
+        if (EnsurePackedGeometryCapacity(_packedVertexRanges.EndBytes, _packedIndexRanges.EndBytes) == false)
         {
-            vertexOffsetBytes = BufferAlignment.AlignUp(_packedVertexBufferUsedBytes, vertexStrideBytes);
-            if (EnsurePackedGeometryCapacity(vertexOffsetBytes + vertexRangeBytes, _packedIndexBufferUsedBytes) == false)
-            {
-                _hardeningStats.IncrementPackedCapacityFailures();
-                _hardeningStats.IncrementFallbackProxySubstitutions();
-                return;
-            }
-
-            _packedVertexBufferUsedBytes = vertexOffsetBytes + vertexRangeBytes;
+            _packedVertexRanges.Release(vertexOffsetBytes, vertexRangeBytes);
+            _hardeningStats.IncrementPackedCapacityFailures();
+            _hardeningStats.IncrementFallbackProxySubstitutions();
+            return;
         }
 
         // Seed the range with the bind pose so the instance is drawable even on the first frame,
@@ -1302,11 +1291,8 @@ internal unsafe class WolfRendererMetal : IRenderer
         skinnedInstance.PackedShadowAlphaTestIndexOffsetBytes = source.PackedShadowAlphaTestIndexOffsetBytes;
         skinnedInstance.PackedBaseVertex = checked((int)(vertexOffsetBytes / vertexStrideBytes));
 
-        _meshResources[skinnedInstance] = new MeshResources(
-            vertexOffsetBytes,
-            source.PackedIndexOffsetBytes,
-            skinnedInstance.PackedBaseVertex,
-            source.IndexCount);
+        // The indices are the source's.
+        _meshResources.Set(skinnedInstance, new PackedMeshRanges(vertexOffsetBytes, vertexRangeBytes, 0, 0));
     }
 
     private unsafe void CopyPackedVertexRange(ulong sourceOffsetBytes, ulong destinationOffsetBytes, ulong byteCount)
@@ -1325,25 +1311,19 @@ internal unsafe class WolfRendererMetal : IRenderer
 
     public SkinnedGeometryResourceStatistics GetSkinnedGeometryResourceStatistics()
     {
-        var meshes = _meshResources.Keys.Where(mesh => mesh.IsSkinnedInstance);
+        var meshes = _meshResources.Owners.Where(mesh => mesh.IsSkinnedInstance);
         return new(meshes.Count(), (ulong)meshes.Sum(mesh => (long)mesh.VertexCount * Marshal.SizeOf<VertexData>()));
     }
 
     public void ReleaseMeshResources(Mesh mesh)
     {
         ArgumentNullException.ThrowIfNull(mesh);
-        if (_meshResources.Remove(mesh) == false)
+        if (_meshResources.Remove(mesh, out var ranges) == false)
         {
             return;
         }
 
-        if (mesh.IsSkinnedInstance)
-        {
-            _skinnedInstanceVertexAllocator.Release(
-                mesh.PackedVertexOffsetBytes,
-                (ulong)mesh.VertexCount * (ulong)Marshal.SizeOf<VertexData>());
-        }
-
+        ReleasePackedRanges(ranges);
         mesh.VertexBuffer = null;
         mesh.IndexBuffer = null;
         mesh.StrideInBytes = 0;
@@ -1353,6 +1333,22 @@ internal unsafe class WolfRendererMetal : IRenderer
         mesh.PackedShadowOpaqueIndexOffsetBytes = 0;
         mesh.PackedShadowAlphaTestIndexOffsetBytes = 0;
         mesh.PackedBaseVertex = 0;
+    }
+
+    public void ReleaseCollectedMeshes()
+    {
+        var orphans = _meshResources.TakeOrphans();
+        for (var i = 0; i < orphans.Count; i++)
+        {
+            var ranges = orphans[i];
+            _gfxDevice.Retire(() => ReleasePackedRanges(ranges), "Collected mesh geometry");
+        }
+    }
+
+    private void ReleasePackedRanges(PackedMeshRanges ranges)
+    {
+        _packedVertexRanges.Release(ranges.VertexOffsetBytes, ranges.VertexBytes);
+        _packedIndexRanges.Release(ranges.IndexOffsetBytes, ranges.IndexBytes);
     }
 
     public IGfxBuffer GetPackedMeshVertexBuffer() => _packedVertexBuffer!;

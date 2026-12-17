@@ -25,6 +25,6 @@ namespace WolfEngine.AssetPipeline;
 [JsonSerializable(typeof(AnimationGraph))]
 [JsonSerializable(typeof(AnimationSet))]
 [JsonSerializable(typeof(BoneMask))]
-public sealed partial class EngineJsonContext : JsonSerializerContext
+internal sealed partial class EngineJsonContext : JsonSerializerContext
 {
 }
