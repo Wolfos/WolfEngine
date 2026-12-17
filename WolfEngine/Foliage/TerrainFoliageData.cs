@@ -7,7 +7,7 @@ namespace WolfEngine;
 /// A cell of a terrain's placed foliage: cell (<see cref="X"/>, <see cref="Z"/>) of <see cref="Tile"/>. Each tile's
 /// cell grid starts at the tile's corner with the smallest coordinates, so no cell straddles a tile edge.
 /// </summary>
-public readonly record struct TerrainFoliageCellKey(TerrainTileCoordinate Tile, int X, int Z)
+internal readonly record struct TerrainFoliageCellKey(TerrainTileCoordinate Tile, int X, int Z)
 {
 	public override string ToString() => $"{Tile} cell ({X}, {Z})";
 }
@@ -16,7 +16,7 @@ public readonly record struct TerrainFoliageCellKey(TerrainTileCoordinate Tile, 
 /// The stable id of a placed foliage instance: the tile and cell that store it and its index in that cell. Saving and
 /// loading keep every instance's id; an edit of a cell can renumber that cell's instances only.
 /// </summary>
-public readonly record struct FoliageInstanceId(TerrainTileCoordinate Tile, int CellX, int CellZ, int Index)
+internal readonly record struct FoliageInstanceId(TerrainTileCoordinate Tile, int CellX, int CellZ, int Index)
 {
 	public TerrainFoliageCellKey Cell => new(Tile, CellX, CellZ);
 

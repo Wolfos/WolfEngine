@@ -2,7 +2,7 @@ using WolfEngine.Profiling;
 
 namespace WolfEngine.ECS;
 
-public interface IWorldManager
+internal interface IWorldManager
 {
 	public World CreateWorld(WorldTag tag);
 	public void RegisterWorld(World world);

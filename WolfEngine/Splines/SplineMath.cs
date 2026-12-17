@@ -7,7 +7,7 @@ namespace WolfEngine;
 /// the XZ plane (point-in-polygon and triangulation). Shared by <see cref="Spline"/> and the systems that build on it,
 /// such as water. See docs/splines.md.
 /// </summary>
-public static class SplineMath
+internal static class SplineMath
 {
 	public const float DefaultSpacingMeters = 1.0f;
 

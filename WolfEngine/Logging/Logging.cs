@@ -1,13 +1,13 @@
 namespace WolfEngine.Logging;
 
-public enum LogMessageKind
+internal enum LogMessageKind
 {
 	Info,
 	Warning,
 	Error
 }
 
-public readonly record struct LogEntry(
+internal readonly record struct LogEntry(
 	long Sequence,
 	DateTimeOffset TimestampUtc,
 	LogMessageKind Kind,

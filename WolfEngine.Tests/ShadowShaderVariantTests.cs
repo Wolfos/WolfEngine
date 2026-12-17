@@ -8,9 +8,19 @@ namespace WolfEngine.Tests;
 [TestFixture]
 public sealed class ShadowShaderVariantTests
 {
-	[TestCase(GraphicsBackendKind.Metal)]
-	[TestCase(GraphicsBackendKind.D3D12)]
-	public void CatalogDeclaresTerrainAndMeshVariantsForEveryCascade(GraphicsBackendKind backend)
+	[Test]
+	public void CatalogDeclaresTerrainAndMeshVariantsForEveryCascadeMetal()
+	{
+		AssertCatalogDeclaresTerrainAndMeshVariantsForEveryCascade(GraphicsBackendKind.Metal);
+	}
+
+	[Test]
+	public void CatalogDeclaresTerrainAndMeshVariantsForEveryCascadeD3D12()
+	{
+		AssertCatalogDeclaresTerrainAndMeshVariantsForEveryCascade(GraphicsBackendKind.D3D12);
+	}
+
+	private static void AssertCatalogDeclaresTerrainAndMeshVariantsForEveryCascade(GraphicsBackendKind backend)
 	{
 		var catalog = new EngineShaderCatalog();
 		var requests = catalog.GetDeclaredRuntimeRequests(backend);

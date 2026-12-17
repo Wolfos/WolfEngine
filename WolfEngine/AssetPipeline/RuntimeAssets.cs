@@ -67,15 +67,15 @@ internal interface ITextureRuntimeAssetResolver : IRuntimeAssetResolver
 {
 }
 
-public interface IMeshRuntimeAssetResolver : IRuntimeAssetResolver
+internal interface IMeshRuntimeAssetResolver : IRuntimeAssetResolver
 {
 }
 
-public interface ISkeletonRuntimeAssetResolver : IRuntimeAssetResolver
+internal interface ISkeletonRuntimeAssetResolver : IRuntimeAssetResolver
 {
 }
 
-public interface IAnimationClipRuntimeAssetResolver : IRuntimeAssetResolver
+internal interface IAnimationClipRuntimeAssetResolver : IRuntimeAssetResolver
 {
 }
 
@@ -87,7 +87,7 @@ internal interface IComputeShaderRuntimeResolver : IRuntimeAssetResolver
 {
 }
 
-public interface IPrefabRuntimeAssetResolver : IRuntimeAssetResolver
+internal interface IPrefabRuntimeAssetResolver : IRuntimeAssetResolver
 {
 }
 
@@ -141,4 +141,4 @@ internal static class RuntimeAssetDescriptor
 	}
 }
 
-public interface IAnimationAssetRuntimeResolver : IRuntimeAssetResolver { }
+internal interface IAnimationAssetRuntimeResolver : IRuntimeAssetResolver { }

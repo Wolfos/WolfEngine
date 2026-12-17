@@ -13,7 +13,7 @@ namespace WolfEngine.Rendering.Splash;
 /// Every distance is in the layer's texels and is negative inside the shape. The build bakes this from the
 /// engine's vector logo and font (see <c>SplashScreenBaker</c> in the editor tooling); the runtime only reads it.
 /// </remarks>
-public sealed class SplashScreenContent
+internal sealed class SplashScreenContent
 {
 	/// <summary>
 	/// RGBA16F. R: the silhouette, which is also the traced outline. G: the highlight shapes. B: details drawn in
@@ -36,7 +36,7 @@ public sealed class SplashScreenContent
 }
 
 /// <summary>One distance-field texture of the splash screen and where it sits in the layout.</summary>
-public sealed class SplashScreenLayer
+internal sealed class SplashScreenLayer
 {
 	/// <summary>The centre of the texture's rectangle, in reference units from the screen centre.</summary>
 	public required Vector2 Center { get; init; }

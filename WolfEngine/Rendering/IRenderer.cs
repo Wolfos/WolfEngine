@@ -94,4 +94,4 @@ internal interface IRenderer : IFrameCaptureSource
 	bool TryStopGpuCapture(out string error);
 }
 
-public sealed record SkinnedGeometryResourceStatistics(int InstanceCount, ulong VertexBytes);
+internal sealed record SkinnedGeometryResourceStatistics(int InstanceCount, ulong VertexBytes);

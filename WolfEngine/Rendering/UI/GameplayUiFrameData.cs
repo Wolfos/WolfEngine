@@ -3,7 +3,7 @@ using WolfEngine.Mathematics;
 namespace WolfEngine.Rendering.UI;
 
 /// <summary>Game-thread UI snapshots consumed by the render graph. Implementations use a latest-wins queue.</summary>
-public interface IGameplayUiFrameProvider
+internal interface IGameplayUiFrameProvider
 {
 	/// <summary>
 	/// Reports the render target the screen UI is drawn into.
@@ -30,7 +30,7 @@ internal sealed class NullGameplayUiFrameProvider : IGameplayUiFrameProvider
 	}
 }
 
-public sealed class GameplayUiRenderFrame
+internal sealed class GameplayUiRenderFrame
 {
 	internal GameplayUiRenderFrame()
 	{

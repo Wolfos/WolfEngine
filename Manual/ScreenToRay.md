@@ -68,32 +68,9 @@ window coordinates, while editor tools use ImGui coordinates. Use the displayed 
 and keep pointer coordinates in those same units; do not independently scale them for DPI or render-resolution
 scaling.
 
-For an editor tool, read the current mouse position from ImGui and use the displayed image bounds and
-rendered projection for the same view. This example assumes `viewportStateBus` is the editor's existing
-`EditorViewportStateBus` and `viewId` identifies the viewport being queried. Run it during the editor UI frame:
-
-```csharp
-using ImGuiNET;
-using WolfEngine.Rendering;
-using WolfEngine.Rendering.UI;
-
-var viewport = viewportStateBus.GetUiState(viewId);
-var projection = viewportStateBus.GetRenderState(viewId).ViewProjection;
-var mousePosition = ImGui.GetIO().MousePos;
-
-if (viewport.Visible && viewport.PointerAvailable &&
-    projection.TryScreenPointToRay(
-        mousePosition, viewport.ImageMin, viewport.ImageMax, out var ray))
-{
-    var origin = ray.Origin;
-    var direction = ray.Direction;
-    var pointTenMetersAway = ray.GetPoint(10.0f);
-    // Use the ray for picking or a physics query.
-}
-```
-
-`MousePos` and the image bounds are all in ImGui coordinates, so no DPI conversion is needed. For a tool
-continuing a drag it already owns, use `PointerCaptured` for eligibility instead of requiring `PointerAvailable`.
+The editor's own viewport tools, such as picking, terrain brushes and gizmos, use `TryScreenPointToRay` with the
+ImGui mouse position, the displayed image bounds and the projection rendered for that view, all in ImGui
+coordinates, so no DPI conversion is needed.
 
 Both methods extrapolate points outside their bounds. They do not decide whether the pointer is eligible to
 start an interaction. Gate clicks and hover with the owning UI or viewport state, and continue a captured drag
@@ -124,9 +101,7 @@ far points.
 
 ## Rendered view snapshots
 
-The editor renderer publishes a `ViewProjection` with each `SceneViewportRenderState`. Editor tools retrieve the
-matching per-view snapshot with `EditorViewportStateBus.GetRenderState(viewId).ViewProjection`, so picking,
-terrain tools and gizmos use the camera transform and unjittered projection associated with that rendered view.
-The snapshot is invalid when that view has no valid camera projection or scene output. The bus is editor viewport
-state; it is not a general gameplay view service. Runtime systems should retain or obtain the projection snapshot
-from the view that rendered their image rather than assume a global main camera.
+The editor renderer keeps a `ViewProjection` for each viewport it renders, with the camera transform and unjittered
+projection of that rendered frame, and its picking, terrain tools and gizmos use it. Runtime systems should likewise
+retain or obtain the projection snapshot from the view that rendered their image rather than assume a global main
+camera.

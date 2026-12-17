@@ -2064,7 +2064,7 @@ internal sealed class TerrainRayTracingChunkRuntime
 	}
 }
 
-public readonly struct TerrainHeightmapDirtyRegion
+internal readonly struct TerrainHeightmapDirtyRegion
 {
 	public TerrainHeightmapDirtyRegion(int x, int y, int width, int height, int textureWidth, int textureHeight)
 	{

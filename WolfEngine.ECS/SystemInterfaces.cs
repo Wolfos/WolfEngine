@@ -1,6 +1,6 @@
 namespace WolfEngine.ECS;
 
-public enum SystemExecutionGroup
+internal enum SystemExecutionGroup
 {
 	None = 0,
 	Shared = 1,

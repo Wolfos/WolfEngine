@@ -4,10 +4,10 @@ using WolfEngine.Serialization;
 namespace WolfEngine.Gameplay;
 
 /// <summary>One spatial cell of a streaming scene.</summary>
-public readonly record struct StreamingCell(int X, int Y, Guid CellId);
+internal readonly record struct StreamingCell(int X, int Y, Guid CellId);
 
 /// <summary>Where a <see cref="CellStreamer"/> gets its cells: a cooked game's packs, or the editor's captured scene.</summary>
-public interface ICellSource
+internal interface ICellSource
 {
 	/// <summary>Reads a cell and loads what it uses. Called from a background thread, for several cells at once.</summary>
 	CellContent Read(StreamingCell cell);
@@ -30,7 +30,7 @@ public interface ICellSource
 /// A cell that has been read and can be put into a world one entity at a time. All but the constructor is called from
 /// the thread that updates the world.
 /// </summary>
-public abstract class CellContent
+internal abstract class CellContent
 {
 	/// <summary>Keeps the cell's assets loaded. Disposed when the cell unloads, from any thread.</summary>
 	public IDisposable? Assets { get; init; }

@@ -60,7 +60,7 @@ public struct WaterOceanSettings
 /// One point of a river or lake with its water channels, from which the engine's importers build a
 /// <see cref="WaterBody"/>'s spline. Bodies keep their points on the <see cref="Spline"/>, not in this form.
 /// </summary>
-public struct WaterBodyPoint
+internal struct WaterBodyPoint
 {
 	public WaterBodyPoint()
 	{

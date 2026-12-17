@@ -17,7 +17,7 @@ internal interface IImGuiInputSink
 	void AddMouseMagnification(float delta);
 }
 
-public interface IUiFrameProvider
+internal interface IUiFrameProvider
 {
 	bool TryConsumeLatest(out UiFrameData frame);
 	void DisableAutomaticIniPersistence();

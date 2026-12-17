@@ -10,5 +10,5 @@ apiRules:
     uidRegex: ^WolfEngine\.(AlphaMode|Camera|ColorLookupTable|DecalChannelMask|DecalProjector|FogVolume|FogVolumeShape|IPrefabService|ITerrainQueries|IWaterQueries|Material|Mesh|MeshRenderer|Prefab|TerrainAsset|TerrainComponent|TerrainLayerDefinition|TerrainSample|Texture|WaterSample|WaterSurface)(\.|$|`)
     type: Type
 - exclude:
-    uidRegex: ^WolfEngine\.Rendering\.(ColorRGBA|DisplayInfo|DisplayResolutions|GraphicsSettings|IGraphicsSettings|Light|LightType|WindowMode|WorldSettings)(\.|$|`)
+    uidRegex: ^WolfEngine\.Rendering\.(ColorRGBA|DisplayInfo|GraphicsSettings|IGraphicsSettings|Light|LightType|WindowMode|WorldSettings)(\.|$|`)
     type: Type

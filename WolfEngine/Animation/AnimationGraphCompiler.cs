@@ -38,7 +38,7 @@ public readonly record struct AnimationPresentationMarker(
 	float FloatValue,
 	string StringValue);
 public readonly record struct AnimationContribution(Guid NodeId, string ClipSlot, float Weight, float NormalizedTime);
-public readonly record struct AnimationStateInspection(Guid NodeId, int State, float BlendRemaining, string Reason);
+internal readonly record struct AnimationStateInspection(Guid NodeId, int State, float BlendRemaining, string Reason);
 
 /// <summary>Immutable, shared rig-bound program. All mutable playback state belongs to an instance.</summary>
 public sealed class CompiledAnimationGraph

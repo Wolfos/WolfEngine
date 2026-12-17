@@ -62,7 +62,7 @@ internal static class UiTextureIds
 /// Immutable snapshot of UI draw data produced on the game thread.
 /// Flattened for easy upload on the render thread and independent of the UI producer.
 /// </summary>
-public sealed class UiFrameData
+internal sealed class UiFrameData
 {
 	public static readonly UiFrameData Empty = new();
 
@@ -149,7 +149,7 @@ public sealed class UiFrameData
 
 /// <summary>Backend-neutral UI vertex. The layout intentionally matches the UI graphics pipeline.</summary>
 [StructLayout(LayoutKind.Sequential)]
-public readonly struct UiVertex
+internal readonly struct UiVertex
 {
 	public UiVertex(Vector2 position, Vector2 uv, uint color)
 	{
@@ -163,14 +163,14 @@ public readonly struct UiVertex
 	public uint Color { get; }
 }
 
-public sealed class UiTextureAtlas
+internal sealed class UiTextureAtlas
 {
 	public int Width { get; init; }
 	public int Height { get; init; }
 	public byte[] PixelsRgba { get; init; } = Array.Empty<byte>();
 }
 
-public readonly struct UiDrawCommand
+internal readonly struct UiDrawCommand
 {
 	public UiDrawCommand(int elemCount, int idxOffset, int vtxOffset, Vector4 clipRect, nint textureId,
 		Texture? atlas = null, float distanceRange = 0, bool solid = false, bool opaque = false, Texture? image = null,

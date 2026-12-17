@@ -96,9 +96,19 @@ public sealed class FontRenderingTests
 		Assert.That(child.Style.TextAlign, Is.EqualTo(UiTextAlign.Center));
 	}
 
-	[TestCase(GraphicsBackendKind.Metal)]
-	[TestCase(GraphicsBackendKind.D3D12)]
-	public void FontShaderCompilesWithBackendReflection(GraphicsBackendKind backend)
+	[Test]
+	public void FontShaderCompilesWithBackendReflectionMetal()
+	{
+		AssertFontShaderCompilesWithBackendReflection(GraphicsBackendKind.Metal);
+	}
+
+	[Test]
+	public void FontShaderCompilesWithBackendReflectionD3D12()
+	{
+		AssertFontShaderCompilesWithBackendReflection(GraphicsBackendKind.D3D12);
+	}
+
+	private static void AssertFontShaderCompilesWithBackendReflection(GraphicsBackendKind backend)
 	{
 		if (backend == GraphicsBackendKind.Metal && !OperatingSystem.IsMacOS() ||
 		    backend == GraphicsBackendKind.D3D12 && !OperatingSystem.IsWindows()) Assert.Ignore("Requires the host backend's native shader compiler.");

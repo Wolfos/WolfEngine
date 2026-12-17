@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Passes;
 
 namespace WolfEngine.Rendering.Shaders;
 
-public readonly record struct ShaderProgramId
+internal readonly record struct ShaderProgramId
 {
 	private const string EngineNamespace = "engine://shaders/";
 	private const string AssetNamespace = "asset://shaders/";

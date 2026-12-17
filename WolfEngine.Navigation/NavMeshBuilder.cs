@@ -14,7 +14,7 @@ internal readonly record struct NavMeshBuildProgress(int TilesBuilt, int TileCou
 
 /// <summary>What a bake produced.</summary>
 /// <param name="EmptyTiles">Tiles with nothing walkable, which store no layers.</param>
-public readonly record struct NavMeshBuildStats(
+internal readonly record struct NavMeshBuildStats(
 	int TileCountX,
 	int TileCountZ,
 	int LayerCount,

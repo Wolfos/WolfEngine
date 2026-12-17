@@ -15,7 +15,7 @@ internal interface ICellStreamerEvents
 	void OnCellFailed(StreamingCell cell, Exception exception);
 }
 
-public enum CellStreamingStage
+internal enum CellStreamingStage
 {
 	Unloaded,
 
@@ -43,7 +43,7 @@ public enum CellStreamingStage
 /// Loads and unloads one world's spatial cells. Cells are read on background threads; putting their entities into the
 /// world and taking them out happens in <see cref="Update"/>, which stops once its time budget is spent.
 /// </summary>
-public sealed class CellStreamer
+internal sealed class CellStreamer
 {
 	private const int MaxConcurrentReads = 4;
 
@@ -742,4 +742,4 @@ public sealed class CellStreamer
 }
 
 /// <summary>One cell of a <see cref="CellStreamer"/>. The entity count is 0 until its entities are being created.</summary>
-public readonly record struct CellStreamingState(StreamingCell Cell, CellStreamingStage Stage, int EntityCount);
+internal readonly record struct CellStreamingState(StreamingCell Cell, CellStreamingStage Stage, int EntityCount);

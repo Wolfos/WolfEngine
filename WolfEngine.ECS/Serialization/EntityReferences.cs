@@ -10,7 +10,7 @@ internal interface IEntityReferenceEncoder
 }
 
 /// <summary>Resolves a cooked entity reference to an entity in the world being loaded.</summary>
-public interface IEntityReferenceDecoder
+internal interface IEntityReferenceDecoder
 {
 	/// <summary>Returns the entity cooked as <paramref name="id"/>, or the invalid entity when it is not loaded.</summary>
 	Entity Decode(Guid id);

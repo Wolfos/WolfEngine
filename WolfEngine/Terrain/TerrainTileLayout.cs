@@ -18,7 +18,7 @@ namespace WolfEngine;
 /// <c>(qx - x * L, qy - y * L)</c> of tile (x, y) and belongs to exactly one tile.
 /// </para>
 /// </remarks>
-public readonly struct TerrainTileLayout : IEquatable<TerrainTileLayout>
+internal readonly struct TerrainTileLayout : IEquatable<TerrainTileLayout>
 {
 	public TerrainTileLayout(Vector2 tileSizeMeters, int heightmapWidth, int heightmapHeight, int layerMapWidth, int layerMapHeight)
 	{

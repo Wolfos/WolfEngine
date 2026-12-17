@@ -23,7 +23,7 @@ public struct SceneEntityTarget : IEntityComponent
 }
 
 /// <summary>A registered target: the entity, and the scene and cell that loaded it.</summary>
-public readonly record struct SceneEntityTargetEntry(Entity Entity, Guid SceneId, Guid CellId);
+internal readonly record struct SceneEntityTargetEntry(Entity Entity, Guid SceneId, Guid CellId);
 
 /// <summary>
 /// A world's index from scene GUID to loaded <see cref="SceneEntityTarget"/> entity. Only marked entities are indexed,

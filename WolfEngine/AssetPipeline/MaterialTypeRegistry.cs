@@ -45,14 +45,14 @@ internal sealed class MaterialTypeDescriptor
 	public required IReadOnlyList<MaterialPropertyDefinition> Properties { get; init; }
 }
 
-public interface IMaterialTypeRegistry
+internal interface IMaterialTypeRegistry
 {
 	internal IReadOnlyList<MaterialTypeDescriptor> GetAll();
 	internal MaterialTypeDescriptor GetDescriptor(MaterialAssetType type);
 	internal IReadOnlyList<MaterialPropertyDefinition> GetPropertiesForMaterialType(MaterialAssetType type);
 }
 
-public sealed class MaterialTypeRegistry : IMaterialTypeRegistry
+internal sealed class MaterialTypeRegistry : IMaterialTypeRegistry
 {
 	private static readonly IReadOnlyList<MaterialPropertyDefinition> SharedProperties =
 	[

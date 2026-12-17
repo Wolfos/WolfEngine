@@ -56,7 +56,7 @@ internal record struct ImportedMaterial(
 /// <see cref="TextureDimension.Cube"/> once a source has been converted to six faces; <see cref="Width"/> and
 /// <see cref="Height"/> are then the face size and each mip holds the faces back to back.
 /// </param>
-public record struct ImportedTexture(
+internal record struct ImportedTexture(
 	string NameOrPath,
 	int Width,
 	int Height,

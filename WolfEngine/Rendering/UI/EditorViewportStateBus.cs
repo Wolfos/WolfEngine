@@ -34,7 +34,7 @@ internal static class SceneDebugViewIds
 	public const string BloomContribution = "bloom-contribution";
 }
 
-public enum SceneDebugViewKind
+internal enum SceneDebugViewKind
 {
 	Color,
 	Depth,
@@ -45,7 +45,7 @@ public enum SceneDebugViewKind
 	ColorIgnoreAlpha
 }
 
-public readonly struct SceneDebugViewOption
+internal readonly struct SceneDebugViewOption
 {
 	public SceneDebugViewOption(string id, string label, SceneDebugViewKind kind)
 	{
@@ -59,7 +59,7 @@ public readonly struct SceneDebugViewOption
 	public SceneDebugViewKind Kind { get; }
 }
 
-public readonly struct SceneViewportUiState
+internal readonly struct SceneViewportUiState
 {
 	public static readonly SceneViewportUiState Hidden = new(
 		visible: false,
@@ -128,7 +128,7 @@ public readonly struct SceneViewportUiState
 	public Vector2 ImageMax { get; }
 }
 
-public readonly struct SceneViewportRenderState
+internal readonly struct SceneViewportRenderState
 {
 	public static readonly SceneViewportRenderState Empty = new(
 		textureId: 0,
@@ -174,7 +174,7 @@ public readonly struct SceneViewportRenderState
 /// The parameterless members address <see cref="RenderViewId.Primary"/>. They exist so the single-viewport
 /// editor keeps working while viewports are made per-panel; new code should name its view.
 /// </remarks>
-public sealed class EditorViewportStateBus
+internal sealed class EditorViewportStateBus
 {
 	private readonly object _sync = new();
 	private readonly Dictionary<RenderViewId, ViewState> _views = new();

@@ -22,7 +22,7 @@ public interface ICoroutineService
 }
 
 /// <summary>The engine's <see cref="ICoroutineService"/>. Hosts bind it to each gameplay world they load.</summary>
-public sealed class CoroutineService : ICoroutineService
+internal sealed class CoroutineService : ICoroutineService
 {
 	public World? World { get; private set; }
 

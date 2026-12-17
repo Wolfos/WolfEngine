@@ -444,7 +444,7 @@ internal sealed class TerrainTile
 /// A copy of one terrain tile's maps, its hole mask included, or of its absence, for undo and for saving. A snapshot with no maps
 /// (<see cref="Exists"/> false) records that the tile did not exist, so applying it removes the tile.
 /// </summary>
-public readonly record struct TerrainTileSnapshot(
+internal readonly record struct TerrainTileSnapshot(
 	Guid AssetId,
 	TerrainTileCoordinate Coordinate,
 	Texture? Heightmap,

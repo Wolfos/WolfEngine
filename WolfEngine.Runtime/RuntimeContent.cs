@@ -11,7 +11,7 @@ using WolfEngine.Dialogue;
 
 namespace WolfEngine.Runtime;
 
-public sealed class RuntimeNullUi : IUiFrameProvider, IImGuiInputSink
+internal sealed class RuntimeNullUi : IUiFrameProvider, IImGuiInputSink
 {
 	public void DisableAutomaticIniPersistence() { }
 	public bool TryConsumeLatest(out UiFrameData frame)

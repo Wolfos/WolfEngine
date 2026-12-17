@@ -3,7 +3,7 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine;
 
-public interface ITextureFactory
+internal interface ITextureFactory
 {
 	Texture GetTexture(ImportedTexture importedTexture);
 	Texture GetTexture(Texture texture);
