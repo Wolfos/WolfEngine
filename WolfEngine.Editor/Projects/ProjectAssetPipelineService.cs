@@ -17,15 +17,15 @@ namespace WolfEngine.Editor.Projects;
 
 public interface IProjectAssetPipelineService
 {
-	void InitializeProject(string projectRootPath);
-	AssetDatabase RefreshProject(string projectRootPath);
-	AssetDatabase RebuildProject(string projectRootPath);
+	internal void InitializeProject(string projectRootPath);
+	internal AssetDatabase RefreshProject(string projectRootPath);
+	internal AssetDatabase RebuildProject(string projectRootPath);
 	AssetDatabase RefreshProjectIncremental(string projectRootPath);
-	AssetPipelineRefreshResult RefreshProjectIncrementalWithChanges(string projectRootPath) =>
+	internal AssetPipelineRefreshResult RefreshProjectIncrementalWithChanges(string projectRootPath) =>
 		new(RefreshProjectIncremental(projectRootPath), Array.Empty<Guid>());
-	IReadOnlyCollection<Guid> ExpandInvalidationClosure(string projectRootPath, IEnumerable<Guid> changedNodeIds);
-	void RemoveDeletedSource(string projectRootPath, string relativeSourcePath);
-	void RemoveDeletedSourcesUnderFolder(string projectRootPath, string relativeFolderPath);
+	internal IReadOnlyCollection<Guid> ExpandInvalidationClosure(string projectRootPath, IEnumerable<Guid> changedNodeIds);
+	internal void RemoveDeletedSource(string projectRootPath, string relativeSourcePath);
+	internal void RemoveDeletedSourcesUnderFolder(string projectRootPath, string relativeFolderPath);
 
 	/// <summary>Imports one source again, or removes it from the Library when its file is gone.</summary>
 	/// <returns>
@@ -42,12 +42,12 @@ public interface IProjectAssetPipelineService
 	/// </summary>
 	IReadOnlyList<DeferredAssetSource> GetDeferredSources(string projectRootPath) => [];
 
-	AssetDatabase LoadDatabase(string projectRootPath);
+	internal AssetDatabase LoadDatabase(string projectRootPath);
 	internal IReadOnlyList<AssetDependencyRecord> GetDependencies(string projectRootPath) => [];
-	string ImporterVersionFingerprint => string.Empty;
+	internal string ImporterVersionFingerprint => string.Empty;
 	bool TryGetAsset(string projectRootPath, Guid nodeId, out AssetDatabaseEntry asset);
 	bool TryGetPrimaryNodeIdForRelativeSourcePath(string projectRootPath, string relativeSourcePath, out Guid nodeId);
-	void AssignSceneCellAssetIds(
+	internal void AssignSceneCellAssetIds(
 		string projectRootPath,
 		string relativeScenePath,
 		EditorSceneAssetFile sceneAsset,
@@ -71,7 +71,7 @@ public interface IProjectAssetPipelineService
 	}
 }
 
-public readonly record struct AssetPipelineRefreshResult(
+internal readonly record struct AssetPipelineRefreshResult(
 	AssetDatabase Database,
 	IReadOnlyCollection<Guid> ReimportedNodeIds);
 

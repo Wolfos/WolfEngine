@@ -3,7 +3,7 @@ using ModelContextProtocol.Server;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	[McpServerTool(Name = "set_auto_exposure"), Description("Change the active scene's auto exposure in memory without saving its render config. Settings left out keep their current values. See docs/auto-exposure.md.")]
 	public Task<string> SetAutoExposure(

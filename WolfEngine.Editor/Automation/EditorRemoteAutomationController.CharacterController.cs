@@ -6,7 +6,7 @@ namespace WolfEngine.Editor.Automation;
 
 /// <param name="EntityId">The persistent id of the character's entity, when it has one.</param>
 /// <param name="Position">The character's feet in world space.</param>
-public sealed record AutomationCharacterResult(
+internal sealed record AutomationCharacterResult(
 	string? EntityId,
 	string EntityName,
 	float[] Position,
@@ -16,7 +16,7 @@ public sealed record AutomationCharacterResult(
 
 /// <param name="Time">Seconds since the walk started.</param>
 /// <param name="Flags">The move's collision flags, such as "Sides, Below".</param>
-public sealed record AutomationCharacterSample(
+internal sealed record AutomationCharacterSample(
 	float Time,
 	float[] Position,
 	bool IsGrounded,
@@ -28,7 +28,7 @@ public sealed record AutomationCharacterSample(
 /// <param name="IntendedDistance">How far it would have got with nothing in the way.</param>
 /// <param name="SideHitCount">Moves whose capsule side touched something, such as a wall.</param>
 /// <param name="GroundedFraction">The share of moves that ended standing on walkable ground.</param>
-public sealed record AutomationCharacterWalkResult(
+internal sealed record AutomationCharacterWalkResult(
 	float[] Start,
 	float[] End,
 	float Distance,

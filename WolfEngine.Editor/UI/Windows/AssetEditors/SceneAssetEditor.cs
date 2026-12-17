@@ -5,7 +5,7 @@ using WolfEngine.AssetPipeline;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class SceneAssetEditor
+internal sealed class SceneAssetEditor
 {
 	private static readonly Vector4 WarningColor = new(1.0f, 0.78f, 0.25f, 1.0f);
 

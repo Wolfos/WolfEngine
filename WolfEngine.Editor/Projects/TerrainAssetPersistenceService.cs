@@ -6,7 +6,7 @@ namespace WolfEngine.Editor.Projects;
 /// Keeps edited terrain tiles until the scene is saved, then writes only those tiles' files and the terrain header.
 /// Undo and redo hand tile snapshots back here. See docs/terrain.md.
 /// </summary>
-public interface ITerrainAssetPersistenceService
+internal interface ITerrainAssetPersistenceService
 {
 	/// <summary>Records tiles as they now are, to be written on the next save.</summary>
 	void RecordPendingTerrainTileStates(IReadOnlyList<TerrainTileSnapshot> snapshots);
@@ -23,7 +23,7 @@ public interface ITerrainAssetPersistenceService
 	void SaveDirtyTerrainAssets();
 }
 
-public sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceService
+internal sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceService
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly TerrainFoliageAssetService? _foliageAssets;

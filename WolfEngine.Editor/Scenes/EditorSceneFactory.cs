@@ -14,7 +14,7 @@ public interface IEditorSceneFactory
 	public void Save(EditorScene scene);
 }
 
-public class EditorSceneFactory : IEditorSceneFactory
+internal class EditorSceneFactory : IEditorSceneFactory
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IProjectAssetPipelineService _assetPipelineService;

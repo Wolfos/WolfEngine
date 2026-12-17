@@ -9,7 +9,7 @@ namespace WolfEngine.Editor.Tooling.Impostors;
 /// occlusion, roughness and foliage translucency the deferred lighting reads from the meshes it replaces. Runs without
 /// a GPU, so imports and tests can bake, and gives the same bytes for the same input. See docs/impostors.md.
 /// </summary>
-public static class ImpostorBaker
+internal static class ImpostorBaker
 {
 	/// <summary>Grows the bounding sphere so silhouettes stay clear of a frame's edge texels.</summary>
 	public const float RadiusPadding = 1.03f;

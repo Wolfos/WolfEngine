@@ -8,7 +8,7 @@ public interface IGameBuildService
 	GameBuildResult Build(string outputPath, bool debug = false, string? target = null);
 }
 
-public sealed class GameBuildService : IGameBuildService
+internal sealed class GameBuildService : IGameBuildService
 {
 	private readonly IEditorProjectService _projectService;
 

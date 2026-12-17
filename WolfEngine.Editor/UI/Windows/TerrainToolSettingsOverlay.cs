@@ -5,7 +5,7 @@ using WolfEngine.Editor.Projects;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class TerrainToolSettingsOverlay
+internal sealed class TerrainToolSettingsOverlay
 {
 	private static readonly Vector2 OverlaySizeNormal = new(240.0f, 148.0f);
 	private static readonly Vector2 OverlaySizeBrush = new(240.0f, 178.0f);

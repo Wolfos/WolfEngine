@@ -14,7 +14,7 @@ namespace WolfEngine.Editor;
 /// Tables are cached per scene and rebuilt when any of the scene's files changes on disk. A cell file without the
 /// <see cref="ECS.SceneEntityTarget"/> type name in it is never parsed, so scanning large scenes costs one read.
 /// </remarks>
-public sealed class EditorSceneEntityTargetDirectory : ISceneEntityTargetDirectory
+internal sealed class EditorSceneEntityTargetDirectory : ISceneEntityTargetDirectory
 {
 	private readonly IEditorProjectService _project;
 	private readonly Func<EditorScene?> _openScene;

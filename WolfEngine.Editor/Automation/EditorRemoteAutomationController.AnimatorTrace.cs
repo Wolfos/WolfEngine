@@ -11,7 +11,7 @@ namespace WolfEngine.Editor.Automation;
 /// <param name="Culled">Whether visibility culled the animator, so its bones were not posed.</param>
 /// <param name="States">The current state of each state machine node, in node order.</param>
 /// <param name="Curves">The traced curves, by name.</param>
-public sealed record AutomationAnimatorTraceFrame(
+internal sealed record AutomationAnimatorTraceFrame(
 	int Evaluation,
 	float Time,
 	bool Culled,
@@ -25,7 +25,7 @@ public sealed record AutomationAnimatorTraceFrame(
 /// </param>
 /// <param name="Evaluations">How many evaluations the trace saw.</param>
 /// <param name="MissedEvaluations">Evaluations that ran between two samples, whose markers the trace could not see.</param>
-public sealed record AutomationAnimatorTraceResult(
+internal sealed record AutomationAnimatorTraceResult(
 	string AnimatorEntityName,
 	AnimatorCullingMode Culling,
 	int AnimatedBindings,

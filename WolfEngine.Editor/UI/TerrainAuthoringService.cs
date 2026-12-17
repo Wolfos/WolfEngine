@@ -5,13 +5,13 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.UI;
 
-public enum TerrainAuthoringSurfaceTarget
+internal enum TerrainAuthoringSurfaceTarget
 {
 	Heightmap,
 	LayerMaps
 }
 
-public enum TerrainBrushOperation
+internal enum TerrainBrushOperation
 {
 	RaiseLower,
 	Flatten,
@@ -23,21 +23,21 @@ public enum TerrainBrushOperation
 /// The layer a paint stroke writes, as the layer maps store it: 1 is the layer set's first layer, and 0 is Auto, which
 /// leaves the texel to the slope rules.
 /// </param>
-public readonly record struct TerrainBrushSettings(
+internal readonly record struct TerrainBrushSettings(
 	float RadiusMeters,
 	float Strength,
 	float Falloff,
 	int LayerIndex,
 	float? FlattenHeightNormalized);
 
-public readonly record struct TerrainBrushModifierState(bool Invert);
+internal readonly record struct TerrainBrushModifierState(bool Invert);
 
-public readonly record struct TerrainBrushStrokeRequest(
+internal readonly record struct TerrainBrushStrokeRequest(
 	TerrainAuthoringSurfaceTarget SurfaceTarget,
 	TerrainBrushOperation Operation,
 	TerrainBrushSettings Settings);
 
-public interface ITerrainAuthoringService
+internal interface ITerrainAuthoringService
 {
 	bool HasActiveStroke { get; }
 	bool BeginStroke(EditorScene scene, Entity terrainEntity, TerrainBrushStrokeRequest request);
@@ -53,7 +53,7 @@ public interface ITerrainAuthoringService
 /// the virtual layer map straight into the tiles. Ending a stroke records one undo step holding only the tiles it touched.
 /// See docs/terrain.md.
 /// </summary>
-public sealed class TerrainAuthoringService : ITerrainAuthoringService
+internal sealed class TerrainAuthoringService : ITerrainAuthoringService
 {
 	/// <summary>The height change of a full-strength raise stamp at the brush centre, as a fraction of the height scale.</summary>
 	private const float RaiseLowerStampHeight = 0.025f;

@@ -4,7 +4,7 @@ using WolfEngine.Logging;
 namespace WolfEngine.Editor;
 
 /// <summary>What a line of the console transcript is.</summary>
-public enum ConsoleTranscriptKind
+internal enum ConsoleTranscriptKind
 {
 	/// <summary>A command as it was typed.</summary>
 	Command,
@@ -17,7 +17,7 @@ public enum ConsoleTranscriptKind
 }
 
 /// <summary>One entry of the console transcript.</summary>
-public readonly record struct ConsoleTranscriptEntry(long Sequence, ConsoleTranscriptKind Kind, string Text);
+internal readonly record struct ConsoleTranscriptEntry(long Sequence, ConsoleTranscriptKind Kind, string Text);
 
 /// <summary>
 /// The editor's console: runs typed commands from the engine's <see cref="ConsoleCommandRegistry"/> and keeps the
@@ -32,7 +32,7 @@ public readonly record struct ConsoleTranscriptEntry(long Sequence, ConsoleTrans
 /// </para>
 /// <para>Adds the <c>clear</c> command, which empties the transcript. Use it from the editor's main thread only.</para>
 /// </remarks>
-public sealed class EditorConsole
+internal sealed class EditorConsole
 {
 	/// <summary>Transcript entries kept; older ones are dropped.</summary>
 	public const int MaxTranscriptEntries = 2000;

@@ -5,7 +5,7 @@ namespace WolfEngine.Editor.UI;
 /// duplicate act on its selection instead of the scene's. Save, undo and redo do not follow focus;
 /// they act on the active workspace's owned <see cref="IEditorDocument"/>.
 /// </summary>
-public interface IEditorDocumentEditor
+internal interface IEditorDocumentEditor
 {
 	/// <summary>True only while one of this editor's panels has keyboard focus.</summary>
 	bool HasShortcutFocus { get; }

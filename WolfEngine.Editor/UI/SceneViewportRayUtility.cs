@@ -5,7 +5,7 @@ using WolfEngine.Rendering.UI;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>Editor adapter that maps the displayed image rectangle to the shared projection API.</summary>
-public static class SceneViewportRayUtility
+internal static class SceneViewportRayUtility
 {
 	public static bool TryBuildWorldRay(
 		in SceneViewportUiState viewportState,

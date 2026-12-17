@@ -3,7 +3,7 @@ using WolfEngine.Rendering.Splash;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed record SplashScreenPreviewResult(
+internal sealed record SplashScreenPreviewResult(
 	bool Showing,
 	float? TimeSeconds,
 	long EditorFrameSequence,

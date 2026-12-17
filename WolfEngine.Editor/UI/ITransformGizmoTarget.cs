@@ -3,7 +3,7 @@ using System.Numerics;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>A target's transform when a drag starts. Rotation is normalised.</summary>
-public readonly record struct TransformGizmoTargetState(Vector3 WorldPosition, Quaternion WorldRotation, Vector3 LocalScale);
+internal readonly record struct TransformGizmoTargetState(Vector3 WorldPosition, Quaternion WorldRotation, Vector3 LocalScale);
 
 /// <summary>
 /// Whatever a <see cref="TransformGizmo"/> moves: scene entities, skeleton bones, or anything else
@@ -14,7 +14,7 @@ public readonly record struct TransformGizmoTargetState(Vector3 WorldPosition, Q
 /// describe a fixed set of transforms rather than follow a live selection.
 /// </para>
 /// </summary>
-public interface ITransformGizmoTarget
+internal interface ITransformGizmoTarget
 {
 	int Count { get; }
 

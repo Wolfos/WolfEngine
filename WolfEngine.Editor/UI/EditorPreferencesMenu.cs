@@ -3,7 +3,7 @@ using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class EditorPreferencesWindow : EditorWindow
+internal sealed class EditorPreferencesWindow : EditorWindow
 {
 	public override string Name => "Preferences";
 

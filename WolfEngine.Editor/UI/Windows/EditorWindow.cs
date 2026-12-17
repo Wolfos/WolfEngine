@@ -3,7 +3,7 @@ using ImGuiNET;
 
 namespace WolfEngine.Editor.UI;
 
-public abstract class EditorWindow
+internal abstract class EditorWindow
 {
 	private string? _workspaceImGuiName;
 	private Action? _closeRequested;

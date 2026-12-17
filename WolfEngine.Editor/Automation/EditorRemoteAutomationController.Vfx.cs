@@ -4,9 +4,9 @@ using WolfEngine.Vfx;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed record VfxPlayResult(string AssetPath, Guid AssetId, bool Playing, VfxStateResult State);
+internal sealed record VfxPlayResult(string AssetPath, Guid AssetId, bool Playing, VfxStateResult State);
 
-public sealed record VfxPreviewStateResult(
+internal sealed record VfxPreviewStateResult(
 	bool Open,
 	float Time,
 	bool Playing,
@@ -15,7 +15,7 @@ public sealed record VfxPreviewStateResult(
 	int ReservedParticles,
 	int SelectedEmitter);
 
-public sealed record VfxStateResult(
+internal sealed record VfxStateResult(
 	bool PlayMode,
 	int ActiveEffects,
 	int ReservedParticles,

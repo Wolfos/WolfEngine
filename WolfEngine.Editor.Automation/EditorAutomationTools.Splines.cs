@@ -4,7 +4,7 @@ using ModelContextProtocol.Server;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	[McpServerTool(Name = "get_splines"), Description("List the splines of the active scene (Play mode's while it runs): each entity's id and name, whether the spline is closed, its interpolation and length, its water body kind if it has one, and every point's world position, channel values and Scene viewport position in the logical points set_scene_pointer takes, so a point can be clicked. See docs/splines.md.")]
 	public Task<AutomationSplineState[]> GetSplines(

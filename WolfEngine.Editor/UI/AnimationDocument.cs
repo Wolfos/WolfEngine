@@ -4,7 +4,7 @@ using WolfEngine.Animation;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>Source document transactions; preview compilation is independent from editable data.</summary>
-public sealed class AnimationDocument
+internal sealed class AnimationDocument
 {
     private readonly Stack<string> _undo = new();
     private readonly Stack<string> _redo = new();

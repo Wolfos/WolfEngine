@@ -14,7 +14,7 @@ using WolfEngine.Logging;
 
 namespace WolfEngine.Editor;
 
-public static class Program
+internal static class Program
 {
 	public static void Main(string[] args)
 	{

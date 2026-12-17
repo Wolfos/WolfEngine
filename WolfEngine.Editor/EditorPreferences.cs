@@ -7,7 +7,7 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor;
 
-public class EditorPreferences
+internal class EditorPreferences
 {
 	private static EditorPreferences? _instance;
 
@@ -375,14 +375,14 @@ public class EditorPreferences
 /// The editor camera's position and orientation in a scene. Orientation is kept as the yaw and pitch the camera
 /// controls steer by, in radians, since the editor camera never rolls.
 /// </summary>
-public sealed class EditorCameraPosePreference
+internal sealed class EditorCameraPosePreference
 {
 	public Vector3 Position { get; set; }
 	public float Yaw { get; set; }
 	public float Pitch { get; set; }
 }
 
-public sealed class EditorWorkspacePreferences
+internal sealed class EditorWorkspacePreferences
 {
 	public bool AnimationWorkspaceSeeded { get; set; }
 	public bool AnimationGraphWorkspaceRenamed { get; set; }
@@ -396,7 +396,7 @@ public sealed class EditorWorkspacePreferences
 	public string ImGuiSettings { get; set; } = string.Empty;
 }
 
-public sealed class EditorWorkspacePreference
+internal sealed class EditorWorkspacePreference
 {
 	public Guid Id { get; set; }
 	public string Name { get; set; } = string.Empty;

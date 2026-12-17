@@ -3,7 +3,7 @@ using ModelContextProtocol.Server;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	[McpServerTool(Name = "start_coroutine_probe"), Description("Start a coroutine on the Play-mode world that repeats one wait (NextFrame, Delay, DelayRealtime or NextPhysicsUpdate) and counts each completion. Read its ticks, and whether it was cancelled and ran its finally block, with get_coroutine_state. Delay is game time and stops while a game pause reason is held; DelayRealtime does not.")]
 	public Task<AutomationCoroutineProbeResult> StartCoroutineProbe(

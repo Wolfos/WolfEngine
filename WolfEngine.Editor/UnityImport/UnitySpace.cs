@@ -10,7 +10,7 @@ namespace WolfEngine.Editor.UnityImport;
 /// unchanged. That includes models: the exporter writes meshes so that WolfEngine's importer reads back Unity's own
 /// vertices, rather than converting the source FBX files, which the two engines mirror along different axes.
 /// </remarks>
-public static class UnitySpace
+internal static class UnitySpace
 {
 	public static Vector3 ToVector3(float[] values)
 	{

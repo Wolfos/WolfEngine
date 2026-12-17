@@ -8,7 +8,7 @@ namespace WolfEngine.Editor.UI;
 /// Types console commands and shows what they returned. Docks next to the Log by default. Up and down walk the typed
 /// commands; Tab completes a command name.
 /// </summary>
-public sealed class ConsoleWindow : EditorWindow
+internal sealed class ConsoleWindow : EditorWindow
 {
 	private const uint MaxInputLength = 1024;
 

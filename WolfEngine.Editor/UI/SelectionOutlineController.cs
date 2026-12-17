@@ -12,7 +12,7 @@ namespace WolfEngine.Editor.UI;
 /// need no special handling: whatever the selection is when the frame is drawn
 /// is what gets outlined.
 /// </summary>
-public sealed class SelectionOutlineController
+internal sealed class SelectionOutlineController
 {
 	/// <summary>Entities this controller added the component to, and may remove it from again.</summary>
 	private readonly HashSet<Entity> _owned = new();

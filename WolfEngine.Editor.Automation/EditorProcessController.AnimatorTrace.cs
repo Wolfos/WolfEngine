@@ -2,7 +2,7 @@ using WolfEngine.Animation;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorProcessController
+internal sealed partial class EditorProcessController
 {
 	public Task<AutomationAnimatorTraceResult> TraceAnimatorAsync(
 		Guid entityId,

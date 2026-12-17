@@ -5,7 +5,7 @@ using WolfEngine.Editor.Projects;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class PrefabAssetEditor
+internal sealed class PrefabAssetEditor
 {
 	private static readonly int[] AtlasResolutions = [512, 1024, 2048, 4096];
 	private readonly IEditorProjectService _projectService;

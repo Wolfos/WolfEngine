@@ -7,7 +7,7 @@ namespace WolfEngine.Editor.Automation;
 
 /// <param name="AssetPath">The navmesh data asset the scene's surface now points at.</param>
 /// <param name="CompressedKiB">The size of the baked tile-cache layers.</param>
-public sealed record AutomationNavMeshBakeResult(
+internal sealed record AutomationNavMeshBakeResult(
 	string AssetId,
 	string AssetPath,
 	int TileCountX,
@@ -26,7 +26,7 @@ public sealed record AutomationNavMeshBakeResult(
 	AutomationNavMeshState State);
 
 /// <param name="World">"play" for the Play-mode scene, "authoring" otherwise.</param>
-public sealed record AutomationNavMeshState(
+internal sealed record AutomationNavMeshState(
 	string World,
 	bool IsLoaded,
 	int TileCount,
@@ -39,12 +39,12 @@ public sealed record AutomationNavMeshState(
 	bool DebugDrawEnabled,
 	int DebugLinesDrawn);
 
-public sealed record AutomationNavPathResult(string Status, float Length, int CornerCount, IReadOnlyList<float[]> Corners);
+internal sealed record AutomationNavPathResult(string Status, float Length, int CornerCount, IReadOnlyList<float[]> Corners);
 
-public sealed record AutomationNavAgentSample(float Time, float[] Position, string Status, float Speed, bool OnLink);
+internal sealed record AutomationNavAgentSample(float Time, float[] Position, string Status, float Speed, bool OnLink);
 
 /// <param name="Distance">How far the agent ended up from its destination, horizontally.</param>
-public sealed record AutomationNavAgentResult(
+internal sealed record AutomationNavAgentResult(
 	string? EntityId,
 	string EntityName,
 	float[] Position,

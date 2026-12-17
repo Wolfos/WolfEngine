@@ -12,7 +12,7 @@ namespace WolfEngine.Editor.UI;
 /// the cells it changed, on whichever tiles they are, as one undo step, and marks those tiles' <c>.foliage</c> files to
 /// be saved. See docs/foliage.md.
 /// </summary>
-public sealed class FoliageAuthoringService
+internal sealed class FoliageAuthoringService
 {
 	private readonly TerrainFoliageAssetService _assets;
 	private readonly IEditorUndoRedoService _history;
@@ -629,7 +629,7 @@ public sealed class FoliageAuthoringService
 }
 
 /// <summary>One tile's heightmap before and after a sculpt stroke, and the samples the stroke changed.</summary>
-public readonly record struct TerrainHeightmapTileEdit(
+internal readonly record struct TerrainHeightmapTileEdit(
 	TerrainTileCoordinate Tile,
 	Texture Before,
 	Texture After,

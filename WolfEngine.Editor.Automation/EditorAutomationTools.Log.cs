@@ -3,7 +3,7 @@ using ModelContextProtocol.Server;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	[McpServerTool(Name = "get_log_entries"), Description("Read the editor's Log window: each entry's sequence, kind (Info, Warning or Error), message and details, such as a gameplay exception's stack trace. Pass the last sequence seen to read only newer entries.")]
 	public Task<IReadOnlyList<AutomationLogEntry>> GetLogEntries(

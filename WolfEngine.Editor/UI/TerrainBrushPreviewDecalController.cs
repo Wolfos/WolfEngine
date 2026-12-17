@@ -3,7 +3,7 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class TerrainBrushPreviewDecalController
+internal sealed class TerrainBrushPreviewDecalController
 {
 	private const int PreviewTextureSize = 128;
 	private const float RimWidthNormalized = 0.035f;

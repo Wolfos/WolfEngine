@@ -11,7 +11,7 @@ using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor.UI;
 
-public interface IComponentEditor
+internal interface IComponentEditor
 {
     void DrawEntityControls(EditorScene scene, Entity entity);
     void Draw(EditorScene scene, Entity entity, Type componentType);

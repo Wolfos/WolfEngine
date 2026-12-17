@@ -11,7 +11,7 @@ namespace WolfEngine.Editor.Tooling.Impostors;
 /// grid's vertices, so the outer frames of a hemisphere look along the horizon. A frame's plane coordinates (x, y) in
 /// [-1, 1] cover the unit sphere of impostor space, with x along <see cref="GetFrameBasis"/>'s right and y along its up.
 /// </remarks>
-public static class ImpostorOctahedron
+internal static class ImpostorOctahedron
 {
 	public static Vector2 Encode(Vector3 direction, ImpostorProjection projection)
 	{
@@ -111,7 +111,7 @@ public static class ImpostorOctahedron
 	private static float SignNotZero(float value) => value >= 0.0f ? 1.0f : -1.0f;
 }
 
-public readonly record struct ImpostorFrameSelection(
+internal readonly record struct ImpostorFrameSelection(
 	(int X, int Y) First,
 	(int X, int Y) Second,
 	(int X, int Y) Third,

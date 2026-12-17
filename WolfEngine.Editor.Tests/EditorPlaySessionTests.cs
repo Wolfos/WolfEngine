@@ -8,7 +8,7 @@ using WolfEngine.Mathematics;
 namespace WolfEngine.Editor.Tests;
 
 [TestFixture]
-public sealed class EditorPlaySessionTests
+internal sealed class EditorPlaySessionTests
 {
 	[Test]
 	public void EnterPlay_CreatesSeparateRuntimeSceneWithoutMutatingAuthoringScene()

@@ -135,7 +135,7 @@ public sealed record UnityAdditionalSceneReport(
 /// <param name="Components">
 /// What the scene's nodes held and what became of it, counted per object in the scene, prefab contents included.
 /// </param>
-/// <param name="CrestWater">What became of the scene's Crest water; see <see cref="UnityCrestWaterConversion"/>.</param>
+/// <param name="CrestWater">What became of the scene's Crest water.</param>
 /// <param name="AdditionalScenes">What each of the export's additional scenes became, in export order.</param>
 public sealed record UnitySceneImportReport(
 	Guid SceneId,
@@ -287,7 +287,10 @@ public sealed record UnityTerrainImportSummary(
 /// <param name="Densities">Plants per square metre on each layer, by layer name, for the layers that grow it.</param>
 /// <param name="PaintedPlants">Plants Unity placed across the terrain.</param>
 /// <param name="FittedPlants">Plants the layer densities grow across the terrain, before distance and clumping.</param>
-/// <param name="RelativeError">See <see cref="UnityDetailFit.RelativeError"/>.</param>
+/// <param name="RelativeError">
+/// Root mean square difference between painted and fitted density across the terrain, as a fraction of the painted root
+/// mean square: 0 when the layers explain where plants were painted, 1 when the fit explains none of it.
+/// </param>
 public sealed record UnityDetailPrototypeReport(
 	string Prefab,
 	IReadOnlyDictionary<string, float> Densities,

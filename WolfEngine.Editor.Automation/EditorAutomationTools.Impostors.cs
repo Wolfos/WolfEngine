@@ -4,7 +4,7 @@ using WolfEngine.Editor.Impostors;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	[McpServerTool(Name = "bake_impostor"), Description("Bake a prefab's octahedral impostor and make it the prefab's last level of detail, saving the prefab, an Impostor material and three atlases in an Impostors folder beside it. The entity already drawing an impostor is reused, or replace_entity_id names one (such as an imported billboard), or a level is added. Baking again keeps every id. Returns the level, bounds, coverage and bake time. See docs/impostors.md.")]
 	public Task<ImpostorBakeReport> BakeImpostor(

@@ -5,7 +5,7 @@ using MeshStream = Evergine.Bindings.MeshOptimizer.Stream;
 namespace WolfEngine.Importing;
 
 /// <summary>Builds lossless shadow streams at import, after main geometry optimization.</summary>
-public static class ShadowMeshOptimization
+internal static class ShadowMeshOptimization
 {
     public static Mesh Optimize(Mesh mesh)
     {

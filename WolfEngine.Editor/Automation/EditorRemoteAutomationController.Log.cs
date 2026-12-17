@@ -4,7 +4,7 @@ namespace WolfEngine.Editor.Automation;
 /// <param name="Sequence">Its place in the log; pass the last one seen to read only newer entries.</param>
 /// <param name="Kind">Info, Warning or Error.</param>
 /// <param name="Details">The exception and its stack trace, for an error that has one.</param>
-public sealed record AutomationLogEntry(long Sequence, string Kind, string Message, string? Details);
+internal sealed record AutomationLogEntry(long Sequence, string Kind, string Message, string? Details);
 
 /// <summary>Log automation: read what the Log window shows, including the details of gameplay exceptions.</summary>
 internal sealed partial class EditorRemoteAutomationController

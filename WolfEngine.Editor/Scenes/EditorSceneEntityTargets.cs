@@ -7,7 +7,7 @@ namespace WolfEngine.Editor;
 /// <see cref="SceneEntityTarget"/> support for editor scenes: Play mode fills each target's id from the scene's
 /// persistent entity ids and registers it in the world's index, as the cooked loader does in a standalone game.
 /// </summary>
-public static class EditorSceneEntityTargets
+internal static class EditorSceneEntityTargets
 {
 	/// <summary>
 	/// Gives every <see cref="SceneEntityTarget"/> in <paramref name="scene"/> its entity's persistent id, and registers

@@ -6,7 +6,7 @@ using WolfEngine.AssetPipeline;
 
 namespace WolfEngine.Editor.Projects;
 
-public interface IEngineAssetMountProvider
+internal interface IEngineAssetMountProvider
 {
 	IReadOnlyList<IAssetMount> GetMounts();
 }
@@ -15,7 +15,7 @@ public interface IEngineAssetMountProvider
 /// Builds authoritative engine assets with the normal importer into a target-specific local cache,
 /// then exposes the resulting database as a read-only mount.
 /// </summary>
-public sealed class EngineAssetMountProvider : IEngineAssetMountProvider
+internal sealed class EngineAssetMountProvider : IEngineAssetMountProvider
 {
 	private const string MountId = "engine";
 	private const string MountDisplayName = "Engine Content";

@@ -3,7 +3,7 @@ using ModelContextProtocol.Server;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	[McpServerTool(Name = "place_character"), Description("Give an entity of the Play-mode scene a character controller, or make a new character, and put its feet at a point. It also gets a physics observer so placed foliage collides with it. Calling again replaces the previous automation character. Returns where it stands and what it stands on.")]
 	public Task<AutomationCharacterResult> PlaceCharacter(

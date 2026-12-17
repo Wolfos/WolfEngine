@@ -8,7 +8,7 @@ namespace WolfEngine.Editor.UnityImport;
 /// <c>characters.json</c>, with each character's glTF under <c>characters/</c>. Everything is in Unity's space; see
 /// <see cref="UnitySpace"/>.
 /// </summary>
-public sealed class UnityCharacterExport
+internal sealed class UnityCharacterExport
 {
 	/// <summary>The format this editor writes and reads. Format 3 adds <see cref="UnityCharacterPrefabExport.ReferencePose"/>.</summary>
 	public const int SupportedFormatVersion = 3;
@@ -143,7 +143,7 @@ public sealed class UnityCharacterExport
 /// single skin in the rig's space (<see cref="RigSpace"/>), whose joint 0 is that space, placed at the origin, and whose
 /// vertices are in that space as they were bound.
 /// </summary>
-public sealed class UnityCharacterPrefabExport
+internal sealed class UnityCharacterPrefabExport
 {
 	/// <summary>The character key: the prefab's name, asset GUID and file id, made file-safe.</summary>
 	public string Key { get; set; } = string.Empty;
@@ -184,7 +184,7 @@ public sealed class UnityCharacterPrefabExport
 	public List<UnityCharacterNodeExport> Nodes { get; set; } = [];
 }
 
-public sealed class UnityCharacterAnimatorExport
+internal sealed class UnityCharacterAnimatorExport
 {
 	/// <summary>The Animator's path from the prefab root; empty for the root itself.</summary>
 	public string Node { get; set; } = string.Empty;
@@ -201,7 +201,7 @@ public sealed class UnityCharacterAnimatorExport
 /// prefab root, so every bone name is unique within the rig. Its transform is local to its parent bone, or for a top
 /// bone to the rig's space.
 /// </summary>
-public sealed class UnityCharacterBoneExport
+internal sealed class UnityCharacterBoneExport
 {
 	public string Name { get; set; } = string.Empty;
 	public string Path { get; set; } = string.Empty;
@@ -214,7 +214,7 @@ public sealed class UnityCharacterBoneExport
 }
 
 /// <summary>A bone's local transform in a humanoid avatar's reference pose.</summary>
-public sealed class UnityCharacterReferenceBoneExport
+internal sealed class UnityCharacterReferenceBoneExport
 {
 	public float[] Position { get; set; } = [0.0f, 0.0f, 0.0f];
 	public float[] Rotation { get; set; } = [0.0f, 0.0f, 0.0f, 1.0f];
@@ -225,7 +225,7 @@ public sealed class UnityCharacterReferenceBoneExport
 /// A skinned renderer, or a rigid one a bone carries, written as skinned wholly to that bone: one glTF mesh node with one
 /// primitive per submesh it draws.
 /// </summary>
-public sealed class UnitySkinnedRendererExport
+internal sealed class UnitySkinnedRendererExport
 {
 	/// <summary>The renderer's path from the prefab root.</summary>
 	public string Node { get; set; } = string.Empty;
@@ -255,7 +255,7 @@ public sealed class UnitySkinnedRendererExport
 }
 
 /// <summary>A node of the prefab's hierarchy, with its local transform and the full type names of its components.</summary>
-public sealed class UnityCharacterNodeExport
+internal sealed class UnityCharacterNodeExport
 {
 	public string Name { get; set; } = string.Empty;
 	public string Path { get; set; } = string.Empty;

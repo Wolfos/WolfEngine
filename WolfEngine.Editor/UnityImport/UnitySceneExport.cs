@@ -6,7 +6,8 @@ namespace WolfEngine.Editor.UnityImport;
 /// <summary>
 /// The scene a Unity project exported with the WolfEngine exporter (WolfEngine.UnityExporter): <c>scene.json</c> and the
 /// raw terrain maps beside it. Everything is in Unity's space and refers to Unity assets by their path in the Unity
-/// project; see <see cref="UnitySpace"/> for the conversion.
+/// project. Both engines are left-handed with +Y up and +Z forward, in metres, so positions, rotations and scales carry
+/// over unchanged.
 /// </summary>
 public sealed class UnitySceneExport
 {

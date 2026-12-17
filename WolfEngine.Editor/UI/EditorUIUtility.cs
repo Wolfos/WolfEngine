@@ -4,13 +4,13 @@ using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor.UI;
 
-public enum EditorReferenceKind
+internal enum EditorReferenceKind
 {
 	Asset,
 	Entity
 }
 
-public class EditorUIUtility
+internal class EditorUIUtility
 {
 	public static bool DrawLabeledField(string label, Func<bool> drawControl)
 	{

@@ -7,18 +7,18 @@ using WolfEngine.Editor.UI;
 
 namespace WolfEngine.Editor;
 
-public readonly record struct SceneComponentSnapshot(
+internal readonly record struct SceneComponentSnapshot(
 	Guid EntityId,
 	string ComponentType,
 	string ComponentTypeId,
 	JsonElement Data,
 	bool Enabled = true);
 
-public readonly record struct DeletedEntitySnapshot(
+internal readonly record struct DeletedEntitySnapshot(
 	SceneCellKey CellKey,
 	SavedEntity Entity);
 
-public interface IEditorSceneSnapshotService
+internal interface IEditorSceneSnapshotService
 {
 	SceneComponentSnapshot CaptureComponent(EditorScene scene, Entity entity, Type componentType);
 	IReadOnlyList<DeletedEntitySnapshot> CaptureDeletedEntities(EditorScene scene, IReadOnlyList<Entity> entities);
@@ -29,7 +29,7 @@ public interface IEditorSceneSnapshotService
 	Guid EnsurePersistentEntityId(EditorScene scene, Entity entity);
 }
 
-public sealed class EditorSceneSnapshotService : IEditorSceneSnapshotService
+internal sealed class EditorSceneSnapshotService : IEditorSceneSnapshotService
 {
 	private readonly IProjectTypeResolver _typeResolver;
 

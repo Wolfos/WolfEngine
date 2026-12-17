@@ -4,10 +4,10 @@ using WolfEngine.Editor.Projects;
 namespace WolfEngine.Editor;
 
 /// <summary>How a scene streams its cells, as its scene file stores it. See <see cref="SceneManifestDocument"/>.</summary>
-public readonly record struct SceneStreamingSettings(bool StreamCells, int CellStreamingRadius, float SpatialCellSizeMeters);
+internal readonly record struct SceneStreamingSettings(bool StreamCells, int CellStreamingRadius, float SpatialCellSizeMeters);
 
 /// <summary>Reads and writes a scene's streaming settings without loading the scene.</summary>
-public sealed class SceneStreamingSettingsService
+internal sealed class SceneStreamingSettingsService
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IEditorSceneWorkspace _sceneWorkspace;

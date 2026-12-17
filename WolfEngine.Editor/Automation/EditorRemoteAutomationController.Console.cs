@@ -6,7 +6,7 @@ namespace WolfEngine.Editor.Automation;
 /// <param name="Output">What the command printed, or the error.</param>
 /// <param name="PlayState">The editor's Play state when the command ran: Edit, Playing or Paused.</param>
 /// <param name="Commands">Every command that could be run at that moment, sorted.</param>
-public sealed record AutomationConsoleCommandResult(
+internal sealed record AutomationConsoleCommandResult(
 	string Command,
 	bool Succeeded,
 	string Output,

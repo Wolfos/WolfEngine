@@ -4,7 +4,7 @@ using WolfEngine.Utility;
 
 namespace WolfEngine.Editor.Projects;
 
-public interface IAudioAssetImporter
+internal interface IAudioAssetImporter
 {
 	TextureImportOperationResult ImportAudio();
 }

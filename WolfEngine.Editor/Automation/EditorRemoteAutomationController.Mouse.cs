@@ -8,7 +8,7 @@ namespace WolfEngine.Editor.Automation;
 /// <summary>What <c>move_mouse</c> or <c>scroll_mouse</c> sent to gameplay.</summary>
 /// <param name="Steps">How many separate injections it took; one per editor frame or so for a timed move.</param>
 /// <param name="Seconds">Real time from the first injection to the last.</param>
-public sealed record AutomationMouseInputResult(
+internal sealed record AutomationMouseInputResult(
 	string Binding,
 	float TotalX,
 	float TotalY,
@@ -21,7 +21,7 @@ public sealed record AutomationMouseInputResult(
 /// <param name="CursorLockRequested">Whether gameplay asked for the cursor to be locked.</param>
 /// <param name="CursorLockAllowed">Whether the editor lets the lock take effect: Play mode running and not released with Escape.</param>
 /// <param name="CursorLocked">Whether the lock is in effect.</param>
-public sealed record AutomationGameplayCameraResult(
+internal sealed record AutomationGameplayCameraResult(
 	string Name,
 	string EntityId,
 	float X,

@@ -2,22 +2,22 @@ using System.Collections.Concurrent;
 
 namespace WolfEngine.Editor.UI;
 
-public enum EditorNotificationKind
+internal enum EditorNotificationKind
 {
 	Error,
 	Info
 }
 
-public readonly record struct EditorNotification(EditorNotificationKind Kind, string Message);
+internal readonly record struct EditorNotification(EditorNotificationKind Kind, string Message);
 
-public interface IEditorNotificationService
+internal interface IEditorNotificationService
 {
 	void ReportError(string message);
 	void ReportInfo(string message);
 	bool TryDequeue(out EditorNotification notification);
 }
 
-public sealed class EditorNotificationService : IEditorNotificationService
+internal sealed class EditorNotificationService : IEditorNotificationService
 {
 	private readonly ConcurrentQueue<EditorNotification> _notifications = new();
 

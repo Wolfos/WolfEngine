@@ -9,7 +9,7 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor;
 
-public enum EntityCreationPreset
+internal enum EntityCreationPreset
 {
 	Empty,
 	PointLight,
@@ -18,7 +18,7 @@ public enum EntityCreationPreset
 	Sphere
 }
 
-public static class EntityCreationPresets
+internal static class EntityCreationPresets
 {
 	public static string GetDisplayName(EntityCreationPreset preset) => preset switch
 	{
@@ -35,7 +35,7 @@ public static class EntityCreationPresets
 /// The outcome of a scene-authoring operation. A refusal is an expected outcome, such as editing inside a
 /// prefab instance, and carries a reason the caller can show; it is never thrown.
 /// </summary>
-public readonly record struct SceneAuthoringResult(string? RefusalReason)
+internal readonly record struct SceneAuthoringResult(string? RefusalReason)
 {
 	public bool Succeeded => RefusalReason is null;
 
@@ -45,7 +45,7 @@ public readonly record struct SceneAuthoringResult(string? RefusalReason)
 }
 
 /// <inheritdoc cref="SceneAuthoringResult"/>
-public readonly record struct SceneAuthoringResult<T>(T Value, string? RefusalReason)
+internal readonly record struct SceneAuthoringResult<T>(T Value, string? RefusalReason)
 {
 	public bool Succeeded => RefusalReason is null;
 
@@ -55,20 +55,20 @@ public readonly record struct SceneAuthoringResult<T>(T Value, string? RefusalRe
 }
 
 /// <summary>Where an entity sat in the hierarchy: its parent and its local transform under that parent.</summary>
-public readonly record struct EntityHierarchySnapshot(
+internal readonly record struct EntityHierarchySnapshot(
 	Guid EntityId,
 	Guid? ParentEntityId,
 	Matrix4x4? LocalTransform);
 
 /// <summary>The entities one instantiation created: the root first, then every entity under it.</summary>
-public sealed record InstantiatedEntities(Entity Root, IReadOnlyList<Entity> Entities);
+internal sealed record InstantiatedEntities(Entity Root, IReadOnlyList<Entity> Entities);
 
 /// <summary>
 /// One continuous change to one component on a fixed set of entities, such as an inspector drag. Nothing is
 /// recorded until <see cref="Commit"/>, which records every entity whose component changed as one undo step;
 /// <see cref="Cancel"/> puts every component back. An edit ends once, and using it afterwards throws.
 /// </summary>
-public interface ISceneComponentEdit
+internal interface ISceneComponentEdit
 {
 	/// <summary>The entities that had the component when the edit began and are still alive.</summary>
 	IReadOnlyList<Entity> Entities { get; }
@@ -86,7 +86,7 @@ public interface ISceneComponentEdit
 }
 
 /// <summary>A component edit of <see cref="LocalTransform"/>, with the world-space setters a gizmo needs.</summary>
-public interface ISceneTransformEdit : ISceneComponentEdit
+internal interface ISceneTransformEdit : ISceneComponentEdit
 {
 	void SetWorldPosition(Entity entity, Vector3 worldPosition);
 
@@ -103,7 +103,7 @@ public interface ISceneTransformEdit : ISceneComponentEdit
 /// Play-mode runtime scene the same operations apply but are never recorded, because that scene is
 /// discarded when Play stops. Callers own selection, except that a deleted entity never stays selected.
 /// </summary>
-public interface ISceneAuthoringService
+internal interface ISceneAuthoringService
 {
 	SceneAuthoringResult<Entity> CreateEntity(
 		EditorScene scene,
@@ -158,7 +158,7 @@ public interface ISceneAuthoringService
 	SceneAuthoringResult SetIcon(EditorScene scene, Entity entity, string iconName);
 }
 
-public sealed class SceneAuthoringService : ISceneAuthoringService
+internal sealed class SceneAuthoringService : ISceneAuthoringService
 {
 	// Lights shine along local +Z. Pitching down keeps a new directional light clear of the horizon fade.
 	private static readonly Quaternion DirectionalLightRotation =

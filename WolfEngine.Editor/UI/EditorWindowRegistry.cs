@@ -8,13 +8,13 @@ namespace WolfEngine.Editor.UI;
 /// A window this one joins as a tab the first time it opens without a saved position, so a window added after a layout
 /// was saved still lands where the default layout puts it. Null to open floating.
 /// </param>
-public sealed record EditorWindowDescriptor(string Id, string DisplayName, EditorWindow Window, string? DockBesideId = null);
+internal sealed record EditorWindowDescriptor(string Id, string DisplayName, EditorWindow Window, string? DockBesideId = null);
 
 /// <summary>
 /// What one registered editor window looked like on the frame it was last submitted. Automation reads
 /// these to assert on panel visibility, docking and tab selection without screen-scraping a capture.
 /// </summary>
-public sealed record EditorWindowUiState(
+internal sealed record EditorWindowUiState(
 	string Id,
 	string DisplayName,
 	bool IsOpen,

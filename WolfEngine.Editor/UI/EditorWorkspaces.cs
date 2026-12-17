@@ -2,7 +2,7 @@ using ImGuiNET;
 
 namespace WolfEngine.Editor.UI;
 
-public static class EditorWindowIds
+internal static class EditorWindowIds
 {
 	public const string Animation = "animation";
 	public const string AnimationClipViewport = "animation-clip-viewport";
@@ -40,7 +40,7 @@ public static class EditorWindowIds
 	];
 }
 
-public sealed class EditorWorkspace
+internal sealed class EditorWorkspace
 {
 	internal EditorWorkspace(Guid id, string name, EditorDocumentKind ownedDocument, IEnumerable<string> openWindowIds)
 	{
@@ -59,7 +59,7 @@ public sealed class EditorWorkspace
 	internal HashSet<string> OpenWindowIds { get; }
 }
 
-public interface IEditorWorkspaceService
+internal interface IEditorWorkspaceService
 {
 	IReadOnlyList<EditorWorkspace> Workspaces { get; }
 	EditorWorkspace ActiveWorkspace { get; }
@@ -82,7 +82,7 @@ public interface IEditorWorkspaceService
 	bool ConsumeAnimationDockLayoutReset();
 }
 
-public sealed class EditorWorkspaceService : IEditorWorkspaceService, IDisposable
+internal sealed class EditorWorkspaceService : IEditorWorkspaceService, IDisposable
 {
 	internal static readonly Guid SceneWorkspaceId = Guid.Parse("35cc1006-e127-405e-8368-e55b9a8b2531");
 	internal static readonly Guid AssetsWorkspaceId = Guid.Parse("ca584798-3557-40f4-a1ca-b6c334f4a62c");

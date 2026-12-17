@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorProcessController
+internal sealed partial class EditorProcessController
 {
 	public Task<PhysicsObserverResult> SetPhysicsObserverAsync(Vector3 position, float radius, CancellationToken cancellationToken) =>
 		GetRunningEditor().SetPhysicsObserverAsync(position, radius, cancellationToken);

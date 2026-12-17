@@ -12,12 +12,12 @@ namespace WolfEngine.Editor.Automation;
 /// them, or null when it is off screen.
 /// </param>
 /// <param name="Channels">The point's value in each of the spline's channels, by name.</param>
-public sealed record AutomationSplinePoint(float[] Position, float[]? Viewport, IReadOnlyDictionary<string, float> Channels);
+internal sealed record AutomationSplinePoint(float[] Position, float[]? Viewport, IReadOnlyDictionary<string, float> Channels);
 
 /// <summary>A spline of the active scene, with the component that reads it, if any.</summary>
 /// <param name="Length">The sampled curve's length in world metres.</param>
 /// <param name="WaterKind">River, Lake or Ocean for an entity with a water body; null otherwise.</param>
-public sealed record AutomationSplineState(
+internal sealed record AutomationSplineState(
 	string EntityId,
 	string Name,
 	bool Closed,

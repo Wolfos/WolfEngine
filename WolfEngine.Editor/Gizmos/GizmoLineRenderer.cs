@@ -7,7 +7,7 @@ using WolfEngine.Rendering.UI;
 namespace WolfEngine.Editor;
 
 /// <summary>The editor's <see cref="IGizmoRenderer"/>: draws into the scene view over the current viewport camera.</summary>
-public interface IGizmoLineRenderer : IGizmoRenderer
+internal interface IGizmoLineRenderer : IGizmoRenderer
 {
 	void BeginFrame();
 
@@ -18,7 +18,7 @@ public interface IGizmoLineRenderer : IGizmoRenderer
 	void DrawIcon(Vector3 positionWorld, nint textureId, float sizePixels, ColorRGBA tint);
 }
 
-public sealed class GizmoLineRenderer : IGizmoLineRenderer
+internal sealed class GizmoLineRenderer : IGizmoLineRenderer
 {
 	private readonly EditorViewportStateBus _viewportStateBus;
 	private readonly EditorCameraContext _cameraContext;

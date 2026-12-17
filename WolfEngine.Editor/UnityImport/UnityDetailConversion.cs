@@ -9,7 +9,7 @@ namespace WolfEngine.Editor.UnityImport;
 /// as a fraction of the painted root mean square: 0 when layers explain where plants were painted, 1 when the fit
 /// explains none of it.
 /// </param>
-public sealed record UnityDetailFit(
+internal sealed record UnityDetailFit(
 	float[] Densities,
 	double PaintedPlants,
 	double FittedPlants,
@@ -24,7 +24,7 @@ public sealed record UnityDetailFit(
 /// Where the painting followed the layers the fit reproduces it; patches painted independently of them are lost, which
 /// <see cref="UnityDetailFit.RelativeError"/> measures.
 /// </summary>
-public static class UnityDetailConversion
+internal static class UnityDetailConversion
 {
 	private const int SolverIterations = 400;
 
@@ -201,7 +201,7 @@ public static class UnityDetailConversion
 }
 
 /// <summary>A terrain's layer weights summed over the fitting blocks of its detail grid; see <see cref="UnityDetailConversion.MeasureBlocks"/>.</summary>
-public sealed class UnityDetailBlocks
+internal sealed class UnityDetailBlocks
 {
 	internal UnityDetailBlocks(
 		int detailResolution,
@@ -243,7 +243,7 @@ public sealed class UnityDetailBlocks
 /// Fits one detail prototype's density per layer over the blocks of one or more terrains, so terrains imported as tiles
 /// of one terrain share one set of densities. See <see cref="UnityDetailConversion"/>.
 /// </summary>
-public sealed class UnityDetailFitAccumulator
+internal sealed class UnityDetailFitAccumulator
 {
 	private readonly int _layerCount;
 	private readonly double[,] _gram;

@@ -6,16 +6,16 @@ namespace WolfEngine.Editor.UnityImport;
 
 /// <summary>A river or lake made from a Crest spline.</summary>
 /// <param name="Key">Identifies the spline across imports, for the entity's id: its Unity id, or its scene and name.</param>
-public sealed record UnityCrestBodyPlan(string Key, UnityWaterBodyPlan Body);
+internal sealed record UnityCrestBodyPlan(string Key, UnityWaterBodyPlan Body);
 
 /// <summary>The ocean made from a Crest <c>OceanRenderer</c>.</summary>
 /// <param name="SeaLevel">The calm sea's height, where the ocean's entity goes.</param>
-public sealed record UnityCrestOceanPlan(string Key, string Name, float SeaLevel, WaterOceanSettings Waves);
+internal sealed record UnityCrestOceanPlan(string Key, string Name, float SeaLevel, WaterOceanSettings Waves);
 
 /// <summary>What a scene's Crest water becomes, and what could not carry over.</summary>
 /// <param name="Skipped">Splines that make no water body, each with why.</param>
 /// <param name="Approximations">What the conversion approximated or left out, one line per kind, naming the splines.</param>
-public sealed record UnityCrestWaterPlan(
+internal sealed record UnityCrestWaterPlan(
 	IReadOnlyList<UnityCrestBodyPlan> Bodies,
 	UnityCrestOceanPlan? Ocean,
 	IReadOnlyList<string> Skipped,
@@ -34,7 +34,7 @@ public sealed record UnityCrestWaterPlan(
 /// </list>
 /// See docs/water.md.
 /// </summary>
-public static class UnityCrestWaterConversion
+internal static class UnityCrestWaterConversion
 {
 	/// <summary>Crest's flow velocity at a point without flow data, in metres per second.</summary>
 	public const float DefaultFlowVelocity = 2.0f;

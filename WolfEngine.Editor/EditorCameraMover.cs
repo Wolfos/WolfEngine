@@ -7,7 +7,7 @@ using WolfEngine.Rendering.UI;
 namespace WolfEngine.Editor;
 
 [EditorOnly]
-public struct EditorCameraMover : IEntityComponent
+internal struct EditorCameraMover : IEntityComponent
 {
 	public RenderViewId View;
 	public float MoveSpeed;
@@ -17,7 +17,7 @@ public struct EditorCameraMover : IEntityComponent
 	public bool Initialized;
 }
 
-public class EditorCameraSystem: IUpdate
+internal class EditorCameraSystem: IUpdate
 {
 	/// <summary>Speed multiplier the moment the speed boost key is pressed.</summary>
 	public const float BoostStartMultiplier = 2.0f;
@@ -314,7 +314,7 @@ public class EditorCameraSystem: IUpdate
 /// Lens overrides for an editor camera, so automation can match a gameplay camera's projection. Each unset value
 /// keeps the camera's current one.
 /// </summary>
-public readonly record struct EditorCameraLens(float? Fov, float? NearPlane, float? FarPlane)
+internal readonly record struct EditorCameraLens(float? Fov, float? NearPlane, float? FarPlane)
 {
 	public void ApplyTo(ref Camera camera)
 	{

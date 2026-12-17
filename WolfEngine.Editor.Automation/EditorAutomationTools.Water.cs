@@ -3,7 +3,7 @@ using ModelContextProtocol.Server;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	[McpServerTool(Name = "set_water_ocean"), Description("Make an entity of the active scene an ocean in memory, without saving: a WaterBody of kind Ocean with a Water material and Gerstner waves, its entity moved to the sea level. Without an entity id a new 'Ocean' entity is made. Returns the entity id and the waves built. See docs/water.md.")]
 	public Task<AutomationWaterOceanResult> SetWaterOcean(

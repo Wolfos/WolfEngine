@@ -5,7 +5,7 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.Projects;
 
-public interface IEditorAssetSnapshotService
+internal interface IEditorAssetSnapshotService
 {
 	EditorAssetFileSnapshot CaptureMaterialAssetSnapshot(AssetDatabaseEntry asset);
 	EditorAssetFileSnapshot CaptureMaterialAssetSnapshot(AssetDatabaseEntry asset, MaterialAsset materialAsset);

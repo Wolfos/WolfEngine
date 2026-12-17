@@ -3,7 +3,7 @@ using ModelContextProtocol.Server;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	[McpServerTool(Name = "new_scene"), Description("Replace the authoring scene with a new, empty, unsaved scene, the way File > New Scene does. Refused during Play mode or while the open scene has unsaved changes; save it first. Save the new scene with save_scene and a scenePath.")]
 	public Task<SceneSaveResult> NewScene(CancellationToken cancellationToken = default) =>

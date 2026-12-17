@@ -5,7 +5,7 @@ using WolfEngine.Physics;
 namespace WolfEngine.Editor;
 
 /// <summary>Draws the selected entity's box collider.</summary>
-public sealed class BoxColliderGizmoDrawer : IOnDrawGizmos
+internal sealed class BoxColliderGizmoDrawer : IOnDrawGizmos
 {
 	private readonly IGizmoLineRenderer _lineRenderer;
 

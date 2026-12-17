@@ -7,7 +7,7 @@ namespace WolfEngine.Editor.Automation;
 /// <summary>An ocean an automation call set up; see <see cref="EditorRemoteAutomationController.SetWaterOceanAsync"/>.</summary>
 /// <param name="MaxHeight">The most its waves raise or lower the surface, in metres.</param>
 /// <param name="Wavelengths">Each of its waves' length, in metres.</param>
-public sealed record AutomationWaterOceanResult(
+internal sealed record AutomationWaterOceanResult(
 	string EntityId,
 	float SeaLevel,
 	float MaxHeight,
@@ -18,7 +18,7 @@ public sealed record AutomationWaterOceanResult(
 /// <param name="InWater">False when the point has no water above or below it; the other values are then zero.</param>
 /// <param name="TimeSeconds">The world water clock the answer is for.</param>
 /// <param name="ClockHeld">True while <c>set_water_time</c> holds the clock.</param>
-public sealed record AutomationWaterSampleResult(
+internal sealed record AutomationWaterSampleResult(
 	bool InWater,
 	float Height,
 	float Depth,

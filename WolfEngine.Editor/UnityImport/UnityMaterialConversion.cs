@@ -5,14 +5,14 @@ using WolfEngine.Rendering;
 namespace WolfEngine.Editor.UnityImport;
 
 /// <summary>How a Unity mask map becomes an ORM map: each channel remapped from 0..1 into its range.</summary>
-public sealed record UnityMaskConversion(
+internal sealed record UnityMaskConversion(
 	string Path,
 	Vector2 MetallicRange,
 	Vector2 OcclusionRange,
 	Vector2 SmoothnessRange);
 
 /// <summary>What a prefab is in the scene, which decides how its foliage materials shade and move.</summary>
-public enum UnityPrefabRole
+internal enum UnityPrefabRole
 {
 	/// <summary>A tree, bush or prop: leaves sway with the tree and shade as one crown.</summary>
 	Tree = 0,
@@ -27,7 +27,7 @@ public enum UnityPrefabRole
 /// <param name="Foliage">The foliage shading settings, for a <see cref="MaterialAssetType.Foliage"/> material; null otherwise.</param>
 /// <param name="Wind">How the material moves in the scene's wind.</param>
 /// <param name="Approximations">What the WolfEngine material leaves out or simplifies, for the import report.</param>
-public sealed record UnityMaterialPlan(
+internal sealed record UnityMaterialPlan(
 	string Name,
 	MaterialAssetType Type,
 	float AlphaCutoff,
@@ -55,7 +55,7 @@ public sealed record UnityMaterialPlan(
 /// HDRP mask maps hold metallic, occlusion, a detail mask and smoothness in R, G, B and A, each remapped into the
 /// material's range. With no mask map, the material's metallic and smoothness values are used as factors.
 /// </remarks>
-public static class UnityMaterialConversion
+internal static class UnityMaterialConversion
 {
 	private const string VisualEngineGeometryShaderPrefix = "BOXOPHOBIC/The Visual Engine/Geometry/";
 

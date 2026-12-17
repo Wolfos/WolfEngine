@@ -4,7 +4,7 @@ using WolfEngine.ECS;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>Why adding or removing a terrain tile did nothing.</summary>
-public enum TerrainTileEditStatus
+internal enum TerrainTileEditStatus
 {
 	Done,
 	NotATerrain,
@@ -19,7 +19,7 @@ public enum TerrainTileEditStatus
 /// and blends its interior between those edges. Only the added or removed tile is kept for undo and saved.
 /// See docs/terrain.md.
 /// </summary>
-public sealed class TerrainTileAuthoringService
+internal sealed class TerrainTileAuthoringService
 {
 	private readonly IEditorUndoRedoService _undoRedoService;
 	private readonly IEditorInteractionState _interactionState;

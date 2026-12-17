@@ -3,7 +3,7 @@ using WolfEngine.AssetPipeline;
 namespace WolfEngine.Editor.Projects;
 
 /// <summary>Resolves texture source paths against the open project's asset database.</summary>
-public sealed class EditorTextureSourceProvider(IEditorProjectService project) : ITextureSourceProvider
+internal sealed class EditorTextureSourceProvider(IEditorProjectService project) : ITextureSourceProvider
 {
 	private readonly Dictionary<string, Guid> _sources = new(StringComparer.Ordinal);
 	private readonly object _sync = new();

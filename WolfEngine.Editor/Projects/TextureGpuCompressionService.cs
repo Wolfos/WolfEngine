@@ -8,7 +8,7 @@ using WolfEngine.Utility;
 
 namespace WolfEngine.Editor.Projects;
 
-public interface ITextureGpuCompressionService
+internal interface ITextureGpuCompressionService
 {
 	Texture CompileBcTexture(ImportedTexture importedTexture);
 }

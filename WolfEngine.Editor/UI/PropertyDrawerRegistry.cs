@@ -11,7 +11,7 @@ using WolfEngine.Rendering;
 namespace WolfEngine.Editor.UI;
 
 
-public readonly record struct PropertyDrawerContext(
+internal readonly record struct PropertyDrawerContext(
 	string Label,
 	Type ValueType,
 	object? Value,
@@ -22,13 +22,13 @@ public readonly record struct PropertyDrawerContext(
 	bool IsMixedValue = false,
 	bool IsReadOnly = false);
 
-public readonly record struct PropertyDrawerResult(bool Handled, bool Changed, object? Value);
+internal readonly record struct PropertyDrawerResult(bool Handled, bool Changed, object? Value);
 
-public readonly record struct AssetLinkSelectionButton(
+internal readonly record struct AssetLinkSelectionButton(
 	nint IconTextureId,
 	Action<Guid> SelectAsset);
 
-public interface IPropertyDrawerRegistry
+internal interface IPropertyDrawerRegistry
 {
 	PropertyDrawerResult Draw(PropertyDrawerContext context);
 
@@ -45,7 +45,7 @@ public interface IPropertyDrawerRegistry
 		AssetLinkSelectionButton? selectionButton = null);
 }
 
-public static class PropertyDrawerRegistryExtensions
+internal static class PropertyDrawerRegistryExtensions
 {
 	/// <summary>Draws an asset field that names its asset and can select it, but not change it.</summary>
 	public static void DrawReadOnlyAssetRef<T>(
@@ -84,7 +84,7 @@ public static class PropertyDrawerRegistryExtensions
 	}
 }
 
-public sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
+internal sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 {
 	private const string AssetLinkPickerPopupId = "AssetLinkPickerPopup";
 	private static readonly Vector2 AssetLinkPickerSize = new(420.0f, 320.0f);

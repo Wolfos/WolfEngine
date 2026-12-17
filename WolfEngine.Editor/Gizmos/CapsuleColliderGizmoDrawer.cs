@@ -5,7 +5,7 @@ using WolfEngine.Physics;
 namespace WolfEngine.Editor;
 
 /// <summary>Draws the selected entity's capsule collider.</summary>
-public sealed class CapsuleColliderGizmoDrawer : IOnDrawGizmos
+internal sealed class CapsuleColliderGizmoDrawer : IOnDrawGizmos
 {
 	private readonly IGizmoLineRenderer _lineRenderer;
 

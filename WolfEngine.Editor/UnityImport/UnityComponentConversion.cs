@@ -84,7 +84,7 @@ public sealed record UnityAssetReference(string? AssetPath, string? Key, string?
 /// <c>{sceneObject: id, type, componentIndex}</c>. <see cref="ComponentIndex"/> counts the components of
 /// <see cref="Type"/> before the referenced one on its GameObject, and is -1 for the GameObject itself.
 /// </summary>
-public sealed record UnitySceneObjectReference(string? NodeId, string? Type, int ComponentIndex)
+internal sealed record UnitySceneObjectReference(string? NodeId, string? Type, int ComponentIndex)
 {
 	/// <summary>Reads <c>{sceneObject, type, componentIndex}</c>. False for anything else, including asset references.</summary>
 	public static bool TryRead(JsonElement value, [NotNullWhen(true)] out UnitySceneObjectReference? reference)

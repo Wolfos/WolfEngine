@@ -10,7 +10,7 @@ namespace WolfEngine.Editor;
 /// Shows what a selected light does: the direction a directional light shines in, and the range of a
 /// point light.
 /// </summary>
-public sealed class LightGizmoDrawer : IOnDrawGizmos
+internal sealed class LightGizmoDrawer : IOnDrawGizmos
 {
 	/// <summary>Length of a directional light's arrow. Directional lights have no size, so this is arbitrary.</summary>
 	public const float DirectionArrowLength = 2.0f;

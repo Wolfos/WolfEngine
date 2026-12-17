@@ -4,7 +4,7 @@ using ModelContextProtocol.Server;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	[McpServerTool(Name = "move_mouse"), Description("Move the mouse by a total delta in Play mode, through the gameplay input system's MouseDelta binding, in the pixels the platform reports (SDL points on macOS). With a duration the delta is spread evenly over that much real time, about one share per 1/60 s, the way a hand drags; 0 sends it at once. Returns when the last share is sent.")]
 	public Task<AutomationMouseInputResult> MoveMouse(

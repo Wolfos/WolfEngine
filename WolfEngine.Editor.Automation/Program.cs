@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace WolfEngine.Editor.Automation;
 
-public static class Program
+internal static class Program
 {
 	public static async Task Main()
 	{

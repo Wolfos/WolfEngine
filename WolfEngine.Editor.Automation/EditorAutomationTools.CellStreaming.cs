@@ -3,7 +3,7 @@ using ModelContextProtocol.Server;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	[McpServerTool(Name = "get_cell_streaming_state"), Description("Return the Play-mode scene's streamed cells: whether it streams, the streaming sources' positions, each cell that isn't unloaded with its stage and entity count, and the world's entity count. See docs/cell-streaming.md.")]
 	public Task<CellStreamingStateResult> GetCellStreamingState(CancellationToken cancellationToken) =>

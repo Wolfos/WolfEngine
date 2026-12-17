@@ -5,10 +5,10 @@ using WriteComponents = StbImageWriteSharp.ColorComponents;
 
 namespace WolfEngine.Editor.Tooling.Imaging;
 
-public readonly record struct RgbaPixel(byte R, byte G, byte B, byte A = 255);
+internal readonly record struct RgbaPixel(byte R, byte G, byte B, byte A = 255);
 
 /// <summary>8-bit RGBA pixels in row-major order, decoded and encoded with the public-domain stb libraries.</summary>
-public sealed class RgbaImage
+internal sealed class RgbaImage
 {
 	public RgbaImage(int width, int height, byte[] pixels)
 	{

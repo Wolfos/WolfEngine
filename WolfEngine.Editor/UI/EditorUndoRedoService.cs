@@ -2,7 +2,7 @@ using WolfEngine.Editor.Projects;
 
 namespace WolfEngine.Editor.UI;
 
-public interface IEditorUndoRedoService
+internal interface IEditorUndoRedoService
 {
 	bool CanUndo { get; }
 	bool CanRedo { get; }
@@ -20,13 +20,13 @@ public interface IEditorUndoRedoService
 /// <see cref="IEditorSceneWorkspace.CurrentScene"/>, so they are only valid for edits made to the
 /// authoring scene, never for edits made to the isolated play-mode runtime scene.
 /// </summary>
-public enum EditorUndoRedoScope
+internal enum EditorUndoRedoScope
 {
 	AuthoringScene,
 	Asset
 }
 
-public interface IEditorUndoRedoEntry
+internal interface IEditorUndoRedoEntry
 {
 	string Description { get; }
 	EditorUndoRedoScope Scope { get; }
@@ -34,7 +34,7 @@ public interface IEditorUndoRedoEntry
 	void Redo(EditorUndoRedoContext context);
 }
 
-public sealed class EditorUndoRedoContext
+internal sealed class EditorUndoRedoContext
 {
 	public required IEditorSceneWorkspace SceneWorkspace { get; init; }
 	public required IEditorInteractionState InteractionState { get; init; }
@@ -43,13 +43,13 @@ public sealed class EditorUndoRedoContext
 	public required ITerrainAssetPersistenceService TerrainAssetPersistenceService { get; init; }
 }
 
-public readonly record struct EditorAssetFileSnapshot(
+internal readonly record struct EditorAssetFileSnapshot(
 	Guid AssetId,
 	string RelativeAssetPath,
 	string RelativeSourcePath,
 	string Json);
 
-public sealed class SceneComponentEditUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class SceneComponentEditUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly IReadOnlyList<SceneComponentSnapshot> _before;
 	private readonly IReadOnlyList<SceneComponentSnapshot> _after;
@@ -78,7 +78,7 @@ public sealed class SceneComponentEditUndoRedoEntry : IEditorUndoRedoEntry
 	}
 }
 
-public sealed class SceneComponentRemovalUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class SceneComponentRemovalUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly IReadOnlyList<SceneComponentSnapshot> _removedSnapshots;
 
@@ -108,7 +108,7 @@ public sealed class SceneComponentRemovalUndoRedoEntry : IEditorUndoRedoEntry
 }
 
 /// <summary>Records adding components: undo removes them again, redo puts them back with the values they were added with.</summary>
-public sealed class SceneComponentAdditionUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class SceneComponentAdditionUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly IReadOnlyList<SceneComponentSnapshot> _addedSnapshots;
 
@@ -137,7 +137,7 @@ public sealed class SceneComponentAdditionUndoRedoEntry : IEditorUndoRedoEntry
 	}
 }
 
-public sealed class EntityEnabledUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class EntityEnabledUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly Guid _entityId;
 	private readonly bool _before;
@@ -179,7 +179,7 @@ public sealed class EntityEnabledUndoRedoEntry : IEditorUndoRedoEntry
 }
 
 /// <summary>Records an entity's hierarchy icon. A null icon means the entity had none and uses the default.</summary>
-public sealed class EntityIconUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class EntityIconUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly Guid _entityId;
 	private readonly string? _before;
@@ -228,7 +228,7 @@ public sealed class EntityIconUndoRedoEntry : IEditorUndoRedoEntry
 	}
 }
 
-public sealed class EntityDeletionUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class EntityDeletionUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly IReadOnlyList<DeletedEntitySnapshot> _deletedEntities;
 
@@ -266,7 +266,7 @@ public sealed class EntityDeletionUndoRedoEntry : IEditorUndoRedoEntry
 	}
 }
 
-public sealed class EntityCreationUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class EntityCreationUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly IReadOnlyList<DeletedEntitySnapshot> _createdEntities;
 
@@ -304,7 +304,7 @@ public sealed class EntityCreationUndoRedoEntry : IEditorUndoRedoEntry
 	}
 }
 
-public sealed class EntityHierarchyUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class EntityHierarchyUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly IReadOnlyList<EntityHierarchySnapshot> _before;
 	private readonly IReadOnlyList<EntityHierarchySnapshot> _after;
@@ -344,7 +344,7 @@ public sealed class EntityHierarchyUndoRedoEntry : IEditorUndoRedoEntry
 	}
 }
 
-public sealed class MaterialAssetEditUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class MaterialAssetEditUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly EditorAssetFileSnapshot _before;
 	private readonly EditorAssetFileSnapshot _after;
@@ -371,7 +371,7 @@ public sealed class MaterialAssetEditUndoRedoEntry : IEditorUndoRedoEntry
 	}
 }
 
-public sealed class DataAssetEditUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class DataAssetEditUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly EditorAssetFileSnapshot _before;
 	private readonly EditorAssetFileSnapshot _after;
@@ -402,7 +402,7 @@ public sealed class DataAssetEditUndoRedoEntry : IEditorUndoRedoEntry
 /// An edit of some tiles of terrain assets: the touched tiles before and after, each a snapshot of its maps or of its
 /// absence, so adding and removing tiles undo too. Only the tiles an edit touched are kept.
 /// </summary>
-public sealed class TerrainAssetEditUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class TerrainAssetEditUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly IReadOnlyList<TerrainTileSnapshot> _before;
 	private readonly IReadOnlyList<TerrainTileSnapshot> _after;
@@ -446,7 +446,7 @@ public sealed class TerrainAssetEditUndoRedoEntry : IEditorUndoRedoEntry
 /// Several edits made by one action, undone together in reverse order. Blocked in Play mode when any part edits the
 /// authoring scene.
 /// </summary>
-public sealed class CompositeUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class CompositeUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly IReadOnlyList<IEditorUndoRedoEntry> _entries;
 
@@ -482,7 +482,7 @@ public sealed class CompositeUndoRedoEntry : IEditorUndoRedoEntry
 	}
 }
 
-public sealed class EditorUndoRedoService : IEditorUndoRedoService
+internal sealed class EditorUndoRedoService : IEditorUndoRedoService
 {
 	private readonly EditorUndoRedoContext _context;
 	private readonly IEditorPlaySession _playSession;

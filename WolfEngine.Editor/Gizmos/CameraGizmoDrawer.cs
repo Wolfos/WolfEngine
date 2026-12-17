@@ -9,7 +9,7 @@ namespace WolfEngine.Editor;
 /// Shows the view frustum of a selected camera, from its near plane out to a far end that is capped so a
 /// camera with a far plane in the thousands of metres still draws something readable.
 /// </summary>
-public sealed class CameraGizmoDrawer : IOnDrawGizmos
+internal sealed class CameraGizmoDrawer : IOnDrawGizmos
 {
 	/// <summary>The farthest distance the frustum is drawn to, in world units.</summary>
 	public const float MaxDrawnFarDistance = 10.0f;

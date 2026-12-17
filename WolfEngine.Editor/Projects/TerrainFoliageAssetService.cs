@@ -7,7 +7,7 @@ namespace WolfEngine.Editor.Projects;
 /// that changed, and the terrain header when the foliage type list changed. Also saves foliage migrated from the
 /// <see cref="TerrainFoliage"/> data assets terrains referenced before foliage moved onto tiles. See docs/foliage.md.
 /// </summary>
-public sealed class TerrainFoliageAssetService
+internal sealed class TerrainFoliageAssetService
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly Dictionary<(string ProjectRoot, Guid AssetId), DirtyFoliage> _dirty = new();

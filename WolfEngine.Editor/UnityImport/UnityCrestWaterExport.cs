@@ -6,7 +6,7 @@ namespace WolfEngine.Editor.UnityImport;
 /// <summary>
 /// The water a scene draws with Crest 4, as the exporter's <c>CrestWaterExporter</c> writes it: the ocean, the wave
 /// shapes that move all of it, the splines that raise its surface into rivers and lakes, and the wave spectra they use.
-/// Everything is in Unity's space, which is WolfEngine's; see <see cref="UnityCrestWaterConversion"/>.
+/// Everything is in Unity's space, which is WolfEngine's: both are left-handed with +Y up and +Z forward, in metres.
 /// </summary>
 public sealed class UnityCrestWaterExport
 {
@@ -131,7 +131,7 @@ public sealed class UnityCrestSpectrumExport
 /// The Crest water of scenes loaded together with an exported scene, such as an open world's streamed chunks, as the
 /// exporter's <c>CrestWaterExporter.ExportScenes</c> writes it.
 /// </summary>
-public sealed class UnityCrestWaterFile
+internal sealed class UnityCrestWaterFile
 {
 	private static readonly JsonSerializerOptions SerializerOptions = new()
 	{
@@ -150,7 +150,7 @@ public sealed class UnityCrestWaterFile
 	}
 }
 
-public sealed class UnityCrestSceneWaterExport
+internal sealed class UnityCrestSceneWaterExport
 {
 	public string ScenePath { get; set; } = string.Empty;
 	public UnityCrestWaterExport CrestWater { get; set; } = new();

@@ -9,7 +9,7 @@ namespace WolfEngine.Editor;
 /// Draws physics colliders as wireframes, the way the physics system sizes them: boxes follow the entity's full
 /// transform, while spheres and capsules stay round and grow with its largest scale axis.
 /// </summary>
-public static class ColliderGizmos
+internal static class ColliderGizmos
 {
 	public static readonly ColorRGBA ColliderColor = new(0.2f, 0.8f, 1.0f, 1.0f);
 

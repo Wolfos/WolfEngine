@@ -7,13 +7,13 @@ namespace WolfEngine.Editor.Automation;
 
 /// <param name="Position">The listener's world position.</param>
 /// <param name="Forward">The direction it faces; its right is +X of that frame.</param>
-public sealed record AutomationAudioListenerResult(string EntityName, float[] Position, float[] Forward);
+internal sealed record AutomationAudioListenerResult(string EntityName, float[] Position, float[] Forward);
 
 /// <summary>One <see cref="AudioSource"/> in the Play-mode scene and the mix the audio thread last gave it.</summary>
 /// <param name="Pan">From -1, fully left, to 1, fully right, as heard by the listener.</param>
 /// <param name="SpatialGain">Volume multiplier from distance and spatial blend.</param>
 /// <param name="EffectiveVolume">Source volume × fade × spatial gain, before bus and master volume.</param>
-public sealed record AutomationAudioSourceResult(
+internal sealed record AutomationAudioSourceResult(
 	string? EntityId,
 	string EntityName,
 	string? ClipId,
@@ -31,7 +31,7 @@ public sealed record AutomationAudioSourceResult(
 	float Pitch);
 
 /// <param name="ClockSeconds">The <see cref="AudioClock"/>: real time that ignores the game pause.</param>
-public sealed record AutomationAudioStateResult(
+internal sealed record AutomationAudioStateResult(
 	bool PlayMode,
 	bool AudioAvailable,
 	double ClockSeconds,

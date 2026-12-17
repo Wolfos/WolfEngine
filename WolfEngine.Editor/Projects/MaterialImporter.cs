@@ -6,7 +6,7 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.Projects;
 
-public enum MaterialNormalMapFormat
+internal enum MaterialNormalMapFormat
 {
 	RgbYPlus,
 	RgbYMinus,
@@ -14,7 +14,7 @@ public enum MaterialNormalMapFormat
 	RgYMinus
 }
 
-public enum MaterialTextureChannel
+internal enum MaterialTextureChannel
 {
 	R,
 	G,
@@ -22,7 +22,7 @@ public enum MaterialTextureChannel
 	A
 }
 
-public sealed class MaterialImportRequest
+internal sealed class MaterialImportRequest
 {
 	public string MaterialName { get; set; } = string.Empty;
 	public MaterialAssetType MaterialType { get; set; } = MaterialAssetType.Opaque;
@@ -45,18 +45,18 @@ public sealed class MaterialImportRequest
 	public float AlphaCutoff { get; set; } = 0.5f;
 }
 
-public readonly record struct MaterialImportOperationResult(bool Success, string? ErrorMessage)
+internal readonly record struct MaterialImportOperationResult(bool Success, string? ErrorMessage)
 {
 	public static MaterialImportOperationResult Succeeded() => new(true, null);
 	public static MaterialImportOperationResult Failed(string errorMessage) => new(false, errorMessage);
 }
 
-public interface IMaterialImporter
+internal interface IMaterialImporter
 {
 	MaterialImportOperationResult ImportMaterial(MaterialImportRequest request);
 }
 
-public sealed class MaterialImporter : IMaterialImporter
+internal sealed class MaterialImporter : IMaterialImporter
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IMaterialAssetStore _materialAssetStore;

@@ -3,13 +3,13 @@ using System.Numerics;
 namespace WolfEngine.Editor.UnityImport;
 
 /// <summary>One Unity terrain as a tile of a <see cref="UnityTerrainGroup"/>.</summary>
-public sealed record UnityTerrainGroupTile(UnityTerrainExport Terrain, TerrainTileCoordinate Coordinate);
+internal sealed record UnityTerrainGroupTile(UnityTerrainExport Terrain, TerrainTileCoordinate Coordinate);
 
 /// <summary>
 /// Unity terrains that import as one tiled WolfEngine terrain: they share a size and a heightmap resolution, and sit on
 /// one grid of that size. A terrain that matches no other is a group of one.
 /// </summary>
-public sealed class UnityTerrainGroup
+internal sealed class UnityTerrainGroup
 {
 	internal UnityTerrainGroup(
 		string name,

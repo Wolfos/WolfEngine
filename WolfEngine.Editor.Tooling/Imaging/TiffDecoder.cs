@@ -10,7 +10,7 @@ namespace WolfEngine.Editor.Tooling.Imaging;
 /// interleaved or planar samples. The first extra sample is alpha, unpremultiplied when the file marks it associated.
 /// Anything else throws <see cref="InvalidOperationException"/>, as stb_image does for a format it can't read.
 /// </summary>
-public static class TiffDecoder
+internal static class TiffDecoder
 {
 	private const ushort TagImageWidth = 256;
 	private const ushort TagImageLength = 257;

@@ -1,6 +1,6 @@
 namespace WolfEngine.Editor.UI;
 
-public interface IAssetSelectionService
+internal interface IAssetSelectionService
 {
 	Guid? SelectedAssetId { get; }
 	void Select(Guid assetId, bool requestFocus = true);
@@ -8,7 +8,7 @@ public interface IAssetSelectionService
 	bool ConsumeFocusRequest();
 }
 
-public sealed class AssetSelectionService : IAssetSelectionService
+internal sealed class AssetSelectionService : IAssetSelectionService
 {
 	private readonly IEditorWorkspaceService? _workspaces;
 	public Guid? SelectedAssetId { get; private set; }

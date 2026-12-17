@@ -6,7 +6,7 @@ namespace WolfEngine.Editor.Automation;
 /// <param name="Wait">NextFrame, Delay, DelayRealtime, Until, NextPhysicsUpdate or Other.</param>
 /// <param name="WaitRemaining">Seconds left of a Delay or DelayRealtime.</param>
 /// <param name="RunningTime">Real seconds since it started.</param>
-public sealed record AutomationCoroutineResult(
+internal sealed record AutomationCoroutineResult(
 	string Name,
 	string Owner,
 	string Wait,
@@ -18,7 +18,7 @@ public sealed record AutomationCoroutineResult(
 /// <param name="Ticks">How many of its waits have completed.</param>
 /// <param name="Cancelled">Whether its wait threw <see cref="OperationCanceledException"/>.</param>
 /// <param name="FinallyRan">Whether its <c>finally</c> block has run, which ends it.</param>
-public sealed record AutomationCoroutineProbeResult(
+internal sealed record AutomationCoroutineProbeResult(
 	string Name,
 	string Wait,
 	float Seconds,
@@ -30,7 +30,7 @@ public sealed record AutomationCoroutineProbeResult(
 
 /// <param name="GameTime">The world's coroutine game time, which stops while a pause reason is held.</param>
 /// <param name="RealTime">The world's coroutine real time.</param>
-public sealed record AutomationCoroutineStateResult(
+internal sealed record AutomationCoroutineStateResult(
 	bool PlayMode,
 	int WorldId,
 	double GameTime,

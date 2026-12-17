@@ -12,7 +12,7 @@ namespace WolfEngine.Editor;
 /// <param name="OwnerEntityId">The entity whose component holds it, or empty in a data asset.</param>
 /// <param name="OwnerName">That entity's name, or empty.</param>
 /// <param name="Path">Where in the saved data the value sits, such as <c>DungeonDoor.Exit</c>.</param>
-public readonly record struct SavedSceneEntityRef(
+internal readonly record struct SavedSceneEntityRef(
 	Guid SourceAssetId,
 	string SourcePath,
 	Guid OwnerEntityId,
@@ -21,7 +21,7 @@ public readonly record struct SavedSceneEntityRef(
 	SceneEntityRef Reference);
 
 /// <summary>A saved reference whose target can't be found, and why.</summary>
-public readonly record struct MissingSceneEntityTarget(SavedSceneEntityRef Reference, string Reason);
+internal readonly record struct MissingSceneEntityTarget(SavedSceneEntityRef Reference, string Reason);
 
 /// <summary>
 /// Finds <see cref="SceneEntityRef"/> values in the project's saved scenes, prefabs and data assets, for the warning
@@ -32,7 +32,7 @@ public readonly record struct MissingSceneEntityTarget(SavedSceneEntityRef Refer
 /// GUID, so the scan needs no gameplay types. Files that can't hold a reference are skipped by a byte search before
 /// any parsing. It reads saved files: unsaved edits in the open scene are not seen.
 /// </remarks>
-public static class SceneEntityReferenceScanner
+internal static class SceneEntityReferenceScanner
 {
 	private static readonly byte[] TargetPropertyUtf8 = Encoding.UTF8.GetBytes($"\"{nameof(SceneEntityRef.Target)}\"");
 

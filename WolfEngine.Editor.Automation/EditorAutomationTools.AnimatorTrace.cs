@@ -4,7 +4,7 @@ using WolfEngine.Animation;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	[McpServerTool(Name = "trace_animator"), Description("In Play mode, set parameters on the animator on or below an entity, then follow it for a time in real time and return every evaluation in which one of its curves (other than root-motion velocity) changed or a marker fired: the animator's clock, whether visibility culled it, each state machine's current state, the curve values, and the markers with their weight and payload. Use it to check that an attack raises its gameplay curves, fires Hit with its payload and returns the curves to 0, or that a culled animator with culling 'UpdateGameplay' still does.")]
 	public Task<AutomationAnimatorTraceResult> TraceAnimator(

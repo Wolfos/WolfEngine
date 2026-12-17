@@ -10,7 +10,7 @@ namespace WolfEngine.Editor.UI;
 /// Inspector fields for cross-scene references: a picker for <see cref="SceneEntityRef"/> that lists the marked
 /// entities of every scene without loading them, and the read-only id of a <see cref="SceneEntityTarget"/>.
 /// </summary>
-public sealed class SceneEntityRefPropertyDrawer
+internal sealed class SceneEntityRefPropertyDrawer
 {
 	private const string PopupId = "SceneEntityRefPickerPopup";
 	private static readonly Vector2 PopupSize = new(460.0f, 340.0f);

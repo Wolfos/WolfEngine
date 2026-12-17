@@ -9,7 +9,7 @@ namespace WolfEngine.Editor;
 /// Warns when deleting an entity, or removing its <see cref="SceneEntityTarget"/>, would leave saved
 /// <c>SceneEntityRef</c> values pointing at nothing. The edit still happens and can be undone.
 /// </summary>
-public interface ISceneEntityTargetGuard
+internal interface ISceneEntityTargetGuard
 {
 	/// <summary>The warnings of the last check, empty when it found no references.</summary>
 	IReadOnlyList<string> LastWarnings { get; }
@@ -21,7 +21,7 @@ public interface ISceneEntityTargetGuard
 	void CheckRemoveComponent(EditorScene scene, Entity entity, Type componentType);
 }
 
-public sealed class SceneEntityTargetGuard : ISceneEntityTargetGuard
+internal sealed class SceneEntityTargetGuard : ISceneEntityTargetGuard
 {
 	private readonly IEditorProjectService _project;
 	private readonly IEditorNotificationService? _notifications;

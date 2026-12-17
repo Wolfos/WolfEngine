@@ -2,7 +2,7 @@ using WolfEngine.AssetPipeline;
 
 namespace WolfEngine.Editor.Projects;
 
-public sealed class DataAssetTypeDescriptor
+internal sealed class DataAssetTypeDescriptor
 {
 	public required Type Type { get; init; }
 	public required string DisplayName { get; init; }
@@ -10,13 +10,13 @@ public sealed class DataAssetTypeDescriptor
 	public required string TypeName { get; init; }
 }
 
-public interface IDataAssetTypeRegistry
+internal interface IDataAssetTypeRegistry
 {
 	IReadOnlyList<DataAssetTypeDescriptor> GetAll();
 	bool TryGetDescriptor(string typeName, out DataAssetTypeDescriptor descriptor);
 }
 
-public sealed class DataAssetTypeRegistry : IDataAssetTypeRegistry
+internal sealed class DataAssetTypeRegistry : IDataAssetTypeRegistry
 {
 	private readonly IProjectTypeCatalog _projectTypeCatalog;
 

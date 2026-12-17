@@ -5,10 +5,10 @@ using WolfEngine.Editor.Projects;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed record EntitiesWindowRowState(string Name, bool MatchesSearch);
-public sealed record EntitiesWindowState(string Search, IReadOnlyList<EntitiesWindowRowState> Rows);
+internal sealed record EntitiesWindowRowState(string Name, bool MatchesSearch);
+internal sealed record EntitiesWindowState(string Search, IReadOnlyList<EntitiesWindowRowState> Rows);
 
-public class EntitiesWindow : EditorWindow, IEditorEntityDeletionHandler
+internal class EntitiesWindow : EditorWindow, IEditorEntityDeletionHandler
 {
 	private static readonly List<Entity> AllEntities = new();
 	private static readonly List<Entity> RootEntities = new();

@@ -7,7 +7,7 @@ namespace WolfEngine.Editor.UI;
 /// The terrain asset editor's foliage type list: the types the terrain's placed foliage names by index, stored in the
 /// <c>.terrain</c> header. See docs/foliage.md.
 /// </summary>
-public sealed partial class TerrainAssetEditor
+internal sealed partial class TerrainAssetEditor
 {
 	private const string RemoveFoliageTypePopupId = "Remove foliage type";
 

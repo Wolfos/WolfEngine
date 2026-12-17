@@ -8,7 +8,7 @@ namespace WolfEngine.Editor.Projects;
 /// The part of an asset source's file name that selects its importer. A rename keeps it and changes only the rest,
 /// since a file that stops matching its importer loses its asset type.
 /// </summary>
-public static class AssetSourceSuffix
+internal static class AssetSourceSuffix
 {
 	// Every multi-part extension an importer recognises.
 	private static readonly string[] CompoundSuffixes =

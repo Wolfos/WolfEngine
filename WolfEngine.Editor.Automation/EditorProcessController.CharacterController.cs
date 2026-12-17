@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorProcessController
+internal sealed partial class EditorProcessController
 {
 	public Task<AutomationCharacterResult> PlaceCharacterAsync(
 		Vector3 position,

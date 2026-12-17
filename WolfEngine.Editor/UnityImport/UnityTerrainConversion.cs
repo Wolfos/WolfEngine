@@ -286,7 +286,7 @@ internal static class UnityTerrainConversion
 /// The layers of several Unity terrains as one layer set. Unity gives each terrain its own layer list, in its own order;
 /// a tiled terrain has one. The same Unity terrain layer asset becomes one entry, in the order layers first appear.
 /// </summary>
-public sealed class UnityTerrainLayerUnion
+internal sealed class UnityTerrainLayerUnion
 {
 	private readonly Dictionary<UnityTerrainExport, int[]> _remaps = new(ReferenceEqualityComparer.Instance);
 

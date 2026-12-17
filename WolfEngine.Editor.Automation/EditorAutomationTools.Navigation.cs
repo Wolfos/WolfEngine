@@ -3,7 +3,7 @@ using ModelContextProtocol.Server;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	[McpServerTool(Name = "bake_navmesh"), Description("Bake the authoring scene's navmesh the way the Navigation window does: add a NavMeshSurface when the scene has none, build it from terrain, static colliders and placed-foliage collision, write it as a data asset beside the scene and point the surface at it. Give all six bounds to bake only that world-space box. Returns tile and layer counts, size, time, what was baked, and the loaded navmesh.")]
 	public Task<AutomationNavMeshBakeResult> BakeNavMesh(

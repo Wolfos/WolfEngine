@@ -8,7 +8,7 @@ using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Shaders;
 
-public sealed class EngineShaderOptions
+internal sealed class EngineShaderOptions
 {
 	public required string EngineContentRoot { get; init; }
 }

@@ -17,7 +17,7 @@ public interface IPrefabAssetCreator
 	EditorAssetCreationResult SaveEntityAsPrefab(EditorScene scene, Entity rootEntity, string relativeAssetPath, AssetSourceMetaFile metadata);
 }
 
-public sealed class PrefabAssetCreator : IPrefabAssetCreator
+internal sealed class PrefabAssetCreator : IPrefabAssetCreator
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IAssetMetadataStore _metadataStore;

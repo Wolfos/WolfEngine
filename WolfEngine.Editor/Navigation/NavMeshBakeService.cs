@@ -9,7 +9,7 @@ namespace WolfEngine.Editor;
 /// <summary>What a navmesh bake did.</summary>
 /// <param name="AssetId">The node id of the navmesh asset the surface now points at.</param>
 /// <param name="AssetPath">The asset's project-relative path.</param>
-public sealed record NavMeshBakeResult(
+internal sealed record NavMeshBakeResult(
 	Guid AssetId,
 	string AssetPath,
 	Guid SurfaceEntityId,
@@ -26,7 +26,7 @@ public sealed record NavMeshBakeResult(
 /// navmesh from the scene with the surface's settings, writes it as a data asset beside the scene, and points the surface
 /// at it as one undo step. The scene still has to be saved to keep the reference.
 /// </summary>
-public sealed class NavMeshBakeService
+internal sealed class NavMeshBakeService
 {
 	private const string SurfaceEntityName = "Navigation";
 

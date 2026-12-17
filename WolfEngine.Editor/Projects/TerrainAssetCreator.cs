@@ -17,7 +17,7 @@ public interface ITerrainAssetCreator
 	EditorAssetCreationResult ReplaceTerrainAsset(string relativeAssetPath, TerrainAsset content, AssetSourceMetaFile metadata);
 }
 
-public sealed class TerrainAssetCreator : ITerrainAssetCreator
+internal sealed class TerrainAssetCreator : ITerrainAssetCreator
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IAssetMetadataStore _metadataStore;

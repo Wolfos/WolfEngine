@@ -3,8 +3,8 @@ using WolfEngine.Animation;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed record AnimationGraphEditorRect(float X, float Y, float Width, float Height);
-public sealed record AnimationGraphEditorNode(
+internal sealed record AnimationGraphEditorRect(float X, float Y, float Width, float Height);
+internal sealed record AnimationGraphEditorNode(
 	Guid Id,
 	string Name,
 	string Kind,
@@ -13,7 +13,7 @@ public sealed record AnimationGraphEditorNode(
 	Guid[] Sources,
 	float[][] Inputs,
 	float[]? Output);
-public sealed record AnimationGraphEditorState(
+internal sealed record AnimationGraphEditorState(
 	Guid AssetId,
 	Guid SelectedNodeId,
 	Guid[] SelectedNodeIds,

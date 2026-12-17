@@ -15,7 +15,7 @@ namespace WolfEngine.Editor;
 /// Not an <see cref="IOnDrawGizmos"/> system because icons live on the <see cref="EditorScene"/>, which
 /// that interface does not receive.
 /// </remarks>
-public sealed class EntityIconGizmoDrawer
+internal sealed class EntityIconGizmoDrawer
 {
 	public const float IconSizePixels = 24.0f;
 

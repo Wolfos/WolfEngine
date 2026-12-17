@@ -2,14 +2,14 @@ using WolfEngine.ECS;
 
 namespace WolfEngine.Editor;
 
-public enum EditorPlayState
+internal enum EditorPlayState
 {
 	Edit,
 	Playing,
 	Paused
 }
 
-public interface IEditorPlaySession
+internal interface IEditorPlaySession
 {
 	event Action<World>? RuntimeSceneUnloading;
 
@@ -33,7 +33,7 @@ public interface IEditorPlaySession
 	void Restart(EditorPlayState targetState);
 }
 
-public sealed class EditorPlaySession : IEditorPlaySession
+internal sealed class EditorPlaySession : IEditorPlaySession
 {
 	private readonly IEditorSceneWorkspace _sceneWorkspace;
 	private readonly IEditorSceneReloadService _sceneReloadService;

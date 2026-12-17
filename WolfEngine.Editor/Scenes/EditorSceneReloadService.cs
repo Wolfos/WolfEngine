@@ -7,7 +7,7 @@ using WolfEngine.Mathematics;
 
 namespace WolfEngine.Editor;
 
-public sealed class EditorSceneReloadSnapshot
+internal sealed class EditorSceneReloadSnapshot
 {
 	public required Guid AssetId { get; init; }
 	public required string Name { get; init; }
@@ -27,18 +27,18 @@ public sealed class EditorSceneReloadSnapshot
 	public bool IsResolved { get; init; }
 }
 
-public sealed class EditorSceneGameplayReloadSnapshot
+internal sealed class EditorSceneGameplayReloadSnapshot
 {
 	public required List<EditorSceneGameplayEntitySnapshot> Entities { get; init; }
 }
 
-public sealed class EditorSceneGameplayEntitySnapshot
+internal sealed class EditorSceneGameplayEntitySnapshot
 {
 	public required Guid EntityId { get; init; }
 	public required List<SavedComponent> Components { get; init; }
 }
 
-public interface IEditorSceneReloadService
+internal interface IEditorSceneReloadService
 {
 	EditorSceneReloadSnapshot Capture(EditorScene scene);
 

@@ -13,7 +13,7 @@ namespace WolfEngine.Editor.Tests;
 /// case checks what a user sees: the scene after the operation, after undo and after redo.
 /// </summary>
 [TestFixture]
-public sealed class SceneAuthoringServiceTests
+internal sealed class SceneAuthoringServiceTests
 {
 	private static readonly Vector3 Position = new(1.0f, 2.0f, 3.0f);
 

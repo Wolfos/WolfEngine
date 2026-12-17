@@ -10,7 +10,7 @@ namespace WolfEngine.Editor.Automation;
 /// <summary>A scene entity target as a scene's target table lists it.</summary>
 /// <param name="Position">World position, x, y and z.</param>
 /// <param name="Rotation">World rotation as a quaternion, x, y, z and w.</param>
-public sealed record AutomationSceneEntityTargetResult(
+internal sealed record AutomationSceneEntityTargetResult(
 	string ScenePath,
 	Guid SceneId,
 	Guid EntityId,
@@ -20,7 +20,7 @@ public sealed record AutomationSceneEntityTargetResult(
 	float[] Rotation);
 
 /// <summary>A saved reference whose target can't be found.</summary>
-public sealed record AutomationMissingSceneEntityTargetResult(
+internal sealed record AutomationMissingSceneEntityTargetResult(
 	string SourcePath,
 	string OwnerName,
 	string Path,
@@ -29,7 +29,7 @@ public sealed record AutomationMissingSceneEntityTargetResult(
 	string Reason);
 
 /// <param name="ReferenceCount">How many saved references the project holds.</param>
-public sealed record AutomationSceneEntityRefValidationResult(
+internal sealed record AutomationSceneEntityRefValidationResult(
 	int ReferenceCount,
 	IReadOnlyList<AutomationMissingSceneEntityTargetResult> Missing);
 
@@ -40,7 +40,7 @@ public sealed record AutomationSceneEntityRefValidationResult(
 /// <param name="TablePosition">The target's position in its scene's target table, known before loading.</param>
 /// <param name="EntityPosition">The resolved entity's world position.</param>
 /// <param name="ActiveScenePath">The Play-mode scene after following the reference.</param>
-public sealed record AutomationFollowSceneEntityRefResult(
+internal sealed record AutomationFollowSceneEntityRefResult(
 	string OwnerName,
 	string Field,
 	Guid SceneId,

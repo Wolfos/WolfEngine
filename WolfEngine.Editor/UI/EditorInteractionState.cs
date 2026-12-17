@@ -2,7 +2,7 @@ using WolfEngine.ECS;
 
 namespace WolfEngine.Editor.UI;
 
-public enum EditorFocusedWindow
+internal enum EditorFocusedWindow
 {
 	None,
 	Entities,
@@ -15,7 +15,7 @@ public enum EditorFocusedWindow
 	Document
 }
 
-public interface IEditorInteractionState
+internal interface IEditorInteractionState
 {
 	EditorFocusedWindow FocusedWindow { get; }
 	bool IsSceneDirty { get; }
@@ -34,7 +34,7 @@ public interface IEditorInteractionState
 	void ClearSceneDirty();
 }
 
-public sealed class EditorInteractionState : IEditorInteractionState
+internal sealed class EditorInteractionState : IEditorInteractionState
 {
 	public EditorFocusedWindow FocusedWindow { get; private set; }
 	public bool IsSceneDirty { get; private set; }

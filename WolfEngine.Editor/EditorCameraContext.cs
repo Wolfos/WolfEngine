@@ -2,7 +2,7 @@ using WolfEngine.ECS;
 
 namespace WolfEngine.Editor;
 
-public sealed class EditorCameraContext
+internal sealed class EditorCameraContext
 {
 	private readonly object _sync = new();
 	private Camera _camera;

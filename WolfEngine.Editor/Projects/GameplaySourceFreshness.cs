@@ -8,7 +8,7 @@ namespace WolfEngine.Editor.Projects;
 /// <summary>
 /// The gameplay source files a build reads, as they were when they were scanned.
 /// </summary>
-public sealed class GameplaySourceSnapshot
+internal sealed class GameplaySourceSnapshot
 {
 	/// <summary>Input paths relative to the gameplay project directory, sorted, with forward slashes.</summary>
 	public required IReadOnlyList<string> InputPaths { get; init; }
@@ -23,7 +23,7 @@ public sealed class GameplaySourceSnapshot
 /// <summary>
 /// What the editor knew about the gameplay source when it last built or checked the gameplay assembly.
 /// </summary>
-public sealed class GameplayBuildStamp
+internal sealed class GameplayBuildStamp
 {
 	public string AssemblyPath { get; set; } = string.Empty;
 	public DateTime AssemblyWriteTimeUtc { get; set; }
@@ -44,7 +44,7 @@ public sealed class GameplayBuildStamp
 /// as from an IDE, has no matching stamp; it is then compared by timestamps only.
 /// </para>
 /// </remarks>
-public static class GameplaySourceFreshness
+internal static class GameplaySourceFreshness
 {
 	public const string StampFileName = "build-stamp.json";
 
@@ -299,7 +299,7 @@ public static class GameplaySourceFreshness
 	}
 }
 
-public static class GameplayStaleBuildMessage
+internal static class GameplayStaleBuildMessage
 {
 	/// <summary>
 	/// The warning shown when a rebuild of changed gameplay source failed and an older build stays in use.

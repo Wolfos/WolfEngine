@@ -5,7 +5,7 @@ using WolfEngine.Logging;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class LogWindow : EditorWindow
+internal sealed class LogWindow : EditorWindow
 {
 	private const float IconSize = 16.0f;
 	private const float DetailHeight = 150.0f;

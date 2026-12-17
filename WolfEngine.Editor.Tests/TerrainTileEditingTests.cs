@@ -14,7 +14,7 @@ namespace WolfEngine.Editor.Tests;
 /// See docs/terrain.md.
 /// </summary>
 [TestFixture]
-public sealed class TerrainTileEditingTests
+internal sealed class TerrainTileEditingTests
 {
 	private const int Samples = 9;
 	private const float TileSize = 64.0f;

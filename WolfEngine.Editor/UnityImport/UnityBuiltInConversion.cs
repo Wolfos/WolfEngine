@@ -5,7 +5,7 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.UnityImport;
 
-public enum UnityColliderShape
+internal enum UnityColliderShape
 {
 	Box,
 	Sphere,
@@ -17,7 +17,7 @@ public enum UnityColliderShape
 /// The WolfEngine collider a Unity collider becomes, in the node's local space. A capsule along X or Z needs an entity
 /// of its own turned by <see cref="Rotation"/> at <see cref="Center"/>, since WolfEngine capsules lie along Y.
 /// </summary>
-public sealed class UnityColliderPlan
+internal sealed class UnityColliderPlan
 {
 	public UnityColliderShape Shape { get; init; }
 	public Vector3 Center { get; init; }
@@ -69,7 +69,7 @@ public sealed class UnityColliderPlan
 /// Converts Unity colliders and rigidbodies to WolfEngine physics. WolfEngine holds one collider per entity and makes a
 /// trigger a sensor body, so the caller puts a node's extra colliders on child entities.
 /// </summary>
-public static class UnityPhysicsConversion
+internal static class UnityPhysicsConversion
 {
 	/// <summary>
 	/// Box, sphere and capsule carry over. A mesh collider stays a mesh on a static body; on a moving body, which

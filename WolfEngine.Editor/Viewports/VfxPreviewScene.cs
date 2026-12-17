@@ -11,7 +11,7 @@ using WolfEngine.Vfx;
 namespace WolfEngine.Editor;
 
 /// <summary>How the preview moves the effect, so movement effects such as dust and trails can be judged.</summary>
-public enum VfxPreviewMotion
+internal enum VfxPreviewMotion
 {
 	Still,
 

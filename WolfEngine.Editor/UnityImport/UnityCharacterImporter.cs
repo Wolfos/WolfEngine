@@ -57,10 +57,10 @@ public sealed record UnityImportedMaterial(
 	IReadOnlyList<string> Skipped);
 
 /// <summary>
-/// Imports a skinned character from a Unity character export (<see cref="UnityCharacterExport"/>): its glTF through the
-/// normal model import, its materials through <see cref="UnityMaterialConversion"/>, and a prefab that mirrors the Unity
-/// prefab down to its Animator, with the <see cref="Animator"/> there and a <see cref="SkinnedMeshRenderer"/> child of it
-/// per Unity skinned renderer.
+/// Imports a skinned character from a Unity character export (<c>characters.json</c>, as the exporter's
+/// <c>CharacterExporter</c> writes it): its glTF through the normal model import, its materials converted from the
+/// exported Unity materials, and a prefab that mirrors the Unity prefab down to its Animator, with the
+/// <see cref="Animator"/> there and a <see cref="SkinnedMeshRenderer"/> child of it per Unity skinned renderer.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -70,9 +70,9 @@ public sealed record UnityImportedMaterial(
 /// target folder share their materials and textures.
 /// </para>
 /// <para>
-/// Characters with the same rig (<see cref="UnityCharacterExport.HasSameRig"/>) share one skeleton, so they share clips,
-/// masks and clip sets too: the skeleton of the first such character in the export, whose model is imported for it if
-/// it is not yet. A caller can name another skeleton instead. Either is used only when the character's own imported
+/// Characters with the same rig (the same bones, in the same order, with the same names and parents, resting within a
+/// tolerance of each other) share one skeleton, so they share clips, masks and clip sets too: the skeleton of the first
+/// such character in the export, whose model is imported for it if it is not yet. A caller can name another skeleton instead. Either is used only when the character's own imported
 /// skeleton matches it bone for bone, since the meshes' bone indices and binds address the skeleton they were imported
 /// with.
 /// </para>

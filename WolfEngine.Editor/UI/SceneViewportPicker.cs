@@ -6,13 +6,13 @@ using WolfEngine.Mathematics;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>An entity hit by a viewport pick, with the world-space hit point and distance along the ray.</summary>
-public readonly record struct ScenePickHit(Entity Entity, Vector3 Point, float Distance);
+internal readonly record struct ScenePickHit(Entity Entity, Vector3 Point, float Distance);
 
 /// <summary>
 /// Resolves which entity a scene-viewport ray hits, by intersecting the ray with renderer geometry
 /// on the CPU.
 /// </summary>
-public static class SceneViewportPicker
+internal static class SceneViewportPicker
 {
 	// Meshes with no thickness on an axis — ground planes, quads, decals — produce a degenerate slab
 	// whose entry and exit distances are the same value. Padding the bounds keeps them from falling

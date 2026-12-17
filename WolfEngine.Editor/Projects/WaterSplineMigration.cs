@@ -11,7 +11,7 @@ namespace WolfEngine.Editor.Projects;
 /// width, flow speed and foam as its water channels. A lake's spline is closed and straight from corner to corner, so
 /// its outline is unchanged; an ocean had no points and gets no spline. See docs/water.md.
 /// </summary>
-public static class WaterSplineMigration
+internal static class WaterSplineMigration
 {
 	private const string LegacyPointsProperty = "Points";
 

@@ -3,7 +3,7 @@ using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor.UI;
 
-public static class EditorViewportProjection
+internal static class EditorViewportProjection
 {
 	/// <summary>
 	/// The projection a viewport's image was actually rendered with. Gizmos, picking and viewport rays must

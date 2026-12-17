@@ -6,7 +6,7 @@ using WolfEngine.Rendering;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>A placed foliage instance hit by a viewport pick, with the terrain it is on and the distance along the ray.</summary>
-public readonly record struct FoliagePickHit(Entity Terrain, FoliageInstanceId Id, float Distance);
+internal readonly record struct FoliagePickHit(Entity Terrain, FoliageInstanceId Id, float Distance);
 
 /// <summary>
 /// Resolves which placed foliage instance a scene-viewport ray hits. Instances have no renderer component for
@@ -14,7 +14,7 @@ public readonly record struct FoliagePickHit(Entity Terrain, FoliageInstanceId I
 /// triangles of the type's most detailed meshes. A pick visits every instance, which is cheap enough for a click and not
 /// meant for every frame.
 /// </summary>
-public static class FoliageViewportPicker
+internal static class FoliageViewportPicker
 {
 	/// <summary>Finds the closest instance along the ray that is near enough to be drawn.</summary>
 	internal static bool TryPick(

@@ -1380,7 +1380,7 @@ internal sealed class AnimationClipEditorSession : IEditorReopenableDocument, IE
 	private readonly record struct PoseKey(AnimationClip? Clip, float Frame, int OverrideRevision);
 }
 
-public enum KeySelectionMode
+internal enum KeySelectionMode
 {
 	Replace,
 	Add,
@@ -1388,7 +1388,7 @@ public enum KeySelectionMode
 }
 
 /// <summary>What to do with unsaved clip edits when another clip opens or the clip closes.</summary>
-public enum UnsavedChangesPolicy
+internal enum UnsavedChangesPolicy
 {
 	Prompt,
 	Save,

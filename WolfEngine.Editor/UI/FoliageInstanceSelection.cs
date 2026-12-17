@@ -11,7 +11,7 @@ namespace WolfEngine.Editor.UI;
 /// made from: cells are immutable, and a terrain that has another one there has been edited since. Held by
 /// <see cref="EditorGui"/>, which keeps it and the entity selection exclusive. See docs/foliage.md.
 /// </summary>
-public sealed class FoliageInstanceSelection
+internal sealed class FoliageInstanceSelection
 {
 	/// <summary>
 	/// How far apart, in metres on the ground, the same instance may read before and after its cell was packed again.

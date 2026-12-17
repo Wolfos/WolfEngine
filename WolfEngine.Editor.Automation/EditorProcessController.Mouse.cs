@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorProcessController
+internal sealed partial class EditorProcessController
 {
 	public Task<AutomationMouseInputResult> MoveMouseAsync(Vector2 delta, float durationSeconds, CancellationToken cancellationToken) =>
 		GetRunningEditor().MoveMouseAsync(delta, durationSeconds, cancellationToken);

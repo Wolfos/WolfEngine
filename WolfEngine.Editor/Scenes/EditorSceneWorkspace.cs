@@ -4,7 +4,7 @@ using WolfEngine.Rendering.Passes;
 
 namespace WolfEngine.Editor;
 
-public interface IEditorSceneWorkspace
+internal interface IEditorSceneWorkspace
 {
 	EditorScene CurrentScene { get; }
 
@@ -19,7 +19,7 @@ public interface IEditorSceneWorkspace
 	void LoadScene(Guid assetId);
 }
 
-public sealed class EditorSceneWorkspace : IEditorSceneWorkspace
+internal sealed class EditorSceneWorkspace : IEditorSceneWorkspace
 {
 	private readonly IEditorSceneFactory _sceneFactory;
 	private readonly ITerrainAssetPersistenceService _terrainAssetPersistenceService;

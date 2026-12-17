@@ -30,8 +30,8 @@ public sealed record UnityConvertedPrefab(Guid PrefabId, int RendererCount, IRea
 }
 
 /// <summary>
-/// Rebuilds exported Unity prefabs as WolfEngine prefabs: their meshes from the exported glTF, their materials through
-/// <see cref="UnityMaterialConversion"/>, their hierarchy, renderers and LOD group from Unity's own data, their colliders,
+/// Rebuilds exported Unity prefabs as WolfEngine prefabs: their meshes from the exported glTF, their materials converted
+/// from the exported Unity materials, their hierarchy, renderers and LOD group from Unity's own data, their colliders,
 /// lights and fog volumes, and their game components through the converters a game passes in.
 /// </summary>
 /// <remarks>
@@ -41,8 +41,8 @@ public sealed record UnityConvertedPrefab(Guid PrefabId, int RendererCount, IRea
 /// <c>Prefabs</c>; prefabs keep their Unity file names.
 /// <para>
 /// Inactive nodes become disabled entities, so a game can switch them on, except in prefabs drawn as terrain trees or
-/// detail, which leave them out. Colliders, lights and fog convert as <see cref="UnityPhysicsConversion"/>,
-/// <see cref="UnityLightConversion"/> and <see cref="UnityFogConversion"/> describe; game components as
+/// detail, which leave them out. Colliders and rigidbodies become WolfEngine colliders and rigidbodies, lights and fog
+/// convert as <see cref="UnityLightConversion"/> and <see cref="UnityFogConversion"/> describe, and game components as
 /// <see cref="IUnityComponentConverter"/> does.
 /// </para>
 /// </remarks>

@@ -9,7 +9,7 @@ namespace WolfEngine.Editor.UI;
 /// Lists the coroutines running on the Play-mode world: name, owner entity, what each is waiting on and how long it
 /// has run.
 /// </summary>
-public sealed class CoroutinesWindow : EditorWindow
+internal sealed class CoroutinesWindow : EditorWindow
 {
 	private readonly IEditorPlaySession _playSession;
 	private readonly List<CoroutineInfo> _coroutines = new();

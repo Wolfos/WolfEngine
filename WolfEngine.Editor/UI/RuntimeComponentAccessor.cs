@@ -6,7 +6,7 @@ using WolfEngine.ECS;
 
 namespace WolfEngine.Editor.UI;
 
-public static class RuntimeComponentAccessor
+internal static class RuntimeComponentAccessor
 {
 	private static readonly MethodInfo AddDefaultGenericMethod = typeof(RuntimeComponentAccessor)
 		.GetMethod(nameof(AddDefaultGeneric), BindingFlags.Static | BindingFlags.NonPublic)!;

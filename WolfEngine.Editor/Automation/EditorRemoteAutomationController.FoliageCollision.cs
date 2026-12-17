@@ -7,7 +7,7 @@ namespace WolfEngine.Editor.Automation;
 /// <param name="PlayMode">Whether the capsule was swept through the Play-mode scene rather than the authoring scene.</param>
 /// <param name="EntityId">The persistent id of the entity whose collider was hit, when it has one.</param>
 /// <param name="Distance">How far the capsule travelled before it touched, in metres.</param>
-public sealed record PhysicsCapsuleCastResult(
+internal sealed record PhysicsCapsuleCastResult(
 	bool PlayMode,
 	bool Hit,
 	string? EntityId,
@@ -17,13 +17,13 @@ public sealed record PhysicsCapsuleCastResult(
 	float Distance);
 
 /// <param name="Present">Whether the automation observer exists after the call.</param>
-public sealed record PhysicsObserverResult(
+internal sealed record PhysicsObserverResult(
 	bool Present,
 	float[]? Position,
 	float Radius);
 
 /// <param name="ActiveCells">Foliage cells with bodies, as "terrain: tile (x, y) cell (x, z)".</param>
-public sealed record FoliageCollisionStateResult(
+internal sealed record FoliageCollisionStateResult(
 	bool PlayMode,
 	int ObserverCount,
 	int TerrainCount,

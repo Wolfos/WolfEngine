@@ -8,7 +8,7 @@ namespace WolfEngine.Editor.Tooling.Impostors;
 /// instead of aliasing. Decode it the way the engine samples it: from sRGB when its import is sRGB, as stored otherwise,
 /// so the bake sees the values the meshes' G-buffer does.
 /// </summary>
-public sealed class ImpostorBakeTexture
+internal sealed class ImpostorBakeTexture
 {
 	private static readonly float[] SrgbToLinear = BuildSrgbTable();
 	private readonly List<RgbaImage> _mips = [];
@@ -118,7 +118,7 @@ public sealed class ImpostorBakeTexture
 	}
 }
 
-public static class ImpostorColor
+internal static class ImpostorColor
 {
 	public static float SrgbToLinear(float value)
 	{
@@ -138,7 +138,7 @@ public static class ImpostorColor
 }
 
 /// <summary>How a material's surface is evaluated while baking; mirrors what gbuffer.slang does with it.</summary>
-public sealed class ImpostorBakeMaterial
+internal sealed class ImpostorBakeMaterial
 {
 	/// <summary>Linear base colour, multiplied into the albedo texture.</summary>
 	public Vector4 BaseColor { get; init; } = Vector4.One;
@@ -161,7 +161,7 @@ public sealed class ImpostorBakeMaterial
 }
 
 /// <summary>A mesh's vertices and triangles, as imported.</summary>
-public sealed class ImpostorBakeMesh
+internal sealed class ImpostorBakeMesh
 {
 	public required Vector3[] Positions { get; init; }
 	public required Vector3[] Normals { get; init; }
@@ -173,9 +173,9 @@ public sealed class ImpostorBakeMesh
 }
 
 /// <summary>A renderer to bake: its mesh and material, and its transform into the space of the object's root.</summary>
-public sealed record ImpostorBakeRenderer(ImpostorBakeMesh Mesh, ImpostorBakeMaterial Material, Matrix4x4 ToRoot);
+internal sealed record ImpostorBakeRenderer(ImpostorBakeMesh Mesh, ImpostorBakeMaterial Material, Matrix4x4 ToRoot);
 
-public sealed class ImpostorBakeSettings
+internal sealed class ImpostorBakeSettings
 {
 	public int FramesPerSide { get; init; } = 12;
 
@@ -196,7 +196,7 @@ public sealed class ImpostorBakeSettings
 /// The baked atlases, and the bounding sphere they were baked in, in the object root's space. The impostor's card
 /// entity maps that sphere to the unit sphere: translate by <see cref="Center"/>, scale by <see cref="Radius"/>.
 /// </summary>
-public sealed class ImpostorBakeResult
+internal sealed class ImpostorBakeResult
 {
 	/// <summary>
 	/// Albedo, sRGB-encoded, which keeps dark foliage greens from banding in eight bits, and coverage. It imports as

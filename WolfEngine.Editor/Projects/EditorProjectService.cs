@@ -19,14 +19,14 @@ public interface IEditorProjectService
 	IAssetCatalog CurrentAssetCatalog => HasOpenProject && ProjectRootPath is not null
 		? new AssetCatalog([new DirectoryAssetMount("project", "Project", ProjectRootPath, false, CurrentAssetDatabase)])
 		: new AssetCatalog([]);
-	long AssetDatabaseRevision => 0;
+	internal long AssetDatabaseRevision => 0;
 
-	bool CreateProject(string parentFolder, string projectName, out string errorMessage);
-	bool OpenProject(string projectRoot, out string errorMessage);
-	void CloseProject();
+	internal bool CreateProject(string parentFolder, string projectName, out string errorMessage);
+	internal bool OpenProject(string projectRoot, out string errorMessage);
+	internal void CloseProject();
 	AssetDatabaseRefreshResult ReloadAssetDatabase();
-	void ReloadAssetDatabaseFromIndex();
-	void ReloadAssetMounts() { }
+	internal void ReloadAssetDatabaseFromIndex();
+	internal void ReloadAssetMounts() { }
 
 	/// <summary>Imports one source again and updates the current asset database and the assets that depend on it.</summary>
 	/// <returns>
@@ -39,8 +39,8 @@ public interface IEditorProjectService
 	AssetSourceImportStatus RefreshAssetSource(string relativeSourcePath, Guid preservedRuntimeAssetId) =>
 		RefreshAssetSource(relativeSourcePath);
 
-	void SaveAssetDatabase(AssetDatabase database);
-	AssetDatabase CloneCurrentAssetDatabase();
+	internal void SaveAssetDatabase(AssetDatabase database);
+	internal AssetDatabase CloneCurrentAssetDatabase();
 	bool TryGetAsset(Guid assetId, out AssetDatabaseEntry asset);
 	bool TryGetMountedAsset(Guid assetId, out MountedAsset asset)
 	{

@@ -12,7 +12,7 @@ namespace WolfEngine.Editor;
 /// view shows. Sensors are drawn in their own colour, since they report overlaps and block nothing.
 /// Mesh colliders are not drawn: their triangles would bury everything else.
 /// </summary>
-public sealed class PhysicsColliderGizmoOverlay
+internal sealed class PhysicsColliderGizmoOverlay
 {
 	public static readonly ColorRGBA SensorColor = new(1.0f, 0.6f, 0.1f, 1.0f);
 	public static readonly ColorRGBA CharacterColor = new(0.3f, 1.0f, 0.3f, 1.0f);

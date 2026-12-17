@@ -14,7 +14,7 @@ namespace WolfEngine.Editor.Automation;
 /// <param name="Velocity">The character controller's velocity from its last move, or the change in position since the last frame without one.</param>
 /// <param name="IsGrounded">Whether its character controller stood on walkable ground; false without one.</param>
 /// <param name="States">The current state of each state machine of the animator on or below it, by name, such as "Base Layer: Movement".</param>
-public sealed record AutomationEntityMotionSample(
+internal sealed record AutomationEntityMotionSample(
 	float Time,
 	float[] Position,
 	float[] Velocity,
@@ -26,14 +26,14 @@ public sealed record AutomationEntityMotionSample(
 /// <param name="Duration">Seconds in the air, or until the hold ended if it hadn't landed.</param>
 /// <param name="Rise">How far it rose above where it left the ground, in metres.</param>
 /// <param name="Drop">How far below where it left the ground it came down, in metres.</param>
-public sealed record AutomationAirborneInterval(float Start, float Duration, float Rise, float Drop, bool Landed);
+internal sealed record AutomationAirborneInterval(float Start, float Duration, float Rise, float Drop, bool Landed);
 
 /// <param name="Frames">How many editor frames the hold spanned; every one was measured, not only the samples.</param>
 /// <param name="HorizontalDistance">How far the entity got across the ground, start to end.</param>
 /// <param name="SteadyHorizontalSpeed">The average horizontal speed over the second half of the hold, once speed has settled.</param>
 /// <param name="MaxHorizontalSpeed">The fastest horizontal speed seen, from the character controller's velocity where the entity has one.</param>
 /// <param name="StateChanges">Every change of the animator's current states, in order, with its time.</param>
-public sealed record AutomationInputHoldResult(
+internal sealed record AutomationInputHoldResult(
 	string EntityName,
 	int Frames,
 	float[] Start,

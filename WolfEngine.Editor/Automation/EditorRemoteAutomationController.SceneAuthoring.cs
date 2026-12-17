@@ -8,19 +8,19 @@ namespace WolfEngine.Editor.Automation;
 /// <param name="ChangedEntityNames">Names of the entities whose enabled state changed.</param>
 /// <param name="UnchangedEntityNames">Names of the matched entities that already had the requested state.</param>
 /// <param name="MissingChildNames">Requested child names that matched no descendant.</param>
-public sealed record EntityEnabledResult(
+internal sealed record EntityEnabledResult(
 	IReadOnlyList<string> ChangedEntityNames,
 	IReadOnlyList<string> UnchangedEntityNames,
 	IReadOnlyList<string> MissingChildNames,
 	long EditorFrameSequence);
 
-public sealed record ComponentEnabledResult(
+internal sealed record ComponentEnabledResult(
 	string ComponentType,
 	IReadOnlyList<string> ChangedEntityNames,
 	IReadOnlyList<string> UnchangedEntityNames,
 	long EditorFrameSequence);
 
-public sealed record SceneSaveResult(
+internal sealed record SceneSaveResult(
 	string ScenePath,
 	Guid SceneAssetId,
 	long EditorFrameSequence);

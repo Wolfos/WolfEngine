@@ -5,7 +5,7 @@ using WolfEngine.Editor.Projects;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class AudioAssetEditor
+internal sealed class AudioAssetEditor
 {
 	private readonly IEditorProjectService _project;
 	private readonly IAssetMetadataStore _metadata;

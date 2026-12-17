@@ -164,7 +164,7 @@ internal sealed partial class EditorRemoteAutomationController
 }
 
 /// <summary>Cloud settings an automation call changes; null leaves a setting as it is.</summary>
-public readonly record struct CloudOverrides(
+internal readonly record struct CloudOverrides(
 	bool? Enabled,
 	float? Coverage,
 	float? Density,
@@ -257,7 +257,7 @@ public readonly record struct CloudOverrides(
 }
 
 /// <summary>Procedural sky settings an automation call changes; null leaves a setting as it is.</summary>
-public readonly record struct ProceduralSkyOverrides(
+internal readonly record struct ProceduralSkyOverrides(
 	float? MieScatteringScale,
 	float? MieAbsorptionScale,
 	float? MieAnisotropy,

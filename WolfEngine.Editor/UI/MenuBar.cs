@@ -8,7 +8,7 @@ using WolfEngine.Utility;
 
 namespace WolfEngine.Editor.UI;
 
-public interface IMenuBar
+internal interface IMenuBar
 {
 	public void Draw(EditorScene scene);
 }

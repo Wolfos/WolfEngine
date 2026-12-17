@@ -14,7 +14,7 @@ namespace WolfEngine.Editor;
 /// editor frame, and animated characters can ghost slightly.
 /// </para>
 /// </remarks>
-public sealed class ViewportFrameLimiter
+internal sealed class ViewportFrameLimiter
 {
 	// The fraction of an interval a frame may arrive early and still draw.
 	private const double EarlyTolerance = 0.25;

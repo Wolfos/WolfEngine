@@ -8,7 +8,7 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.UI;
 
-public static class RuntimeComponentFieldEditor
+internal static class RuntimeComponentFieldEditor
 {
 	private static readonly ConcurrentDictionary<Type, FieldInfo[]> EditableFields = new();
 

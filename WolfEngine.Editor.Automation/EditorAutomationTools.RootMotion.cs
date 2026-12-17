@@ -4,7 +4,7 @@ using WolfEngine.Animation;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	[McpServerTool(Name = "play_root_motion_clip"), Description("In Play mode, make the animator on or below an entity play one slot of its clip set once, give the entity a RootMotion component, and let the game run for a time in real time. Root motion moves the entity through its CharacterController when it has one (see place_character), otherwise by its transform. Returns where it started and ended, how far it moved against the clip's baked travel (its root-motion curves integrated, scaled for retargeting and by the entity's transform), the turn against the baked turn, and samples along the way.")]
 	public Task<AutomationRootMotionResult> PlayRootMotionClip(

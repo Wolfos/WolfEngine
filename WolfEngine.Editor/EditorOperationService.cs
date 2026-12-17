@@ -6,16 +6,16 @@ namespace WolfEngine.Editor;
 /// Runs an exclusive editor operation away from the editor frame thread while keeping
 /// the renderer free to present a responsive loading screen.
 /// </summary>
-public interface IEditorOperationService
+internal interface IEditorOperationService
 {
 	EditorOperationSnapshot Current { get; }
 	bool TryStart(string title, Action<IProgress<string>> operation, Action? completed = null, Action<Exception>? failed = null);
 	void Update();
 }
 
-public readonly record struct EditorOperationSnapshot(bool IsActive, string Title, string Detail, TimeSpan Elapsed);
+internal readonly record struct EditorOperationSnapshot(bool IsActive, string Title, string Detail, TimeSpan Elapsed);
 
-public sealed class EditorOperationService : IEditorOperationService
+internal sealed class EditorOperationService : IEditorOperationService
 {
 	private readonly object _sync = new();
 	private EditorOperationSnapshot _current = new(false, string.Empty, string.Empty, TimeSpan.Zero);

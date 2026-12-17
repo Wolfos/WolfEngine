@@ -1,20 +1,20 @@
 using WolfEngine.Editor.UnityImport;
 namespace WolfEngine.Editor.Automation;
 
-public sealed record EditorWorkspaceSummaryResult(
+internal sealed record EditorWorkspaceSummaryResult(
 	Guid Id,
 	string Name,
 	string OwnedDocument,
 	bool OwnedDocumentHasUnsavedChanges,
 	IReadOnlyList<string> OpenWindowIds);
 
-public sealed record EditorWorkspaceStateResult(
+internal sealed record EditorWorkspaceStateResult(
 	Guid ActiveWorkspaceId,
 	IReadOnlyList<EditorWorkspaceSummaryResult> Workspaces,
 	int SavedLayoutCharacterCount);
 
 /// <summary>One editor panel as of the last drawn frame.</summary>
-public sealed record EditorUiWindowResult(
+internal sealed record EditorUiWindowResult(
 	string Id,
 	string DisplayName,
 	bool IsOpen,
@@ -29,12 +29,12 @@ public sealed record EditorUiWindowResult(
 	float Height);
 
 /// <summary>Panels that share one dock node, and which of them is the selected tab.</summary>
-public sealed record EditorUiDockNodeResult(
+internal sealed record EditorUiDockNodeResult(
 	string DockId,
 	string? SelectedWindowId,
 	IReadOnlyList<string> WindowIds);
 
-public sealed record EditorUiStateResult(
+internal sealed record EditorUiStateResult(
 	Guid ActiveWorkspaceId,
 	string ActiveWorkspaceName,
 	string? FocusedWindowId,
@@ -43,23 +43,23 @@ public sealed record EditorUiStateResult(
 	long EditorFrameSequence,
 	long RenderFrameSequence);
 
-public sealed record UnitySceneImportResult(
+internal sealed record UnitySceneImportResult(
 	UnitySceneImportReport Report,
 	long EditorFrameSequence,
 	long RenderFrameSequence);
 
 /// <summary>The holes a Unity export cut into a scene's terrains, and the frames completed once the scene reopened.</summary>
-public sealed record UnityTerrainHolesImportResult(
+internal sealed record UnityTerrainHolesImportResult(
 	UnityTerrainHolesImportReport Report,
 	long EditorFrameSequence,
 	long RenderFrameSequence);
 
-public sealed record UnityWaterImportResult(
+internal sealed record UnityWaterImportResult(
 	UnityWaterImportReport Report,
 	long EditorFrameSequence,
 	long RenderFrameSequence);
 
-public sealed record SceneLoadResult(
+internal sealed record SceneLoadResult(
 	string ScenePath,
 	Guid SceneAssetId,
 	long EditorFrameSequence,
@@ -71,7 +71,7 @@ public sealed record SceneLoadResult(
 /// when it isn't paused or there is no Play-mode world. Independent of <paramref name="State"/>: the editor's own Pause
 /// leaves these untouched.
 /// </param>
-public sealed record PlayModeStateResult(
+internal sealed record PlayModeStateResult(
 	string State,
 	uint GamePauseReasons,
 	long EditorFrameSequence,
@@ -79,13 +79,13 @@ public sealed record PlayModeStateResult(
 
 /// <param name="RenderFrameSequence">Every presented frame, including frames that only drew the UI.</param>
 /// <param name="SceneFrameSequence">Frames that ran the render graph; the wait counts these.</param>
-public sealed record RenderFrameWaitResult(
+internal sealed record RenderFrameWaitResult(
 	int RequestedFrameCount,
 	long EditorFrameSequence,
 	long RenderFrameSequence,
 	long SceneFrameSequence);
 
-public sealed record TerrainLayerPaintResult(
+internal sealed record TerrainLayerPaintResult(
 	Guid TerrainEntityId,
 	int LayerIndex,
 	float LocalX,
@@ -101,7 +101,7 @@ public sealed record TerrainLayerPaintResult(
 /// failed to compile, and the provider's new shader revision. The renderer applies the new shaders at the start of its
 /// next frame, so wait for render frames before capturing.
 /// </summary>
-public sealed record EngineShaderReloadResult(
+internal sealed record EngineShaderReloadResult(
 	bool Reloaded,
 	int AppliedArtifactCount,
 	IReadOnlyList<string> Failures,
@@ -109,12 +109,12 @@ public sealed record EngineShaderReloadResult(
 	long EditorFrameSequence,
 	long RenderFrameSequence);
 
-public sealed record EditorUndoResult(
+internal sealed record EditorUndoResult(
 	bool Applied,
 	long EditorFrameSequence,
 	long RenderFrameSequence);
 
-public sealed record TerrainSculptResult(
+internal sealed record TerrainSculptResult(
 	Guid TerrainEntityId,
 	float LocalX,
 	float LocalZ,
@@ -124,7 +124,7 @@ public sealed record TerrainSculptResult(
 	long EditorFrameSequence,
 	long RenderFrameSequence);
 
-public sealed record FoliageSnapResult(
+internal sealed record FoliageSnapResult(
 	Guid TerrainEntityId,
 	int Moved,
 	int Total);
@@ -132,7 +132,7 @@ public sealed record FoliageSnapResult(
 /// <param name="TerrainAssetId">The terrain asset whose tiles hold the foliage.</param>
 /// <param name="Tiles">The tiles whose foliage the stamp changed, as file stems such as <c>x0_y-1</c>.</param>
 /// <param name="Total">Placed instances on every tile of the terrain after the stamp.</param>
-public sealed record FoliagePaintResult(
+internal sealed record FoliagePaintResult(
 	Guid TerrainEntityId,
 	Guid TerrainAssetId,
 	int Added,
@@ -141,7 +141,7 @@ public sealed record FoliagePaintResult(
 	IReadOnlyList<string> Tiles);
 
 /// <summary>A prefab written from an authoring-scene entity subtree, as the hierarchy's Save as Prefab writes it.</summary>
-public sealed record SavedPrefabResult(
+internal sealed record SavedPrefabResult(
 	Guid PrefabNodeId,
 	string RelativeSourcePath,
 	long EditorFrameSequence);
@@ -150,7 +150,7 @@ public sealed record SavedPrefabResult(
 /// For each mesh renderer the model brought with it, in entity order, its mesh's level of detail count including
 /// level 0. 1 for a mesh without coarser levels.
 /// </param>
-public sealed record InstantiatedModelResult(
+internal sealed record InstantiatedModelResult(
 	string AssetName,
 	Guid ModelNodeId,
 	Guid RootEntityId,
@@ -164,7 +164,7 @@ public sealed record InstantiatedModelResult(
 /// Runtime state of one animator, so animation can be validated by measurement rather than only by
 /// looking at a screenshot.
 /// </summary>
-public sealed record AnimatorStateResult(
+internal sealed record AnimatorStateResult(
 	Guid EntityId,
 	string EntityName,
 	string ClipName,
@@ -183,7 +183,7 @@ public sealed record AnimatorStateResult(
 	public string? Diagnostic { get; init; }
 }
 
-public sealed record SkinnedRendererStateResult(
+internal sealed record SkinnedRendererStateResult(
 	string EntityName,
 	bool HasGpuVertexRange,
 	int VertexCount,
@@ -194,7 +194,7 @@ public sealed record SkinnedRendererStateResult(
 	float WorldPositionY,
 	float WorldPositionZ);
 
-public sealed record AnimationStateResult(
+internal sealed record AnimationStateResult(
 	int AnimatorCount,
 	int SkinnedMeshRendererCount,
 	int SkinnedInstancesWithGpuRange,
@@ -207,14 +207,14 @@ public sealed record AnimationStateResult(
     public int LastSkinningDispatchCount { get; init; }
 }
 
-public sealed record GameplayStateResult(
+internal sealed record GameplayStateResult(
 	long Generation,
 	string? LoadedAssemblyPath,
 	bool IsSourceStale,
 	bool IsBuildInProgress,
 	bool LastBuildFailedForCurrentSource);
 
-public sealed record RayTracingSceneStateResult(
+internal sealed record RayTracingSceneStateResult(
 	string TlasIdentity,
 	long TlasGeneration,
 	int TlasInstanceCount,
@@ -232,7 +232,7 @@ public sealed record RayTracingSceneStateResult(
 /// Foliage in the last frame's draw tables, and the ray-tracing instances placed foliage added. The detail fields count
 /// what is generated each frame, kept or not; see <see cref="WolfEngine.Rendering.Passes.FoliageDrawStats"/>.
 /// </summary>
-public sealed record FoliageStateResult(
+internal sealed record FoliageStateResult(
 	int SetCount,
 	int InstanceCount,
 	int RendererInstanceCount,
@@ -252,16 +252,16 @@ public sealed record FoliageStateResult(
 
 /// <summary>One terrain tile's placed foliage.</summary>
 /// <param name="Tile">The tile's file stem, such as <c>x0_y-1</c>.</param>
-public sealed record FoliageTileState(Guid TerrainEntityId, string Tile, int Instances, int Cells);
+internal sealed record FoliageTileState(Guid TerrainEntityId, string Tile, int Instances, int Cells);
 
-public sealed record FrameCaptureResult(
+internal sealed record FrameCaptureResult(
 	string OutputPath,
 	int Width,
 	int Height,
 	long EditorFrameSequence,
 	long RenderFrameSequence);
 
-public sealed record GameplayFrameCaptureResult(
+internal sealed record GameplayFrameCaptureResult(
 	string OutputPath,
 	int Width,
 	int Height,
@@ -278,20 +278,20 @@ public sealed record GameplayFrameCaptureResult(
 	long EditorFrameSequence,
 	long RenderFrameSequence);
 
-public sealed record GpuTimingStatistics(
+internal sealed record GpuTimingStatistics(
 	int SampleCount,
 	double MedianMilliseconds,
 	double P95Milliseconds,
 	double MaximumMilliseconds);
 
-public sealed record GpuScopeProfileResult(string Name, GpuTimingStatistics Timing);
+internal sealed record GpuScopeProfileResult(string Name, GpuTimingStatistics Timing);
 
-public sealed record GpuPassProfileResult(
+internal sealed record GpuPassProfileResult(
 	string Name,
 	GpuTimingStatistics Timing,
 	IReadOnlyList<GpuScopeProfileResult> Scopes);
 
-public sealed record GpuFrameProfileResult(
+internal sealed record GpuFrameProfileResult(
 	int RequestedFrameCount,
 	IReadOnlyList<ulong> GpuFrameIndices,
 	IReadOnlyList<GpuPassProfileResult> Passes,
@@ -302,23 +302,23 @@ public sealed record GpuFrameProfileResult(
 	public GpuTimingStatistics? MeasuredGpuWork { get; init; }
 }
 
-public sealed record CpuProfileNodeResult(
+internal sealed record CpuProfileNodeResult(
 	string Name,
 	double DurationMilliseconds,
 	long AllocatedBytes,
 	IReadOnlyList<CpuProfileNodeResult> Children);
 
-public sealed record CpuThreadProfileResult(
+internal sealed record CpuThreadProfileResult(
 	int ThreadId,
 	string ThreadName,
 	CpuProfileNodeResult Root);
 
-public sealed record CpuFrameProfileResult(
+internal sealed record CpuFrameProfileResult(
 	IReadOnlyList<CpuThreadProfileResult> Threads,
 	long EditorFrameSequence,
 	long RenderFrameSequence);
 
-public sealed record AnimationGraphInspectionResult(string? Diagnostic, float Time, bool Playing,
+internal sealed record AnimationGraphInspectionResult(string? Diagnostic, float Time, bool Playing,
     int BoneCount, int NodeCount, IReadOnlyList<global::WolfEngine.Animation.AnimationContribution> Contributions,
     IReadOnlyList<global::WolfEngine.Animation.AnimationStateInspection> States, IReadOnlyDictionary<string, float> Curves,
     IReadOnlyList<global::WolfEngine.Animation.AnimationPresentationMarker> Markers)
@@ -331,7 +331,7 @@ public sealed record AnimationGraphInspectionResult(string? Diagnostic, float Ti
 /// <param name="UnkeyedBones">Bones with edits that are shown but not keyed.</param>
 /// <param name="SelectedBoneLocal">The selected bone's local transform at the playhead, as position, Euler degrees and scale.</param>
 /// <param name="PreviewPoseHash">Hash of the preview pose, or zero without a preview. Changes whenever any bone moves.</param>
-public sealed record AnimationClipEditorStateResult(
+internal sealed record AnimationClipEditorStateResult(
 	string? AssetId,
 	string ClipName,
 	string? Diagnostic,
@@ -359,5 +359,5 @@ public sealed record AnimationClipEditorStateResult(
 	Animation.AnimationCurve[] Curves,
 	Animation.AnimationMarker[] Markers);
 
-public sealed record AnimationClipBoneTransformResult(float[] Position, float[] RotationDegrees, float[] Scale);
+internal sealed record AnimationClipBoneTransformResult(float[] Position, float[] RotationDegrees, float[] Scale);
 

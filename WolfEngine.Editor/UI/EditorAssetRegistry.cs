@@ -6,14 +6,14 @@ using ImGuiNET;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class EditorAssetCreateMenuItem
+internal sealed class EditorAssetCreateMenuItem
 {
 	public required string Label { get; init; }
 	public Func<string, EditorAssetCreationResult>? CreateAction { get; init; }
 	public IReadOnlyList<EditorAssetCreateMenuItem> Children { get; init; } = [];
 }
 
-public interface IEditorAssetHandler
+internal interface IEditorAssetHandler
 {
 	AssetType AssetType { get; }
 	string DisplayName { get; }
@@ -29,14 +29,14 @@ public interface IEditorAssetHandler
 	}
 }
 
-public interface IEditorAssetHandlerRegistry
+internal interface IEditorAssetHandlerRegistry
 {
 	IReadOnlyList<IEditorAssetHandler> GetAll();
 	IReadOnlyList<EditorAssetCreateMenuItem> GetCreateMenuItems();
 	bool TryGetHandler(AssetType assetType, out IEditorAssetHandler handler);
 }
 
-public sealed class EditorAssetHandlerRegistry : IEditorAssetHandlerRegistry
+internal sealed class EditorAssetHandlerRegistry : IEditorAssetHandlerRegistry
 {
 	private readonly IReadOnlyList<IEditorAssetHandler> _handlers;
 	private readonly Dictionary<AssetType, IEditorAssetHandler> _handlersByType;
@@ -63,7 +63,7 @@ public sealed class EditorAssetHandlerRegistry : IEditorAssetHandlerRegistry
 	}
 }
 
-public sealed class TextureEditorAssetHandler : IEditorAssetHandler
+internal sealed class TextureEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly TextureAssetEditor _editor;
 
@@ -91,7 +91,7 @@ public sealed class TextureEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class ColorLookupTableEditorAssetHandler : IEditorAssetHandler
+internal sealed class ColorLookupTableEditorAssetHandler : IEditorAssetHandler
 {
 	public AssetType AssetType => AssetType.ColorLookupTable;
 	public string DisplayName => "Color LUT";
@@ -119,7 +119,7 @@ public sealed class ColorLookupTableEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class ComputeShaderEditorAssetHandler : IEditorAssetHandler
+internal sealed class ComputeShaderEditorAssetHandler : IEditorAssetHandler
 {
 	public AssetType AssetType => AssetType.ComputeShader;
 	public string DisplayName => "Compute Shader";
@@ -242,7 +242,7 @@ internal sealed class DataEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class TerrainEditorAssetHandler : IEditorAssetHandler
+internal sealed class TerrainEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly ITerrainAssetCreator _terrainAssetCreator;
 	private readonly TerrainAssetEditor _editor;
@@ -282,7 +282,7 @@ public sealed class TerrainEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class SceneEditorAssetHandler : IEditorAssetHandler
+internal sealed class SceneEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly SceneAssetEditor _editor;
 
@@ -310,7 +310,7 @@ public sealed class SceneEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class PrefabEditorAssetHandler : IEditorAssetHandler
+internal sealed class PrefabEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly PrefabAssetEditor _editor;
 
@@ -338,7 +338,7 @@ public sealed class PrefabEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class ModelEditorAssetHandler : IEditorAssetHandler
+internal sealed class ModelEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly ModelAssetEditor _editor;
 
@@ -366,7 +366,7 @@ public sealed class ModelEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class AudioEditorAssetHandler : IEditorAssetHandler
+internal sealed class AudioEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly AudioAssetEditor _editor;
 	public AudioEditorAssetHandler(AudioAssetEditor editor) => _editor = editor;
@@ -380,7 +380,7 @@ public sealed class AudioEditorAssetHandler : IEditorAssetHandler
 	public void DrawEditor(AssetDatabaseEntry asset) => _editor.Draw(asset);
 }
 
-public sealed class YarnProjectEditorAssetHandler : IEditorAssetHandler
+internal sealed class YarnProjectEditorAssetHandler : IEditorAssetHandler
 {
 	public AssetType AssetType => AssetType.YarnProject;
 	public string DisplayName => "Yarn Project";
@@ -407,7 +407,7 @@ public sealed class YarnProjectEditorAssetHandler : IEditorAssetHandler
 	}
 }
 
-public sealed class YarnScriptEditorAssetHandler : IEditorAssetHandler
+internal sealed class YarnScriptEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly IEditorProjectService _project;
 

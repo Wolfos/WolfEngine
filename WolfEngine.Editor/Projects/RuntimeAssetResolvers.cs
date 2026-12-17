@@ -5,7 +5,7 @@ using WolfEngine.Importing;
 
 namespace WolfEngine.Editor.Projects;
 
-public sealed class DataAssetRuntimeResolver : IDataAssetRuntimeResolver
+internal sealed class DataAssetRuntimeResolver : IDataAssetRuntimeResolver
 {
 	private readonly IDataAssetStore _dataAssetStore;
 
@@ -27,7 +27,7 @@ public sealed class DataAssetRuntimeResolver : IDataAssetRuntimeResolver
 	}
 }
 
-public sealed class TerrainAssetRuntimeResolver : ITerrainAssetRuntimeResolver
+internal sealed class TerrainAssetRuntimeResolver : ITerrainAssetRuntimeResolver
 {
 	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
@@ -201,7 +201,7 @@ internal sealed class ComputeShaderRuntimeAssetResolver : IComputeShaderRuntimeR
 	}
 }
 
-public sealed class MeshRuntimeAssetResolver : IMeshRuntimeAssetResolver
+internal sealed class MeshRuntimeAssetResolver : IMeshRuntimeAssetResolver
 {
 	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
@@ -246,7 +246,7 @@ public sealed class MeshRuntimeAssetResolver : IMeshRuntimeAssetResolver
 	}
 }
 
-public sealed class SkeletonRuntimeAssetResolver : ISkeletonRuntimeAssetResolver
+internal sealed class SkeletonRuntimeAssetResolver : ISkeletonRuntimeAssetResolver
 {
 	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
@@ -256,7 +256,7 @@ public sealed class SkeletonRuntimeAssetResolver : ISkeletonRuntimeAssetResolver
 	}
 }
 
-public sealed class AnimationClipRuntimeAssetResolver : IAnimationClipRuntimeAssetResolver
+internal sealed class AnimationClipRuntimeAssetResolver : IAnimationClipRuntimeAssetResolver
 {
 	object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context)
 	{
@@ -266,7 +266,7 @@ public sealed class AnimationClipRuntimeAssetResolver : IAnimationClipRuntimeAss
 	}
 }
 
-public sealed class AnimationAssetRuntimeResolver : IAnimationAssetRuntimeResolver
+internal sealed class AnimationAssetRuntimeResolver : IAnimationAssetRuntimeResolver
 {
     object IRuntimeAssetResolver.Resolve(RuntimeAssetResolveContext context) => global::WolfEngine.Animation.AnimationAssetJson.Read(
         context.GetAbsolutePath(context.Asset.RelativeAssetPath), context.RuntimeType);
@@ -276,7 +276,7 @@ public sealed class AnimationAssetRuntimeResolver : IAnimationAssetRuntimeResolv
 /// Builds the spawn template gameplay code instantiates in Play mode. Nested prefab instances are merged with
 /// their current source, as placing the prefab in a scene does, so Play mode spawns what the editor shows.
 /// </summary>
-public sealed class PrefabRuntimeAssetResolver : IPrefabRuntimeAssetResolver
+internal sealed class PrefabRuntimeAssetResolver : IPrefabRuntimeAssetResolver
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IProjectTypeResolver? _typeResolver;

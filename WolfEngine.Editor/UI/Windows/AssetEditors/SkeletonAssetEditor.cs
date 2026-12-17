@@ -10,7 +10,7 @@ namespace WolfEngine.Editor.UI;
 /// Shows an imported skeleton and edits its humanoid description: which bone plays each <see cref="HumanoidBone"/>
 /// role. Edits are kept pending until applied, since applying writes the model's import settings and reimports it.
 /// </summary>
-public sealed class SkeletonAssetEditor
+internal sealed class SkeletonAssetEditor
 {
 	private static readonly Vector4 ErrorColor = new(0.95f, 0.35f, 0.35f, 1.0f);
 
@@ -231,7 +231,7 @@ public sealed class SkeletonAssetEditor
 }
 
 /// <summary>Shows skeletons in the Asset Editor, where their humanoid description is edited.</summary>
-public sealed class SkeletonEditorAssetHandler : IEditorAssetHandler
+internal sealed class SkeletonEditorAssetHandler : IEditorAssetHandler
 {
 	private readonly SkeletonAssetEditor _editor;
 

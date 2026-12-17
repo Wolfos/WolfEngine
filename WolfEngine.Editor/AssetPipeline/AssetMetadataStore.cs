@@ -21,7 +21,7 @@ public interface IAssetMetadataStore
 /// Reads and writes <c>.meta</c> files as JSON. A save writes through a temporary file, so a crash never leaves a
 /// truncated <c>.meta</c>.
 /// </summary>
-public sealed class AssetMetadataStore : IAssetMetadataStore
+internal sealed class AssetMetadataStore : IAssetMetadataStore
 {
 	public AssetSourceMetaFile Load(string absoluteMetaPath)
 	{

@@ -2,7 +2,7 @@ using WolfEngine.AssetPipeline;
 
 namespace WolfEngine.Editor.Projects;
 
-public sealed class EditorFontContentProvider(IEditorProjectService project) : IFontContentProvider
+internal sealed class EditorFontContentProvider(IEditorProjectService project) : IFontContentProvider
 {
 	private long _revision = -1;
 	private readonly Dictionary<string, AssetDatabaseEntry> _sources = new(StringComparer.Ordinal);

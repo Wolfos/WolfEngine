@@ -3,7 +3,7 @@ using ModelContextProtocol.Server;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	[McpServerTool(Name = "hold_input"), Description("In a running Play-mode scene, hold input bindings down for a time in real time, as a player would, tapping others at set times, and follow an entity every frame meanwhile; everything pressed is released at the end. Returns the entity's start and end, distance across the ground, steady and top horizontal speed, height range, each time it left the ground (rise, drop and air time, from its character controller), every change of its animator's states with its time, and samples. Use it to measure walk, sprint and jump against expected values, or to check an animation's state flow.")]
 	public Task<AutomationInputHoldResult> HoldInput(

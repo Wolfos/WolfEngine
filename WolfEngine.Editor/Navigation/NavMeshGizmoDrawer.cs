@@ -10,7 +10,7 @@ namespace WolfEngine.Editor;
 /// links, obstacle cuts and agents' paths. In Play mode it draws the running scene's navmesh, with obstacles carved and
 /// agents moving; otherwise the authoring scene's baked one. Toggled from the Navigation window.
 /// </summary>
-public sealed class NavMeshGizmoDrawer : IOnDrawGizmos
+internal sealed class NavMeshGizmoDrawer : IOnDrawGizmos
 {
 	private static readonly ColorRGBA EdgeColor = new(0.2f, 0.75f, 0.9f, 0.35f);
 	private static readonly ColorRGBA BoundaryColor = new(0.1f, 0.55f, 1.0f, 1.0f);

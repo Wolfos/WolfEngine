@@ -9,7 +9,7 @@ namespace WolfEngine.Editor.Automation;
 /// <param name="Sources">World positions of the entities cells load around.</param>
 /// <param name="Cells">Every cell that isn't unloaded, as "(x, y) stage, n entities".</param>
 /// <param name="WorldEntityCount">Entities in the Play-mode world, the global cell and spawned ones included.</param>
-public sealed record CellStreamingStateResult(
+internal sealed record CellStreamingStateResult(
 	bool Streaming,
 	IReadOnlyList<float[]> Sources,
 	int LoadedCellCount,
@@ -18,7 +18,7 @@ public sealed record CellStreamingStateResult(
 	int WorldEntityCount);
 
 /// <param name="LoadMilliseconds">From asking for the cells to having all of them.</param>
-public sealed record CellStreamingTeleportResult(
+internal sealed record CellStreamingTeleportResult(
 	string EntityName,
 	float[] From,
 	float[] To,

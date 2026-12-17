@@ -7,18 +7,18 @@ using WolfEngine.Utility;
 
 namespace WolfEngine.Editor.UI;
 
-public interface IEditorEntityDeletionHandler
+internal interface IEditorEntityDeletionHandler
 {
 	bool DuplicateSelectedEntity(EditorScene scene);
 	bool DeleteSelectedEntity(EditorScene scene);
 }
 
-public interface IEditorAssetDeletionHandler
+internal interface IEditorAssetDeletionHandler
 {
 	bool RequestDeleteSelectedItem();
 }
 
-public interface IEditorCommandService
+internal interface IEditorCommandService
 {
 	void BindDeletionHandlers(IEditorEntityDeletionHandler? entityDeletionHandler, IEditorAssetDeletionHandler? assetDeletionHandler);
 	bool RequestNewScene();

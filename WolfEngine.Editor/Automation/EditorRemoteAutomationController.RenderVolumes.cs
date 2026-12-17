@@ -14,7 +14,7 @@ namespace WolfEngine.Editor.Automation;
 /// <param name="CameraPosition">The camera the render volumes below were resolved for.</param>
 /// <param name="ActiveVolumes">The render volumes affecting that camera, in the order they apply.</param>
 /// <param name="Resolved">The render settings after those volumes, as the renderer uses them.</param>
-public sealed record ExposureStateResult(
+internal sealed record ExposureStateResult(
 	bool PlayMode,
 	float? Exposure,
 	float? AdaptedEv100,
@@ -24,10 +24,10 @@ public sealed record ExposureStateResult(
 	IReadOnlyList<ActiveRenderVolumeResult> ActiveVolumes,
 	ResolvedRenderSettingsResult Resolved);
 
-public sealed record ActiveRenderVolumeResult(string? EntityId, string Name, float Weight, float Priority);
+internal sealed record ActiveRenderVolumeResult(string? EntityId, string Name, float Weight, float Priority);
 
 /// <summary>The visual settings render volumes can override, after resolving them for the camera.</summary>
-public sealed record ResolvedRenderSettingsResult(
+internal sealed record ResolvedRenderSettingsResult(
 	bool AutoExposureEnabled,
 	float ManualExposure,
 	float MinEv100,
@@ -50,7 +50,7 @@ public sealed record ResolvedRenderSettingsResult(
 /// <param name="EntityId">The new volume entity's persistent id.</param>
 /// <param name="ProfileId">The node id of the profile the volume uses.</param>
 /// <param name="ProfilePath">The profile's project-relative path when this call created it.</param>
-public sealed record RenderVolumeCreationResult(
+internal sealed record RenderVolumeCreationResult(
 	string EntityId,
 	string Name,
 	string ProfileId,
@@ -268,7 +268,7 @@ internal sealed partial class EditorRemoteAutomationController
 }
 
 /// <summary>Auto exposure settings an automation call changes; null leaves a setting as it is.</summary>
-public readonly record struct AutoExposureOverrides(
+internal readonly record struct AutoExposureOverrides(
 	bool? Enabled,
 	float? MinEv100,
 	float? MaxEv100,

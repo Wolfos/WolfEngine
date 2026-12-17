@@ -3,7 +3,7 @@ using ModelContextProtocol.Server;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	[McpServerTool(Name = "set_physics_observer"), Description("Place one physics observer in the Play-mode scene, the way the player or an NPC carries one, so placed foliage within its radius gets collision bodies on the next physics steps. Calling again moves it; a radius of 0 removes it.")]
 	public Task<PhysicsObserverResult> SetPhysicsObserver(

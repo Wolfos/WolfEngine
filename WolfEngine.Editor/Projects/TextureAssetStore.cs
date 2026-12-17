@@ -2,12 +2,12 @@ using WolfEngine.AssetPipeline;
 
 namespace WolfEngine.Editor.Projects;
 
-public interface ITextureAssetStore
+internal interface ITextureAssetStore
 {
 	TextureImportSettings CreateDefaultImportSettings();
 }
 
-public sealed class TextureAssetStore : ITextureAssetStore
+internal sealed class TextureAssetStore : ITextureAssetStore
 {
 	public TextureImportSettings CreateDefaultImportSettings()
 	{

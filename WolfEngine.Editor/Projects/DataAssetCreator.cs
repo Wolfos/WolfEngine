@@ -19,7 +19,7 @@ public interface IDataAssetCreator
 	EditorAssetCreationResult ReplaceDataAsset(Type dataAssetType, string relativeAssetPath, IDataAsset content, AssetSourceMetaFile metadata);
 }
 
-public sealed class DataAssetCreator : IDataAssetCreator
+internal sealed class DataAssetCreator : IDataAssetCreator
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IDataAssetStore _dataAssetStore;

@@ -8,7 +8,7 @@ using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Editor.UI;
 
-public sealed class TerrainToolSettings
+internal sealed class TerrainToolSettings
 {
 	public float RadiusMeters = 12.0f;
 	public float Strength = 0.35f;

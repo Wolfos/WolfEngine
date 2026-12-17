@@ -11,7 +11,7 @@ namespace WolfEngine.Editor.UnityImport;
 /// body's <see cref="Spline"/>.
 /// </param>
 /// <param name="Origin">Where the body's entity goes: the origin for a river, the surface height for a lake.</param>
-public sealed record UnityWaterBodyPlan(
+internal sealed record UnityWaterBodyPlan(
 	string Name,
 	WaterBodyKind Kind,
 	WaterBodyPoint[] Points,
@@ -35,7 +35,7 @@ public sealed record UnityWaterMaterialPlan(
 /// whose boundary is the outline. The tool's own spline points are not in a package without its scripts, so the rows
 /// stand in for them, one point each.
 /// </summary>
-public static class UnityWaterConversion
+internal static class UnityWaterConversion
 {
 	/// <summary>Flow on level water, in metres per second; steeper stretches run faster.</summary>
 	private const float LevelFlowSpeed = 0.6f;

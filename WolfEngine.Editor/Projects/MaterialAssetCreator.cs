@@ -7,7 +7,7 @@ public interface IMaterialAssetCreator
 	EditorAssetCreationResult CreateMaterial(string targetRelativeFolderPath);
 }
 
-public sealed class MaterialAssetCreator : IMaterialAssetCreator
+internal sealed class MaterialAssetCreator : IMaterialAssetCreator
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly IMaterialAssetStore _materialAssetStore;

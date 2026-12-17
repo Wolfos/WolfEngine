@@ -13,7 +13,7 @@ using WolfEngine.Importing;
 
 namespace WolfEngine.Editor.Impostors;
 
-public sealed class ImpostorBakeOptions
+internal sealed class ImpostorBakeOptions
 {
 	public int FramesPerSide { get; init; } = 12;
 
@@ -38,7 +38,7 @@ public sealed class ImpostorBakeOptions
 /// <param name="Level">The <see cref="LodGroup"/> level the impostor draws at.</param>
 /// <param name="AddedLevel">True when the bake added that level, false when it replaced an entity's renderer.</param>
 /// <param name="Coverage">Fraction of the frames' texels the object covers.</param>
-public sealed record ImpostorBakeReport(
+internal sealed record ImpostorBakeReport(
 	string PrefabPath,
 	string ImpostorEntityId,
 	string MaterialPath,
@@ -63,7 +63,7 @@ public sealed record ImpostorBakeReport(
 /// that material, its transform mapping the unit sphere to the baked bounds. Baking again keeps every id and writes
 /// nothing that did not change. See docs/impostors.md.
 /// </summary>
-public sealed class ImpostorBakeService
+internal sealed class ImpostorBakeService
 {
 	private const string MeshRendererType = "WolfEngine.MeshRenderer";
 	private const string LodGroupType = "WolfEngine.LodGroup";

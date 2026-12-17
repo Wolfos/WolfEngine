@@ -11,7 +11,7 @@ namespace WolfEngine.Editor.UI;
 /// layer by name, and one marked <see cref="PhysicsLayerMaskAttribute"/> ticks layers by name. Names come from the
 /// <see cref="PhysicsLayer"/> fields the gameplay assembly declares, read again whenever it reloads.
 /// </summary>
-public sealed class PhysicsLayerPropertyDrawer
+internal sealed class PhysicsLayerPropertyDrawer
 {
 	private readonly IGameplayAssemblyHost? _gameplay;
 	private readonly ILogService? _log;

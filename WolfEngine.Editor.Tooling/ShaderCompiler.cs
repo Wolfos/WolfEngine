@@ -5,7 +5,7 @@ using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine;
 
-public class ShaderCompiler : IShaderProvider
+internal class ShaderCompiler : IShaderProvider
 {
 	private DevelopmentShaderProvider? _provider;
 	private readonly Dictionary<string, ReadOnlyMemory<byte>> _cachedMetalLibraries = new();

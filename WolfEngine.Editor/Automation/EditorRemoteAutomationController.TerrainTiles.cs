@@ -9,7 +9,7 @@ namespace WolfEngine.Editor.Automation;
 /// <param name="LayerChecksum">A hash of the tile's top layer-map texels.</param>
 /// <param name="MinHeight">The lowest height sample, from 0 to 65535.</param>
 /// <param name="MaxHeight">The highest height sample, from 0 to 65535.</param>
-public sealed record TerrainTileStateEntry(
+internal sealed record TerrainTileStateEntry(
 	int X,
 	int Y,
 	string HeightChecksum,
@@ -22,7 +22,7 @@ public sealed record TerrainTileStateEntry(
 /// <param name="SharedEdgeMismatches">Shared edge samples whose two copies differ; 0 for a seamless terrain.</param>
 /// <param name="MaxSharedEdgeDifference">The largest difference between the two copies of a shared sample.</param>
 /// <param name="PreviewTiles">Tiles the terrain draws from an unfinished stroke's preview.</param>
-public sealed record TerrainTilesStateResult(
+internal sealed record TerrainTilesStateResult(
 	Guid TerrainEntityId,
 	Guid TerrainAssetId,
 	float TileSizeX,
@@ -37,11 +37,11 @@ public sealed record TerrainTilesStateResult(
 	int PreviewTiles);
 
 /// <param name="Status">Done, or why nothing changed: TileExists, TileMissing, LastTile or NotATerrain.</param>
-public sealed record TerrainTileEditResult(string Status, int X, int Y, TerrainTilesStateResult State);
+internal sealed record TerrainTileEditResult(string Status, int X, int Y, TerrainTilesStateResult State);
 
 /// <param name="Stamps">Stamps applied along the line.</param>
 /// <param name="ChangedTiles">Tiles whose heights or layers the stroke changed, as "x3_y-2".</param>
-public sealed record TerrainStrokeResult(
+internal sealed record TerrainStrokeResult(
 	string Tool,
 	int Stamps,
 	IReadOnlyList<string> ChangedTiles,

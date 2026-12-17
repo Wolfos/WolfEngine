@@ -8,7 +8,7 @@ namespace WolfEngine.Editor.UI;
 /// The Navigation window: bakes the scene's navmesh, shows what the last bake made, and turns the navmesh debug view on
 /// and off. The bake settings live on the scene's <see cref="NavMeshSurface"/>, edited in the inspector.
 /// </summary>
-public sealed class NavigationWindow : EditorWindow
+internal sealed class NavigationWindow : EditorWindow
 {
 	private readonly NavMeshBakeService _bake;
 	private readonly NavMeshGizmoDrawer _gizmos;

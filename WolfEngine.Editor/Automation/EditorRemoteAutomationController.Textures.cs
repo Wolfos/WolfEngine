@@ -8,7 +8,7 @@ using AbstractionDepthStencilFormat = WolfEngine.Rendering.Abstraction.DepthSten
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed record TextureSampleResult(
+internal sealed record TextureSampleResult(
 	string AssetName,
 	string Dimension,
 	string Format,

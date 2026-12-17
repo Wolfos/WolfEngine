@@ -10,7 +10,7 @@ namespace WolfEngine.Editor.UI;
 /// foliage uses. Tiles themselves are added and
 /// removed with the terrain tool's tile mode in the scene view. See docs/terrain.md.
 /// </summary>
-public sealed partial class TerrainAssetEditor
+internal sealed partial class TerrainAssetEditor
 {
 	private static readonly int[] HeightmapResolutionOptions = [129, 257, 513, 1025, 2049, 4097];
 	private static readonly int[] LayerMapResolutionOptions = [128, 256, 512, 1024, 2048, 4096, 8192];
@@ -266,7 +266,7 @@ public sealed partial class TerrainAssetEditor
 }
 
 /// <summary>The settings in a terrain's header that every tile shares; zero or unset defers to the terrain component.</summary>
-public readonly record struct TerrainSharedSettings(Vector2 TileSizeMeters, float HeightScaleMeters, AssetRef<TerrainLayerSet> LayerSet)
+internal readonly record struct TerrainSharedSettings(Vector2 TileSizeMeters, float HeightScaleMeters, AssetRef<TerrainLayerSet> LayerSet)
 {
 	public static TerrainSharedSettings From(TerrainAsset terrainAsset)
 	{
@@ -295,7 +295,7 @@ public readonly record struct TerrainSharedSettings(Vector2 TileSizeMeters, floa
 }
 
 /// <summary>An edit of a terrain's shared settings, saved with its header.</summary>
-public sealed class TerrainSettingsUndoRedoEntry : IEditorUndoRedoEntry
+internal sealed class TerrainSettingsUndoRedoEntry : IEditorUndoRedoEntry
 {
 	private readonly Guid _assetId;
 	private readonly TerrainSharedSettings _before;

@@ -5,7 +5,7 @@ namespace WolfEngine.Editor.Automation;
 
 /// <param name="PlayMode">Whether the ray was cast in the Play-mode scene rather than the authoring scene.</param>
 /// <param name="EntityId">The persistent id of the entity whose collider was hit, when it has one.</param>
-public sealed record PhysicsRaycastResult(
+internal sealed record PhysicsRaycastResult(
 	bool PlayMode,
 	bool Hit,
 	string? EntityId,
@@ -17,7 +17,7 @@ public sealed record PhysicsRaycastResult(
 
 /// <param name="PlayMode">Whether the counts are of the Play-mode scene rather than the authoring scene.</param>
 /// <param name="ComponentCounts">Entities holding each component type, by the type's full name.</param>
-public sealed record SceneComponentCountsResult(
+internal sealed record SceneComponentCountsResult(
 	bool PlayMode,
 	int EntityCount,
 	int DisabledEntityCount,

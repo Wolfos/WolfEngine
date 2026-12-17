@@ -3,7 +3,7 @@ using ModelContextProtocol.Server;
 
 namespace WolfEngine.Editor.Automation;
 
-public sealed partial class EditorAutomationTools
+internal sealed partial class EditorAutomationTools
 {
 	[McpServerTool(Name = "play_audio_source"), Description("Give an entity of the Play-mode scene an AudioSource playing a clip, or make a new entity for it at a point. The spatial audio system starts it on the next frame; read the mix with get_audio_state.")]
 	public Task<AutomationAudioSourceResult> PlayAudioSource(

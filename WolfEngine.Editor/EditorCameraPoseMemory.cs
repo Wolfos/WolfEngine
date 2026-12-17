@@ -9,7 +9,7 @@ namespace WolfEngine.Editor;
 /// again, including the scene the editor reopens on startup. Poses are kept in <see cref="EditorPreferences"/> by
 /// scene asset GUID, so an unsaved scene has none.
 /// </summary>
-public sealed class EditorCameraPoseMemory
+internal sealed class EditorCameraPoseMemory
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly World _world;

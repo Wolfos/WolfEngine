@@ -8,7 +8,7 @@ namespace WolfEngine.Editor.Automation;
 
 /// <param name="Time">Real seconds since the clip started.</param>
 /// <param name="ClipTime">The animator's clock.</param>
-public sealed record AutomationRootMotionSample(float Time, float ClipTime, float[] Position);
+internal sealed record AutomationRootMotionSample(float Time, float ClipTime, float[] Position);
 
 /// <param name="ExpectedTravel">The clip's baked travel in world space: its root-motion curves integrated over its length, scaled for retargeting and by the entity's transform.</param>
 /// <param name="Moved">How far the entity actually moved in world space.</param>
@@ -16,7 +16,7 @@ public sealed record AutomationRootMotionSample(float Time, float ClipTime, floa
 /// <param name="TurnedDegrees">How far the entity turned about +Y.</param>
 /// <param name="ExpectedTurnDegrees">The clip's baked turn.</param>
 /// <param name="AppliedThrough">"CharacterController", "Transform" or "Manual".</param>
-public sealed record AutomationRootMotionResult(
+internal sealed record AutomationRootMotionResult(
 	string EntityName,
 	string AnimatorEntityName,
 	string Clip,

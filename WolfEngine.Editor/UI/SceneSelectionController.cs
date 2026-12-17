@@ -9,7 +9,7 @@ using WolfEngine.Rendering.UI;
 namespace WolfEngine.Editor.UI;
 
 /// <summary>How a viewport pick combines with the selection that is already there.</summary>
-public enum ScenePickSelectionMode
+internal enum ScenePickSelectionMode
 {
 	Replace,
 	Add,
