@@ -22,6 +22,7 @@
         <InternalsVisibleTo Include="WolfEngine.Runtime" />
         <InternalsVisibleTo Include="WolfEngine.Runtime.Desktop" />
         <InternalsVisibleTo Include="$(WolfEngineGameName)" Condition="'$(WolfEngineGameName)' != ''" />
+        <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
         <InternalsVisibleTo Include="WolfEngine.Testing" />
         <InternalsVisibleTo Include="WolfEngine.Audio.Tests" />
         <InternalsVisibleTo Include="WolfEngine.ECS.Tests" />
