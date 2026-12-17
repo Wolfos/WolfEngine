@@ -42,7 +42,7 @@ internal sealed class ThreeDFileImporter : IThreeDFileImporter
             throw new ArgumentOutOfRangeException(nameof(scaleFactor), scaleFactor, "The import scale must be positive and finite.");
         }
 
-        var assimp = Assimp.GetApi();
+        var assimp = AssimpLoader.Load();
 
         var fullPath = Path.IsPathRooted(filename)
             ? filename
