@@ -8,7 +8,7 @@
 - [ ] Working tree clean, nothing unpushed
 - [ ] Skim `git log --oneline master..development` and `git diff --stat master...development` for anything that shouldn't go public:
   - [ ] No game-specific code or content (names of internal games, their assets or scenes)
-    - [ ] Search the diff for the names of internal games and their scenes (the root repository's `Agents.md` lists them)
+    - [ ] The public documentation (`Manual/`, `Documentation/` and XML docs of public API) doesn't name internal games or their scenes (`~/WolfEngine/Agents.md` lists them); code comments, tests, commit messages and `docs/` may
   - [ ] No absolute personal paths (`/Users/...`, `C:\Users\...`), keys, signing identities or certificates
   - [ ] No large binaries or generated output (`bin/`, `obj/`, `Artifacts/`, `dist/`, `.wpix`, captures)
   - [ ] No leftover debug code: forced env flags, `RequestGpuCapture()` calls, temporary logging, disabled tests
