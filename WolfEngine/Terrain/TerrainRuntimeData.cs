@@ -887,7 +887,8 @@ internal sealed class TerrainRuntimeData
 				heightmap,
 				tile.ResolveLayerIndexSamplingTexture(tile.Source.LayerIndexMap),
 				tile.Source.LayerWeightMap,
-				holeMask: tile.Source.HoleMask);
+				holeMask: tile.Source.HoleMask,
+				normalMapOwner: tile.DrawIdentity);
 			if (changed == false &&
 			    tiles[i].HasSameTextures(_drawTileSet!.Tiles[i]) == false)
 			{
@@ -1780,10 +1781,14 @@ internal sealed class TerrainTileRuntime
 	internal TerrainTileRuntime(TerrainTile source)
 	{
 		Source = source ?? throw new ArgumentNullException(nameof(source));
+		DrawIdentity = new WeakReference<object>(this);
 	}
 
 	/// <summary>The asset tile this runtime samples.</summary>
 	public TerrainTile Source { get; }
+
+	/// <summary>This tile, weakly, as the renderer keys its per-tile GPU resources; see <see cref="TerrainDrawTile.NormalMapOwner"/>.</summary>
+	public WeakReference<object> DrawIdentity { get; }
 
 	public TerrainTileCoordinate Coordinate => Source.Coordinate;
 

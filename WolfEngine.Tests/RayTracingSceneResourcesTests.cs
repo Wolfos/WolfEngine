@@ -257,6 +257,7 @@ internal sealed class RayTracingSceneResourcesTests
 			(Name: "Taa/taa_history_store.compute.slang", EntryPoint: "TaaHistoryStoreCS", ThreadsX: 8u, ThreadsY: 8u),
 			(Name: "Taa/taa_resolve.compute.slang", EntryPoint: "TaaResolveCS", ThreadsX: 8u, ThreadsY: 8u),
 			(Name: "Terrain/terrain_rt_vertex_update.compute.slang", EntryPoint: "TerrainRayTracingVertexUpdateCS", ThreadsX: 64u, ThreadsY: 1u),
+			(Name: "Terrain/terrain_normal_map.compute.slang", EntryPoint: "TerrainNormalMapCS", ThreadsX: 8u, ThreadsY: 8u),
 			(Name: "PostProcess/tonemapping.compute.slang", EntryPoint: "TonemappingAces", ThreadsX: 8u, ThreadsY: 8u),
 			(Name: "PostProcess/tonemapping.compute.slang", EntryPoint: "TonemappingAgX", ThreadsX: 8u, ThreadsY: 8u),
 			(Name: "PostProcess/tonemapping.compute.slang", EntryPoint: "TonemappingPbrNeutral", ThreadsX: 8u, ThreadsY: 8u)

@@ -28,6 +28,10 @@ struct TerrainTileEntry
     // The tile's hole mask, sixteen cells to an R16 texel (see TerrainHoleMask.cs); 0 when the tile has no holes.
     uint holeMaskHandle;
     bool hasHoles;
+    // The tile's normal map: one RG16F texel per heightmap sample holding ComputeTerrainHeightGradientAtSample, written by
+    // terrain_normal_map.compute.slang. Until it has been written, shaders take normals from the heights instead.
+    uint normalMapHandle;
+    bool hasNormalMap;
 };
 
 // The indirection table shares the terrain layer table with the layers; GpuTerrainLayerUpdateData.ForTile in
@@ -45,6 +49,8 @@ TerrainTileEntry LoadTerrainTileEntry(
     entry.present = false;
     entry.holeMaskHandle = 0u;
     entry.hasHoles = false;
+    entry.normalMapHandle = 0u;
+    entry.hasNormalMap = false;
     int2 cell = tile - int2(terrainData.tileGridMinX, terrainData.tileGridMinY);
     if (cell.x < 0 ||
         cell.y < 0 ||
@@ -62,6 +68,8 @@ TerrainTileEntry LoadTerrainTileEntry(
     entry.present = row.hasHeight != 0u;
     entry.holeMaskHandle = row.autoMaterial;
     entry.hasHoles = row.useMinimumSlope != 0u;
+    entry.normalMapHandle = row.hasNormal;
+    entry.hasNormalMap = row.hasOrm != 0u;
     return entry;
 }
 
@@ -305,6 +313,15 @@ float SampleTerrainHeightTiled(TerrainHeightNeighborhood neighborhood, float2 ti
 
     int2 baseSample = int2(floor(samplePosition));
     float2 fraction = samplePosition - float2(baseSample);
+    // On a sample the spline below returns that sample, so read it alone. Chunk meshes whose quads divide the heightmap
+    // put every vertex, and every central difference of a vertex normal, on a sample: there this one load stands in for
+    // sixteen, which made height sampling most of the terrain's g-buffer and shadow cost.
+    [branch]
+    if (fraction.x == 0.0f && fraction.y == 0.0f)
+    {
+        return saturate(LoadTerrainVirtualHeight(neighborhood, baseSample)) * neighborhood.heightScale;
+    }
+
     float rows[4];
     [unroll]
     for (int row = 0; row < 4; row++)
@@ -340,6 +357,36 @@ float3 ComputeTerrainNormalTiled(TerrainHeightNeighborhood neighborhood, float2 
     float3 tangentZ = float3(0.0f, up - down, max(spacingZ * 2.0f, 0.001f));
     float3 normal = cross(tangentZ, tangentX);
     return dot(normal, normal) > 1e-20f ? normalize(normal) : float3(0.0f, 1.0f, 0.0f);
+}
+
+// The slope of the heightfield at sample p of the home tile, as the change of the 0-to-1 height per unit of tile uv along
+// x and z: the central differences ComputeTerrainNormalTiled takes at a sample, without the height scale or the tile
+// size, so a tile's normal map survives either changing. Per unit of uv rather than per metre keeps gentle slopes out of
+// the half float's denormals. TerrainNormalFromGradient turns it back into that normal.
+[ForceInline]
+float2 ComputeTerrainHeightGradientAtSample(TerrainHeightNeighborhood neighborhood, int2 p)
+{
+    float left = LoadTerrainVirtualHeight(neighborhood, p - int2(1, 0));
+    float right = LoadTerrainVirtualHeight(neighborhood, p + int2(1, 0));
+    float down = LoadTerrainVirtualHeight(neighborhood, p - int2(0, 1));
+    float up = LoadTerrainVirtualHeight(neighborhood, p + int2(0, 1));
+    float2 span = float2(max(neighborhood.width - 1, 1), max(neighborhood.height - 1, 1));
+    return float2(saturate(right) - saturate(left), saturate(up) - saturate(down)) * 0.5f * span;
+}
+
+// The terrain-local normal of a gradient from ComputeTerrainHeightGradientAtSample.
+float3 TerrainNormalFromGradient(float2 gradient, float heightScale, float2 tileSizeMeters)
+{
+    float2 slope = gradient * heightScale / max(tileSizeMeters, float2(0.001f, 0.001f));
+    return normalize(float3(-slope.x, 1.0f, -slope.y));
+}
+
+// The uv in a tile's normal map at a uv of the tile. The map holds one texel per heightmap sample, and samples sit on the
+// tile's grid lines rather than at texel centres, so bilinear filtering of the map interpolates between samples.
+float2 GetTerrainNormalMapUv(float2 tileUv, int width, int height)
+{
+    float2 size = float2(max(width, 1), max(height, 1));
+    return (saturate(tileUv) * (size - 1.0f) + 0.5f) / size;
 }
 
 // The height of a vertex of a shared terrain chunk mesh, in the terrain's local space. Surface vertices sit on the

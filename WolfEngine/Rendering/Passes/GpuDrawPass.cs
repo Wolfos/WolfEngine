@@ -28,6 +28,8 @@ internal sealed partial class GpuDrawPass
 	private readonly ComputeKernel _compact;
 	private readonly ComputeKernel _foliageCull;
 	private readonly ComputeKernel _detailGenerate;
+	private readonly TerrainNormalMapCache _terrainNormalMaps;
+	private readonly Func<Texture?, uint> _registerTerrainTexture;
 	private readonly BindlessResourceRegistry _bindlessRegistry;
 	private readonly GpuDrawResources _gpuDrawResources;
 	private readonly Dictionary<string, IGfxBuffer?> _gbufferPassResources = new(StringComparer.Ordinal);
@@ -114,7 +116,9 @@ internal sealed partial class GpuDrawPass
 		uint ResidentMip,
 		bool Present,
 		uint HoleMaskHandle,
-		bool HasHoles);
+		bool HasHoles,
+		uint NormalMapHandle,
+		bool HasNormalMap);
 
 	internal GpuDrawPass(ShaderSource shaderSource,
 		BindlessResourceRegistry bindlessRegistry, GpuDrawResources gpuDrawResources,
@@ -138,6 +142,8 @@ internal sealed partial class GpuDrawPass
 		_detailGenerate = new ComputeKernel(shaderSource, EngineShaderPrograms.FoliageDetailGenerate, "CSGenerateDetail");
 		_gbufferLanes = new ShaderVariantSet<GpuDrawExecutionKey, GBufferLane>(shaderSource, BuildGBufferLane);
 		_bindlessRegistry = bindlessRegistry ?? throw new ArgumentNullException(nameof(bindlessRegistry));
+		_terrainNormalMaps = new TerrainNormalMapCache(shaderSource, bindlessRegistry);
+		_registerTerrainTexture = RegisterTerrainTexture;
 		_gpuDrawResources = gpuDrawResources ?? throw new ArgumentNullException(nameof(gpuDrawResources));
 		_hardeningStats = hardeningStats ?? throw new ArgumentNullException(nameof(hardeningStats));
 		_renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
@@ -696,6 +702,9 @@ internal sealed partial class GpuDrawPass
 			DispatchTerrainLayerUpdates(context, device);
 		}
 
+		// After the updates, which resolved the indirection tables that queue these, and before any pass draws terrain.
+		_terrainNormalMaps.RecordPendingWrites(context.CommandList, device);
+
 		// Detail is generated every frame, whether or not the tables changed, since it follows the camera.
 		RecordDetailGeneration(context, device);
 
@@ -1041,6 +1050,14 @@ internal sealed partial class GpuDrawPass
 				ready = false;
 			}
 
+			// Without a map the shaders derive normals from the heights, so a tile whose map is not there yet still draws.
+			var hasNormalMap = _terrainNormalMaps.TryResolve(
+				_renderer.GetGfxDevice(),
+				tileSet,
+				i,
+				_registerTerrainTexture,
+				errorHandle,
+				out var normalMapHandle);
 			var column = tile.Coordinate.X - tileSet.GridMin.X;
 			var row = tile.Coordinate.Y - tileSet.GridMin.Y;
 			rows[row * tileSet.GridWidth + column] = new TerrainTileRow(
@@ -1050,7 +1067,9 @@ internal sealed partial class GpuDrawPass
 				(uint)tile.ResidentMip,
 				true,
 				holeMaskHandle,
-				hasHoles);
+				hasHoles,
+				normalMapHandle,
+				hasNormalMap);
 		}
 
 		var result = new TerrainTileRows(tileSet, rows, ready);
@@ -1073,7 +1092,9 @@ internal sealed partial class GpuDrawPass
 				row.ResidentMip,
 				row.Present,
 				row.HoleMaskHandle,
-				row.HasHoles));
+				row.HasHoles,
+				row.NormalMapHandle,
+				row.HasNormalMap));
 		}
 	}
 

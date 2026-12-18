@@ -269,6 +269,8 @@ internal sealed class BindlessResourceRegistry
 
 	public DescriptorHandle ErrorTextureHandle => _errorTextureHandle;
 
+	public DescriptorHandle ErrorRwTextureHandle => _errorRwTextureHandle;
+
 	public DescriptorHandle ErrorSamplerHandle => _errorSamplerHandle;
 
 	public DescriptorHandle ErrorBufferHandle => _errorBufferHandle;

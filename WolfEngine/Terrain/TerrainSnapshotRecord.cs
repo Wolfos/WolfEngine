@@ -154,9 +154,11 @@ internal readonly struct TerrainDrawTile
 		Texture? layerIndexMap,
 		Texture? layerWeightMap,
 		int residentMip = 0,
-		Texture? holeMask = null)
+		Texture? holeMask = null,
+		WeakReference<object>? normalMapOwner = null)
 	{
 		Coordinate = coordinate;
+		NormalMapOwner = normalMapOwner;
 		HoleMask = holeMask;
 		HoleMaskResourceRevision = holeMask?.ResourceRevision ?? 0;
 		Heightmap = heightmap;
@@ -182,6 +184,13 @@ internal readonly struct TerrainDrawTile
 	/// <summary>The tile's packed hole mask (see <see cref="TerrainHoleMask"/>), or null when it has no holes.</summary>
 	public Texture? HoleMask { get; }
 	public int HoleMaskResourceRevision { get; }
+
+	/// <summary>
+	/// What the renderer keeps the tile's normal map for: the same object for as long as the tile exists, however often its
+	/// textures change, so the map is rewritten in place rather than reallocated. Weak, so a tile set something still holds
+	/// does not keep the map of a terrain that is gone. Null for a tile with no lasting identity, whose heightmap stands in.
+	/// </summary>
+	public WeakReference<object>? NormalMapOwner { get; }
 
 	/// <summary>Whether both draw the same textures at the same revisions.</summary>
 	public bool HasSameTextures(in TerrainDrawTile other)
