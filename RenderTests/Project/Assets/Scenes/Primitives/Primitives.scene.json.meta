@@ -1,0 +1,15 @@
+{
+  "Version": 1,
+  "SourceId": "b0000000-0000-4000-8000-000000000003",
+  "ImporterId": "editor-scene",
+  "ImporterVersion": 1,
+  "ImportSettingsJson": "{}",
+  "SubAssets": [
+    {
+      "Key": "main",
+      "NodeId": "b0000000-0000-4000-8000-000000000004",
+      "Type": "Scene",
+      "Name": "Primitives"
+    }
+  ]
+}

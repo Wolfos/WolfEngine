@@ -1,6 +1,6 @@
 # Visual validation
 
-The editor can run a scene unattended and write a PNG of the Play-mode camera output. This is intended for automated visual review; it does not create, compare, or update visual baselines.
+The editor can run a scene unattended and write a PNG of the Play-mode camera output. This is intended for automated visual review. The capture itself keeps no baselines; the render tests compare captures of fixed scenes with reference images, see `render-tests.md`.
 
 From a development checkout, run the editor project with the target project supplied explicitly:
 

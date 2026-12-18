@@ -1129,7 +1129,15 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 
 	private void CreateDeviceAndQueue()
 	{
-		CreateDeviceForHardwareAdapter();
+		if (GraphicsConfig.UseWarpAdapter)
+		{
+			CreateDeviceForWarpAdapter();
+		}
+		else
+		{
+			CreateDeviceForHardwareAdapter();
+		}
+
 		var commandQueueDescription = new CommandQueueDesc
 		{
 			Type = CommandListType.Direct,
@@ -1141,6 +1149,29 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		SilkMarshal.ThrowHResult(_device.CreateCommandQueue(in commandQueueDescription, out _commandQueue));
 
 		_gfxDevice = new(_device, _commandQueue);
+	}
+
+	private void CreateDeviceForWarpAdapter()
+	{
+		using var factory = _factory.QueryInterface<IDXGIFactory4>();
+		IDXGIAdapter* warpPointer = null;
+		var adapterGuid = SilkMarshal.GuidOf<IDXGIAdapter>();
+		SilkMarshal.ThrowHResult(factory.EnumWarpAdapter(&adapterGuid, (void**)&warpPointer));
+		ComPtr<IDXGIAdapter> warp = new(warpPointer);
+
+		var createDeviceResult = _d3d12.CreateDevice(warp, D3DFeatureLevel.Level122, out ComPtr<ID3D12Device> device);
+		if (createDeviceResult < 0)
+		{
+			warp.Dispose();
+			throw new InvalidOperationException(
+				"WOLF_D3D_ADAPTER=warp: WARP could not create a feature level 12_2 device " +
+				$"(D3D12CreateDevice returned 0x{createDeviceResult:X8}). The WARP that ships with Windows stops at " +
+				"12_1; put d3d10warp.dll from the Microsoft.Direct3D.WARP NuGet package next to the executable.");
+		}
+
+		Console.WriteLine("Rendering on WARP, the Direct3D 12 software adapter.");
+		_adapter = warp;
+		_device = device;
 	}
 
 	private void CreateDeviceForHardwareAdapter()

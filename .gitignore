@@ -82,8 +82,10 @@ StyleCopReport.xml
 *.meta
 *.obj
 !WolfEngine/BuiltInContent/Assets/**/*.meta
+!RenderTests/Project/Assets/**/*.meta
 !WolfEngine/BuiltInContent/Assets/**/*.obj
 WolfEngine/BuiltInContent/Library/
+RenderTests/Project/Library/
 *.iobj
 *.pch
 *.pdb
