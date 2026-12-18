@@ -46,7 +46,8 @@ public sealed class RenderGraphDeclarationSnapshotTests
 		}
 
 		Assert.That(File.Exists(path), Is.True, $"No snapshot at {path}; run with WOLF_UPDATE_GRAPH_SNAPSHOTS=1.");
-		Assert.That(actual, Is.EqualTo(File.ReadAllText(path)));
+		// Git may check the snapshot out with CRLF line endings on Windows.
+		Assert.That(actual, Is.EqualTo(File.ReadAllText(path).ReplaceLineEndings("\n")));
 	}
 
 	private static void RecordFrame(
