@@ -197,11 +197,18 @@ internal sealed class WaterMap
 	/// along X, <see cref="TexelStride"/> floats per texel, keeping the higher surface where a texel already holds water.
 	/// Fill the window with <see cref="NoWaterHeight"/> first; texels this map has no water in are left alone.
 	/// </summary>
-	public void MergeWindow(int originX, int originZ, int size, Span<float> destination)
+	public void MergeWindow(int originX, int originZ, int size, Span<float> destination) =>
+		MergeRegion(originX, originZ, size, size, destination);
+
+	/// <summary>
+	/// <see cref="MergeWindow"/> for a rectangle of <paramref name="width"/> by <paramref name="height"/> texels, rows of
+	/// <paramref name="width"/> along X.
+	/// </summary>
+	public void MergeRegion(int originX, int originZ, int width, int height, Span<float> destination)
 	{
-		if (destination.Length < size * size * TexelStride)
+		if (destination.Length < width * height * TexelStride)
 		{
-			throw new ArgumentException("The destination is smaller than the window.", nameof(destination));
+			throw new ArgumentException("The destination is smaller than the region.", nameof(destination));
 		}
 
 		foreach (var (key, tile) in _tiles)
@@ -210,8 +217,8 @@ internal sealed class WaterMap
 			var tileOriginZ = key.Z * TileTexels;
 			var startX = Math.Max(originX, tileOriginX);
 			var startZ = Math.Max(originZ, tileOriginZ);
-			var endX = Math.Min(originX + size, tileOriginX + TileTexels);
-			var endZ = Math.Min(originZ + size, tileOriginZ + TileTexels);
+			var endX = Math.Min(originX + width, tileOriginX + TileTexels);
+			var endZ = Math.Min(originZ + height, tileOriginZ + TileTexels);
 			for (var z = startZ; z < endZ; z++)
 			{
 				for (var x = startX; x < endX; x++)
@@ -222,7 +229,7 @@ internal sealed class WaterMap
 						continue;
 					}
 
-					var target = (((z - originZ) * size) + (x - originX)) * TexelStride;
+					var target = (((z - originZ) * width) + (x - originX)) * TexelStride;
 					if (tile[source] <= destination[target])
 					{
 						continue;

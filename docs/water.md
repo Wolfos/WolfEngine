@@ -121,7 +121,7 @@ Swimming, buoyancy and drifting with the current belong to the game, built on th
 
 ## Rendering
 
-- **Window.** Each view uploads a 512-texel window of the map around the camera, 256 m on a side, as two textures: R32F height and RGBA16F flow, foam and look. The window moves in 32 m steps and is uploaded again only when it moves or the map changes (`WaterViewState`).
+- **Window.** Each view uploads a 512-texel window of the map around the camera, 256 m on a side, as two textures: R32F height and RGBA16F flow, foam and look. The window moves in 32 m steps and is uploaded again only when it moves or the map changes (`WaterViewState`). It is stored toroidally, a global texel at its coordinates modulo 512, so a move fills only the texels that came into view rather than the whole window.
 - **Ocean.** The frame's ocean reaches the water lane and under-water fog as `WaterOceanParams` in their constant buffers: sea level, and each wave's direction, length, height, sideways push and phase (`WaterViewState.WriteOcean`).
 - **Water Refraction Copy.** Before transparents, a compute pass copies the lit scene and its linear view depth (`water_screen.compute.slang`).
 - **Water lane.** Water materials draw in the transparent pass's Water bucket, the `WOLF_WATER` variant of `transparent_forward.slang` (helpers in `water_surface.slang`):

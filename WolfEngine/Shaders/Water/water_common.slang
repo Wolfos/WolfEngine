@@ -8,6 +8,8 @@ static const float WATER_NO_WATER_THRESHOLD = -1.0e29f;
 
 // The water map window as WaterViewState uploads it: an R32F texture of surface heights and an RGBA16F texture of
 // (flow x, flow z, foam, look), rows along world X, the first texel's corner at the origin. Outside it there is no water.
+// The textures are stored toroidally, so moving the window rewrites only the texels that came into view: see
+// WaterWindowStorageTexel.
 struct WaterMapWindowParams
 {
     // Origin X and Z in world metres, texel size in metres, and texels per side.
@@ -40,6 +42,13 @@ WaterMapSample MakeDryWaterMapSample()
     return sample;
 }
 
+// Where the window's textures hold a global texel: at its coordinates modulo the window size. Mirrors
+// WaterViewState.GetStorageTexel.
+int2 WaterWindowStorageTexel(int2 globalTexel, int texels)
+{
+    return ((globalTexel % texels) + texels) % texels;
+}
+
 // The surface at a world XZ position, filtered from the four nearest texels that hold water, so a bank does not blend
 // the surface with the no-water sentinel. Mirrors WaterMap.TrySample.
 WaterMapSample SampleWaterMap(WaterMapWindowParams window, float2 worldXZ)
@@ -54,6 +63,8 @@ WaterMapSample SampleWaterMap(WaterMapWindowParams window, float2 worldXZ)
     int texels = int(window.originTexelSize.w);
     float2 texelPosition = (worldXZ - window.originTexelSize.xy) / texelSize - 0.5f;
     int2 base = int2(floor(texelPosition));
+    // The origin is a whole number of texels, so rounding recovers it exactly.
+    int2 originTexel = int2(round(window.originTexelSize.xy / texelSize));
     float2 t = texelPosition - float2(base);
 
     Texture2D<float4> heights = GetTexture(window.heightHandle);
@@ -77,13 +88,14 @@ WaterMapSample SampleWaterMap(WaterMapWindowParams window, float2 worldXZ)
             }
 
             float weight = (dx == 0 ? 1.0f - t.x : t.x) * (dz == 0 ? 1.0f - t.y : t.y);
-            float texelHeight = heights.Load(int3(texel, 0)).r;
+            int2 storageTexel = WaterWindowStorageTexel(originTexel + texel, texels);
+            float texelHeight = heights.Load(int3(storageTexel, 0)).r;
             if (weight <= 0.0f || texelHeight <= WATER_NO_WATER_THRESHOLD)
             {
                 continue;
             }
 
-            float4 texelSurface = surface.Load(int3(texel, 0));
+            float4 texelSurface = surface.Load(int3(storageTexel, 0));
             weightSum += weight;
             height += texelHeight * weight;
             flow += texelSurface.xy * weight;

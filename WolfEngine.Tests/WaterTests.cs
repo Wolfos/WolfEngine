@@ -1,5 +1,6 @@
 using System.Numerics;
 using WolfEngine.Rendering;
+using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Tests;
 
@@ -313,6 +314,83 @@ public sealed class WaterTests
 				}
 			}
 		});
+	}
+
+	[Test]
+	public void WaterWindow_MovedInStepsHoldsTheSameTexelsAsAFreshWindow()
+	{
+		// Lakes at several heights, so a texel written at the wrong place reads as the wrong height.
+		var map = WaterMap.Build([
+			new WaterMapLake(Square(-90.0f, -60.0f, 70.0f), 1.0f),
+			new WaterMapLake(Square(40.0f, 10.0f, 90.0f), 3.0f),
+			new WaterMapLake(Square(-30.0f, 150.0f, 120.0f), 5.0f),
+			new WaterMapLake(Square(170.0f, -140.0f, 60.0f), 7.0f)]);
+		var frame = new WaterFrame([map], []);
+		var device = CreateWaterDevice();
+		var window = new WaterViewState();
+		Vector3[] path =
+		[
+			new(0.0f, 0.0f, 0.0f), new(40.0f, 0.0f, 0.0f), new(80.0f, 0.0f, 35.0f), new(75.0f, 0.0f, 110.0f),
+			new(-20.0f, 0.0f, 100.0f), new(-130.0f, 0.0f, -60.0f), new(-90.0f, 0.0f, -95.0f)
+		];
+
+		foreach (var camera in path)
+		{
+			window.BeginFrame(device, frame, camera);
+			AssertWindowHoldsMap(window, map);
+		}
+	}
+
+	[Test]
+	public void WaterWindow_OneRecentreStepRefillsOnlyTheTexelsThatCameIntoView()
+	{
+		var map = WaterMap.Build([new WaterMapLake(Square(-50.0f, -50.0f, 100.0f), 2.0f)]);
+		var frame = new WaterFrame([map], []);
+		var device = CreateWaterDevice();
+		var window = new WaterViewState();
+		window.BeginFrame(device, frame, Vector3.Zero);
+		var stepMeters = WaterViewState.RecentreStepTexels * WaterMap.TexelSizeMeters;
+
+		window.BeginFrame(device, frame, new Vector3(stepMeters, 0.0f, stepMeters));
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(window.UploadPending, Is.True);
+			Assert.That(
+				window.LastFilledTexelCount,
+				Is.LessThanOrEqualTo(2 * WaterViewState.WindowTexels * WaterViewState.RecentreStepTexels));
+		});
+	}
+
+	private static void AssertWindowHoldsMap(WaterViewState window, WaterMap map)
+	{
+		var heights = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(window.HeightTexels.Span);
+		const int size = WaterViewState.WindowTexels;
+		for (var z = 0; z < size; z += 3)
+		{
+			for (var x = 0; x < size; x += 3)
+			{
+				var globalX = window.OriginTexel.X + x;
+				var globalZ = window.OriginTexel.Y + z;
+				var storage = WaterViewState.GetStorageTexel(globalX, globalZ);
+				var stored = heights[(storage.Y * size) + storage.X];
+				var hasWater = map.TryGetTexel(globalX, globalZ, out var texel);
+				if (hasWater != stored > WaterMap.NoWaterThreshold || (hasWater && stored != texel.Height))
+				{
+					Assert.Fail($"Texel ({globalX}, {globalZ}) at window origin {window.OriginTexel} holds {stored}; " +
+					            $"the map has {(hasWater ? texel.Height : "no water")}.");
+				}
+			}
+		}
+	}
+
+	private static IGfxDevice CreateWaterDevice()
+	{
+		var device = new Moq.Mock<IGfxDevice>();
+		device
+			.Setup(d => d.CreateTexture(Moq.It.Ref<TextureDescriptor>.IsAny))
+			.Returns(() => new Moq.Mock<IGfxTexture>().Object);
+		return device.Object;
 	}
 
 	[TestCase(0.0f, 0.0f)]
