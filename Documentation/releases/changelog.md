@@ -2,9 +2,9 @@
 
 WolfEngine follows [semantic versioning](https://semver.org). While the version is 0.x, any release may change the public API; a breaking change bumps the minor version and comes with a migration guide.
 
-## 0.1.2 (unreleased)
+## 0.1.2
 
-A bug-fix release. It changes no public API.
+A bug-fix release. It adds `PortableFileName` to the Editor API and breaks nothing.
 
 ### Fixes
 
@@ -17,11 +17,25 @@ A bug-fix release. It changes no public API.
 - CI runs on Windows and macOS instead of Linux, so the D3D12 and Metal shader tests run on every push and pull request.
 - Render regression tests capture scenes through the editor and compare them with reference images. The references are rendered on WARP, Direct3D 12's software renderer, so CI runs the tests without a GPU; `WOLF_D3D_ADAPTER=warp` selects it. See `docs/render-tests.md`.
 
-## 0.1.0 (unreleased)
+## 0.1.1
+
+A bug-fix release for the build machine. It changes no public API.
+
+### Fixes
+
+- Every model import failing on Linux when the .NET runtime was built by a Linux distribution. The native Assimp library is now also found under the portable runtime identifier.
+- The docs workflow failing on build images with a newer .NET SDK.
+- Two editor tests that failed on Linux.
+
+### Testing
+
+- CI also runs for `development` and for pull requests into it.
+
+## 0.1.0
 
 The first labelled release. Its centrepiece is a new, deliberate public API: games and game tools now see only what they are meant to use, and gameplay reaches engine functionality through DI service interfaces. It also brings everything developed since the last update of `master`: water, grass and foliage, terrain tiles, navigation, a character controller, gameplay UI, positional audio, dialogue, scene streaming, a Unity exporter and importer, and a round of rendering and performance work.
 
-**Upgrading:** this release breaks the public API. Read the [0.1.0 migration guide](unreleased.md) before upgrading a game or tool.
+**Upgrading:** this release breaks the public API. Read the [0.1.0 migration guide](0.1.0.md) before upgrading a game or tool.
 
 ### Public API and architecture
 

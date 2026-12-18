@@ -2255,3 +2255,6 @@ WolfEngine.Editor.UnityImport.UnityWaterSurfaceExport.WaterMaterial.set -> void
 ~override WolfEngine.Editor.Projects.AssetDatabaseRefreshResult.ToString() -> string
 ~override WolfEngine.Editor.Projects.EditorAssetCreationResult.Equals(object obj) -> bool
 ~override WolfEngine.Editor.Projects.EditorAssetCreationResult.ToString() -> string
+WolfEngine.Editor.Projects.PortableFileName
+static WolfEngine.Editor.Projects.PortableFileName.IsValid(string? name) -> bool
+static WolfEngine.Editor.Projects.PortableFileName.Sanitize(string? name, string! fallback) -> string!
