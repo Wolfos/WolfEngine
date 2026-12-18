@@ -203,8 +203,8 @@ changes only what is drawn, never layout.
 ## Image tint
 
 `-wolf-image-tint: <color>` multiplies the element's `background-image`, `border-image`
-and `<img>` by a colour, so one white texture can be drawn in several colours, as a
-Unity UI image's colour does. It is not inherited and does not affect text or the
+and `<img>` by a colour, so one white texture can be drawn in several colours. It is
+not inherited and does not affect text or the
 background colour. White, the default, leaves images as they are.
 
 ```css
@@ -319,10 +319,9 @@ A screen surface normally lays out in the window's logical pixels. Set
 `UiSurfaceOptions.ReferenceHeight` to author it at a fixed height instead: CSS
 pixels scale so that the viewport is always that many pixels tall, and the width
 follows its aspect ratio. A menu designed at 1920×1080 with `ReferenceHeight = 1080`
-lays out at exactly those pixel values on a 16:9 screen of any size, like Unity's
-canvas scaler set to scale with screen size and match height. Pointer coordinates
-are in the same CSS pixels. `ReferenceWidth` does the same for the width, like a
-canvas scaler that matches width, and lets the height follow the aspect ratio.
+lays out at exactly those pixel values on a 16:9 screen of any size. Pointer
+coordinates are in the same CSS pixels. `ReferenceWidth` does the same for the
+width, and lets the height follow the aspect ratio.
 
 ## Spacing and units
 

@@ -24,7 +24,7 @@ static WolfEngine.Audio.AudioSource.CreateDefault() -> WolfEngine.Audio.AudioSou
 static WolfEngine.Audio.AudioSpatializer.Compute(System.Numerics.Vector3 sourcePosition, System.Numerics.Vector3 sourceVelocity, in WolfEngine.Audio.AudioSpatialSettings settings, in WolfEngine.Audio.AudioListenerState listener) -> WolfEngine.Audio.AudioSpatialResult
 static WolfEngine.Audio.AudioSpatializer.ComputeDopplerFactor(System.Numerics.Vector3 sourcePosition, System.Numerics.Vector3 sourceVelocity, in WolfEngine.Audio.AudioListenerState listener, float dopplerLevel) -> float
 static WolfEngine.Audio.AudioSpatializer.ComputePan(System.Numerics.Vector3 sourcePosition, in WolfEngine.Audio.AudioListenerState listener) -> float
-static WolfEngine.Audio.AudioSpatializer.EvaluateRolloff(float distance, in WolfEngine.Audio.AudioSpatialSettings settings) -> float
+static WolfEngine.Audio.AudioSpatializer.EvaluateFalloff(float distance, in WolfEngine.Audio.AudioSpatialSettings settings) -> float
 static WolfEngine.Audio.AudioSpatialResult.NonSpatial.get -> WolfEngine.Audio.AudioSpatialResult
 static WolfEngine.Audio.AudioSpatialResult.operator !=(WolfEngine.Audio.AudioSpatialResult left, WolfEngine.Audio.AudioSpatialResult right) -> bool
 static WolfEngine.Audio.AudioSpatialResult.operator ==(WolfEngine.Audio.AudioSpatialResult left, WolfEngine.Audio.AudioSpatialResult right) -> bool
@@ -139,21 +139,21 @@ WolfEngine.Audio.AudioPlaybackOptions.Velocity.get -> System.Numerics.Vector3
 WolfEngine.Audio.AudioPlaybackOptions.Velocity.set -> void
 WolfEngine.Audio.AudioPlaybackOptions.Volume.get -> float
 WolfEngine.Audio.AudioPlaybackOptions.Volume.set -> void
-WolfEngine.Audio.AudioRolloffKey
-WolfEngine.Audio.AudioRolloffKey.AudioRolloffKey() -> void
-WolfEngine.Audio.AudioRolloffKey.AudioRolloffKey(float distance, float gain) -> void
-WolfEngine.Audio.AudioRolloffKey.Distance -> float
-WolfEngine.Audio.AudioRolloffKey.Gain -> float
-WolfEngine.Audio.AudioRolloffMode
-WolfEngine.Audio.AudioRolloffMode.Custom = 2 -> WolfEngine.Audio.AudioRolloffMode
-WolfEngine.Audio.AudioRolloffMode.Linear = 1 -> WolfEngine.Audio.AudioRolloffMode
-WolfEngine.Audio.AudioRolloffMode.Logarithmic = 0 -> WolfEngine.Audio.AudioRolloffMode
+WolfEngine.Audio.AudioFalloffKey
+WolfEngine.Audio.AudioFalloffKey.AudioFalloffKey() -> void
+WolfEngine.Audio.AudioFalloffKey.AudioFalloffKey(float distance, float gain) -> void
+WolfEngine.Audio.AudioFalloffKey.Distance -> float
+WolfEngine.Audio.AudioFalloffKey.Gain -> float
+WolfEngine.Audio.AudioFalloff
+WolfEngine.Audio.AudioFalloff.Curve = 2 -> WolfEngine.Audio.AudioFalloff
+WolfEngine.Audio.AudioFalloff.Linear = 1 -> WolfEngine.Audio.AudioFalloff
+WolfEngine.Audio.AudioFalloff.InverseDistance = 0 -> WolfEngine.Audio.AudioFalloff
 WolfEngine.Audio.AudioSource
 WolfEngine.Audio.AudioSource.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
 WolfEngine.Audio.AudioSource.AudioSource() -> void
 WolfEngine.Audio.AudioSource.Bus -> WolfEngine.Audio.AudioBus
 WolfEngine.Audio.AudioSource.Clip -> WolfEngine.AssetPipeline.AssetRef<WolfEngine.Audio.AudioClip!>
-WolfEngine.Audio.AudioSource.CustomRolloff -> WolfEngine.Audio.AudioRolloffKey[]!
+WolfEngine.Audio.AudioSource.FalloffCurve -> WolfEngine.Audio.AudioFalloffKey[]!
 WolfEngine.Audio.AudioSource.DopplerLevel -> float
 WolfEngine.Audio.AudioSource.FadeInSeconds -> float
 WolfEngine.Audio.AudioSource.FadeOutSeconds -> float
@@ -166,7 +166,7 @@ WolfEngine.Audio.AudioSource.MinDistance -> float
 WolfEngine.Audio.AudioSource.Pitch -> float
 WolfEngine.Audio.AudioSource.Playing -> bool
 WolfEngine.Audio.AudioSource.Priority -> int
-WolfEngine.Audio.AudioSource.Rolloff -> WolfEngine.Audio.AudioRolloffMode
+WolfEngine.Audio.AudioSource.Falloff -> WolfEngine.Audio.AudioFalloff
 WolfEngine.Audio.AudioSource.SpatialBlend -> float
 WolfEngine.Audio.AudioSource.Volume -> float
 WolfEngine.Audio.AudioSpatializer
@@ -185,11 +185,11 @@ WolfEngine.Audio.AudioSpatialResult.PitchFactor.get -> float
 WolfEngine.Audio.AudioSpatialResult.PitchFactor.init -> void
 WolfEngine.Audio.AudioSpatialSettings
 WolfEngine.Audio.AudioSpatialSettings.AudioSpatialSettings() -> void
-WolfEngine.Audio.AudioSpatialSettings.CustomRolloff -> WolfEngine.Audio.AudioRolloffKey[]?
+WolfEngine.Audio.AudioSpatialSettings.FalloffCurve -> WolfEngine.Audio.AudioFalloffKey[]?
 WolfEngine.Audio.AudioSpatialSettings.DopplerLevel -> float
 WolfEngine.Audio.AudioSpatialSettings.MaxDistance -> float
 WolfEngine.Audio.AudioSpatialSettings.MinDistance -> float
-WolfEngine.Audio.AudioSpatialSettings.Rolloff -> WolfEngine.Audio.AudioRolloffMode
+WolfEngine.Audio.AudioSpatialSettings.Falloff -> WolfEngine.Audio.AudioFalloff
 WolfEngine.Audio.AudioSpatialSettings.SpatialBlend -> float
 WolfEngine.Audio.AudioStorageMode
 WolfEngine.Audio.AudioStorageMode.Predecoded = 0 -> WolfEngine.Audio.AudioStorageMode

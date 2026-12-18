@@ -189,14 +189,13 @@ How a source sounds with distance:
 
 - `MinDistance`: within this distance, in metres, it plays at full volume.
 - `MaxDistance`: where attenuation ends.
-- `Rolloff`:
-  - `Logarithmic` (the default) halves the volume every time the distance doubles
+- `Falloff`:
+  - `InverseDistance` (the default) halves the volume every time the distance doubles
     beyond `MinDistance`, the way real sound falls off. Beyond `MaxDistance` it
     stays at that level rather than going silent.
   - `Linear` falls in a straight line to silence at `MaxDistance`.
-  - `Custom` follows `CustomRolloff`, whose keys give a volume at a distance as a
-    fraction of `MaxDistance`: 0 is at the source and 1 at `MaxDistance`. This is
-    Unity's convention, so curves can be copied across.
+  - `Curve` follows `FalloffCurve`, whose keys give a volume at a distance as a
+    fraction of `MaxDistance`: 0 is at the source and 1 at `MaxDistance`.
 - `SpatialBlend` mixes from 0, a plain 2D sound, to 1, fully positional. In between,
   part of the sound stays centred and at full volume at any distance.
 - `DopplerLevel` shifts the pitch while the source and listener close in or move

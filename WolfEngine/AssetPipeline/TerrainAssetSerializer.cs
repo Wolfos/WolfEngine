@@ -13,7 +13,7 @@ namespace WolfEngine.AssetPipeline;
 /// the terrain's tile folder. Also reads the one-heightmap format terrains were saved in before tiles, as a single
 /// tile at <see cref="TerrainTileCoordinate.Origin"/>. See docs/terrain.md for the formats.
 /// </summary>
-internal static class TerrainAssetSerializer
+public static class TerrainAssetSerializer
 {
 	/// <summary>The <c>Format</c> value of a terrain header.</summary>
 	public const string HeaderFormat = "WolfEngine.Terrain";
@@ -136,7 +136,7 @@ internal static class TerrainAssetSerializer
 	}
 
 	/// <summary>Writes a tile from a snapshot, or deletes its file when the snapshot records the tile as absent.</summary>
-	public static void WriteTile(string terrainPath, in TerrainTileSnapshot snapshot)
+	internal static void WriteTile(string terrainPath, in TerrainTileSnapshot snapshot)
 	{
 		var tilePath = GetTilePath(terrainPath, snapshot.Coordinate);
 		if (snapshot.Exists == false)
@@ -244,7 +244,7 @@ internal static class TerrainAssetSerializer
 	}
 
 	/// <summary>The shared settings and tile list of a terrain file, without reading its tiles.</summary>
-	public static TerrainHeader ReadHeader(string path)
+	internal static TerrainHeader ReadHeader(string path)
 	{
 		var bytes = File.ReadAllBytes(path);
 		if (bytes.AsSpan().StartsWith(LegacyMagic))
@@ -337,7 +337,7 @@ internal static class TerrainAssetSerializer
 	/// Reads a tile file's top mips and hole mask, checking it belongs at <paramref name="expectedCoordinate"/>. A tile
 	/// without holes, and every version 1 file, reads with a null hole mask.
 	/// </summary>
-	public static TerrainTileMaps ReadTile(
+	internal static TerrainTileMaps ReadTile(
 		Stream stream,
 		TerrainTileCoordinate expectedCoordinate,
 		string description)

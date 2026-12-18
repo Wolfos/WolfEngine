@@ -117,8 +117,8 @@ internal sealed class HumanoidRetarget
 			}
 		}
 
-		var sourceHips = sourceRig.GetBoneIndex(HumanoidBone.Hips);
-		_targetHips = targetRig.GetBoneIndex(HumanoidBone.Hips);
+		var sourceHips = sourceRig.GetBoneIndex(HumanoidBone.Pelvis);
+		_targetHips = targetRig.GetBoneIndex(HumanoidBone.Pelvis);
 		_sourceHipsChain = WithAncestors(source, [sourceHips]);
 		_sourceReferenceHips = sourceReference[sourceHips].Translation;
 		_targetReferenceHips = targetReference[_targetHips].Translation;
@@ -344,8 +344,8 @@ internal sealed class HumanoidRetarget
 		Matrix4x4[] sourceReference,
 		Matrix4x4[] targetReference)
 	{
-		var sourceHeight = sourceReference[sourceRig.GetBoneIndex(HumanoidBone.Hips)].Translation.Y;
-		var targetHeight = targetReference[targetRig.GetBoneIndex(HumanoidBone.Hips)].Translation.Y;
+		var sourceHeight = sourceReference[sourceRig.GetBoneIndex(HumanoidBone.Pelvis)].Translation.Y;
+		var targetHeight = targetReference[targetRig.GetBoneIndex(HumanoidBone.Pelvis)].Translation.Y;
 		if (sourceHeight > MinimumLength && targetHeight > MinimumLength)
 		{
 			return targetHeight / sourceHeight;
@@ -363,9 +363,9 @@ internal sealed class HumanoidRetarget
 
 	private static float LegLength(HumanoidRig rig, Matrix4x4[] pose)
 	{
-		var upper = pose[rig.GetBoneIndex(HumanoidBone.LeftUpperLeg)].Translation;
-		var lower = pose[rig.GetBoneIndex(HumanoidBone.LeftLowerLeg)].Translation;
-		var foot = pose[rig.GetBoneIndex(HumanoidBone.LeftFoot)].Translation;
+		var upper = pose[rig.GetBoneIndex(HumanoidBone.ThighLeft)].Translation;
+		var lower = pose[rig.GetBoneIndex(HumanoidBone.CalfLeft)].Translation;
+		var foot = pose[rig.GetBoneIndex(HumanoidBone.FootLeft)].Translation;
 
 		return Vector3.Distance(upper, lower) + Vector3.Distance(lower, foot);
 	}

@@ -55,17 +55,14 @@ and anything else on its layer.
 
 The editor reads the declared layers from the gameplay assembly and shows their names wherever a `uint` field is
 marked `[PhysicsLayer]` or `[PhysicsLayerMask]`, as `CollisionFilter`'s fields are; mark a component's own mask
-fields the same way. Unnamed layers show as "Layer N". Two names for one index are reported as a warning. The Unity
-importer keeps Unity's layer numbers, so declaring the Unity project's layers by the same indices names imported
-filters.
+fields the same way. Unnamed layers show as "Layer N". Two names for one index are reported as a warning.
 
 The XML comments on each type have the API details. Placed-foliage collision is in [foliage.md](foliage.md).
 
 ## Character controller
 
 `CharacterController` is a component and `ICharacterControllerService` moves it. Together they wrap Jolt's
-`CharacterVirtual` with an API shaped like Unity's `CharacterController`, so player and NPC movement written for Unity
-ports line for line.
+`CharacterVirtual` for player and NPC movement.
 
 ```csharp
 var flags = characterControllers.Move(world, entity, motion, deltaTime);
@@ -75,7 +72,7 @@ var grounded = world.GetComponent<CharacterController>(entity).IsGrounded;
 ### How it behaves
 
 - **Moves act at once.** `Move` and `SimpleMove` update the entity's transform and the component's `IsGrounded`,
-  `GroundState`, `GroundNormal`, `GroundEntity`, `CollisionFlags` and `Velocity` before they return, like Unity's.
+  `GroundState`, `GroundNormal`, `GroundEntity`, `CollisionFlags` and `Velocity` before they return.
 - **No gravity of its own.** Gameplay adds gravity to the motion it passes to `Move`. `SimpleMove` adds the physics
   world's gravity itself.
 - **Steps and slopes.**
@@ -86,11 +83,11 @@ var grounded = world.GetComponent<CharacterController>(entity).IsGrounded;
     `StepOffset + Radius × (1 − cos SlopeLimit)`. A 0.36 m bridge curb in a test dungeon is climbable at
     `StepOffset` 0.3.
 - **Ground.** `IsGrounded` means Jolt's ground state is `OnGround`, worked out from contacts within the predictive
-  distance. This differs from Unity, where `isGrounded` is only true after a move that pushed down into the ground.
+  distance, so a character can be grounded without a move that pushed down into the ground.
 - **Collision flags.** `CollisionFlags` sorts the contacts a move collided with by where they touch the capsule: below
   the lower cap's center, above the upper cap's center, or in between. Standing on ground counts as below.
-- **Teleports.** Setting the entity's transform teleports the character on its next move. A Unity-style "disable,
-  set position, enable" isn't needed.
+- **Teleports.** Setting the entity's transform teleports the character on its next move, with no need to
+  disable it first.
 - **Layers.** The entity's `CollisionFilter` picks the character's layer and what it collides with. Characters ignore
   sensors, so triggers and hitboxes don't block them.
 

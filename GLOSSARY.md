@@ -44,16 +44,16 @@ _Avoid_: component capture, gizmo edit, field edit (when meaning the whole inter
 
 **Cell**:
 One file of a scene's entities. Every scene has a global cell, which always loads, and may have spatial cells, each at integer coordinates on the scene's cell grid; when the scene declares a cell size, cell (X, Y) covers world X from X × size and world Z from Y × size, one size across. A streaming scene loads and unloads its spatial cells around the player; the terrain stays in the global cell.
-_Avoid_: chunk (that is Unity's or a game's term for what imports as a cell), sector, tile (that is a terrain's)
+_Avoid_: chunk (that is a game's term for what imports as a cell), sector, tile (that is a terrain's)
 
 ## Entities and components
 
 **Enabled component**:
 A component that systems process. Every component can be switched off with `World.SetEnabled<T>` and stays on its entity, with its data, as a **disabled component**: views and systems skip it, while `HasComponent` and `GetComponent` still find it. Scenes and prefabs save `"Enabled": false` on a disabled component, and a prefab instance can override the setting apart from the component's data.
-_Avoid_: active component, inactive component (Unity's terms for GameObjects), component visibility
+_Avoid_: active component, inactive component, component visibility
 
 **Effectively enabled**:
-A component's own enabled setting and its entity's together: only a component that is on, on an enabled entity, is visited by a view. Disabling an entity switches all its components off at once and keeps each one's own setting for when the entity is enabled again. Entity enabled state does not cascade to children; the Unity import bakes `activeInHierarchy` into each entity instead.
+A component's own enabled setting and its entity's together: only a component that is on, on an enabled entity, is visited by a view. Disabling an entity switches all its components off at once and keeps each one's own setting for when the entity is enabled again. Entity enabled state does not cascade to children; an importer whose source format cascades bakes the effective state into each entity instead.
 _Avoid_: active in hierarchy, enabled in hierarchy
 
 **Enabled range**:

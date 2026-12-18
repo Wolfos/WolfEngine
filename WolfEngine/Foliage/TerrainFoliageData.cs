@@ -42,7 +42,7 @@ internal readonly record struct FoliageInstanceId(TerrainTileCoordinate Tile, in
 /// themselves.
 /// </para>
 /// </remarks>
-internal sealed class TerrainFoliageData
+public sealed class TerrainFoliageData
 {
 	public const float DefaultCellSizeMeters = 64.0f;
 
@@ -93,7 +93,7 @@ internal sealed class TerrainFoliageData
 	}
 
 	/// <summary>The tiles that have placed foliage, row by row: ordered by Y, then X.</summary>
-	public IReadOnlyList<TerrainTileFoliage> Tiles => _orderedTiles;
+	internal IReadOnlyList<TerrainTileFoliage> Tiles => _orderedTiles;
 
 	/// <summary>Changes whenever instances or types change, so runtime copies know to rebuild. Not saved.</summary>
 	public int Revision { get; private set; }
@@ -129,7 +129,7 @@ internal sealed class TerrainFoliageData
 		Revision++;
 	}
 
-	public bool TryGetTile(TerrainTileCoordinate coordinate, out TerrainTileFoliage tile)
+	internal bool TryGetTile(TerrainTileCoordinate coordinate, out TerrainTileFoliage tile)
 	{
 		return _tiles.TryGetValue(coordinate, out tile!);
 	}
@@ -304,7 +304,7 @@ internal sealed class TerrainFoliageData
 	}
 
 	/// <summary>The tile and cell an instance at a local XZ position is stored in.</summary>
-	public TerrainFoliageCellKey ResolveCell(TerrainTileLayout layout, Vector2 localPosition)
+	internal TerrainFoliageCellKey ResolveCell(TerrainTileLayout layout, Vector2 localPosition)
 	{
 		var tile = ResolveTile(layout, localPosition);
 		var (x, z) = GetCellCoordinates(layout, tile, localPosition);
@@ -323,14 +323,14 @@ internal sealed class TerrainFoliageData
 		return (GetGridCoordinate(offset.X, _cellSizeMeters), GetGridCoordinate(offset.Y, _cellSizeMeters));
 	}
 
-	public TerrainFoliageCell? GetCell(TerrainFoliageCellKey key)
+	internal TerrainFoliageCell? GetCell(TerrainFoliageCellKey key)
 	{
 		return _tiles.TryGetValue(key.Tile, out var tile) ? tile.GetCell(key.X, key.Z) : null;
 	}
 
 	/// <summary>The instance an id names.</summary>
 	/// <exception cref="KeyNotFoundException">No instance has this id.</exception>
-	public FoliageInstance GetInstance(FoliageInstanceId id)
+	internal FoliageInstance GetInstance(FoliageInstanceId id)
 	{
 		if (TryGetInstance(id, out var instance) == false)
 		{
@@ -340,7 +340,7 @@ internal sealed class TerrainFoliageData
 		return instance;
 	}
 
-	public bool TryGetInstance(FoliageInstanceId id, out FoliageInstance instance)
+	internal bool TryGetInstance(FoliageInstanceId id, out FoliageInstance instance)
 	{
 		if (GetCell(id.Cell) is not { } cell ||
 		    (uint)id.Index >= (uint)cell.InstanceCount)
@@ -358,7 +358,7 @@ internal sealed class TerrainFoliageData
 	/// Every populated cell, across tiles, whose instances could lie within a local XZ rectangle: the cells each tile's
 	/// grid places over the rectangle. Instances in them may still be outside it.
 	/// </summary>
-	public IEnumerable<(TerrainFoliageCellKey Key, TerrainFoliageCell Cell)> GetCellsInRegion(
+	internal IEnumerable<(TerrainFoliageCellKey Key, TerrainFoliageCell Cell)> GetCellsInRegion(
 		TerrainTileLayout layout,
 		Vector2 regionMin,
 		Vector2 regionMax)
@@ -372,7 +372,7 @@ internal sealed class TerrainFoliageData
 	/// Adds the cells in a region to <paramref name="destination"/>, for callers that ask every frame and keep a list
 	/// to fill rather than allocate one.
 	/// </summary>
-	public void CollectCellsInRegion(
+	internal void CollectCellsInRegion(
 		TerrainTileLayout layout,
 		Vector2 regionMin,
 		Vector2 regionMax,
@@ -392,7 +392,7 @@ internal sealed class TerrainFoliageData
 	/// Replaces or removes one cell. Every instance must lie in the cell, as <see cref="ResolveCell"/> places it, and name
 	/// a listed type. Call <see cref="MarkChanged"/> after the batch of edits.
 	/// </summary>
-	public void ReplaceCell(TerrainFoliageCellKey key, IReadOnlyList<FoliageInstance> instances)
+	internal void ReplaceCell(TerrainFoliageCellKey key, IReadOnlyList<FoliageInstance> instances)
 	{
 		ArgumentNullException.ThrowIfNull(instances);
 		foreach (var instance in instances)
@@ -407,7 +407,7 @@ internal sealed class TerrainFoliageData
 	/// Puts a cell back as a snapshot holds it, or removes it for null, as undo does. Call <see cref="MarkChanged"/> after
 	/// the batch of edits.
 	/// </summary>
-	public void RestoreCell(TerrainFoliageCellKey key, TerrainFoliageCell? cell)
+	internal void RestoreCell(TerrainFoliageCellKey key, TerrainFoliageCell? cell)
 	{
 		if (cell is not null &&
 		    (cell.X != key.X || cell.Z != key.Z))
@@ -539,7 +539,7 @@ internal sealed class TerrainFoliageData
 	}
 
 	/// <summary>A copy of one tile's foliage for undo: its cells, which are immutable, or a record that it has none.</summary>
-	public TerrainTileFoliageSnapshot CaptureTile(TerrainTileCoordinate coordinate)
+	internal TerrainTileFoliageSnapshot CaptureTile(TerrainTileCoordinate coordinate)
 	{
 		return _tiles.TryGetValue(coordinate, out var tile)
 			? new TerrainTileFoliageSnapshot(coordinate, tile.Cells.ToArray())
@@ -547,7 +547,7 @@ internal sealed class TerrainFoliageData
 	}
 
 	/// <summary>Puts a tile's foliage back as a snapshot holds it, replacing all of its cells.</summary>
-	public void ApplyTile(TerrainTileFoliageSnapshot snapshot)
+	internal void ApplyTile(TerrainTileFoliageSnapshot snapshot)
 	{
 		ArgumentNullException.ThrowIfNull(snapshot);
 
@@ -577,7 +577,7 @@ internal sealed class TerrainFoliageData
 
 	/// <summary>Removes every placed instance of one tile, as deleting the tile does.</summary>
 	/// <returns>The tile's foliage as it was, to put back on undo.</returns>
-	public TerrainTileFoliageSnapshot RemoveTile(TerrainTileCoordinate coordinate)
+	internal TerrainTileFoliageSnapshot RemoveTile(TerrainTileCoordinate coordinate)
 	{
 		var snapshot = CaptureTile(coordinate);
 		if (_tiles.Remove(coordinate))
@@ -724,7 +724,7 @@ internal sealed class TerrainTileFoliage
 		}
 	}
 
-	public TerrainFoliageCell? GetCell(int x, int z)
+	internal TerrainFoliageCell? GetCell(int x, int z)
 	{
 		var index = FindCellIndex(x, z);
 

@@ -2,7 +2,7 @@ using WolfEngine.AssetPipeline;
 
 namespace WolfEngine.Editor.Projects;
 
-internal static class FoliageAssetTypes
+public static class FoliageAssetTypes
 {
 	public static bool IsFoliageType(AssetDatabaseEntry asset) => Matches(asset, typeof(FoliageType));
 	public static bool IsTerrainFoliage(AssetDatabaseEntry asset) => Matches(asset, typeof(TerrainFoliage));

@@ -2,7 +2,7 @@
 
 Status: built. Octahedral impostors baked on the CPU from a prefab, drawn as the last level of its `LodGroup` by the entity path and by placed foliage.
 
-An impostor replaces a distant object with one camera-facing card. The card shows the object as it was baked from the view directions nearest the camera, so a forest of thousands of trees costs one quad each. It is the level after the coarsest mesh level in `mesh-lod.md`, and it replaces the Amplify and The Visual Engine impostors that Unity asset packs ship with, which import as white cards.
+An impostor replaces a distant object with one camera-facing card. The card shows the object as it was baked from the view directions nearest the camera, so a forest of thousands of trees costs one quad each. It is the level after the coarsest mesh level in `mesh-lod.md`.
 
 ## Model
 
@@ -40,15 +40,14 @@ The same input gives the same bytes, so baking again changes nothing in Git.
 
 `ImpostorBakeService` (WolfEngine.Editor) bakes a prefab and makes the result its last level:
 
-- It writes `<Prefab>_Impostor_Albedo.png`, `_NormalDepth.png`, `_Orm.png` and `<Prefab>_Impostor.mat.json` in an `Impostors` folder beside the prefab. A file with a meta file keeps its ids; a new one gets ids derived from its path through `UnityImportIds`, as the Unity import's own assets do, so a re-import that cleared the folder (`UnitySceneImportRequest.Replace`) writes the same ids. Unchanged bytes are not rewritten.
+- It writes `<Prefab>_Impostor_Albedo.png`, `_NormalDepth.png`, `_Orm.png` and `<Prefab>_Impostor.mat.json` in an `Impostors` folder beside the prefab. A file with a meta file keeps its ids; a new one gets ids derived from its path through `PathDerivedIds`, so a bake into an empty folder, such as one an import cleared, writes the same ids. Unchanged bytes are not rewritten.
 - The entity that becomes the impostor level is the one named by `ReplaceEntityId`, or else the one already drawing this prefab's (or any) impostor material. It keeps its id and its level range, and gets the card, the material and the transform.
 - Otherwise a child named `Impostor` is added on a new last level, with an id derived from the root's, and the group gains a threshold at half the previous last one. A prefab without a `LodGroup` gets one, with its renderers at level 0 and the impostor at level 1.
 
-Three ways to run it:
+Two ways to run it:
 
 - the prefab inspector's **Bake Impostor** button, with frame count, atlas size and projection;
-- the `bake_impostor` automation tool;
-- the Unity import: `UnityImpostorConversion` runs after each prefab is converted, finds a renderer whose Unity material uses an impostor shader (Amplify Impostors, or The Visual Engine's built on it), and rebakes it as a WolfEngine impostor on that renderer's entity, with Amplify's frame count and projection and 2048-texel atlases. If baking fails, the import warns and the card stays.
+- the `bake_impostor` automation tool.
 
 ## Drawing
 
@@ -83,7 +82,7 @@ Nothing in level selection changed. The impostor entity is a renderer with a `Lo
 
 ## Validation
 
-On an imported Unity world terrain, all 19 prefabs whose last level was an Amplify impostor were rebaked (16 frames, hemisphere or sphere as Amplify had them, 2048 atlases). Each bake took 2.5 to 8 seconds. Captures compared the white cards, the impostors and every tree at full detail:
+On an imported open-world terrain, all 19 prefabs whose last level was an Amplify impostor, which imports as a white card, were rebaked (16 frames, hemisphere or sphere as Amplify had them, 2048 atlases). Each bake took 2.5 to 8 seconds. Captures compared the white cards, the impostors and every tree at full detail:
 
 - From 350 m (`far`), 170 m (`mid`) and on the ground, impostors match the full meshes in colour, lighting and shadow.
 - Every tree was also drawn as an impostor (LOD bias 0.01) and compared against every tree at full detail.

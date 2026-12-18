@@ -496,38 +496,6 @@ internal sealed partial class EditorAutomationTools
 		CancellationToken cancellationToken = default) =>
 		_controller.SnapFoliageToTerrainAsync(terrainEntityId, cancellationToken);
 
-	[McpServerTool(Name = "import_unity_scene"), Description("Import a scene exported from Unity with WolfEngine.UnityExporter as a new scene in the open project, then open it. Creates the terrain, its layer set and textures, its trees as placed foliage, its prefab instances, the directional lights and the main camera, with prefabs, meshes and materials converted from the export. Returns what was imported, skipped and guessed.")]
-	public Task<UnitySceneImportResult> ImportUnityScene(
-		[Description("Folder the Unity exporter wrote, holding scene.json.")] string exportFolder,
-		[Description("The Unity project the export came from; its textures are read from there.")] string unityProjectPath,
-		[Description("Project folder under Assets for the imported assets, for example Assets/Imported/ForestDemo.")] string targetFolder,
-		[Description("Name of the new scene, saved as Assets/Scenes/Name/Name.scene.json. Must not exist yet.")] string sceneName,
-		[Description("Optional project path of a RenderConfig for the scene's world settings.")] string? renderConfigPath = null,
-		CancellationToken cancellationToken = default) =>
-		_controller.ImportUnitySceneAsync(
-			exportFolder,
-			unityProjectPath,
-			targetFolder,
-			sceneName,
-			renderConfigPath,
-			cancellationToken);
-
-	[McpServerTool(Name = "import_unity_terrain_holes"), Description("Cut the terrain holes of a Unity export into the terrains of a scene an earlier import made, without reimporting anything else, and open the scene. Each terrain whose tiles are exactly a group of the export's terrains takes their holes; tile files whose holes changed are written and the terrain reimported. The scene file is not changed. Returns per terrain the tiles with holes, the hole cells and the tiles written.")]
-	public Task<UnityTerrainHolesImportResult> ImportUnityTerrainHoles(
-		[Description("Folder the Unity exporter wrote, holding scene.json and terrain_N_holes.u8 files.")] string exportFolder,
-		[Description("Project path of the scene whose terrains take the holes, for example Assets/Scenes/Terrains/Terrains.scene.json.")] string scenePath,
-		CancellationToken cancellationToken = default) =>
-		_controller.ImportUnityTerrainHolesAsync(exportFolder, scenePath, cancellationToken);
-
-	[McpServerTool(Name = "import_unity_water"), Description("Add the water of a Unity export to an existing scene, replacing any water bodies it has, save it, and open it. Rivers are rebuilt from the water tool's surface strips and lakes from their outlines, with Water materials converted from the export; Crest water becomes an ocean and a river or lake per spline that sets the water's height. Returns the rivers, lakes and ocean imported and what was skipped and approximated.")]
-	public Task<UnityWaterImportResult> ImportUnityWater(
-		[Description("Folder the Unity exporter wrote, holding scene.json.")] string exportFolder,
-		[Description("The Unity project the export came from; its textures are read from there.")] string unityProjectPath,
-		[Description("Project folder under Assets for the water materials and textures, for example Assets/Imported/ForestDemo.")] string targetFolder,
-		[Description("Project path of the scene to add the water to, for example Assets/Scenes/ForestDemo/ForestDemo.scene.json.")] string scenePath,
-		CancellationToken cancellationToken = default) =>
-		_controller.ImportUnityWaterAsync(exportFolder, unityProjectPath, targetFolder, scenePath, cancellationToken);
-
 	[McpServerTool(Name = "paint_foliage"), Description("Apply one undoable placed-foliage stamp. Foliage lives in the terrain asset, per tile, so a stamp across a tile edge writes both tiles. Returns added, removed and total instances, the terrain asset GUID and the tiles the stamp changed.")]
 	public Task<FoliagePaintResult> PaintFoliage(
 		[Description("Persistent terrain entity GUID. Omit when the scene contains exactly one terrain.")] string? terrainEntityId = null,

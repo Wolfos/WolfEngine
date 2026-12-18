@@ -33,7 +33,8 @@ public enum AnimationNodeKind
 
 	/// <summary>
 	/// Blends clips placed at points of a plane spanned by two float parameters, such as sideways and forward speed, with
-	/// Unity's freeform cartesian 2D blend tree weights. The clips share one normalized phase, whose cycle takes the
+	/// gradient band interpolation weights (Johansen 2009, "Automated Semi-Procedural Animation for Character
+	/// Locomotion"). The clips share one normalized phase, whose cycle takes the
 	/// blend-weighted average of their lengths, as in <see cref="AnimationSyncRate.BlendedLength"/>.
 	/// </summary>
 	Blend2D
@@ -56,7 +57,7 @@ public enum AnimationSyncRate
 	MatchSpeed,
 
 	/// <summary>
-	/// Unity blend tree timing. The phase advances over the blend-weighted average of the clips' lengths, whatever the
+	/// Blend timing. The phase advances over the blend-weighted average of the clips' lengths, whatever the
 	/// parameter's value. Thresholds are plain blend positions and may be negative. Clips need not loop; one that does
 	/// not holds its last pose.
 	/// </summary>

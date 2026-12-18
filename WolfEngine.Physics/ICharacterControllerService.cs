@@ -4,8 +4,7 @@ using WolfEngine.ECS;
 namespace WolfEngine.Physics;
 
 /// <summary>
-/// Moves <see cref="CharacterController"/> entities through the physics world, the way Unity's
-/// <c>CharacterController.Move</c> and <c>SimpleMove</c> do.
+/// Moves <see cref="CharacterController"/> entities through the physics world, by a given motion or at a horizontal speed.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -38,7 +37,7 @@ public interface ICharacterControllerService
 	/// <summary>
 	/// Moves the character by <paramref name="motion"/>, in meters, sliding along what it collides with, climbing steps up
 	/// to <see cref="CharacterController.StepOffset"/> and stopping at slopes steeper than
-	/// <see cref="CharacterController.SlopeLimit"/>. Like Unity's <c>CharacterController.Move</c>, it adds no gravity.
+	/// <see cref="CharacterController.SlopeLimit"/>. It adds no gravity.
 	/// </summary>
 	/// <param name="world">The world the character is in.</param>
 	/// <param name="entity">An enabled entity with a <see cref="CharacterController"/>.</param>
@@ -55,7 +54,7 @@ public interface ICharacterControllerService
 
 	/// <summary>
 	/// Moves the character horizontally at <paramref name="speed"/>, in meters per second, and lets it fall under the
-	/// physics world's gravity, like Unity's <c>CharacterController.SimpleMove</c>. The vertical part of
+	/// physics world's gravity. The vertical part of
 	/// <paramref name="speed"/> is ignored.
 	/// </summary>
 	/// <remarks>

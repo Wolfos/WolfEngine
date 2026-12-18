@@ -54,13 +54,28 @@ public struct WaterOceanSettings
 	/// seas are held below the point where crests would fold over.
 	/// </summary>
 	public float Choppiness = 0.7f;
+
+	/// <summary>
+	/// The variance of the surface height these settings give, in square metres: half the sum of the squared amplitudes of
+	/// the waves built from them. Lets a tool match a wave height to a sea state given as an energy spectrum.
+	/// </summary>
+	public readonly double GetSurfaceHeightVariance()
+	{
+		var variance = 0.0;
+		foreach (var wave in WaterOceanWaves.Build(this).Waves)
+		{
+			variance += (double)wave.Amplitude * wave.Amplitude;
+		}
+
+		return variance * 0.5;
+	}
 }
 
 /// <summary>
 /// One point of a river or lake with its water channels, from which the engine's importers build a
 /// <see cref="WaterBody"/>'s spline. Bodies keep their points on the <see cref="Spline"/>, not in this form.
 /// </summary>
-internal struct WaterBodyPoint
+public struct WaterBodyPoint
 {
 	public WaterBodyPoint()
 	{
@@ -171,7 +186,7 @@ public struct WaterBody : IEntityComponent
 	/// A spline for a body of <paramref name="kind"/> through <paramref name="points"/>, with the water channels. A
 	/// lake's is closed and straight from corner to corner, so its outline is exactly the points.
 	/// </summary>
-	internal static Spline CreateSpline(WaterBodyKind kind, ReadOnlySpan<WaterBodyPoint> points)
+	public static Spline CreateSpline(WaterBodyKind kind, ReadOnlySpan<WaterBodyPoint> points)
 	{
 		var positions = new Vector3[points.Length];
 		var widths = new float[points.Length];

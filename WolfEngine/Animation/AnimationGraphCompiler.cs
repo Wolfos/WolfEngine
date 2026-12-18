@@ -640,7 +640,7 @@ public sealed class CompiledAnimationGraph
 
 	/// <summary>
 	/// Resolves the state named <paramref name="state"/> of the state machine named <paramref name="stateMachine"/>, such
-	/// as a Unity layer's "Base Layer" and its "Jump". When names repeat, the first machine and the first state with the
+	/// as a layer's "Base Layer" and its "Jump". When names repeat, the first machine and the first state with the
 	/// name win. False when the program has no such state.
 	/// </summary>
 	public bool TryGetState(string stateMachine, string state, out AnimationStateHandle handle)
@@ -678,7 +678,7 @@ public sealed class CompiledAnimationGraph
 			return 1;
 		}
 
-		var bone = skeleton.Humanoid?.GetBoneIndex(HumanoidBone.Hips) ?? -1;
+		var bone = skeleton.Humanoid?.GetBoneIndex(HumanoidBone.Pelvis) ?? -1;
 		if (bone < 0 || bone >= mask.Length)
 		{
 			bone = 0;
@@ -726,7 +726,7 @@ internal sealed class CompiledAnimationTransition
 
 /// <summary>
 /// A state machine's transitions bucketed by the state they can leave, so evaluation only tests the current state's
-/// candidates. A flattened Unity layer can have hundreds of transitions and dozens of states.
+/// candidates. A flattened layer can have hundreds of transitions and dozens of states.
 /// </summary>
 internal sealed class CompiledStateMachine
 {

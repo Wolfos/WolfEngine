@@ -1,4 +1,3 @@
-using WolfEngine.Editor.UnityImport;
 using System.Collections.Concurrent;
 using System.Numerics;
 using WolfEngine.Editor.Tooling.Imaging;
@@ -39,7 +38,6 @@ internal sealed partial class EditorRemoteAutomationController
 	private readonly ITerrainAuthoringService _terrainAuthoringService;
 	private readonly TerrainTileAuthoringService _terrainTileAuthoringService;
 	private readonly FoliageAuthoringService _foliageAuthoringService;
-	private readonly UnitySceneImporter _unitySceneImporter;
 	private readonly IProjectAssetPipelineService _assetPipelineService;
 	private readonly IPrefabAssetCreator _prefabAssetCreator;
 	private readonly IProjectTypeCatalog _projectTypeCatalog;
@@ -84,7 +82,6 @@ internal sealed partial class EditorRemoteAutomationController
 		ITerrainAuthoringService terrainAuthoringService,
 		TerrainTileAuthoringService terrainTileAuthoringService,
 		FoliageAuthoringService foliageAuthoringService,
-		UnitySceneImporter unitySceneImporter,
 		IProjectAssetPipelineService assetPipelineService,
 		IPrefabAssetCreator prefabAssetCreator,
 		IProjectTypeCatalog projectTypeCatalog,
@@ -160,7 +157,6 @@ internal sealed partial class EditorRemoteAutomationController
 		_terrainAuthoringService = terrainAuthoringService;
 		_terrainTileAuthoringService = terrainTileAuthoringService;
 		_foliageAuthoringService = foliageAuthoringService;
-		_unitySceneImporter = unitySceneImporter ?? throw new ArgumentNullException(nameof(unitySceneImporter));
 		_assetPipelineService = assetPipelineService;
 		_prefabAssetCreator = prefabAssetCreator;
 		_projectTypeCatalog = projectTypeCatalog;
@@ -1009,90 +1005,6 @@ internal sealed partial class EditorRemoteAutomationController
 
 		return selected;
 	}, cancellationToken);
-
-	/// <summary>Imports a Unity export as a new scene through <see cref="UnitySceneImporter"/>, then opens that scene.</summary>
-	public Task<UnitySceneImportResult> ImportUnitySceneAsync(
-		string exportFolder,
-		string unityProjectPath,
-		string targetFolder,
-		string sceneName,
-		string? renderConfigPath,
-		CancellationToken cancellationToken) =>
-		EnqueueAsync(async () =>
-		{
-			if (_playSession.State != EditorPlayState.Edit)
-			{
-				throw new InvalidOperationException("Stop Play mode before importing a scene.");
-			}
-
-			var report = _unitySceneImporter.Import(new UnitySceneImportRequest(
-				exportFolder,
-				targetFolder,
-				sceneName,
-				unityProjectPath,
-				renderConfigPath));
-			await _commandService.LoadSceneForAutomationAsync(report.SceneId, cancellationToken).ConfigureAwait(false);
-
-			return new UnitySceneImportResult(
-				report,
-				_editorFrameCoordinator.CompletedSequence,
-				_renderFrameCoordinator.CompletedSequence);
-		}, cancellationToken);
-
-	/// <summary>
-	/// Cuts a Unity export's terrain holes into a saved scene's terrains through
-	/// <see cref="UnitySceneImporter.ImportTerrainHoles"/>, then opens the scene.
-	/// </summary>
-	public Task<UnityTerrainHolesImportResult> ImportUnityTerrainHolesAsync(
-		string exportFolder,
-		string scenePath,
-		CancellationToken cancellationToken) =>
-		EnqueueAsync(async () =>
-		{
-			if (_playSession.State != EditorPlayState.Edit)
-			{
-				throw new InvalidOperationException("Stop Play mode before importing terrain holes.");
-			}
-
-			var scene = ResolveSceneAsset(scenePath);
-			var report = _unitySceneImporter.ImportTerrainHoles(new UnityTerrainHolesImportRequest(exportFolder, scene.Id));
-			await _commandService.LoadSceneForAutomationAsync(report.SceneId, cancellationToken).ConfigureAwait(false);
-
-			return new UnityTerrainHolesImportResult(
-				report,
-				_editorFrameCoordinator.CompletedSequence,
-				_renderFrameCoordinator.CompletedSequence);
-		}, cancellationToken);
-
-	/// <summary>
-	/// Adds a Unity export's water to a saved scene through <see cref="UnitySceneImporter.ImportWater"/>, then opens it.
-	/// </summary>
-	public Task<UnityWaterImportResult> ImportUnityWaterAsync(
-		string exportFolder,
-		string unityProjectPath,
-		string targetFolder,
-		string scenePath,
-		CancellationToken cancellationToken) =>
-		EnqueueAsync(async () =>
-		{
-			if (_playSession.State != EditorPlayState.Edit)
-			{
-				throw new InvalidOperationException("Stop Play mode before importing water.");
-			}
-
-			var scene = ResolveSceneAsset(scenePath);
-			var report = _unitySceneImporter.ImportWater(new UnityWaterImportRequest(
-				exportFolder,
-				targetFolder,
-				scene.Id,
-				unityProjectPath));
-			await _commandService.LoadSceneForAutomationAsync(report.SceneId, cancellationToken).ConfigureAwait(false);
-
-			return new UnityWaterImportResult(
-				report,
-				_editorFrameCoordinator.CompletedSequence,
-				_renderFrameCoordinator.CompletedSequence);
-		}, cancellationToken);
 
 	public Task<SceneLoadResult> LoadSceneAsync(string scenePath, CancellationToken cancellationToken) =>
 		EnqueueAsync(async () =>

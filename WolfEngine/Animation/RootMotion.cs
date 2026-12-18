@@ -8,7 +8,7 @@ namespace WolfEngine.Animation;
 /// <remarks>
 /// Velocities are in metres per second in the character's own frame, where +Z is the way it faces, and in the units of
 /// the skeleton the clip was made for. The yaw rate is in degrees per second about +Y, positive turning +Z towards +X.
-/// The Unity clip import writes them as step curves that hold each frame's average velocity until the next frame.
+/// Baked clips carry them as step curves that hold each frame's average velocity until the next frame.
 /// </remarks>
 public static class RootMotionCurves
 {

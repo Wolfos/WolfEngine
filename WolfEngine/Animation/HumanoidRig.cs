@@ -3,66 +3,70 @@ using System.Numerics;
 namespace WolfEngine.Animation;
 
 /// <summary>
-/// A role a bone plays in a humanoid rig. The names and values match Unity's <c>HumanBodyBones</c>, so an avatar's
-/// mapping carries over by name.
+/// A role a bone plays in a humanoid rig. The body comes first, from the pelvis up the spine to the head, then the arms
+/// and legs, then the fingers, each finger a chain numbered from the hand out. Side-specific roles end in their side.
 /// </summary>
 public enum HumanoidBone
 {
-	Hips = 0,
-	LeftUpperLeg = 1,
-	RightUpperLeg = 2,
-	LeftLowerLeg = 3,
-	RightLowerLeg = 4,
-	LeftFoot = 5,
-	RightFoot = 6,
-	Spine = 7,
-	Chest = 8,
-	Neck = 9,
-	Head = 10,
-	LeftShoulder = 11,
-	RightShoulder = 12,
-	LeftUpperArm = 13,
-	RightUpperArm = 14,
-	LeftLowerArm = 15,
-	RightLowerArm = 16,
-	LeftHand = 17,
-	RightHand = 18,
-	LeftToes = 19,
-	RightToes = 20,
-	LeftEye = 21,
-	RightEye = 22,
-	Jaw = 23,
-	LeftThumbProximal = 24,
-	LeftThumbIntermediate = 25,
-	LeftThumbDistal = 26,
-	LeftIndexProximal = 27,
-	LeftIndexIntermediate = 28,
-	LeftIndexDistal = 29,
-	LeftMiddleProximal = 30,
-	LeftMiddleIntermediate = 31,
-	LeftMiddleDistal = 32,
-	LeftRingProximal = 33,
-	LeftRingIntermediate = 34,
-	LeftRingDistal = 35,
-	LeftLittleProximal = 36,
-	LeftLittleIntermediate = 37,
-	LeftLittleDistal = 38,
-	RightThumbProximal = 39,
-	RightThumbIntermediate = 40,
-	RightThumbDistal = 41,
-	RightIndexProximal = 42,
-	RightIndexIntermediate = 43,
-	RightIndexDistal = 44,
-	RightMiddleProximal = 45,
-	RightMiddleIntermediate = 46,
-	RightMiddleDistal = 47,
-	RightRingProximal = 48,
-	RightRingIntermediate = 49,
-	RightRingDistal = 50,
-	RightLittleProximal = 51,
-	RightLittleIntermediate = 52,
-	RightLittleDistal = 53,
-	UpperChest = 54
+	Pelvis = 0,
+	SpineLower = 1,
+	SpineMiddle = 2,
+	SpineUpper = 3,
+	Neck = 4,
+	Head = 5,
+	Jaw = 6,
+	EyeLeft = 7,
+	EyeRight = 8,
+
+	ClavicleLeft = 9,
+	UpperArmLeft = 10,
+	ForearmLeft = 11,
+	HandLeft = 12,
+	ClavicleRight = 13,
+	UpperArmRight = 14,
+	ForearmRight = 15,
+	HandRight = 16,
+
+	ThighLeft = 17,
+	CalfLeft = 18,
+	FootLeft = 19,
+	ToeLeft = 20,
+	ThighRight = 21,
+	CalfRight = 22,
+	FootRight = 23,
+	ToeRight = 24,
+
+	Thumb1Left = 25,
+	Thumb2Left = 26,
+	Thumb3Left = 27,
+	Index1Left = 28,
+	Index2Left = 29,
+	Index3Left = 30,
+	Middle1Left = 31,
+	Middle2Left = 32,
+	Middle3Left = 33,
+	Ring1Left = 34,
+	Ring2Left = 35,
+	Ring3Left = 36,
+	Pinky1Left = 37,
+	Pinky2Left = 38,
+	Pinky3Left = 39,
+
+	Thumb1Right = 40,
+	Thumb2Right = 41,
+	Thumb3Right = 42,
+	Index1Right = 43,
+	Index2Right = 44,
+	Index3Right = 45,
+	Middle1Right = 46,
+	Middle2Right = 47,
+	Middle3Right = 48,
+	Ring1Right = 49,
+	Ring2Right = 50,
+	Ring3Right = 51,
+	Pinky1Right = 52,
+	Pinky2Right = 53,
+	Pinky3Right = 54
 }
 
 /// <summary>The fixed structure of a humanoid rig: which roles exist, which are required and how they nest.</summary>
@@ -71,28 +75,34 @@ internal static class HumanoidBones
 	/// <summary>Number of <see cref="HumanoidBone"/> roles.</summary>
 	public const int Count = 55;
 
+	private const int FingerCount = 5;
+	private const int BonesPerFinger = 3;
+
 	private static readonly HumanoidBone[] RequiredRoles =
 	[
-		HumanoidBone.Hips,
-		HumanoidBone.Spine,
+		HumanoidBone.Pelvis,
+		HumanoidBone.SpineLower,
 		HumanoidBone.Head,
-		HumanoidBone.LeftUpperLeg,
-		HumanoidBone.LeftLowerLeg,
-		HumanoidBone.LeftFoot,
-		HumanoidBone.RightUpperLeg,
-		HumanoidBone.RightLowerLeg,
-		HumanoidBone.RightFoot,
-		HumanoidBone.LeftUpperArm,
-		HumanoidBone.LeftLowerArm,
-		HumanoidBone.LeftHand,
-		HumanoidBone.RightUpperArm,
-		HumanoidBone.RightLowerArm,
-		HumanoidBone.RightHand
+		HumanoidBone.UpperArmLeft,
+		HumanoidBone.ForearmLeft,
+		HumanoidBone.HandLeft,
+		HumanoidBone.UpperArmRight,
+		HumanoidBone.ForearmRight,
+		HumanoidBone.HandRight,
+		HumanoidBone.ThighLeft,
+		HumanoidBone.CalfLeft,
+		HumanoidBone.FootLeft,
+		HumanoidBone.ThighRight,
+		HumanoidBone.CalfRight,
+		HumanoidBone.FootRight
 	];
 
 	private static readonly int[] Parents = CreateParents();
 
-	/// <summary>The roles a humanoid rig must map: Unity's required avatar bones.</summary>
+	/// <summary>
+	/// The roles a humanoid rig must map: the pelvis, the lowest spine bone and the head, and each arm and leg down to its
+	/// hand or foot. Retargeting needs these to carry a pose over at all.
+	/// </summary>
 	public static IReadOnlyList<HumanoidBone> Required => RequiredRoles;
 
 	public static bool IsRequired(HumanoidBone role)
@@ -102,7 +112,7 @@ internal static class HumanoidBones
 
 	/// <summary>
 	/// The role directly above <paramref name="role"/> in a full humanoid hierarchy, such as Neck above Head and
-	/// UpperChest above Neck; false for Hips. A rig that leaves the parent unmapped nests the role under the parent's
+	/// SpineUpper above Neck; false for Pelvis. A rig that leaves the parent unmapped nests the role under the parent's
 	/// own parent instead.
 	/// </summary>
 	public static bool TryGetParent(HumanoidBone role, out HumanoidBone parent)
@@ -113,10 +123,7 @@ internal static class HumanoidBones
 		return index >= 0;
 	}
 
-	/// <summary>
-	/// Reads a role by its <c>HumanBodyBones</c> name. Case and spaces are ignored, so Unity's display names such as
-	/// "Left Thumb Proximal" are accepted as well.
-	/// </summary>
+	/// <summary>Reads a role by its <see cref="HumanoidBone"/> name, ignoring case.</summary>
 	public static bool TryParse(string? name, out HumanoidBone role)
 	{
 		role = default;
@@ -126,49 +133,36 @@ internal static class HumanoidBones
 		}
 
 		// Enum.TryParse also reads numbers and comma-separated combinations; neither names a role.
-		var compact = name.Replace(" ", string.Empty, StringComparison.Ordinal);
-		if (compact.Length == 0 || compact.All(char.IsLetter) == false)
+		if (name.All(char.IsLetterOrDigit) == false || char.IsLetter(name[0]) == false)
 		{
 			return false;
 		}
 
-		return Enum.TryParse(compact, ignoreCase: true, out role) && Enum.IsDefined(role);
+		return Enum.TryParse(name, ignoreCase: true, out role) && Enum.IsDefined(role);
 	}
 
 	private static int[] CreateParents()
 	{
 		var parents = new int[Count];
-		Set(HumanoidBone.Hips, null);
-		Set(HumanoidBone.LeftUpperLeg, HumanoidBone.Hips);
-		Set(HumanoidBone.RightUpperLeg, HumanoidBone.Hips);
-		Set(HumanoidBone.LeftLowerLeg, HumanoidBone.LeftUpperLeg);
-		Set(HumanoidBone.RightLowerLeg, HumanoidBone.RightUpperLeg);
-		Set(HumanoidBone.LeftFoot, HumanoidBone.LeftLowerLeg);
-		Set(HumanoidBone.RightFoot, HumanoidBone.RightLowerLeg);
-		Set(HumanoidBone.LeftToes, HumanoidBone.LeftFoot);
-		Set(HumanoidBone.RightToes, HumanoidBone.RightFoot);
-		Set(HumanoidBone.Spine, HumanoidBone.Hips);
-		Set(HumanoidBone.Chest, HumanoidBone.Spine);
-		Set(HumanoidBone.UpperChest, HumanoidBone.Chest);
-		Set(HumanoidBone.Neck, HumanoidBone.UpperChest);
+		Set(HumanoidBone.Pelvis, null);
+		Set(HumanoidBone.SpineLower, HumanoidBone.Pelvis);
+		Set(HumanoidBone.SpineMiddle, HumanoidBone.SpineLower);
+		Set(HumanoidBone.SpineUpper, HumanoidBone.SpineMiddle);
+		Set(HumanoidBone.Neck, HumanoidBone.SpineUpper);
 		Set(HumanoidBone.Head, HumanoidBone.Neck);
-		Set(HumanoidBone.LeftEye, HumanoidBone.Head);
-		Set(HumanoidBone.RightEye, HumanoidBone.Head);
 		Set(HumanoidBone.Jaw, HumanoidBone.Head);
-		Set(HumanoidBone.LeftShoulder, HumanoidBone.UpperChest);
-		Set(HumanoidBone.RightShoulder, HumanoidBone.UpperChest);
-		Set(HumanoidBone.LeftUpperArm, HumanoidBone.LeftShoulder);
-		Set(HumanoidBone.RightUpperArm, HumanoidBone.RightShoulder);
-		Set(HumanoidBone.LeftLowerArm, HumanoidBone.LeftUpperArm);
-		Set(HumanoidBone.RightLowerArm, HumanoidBone.RightUpperArm);
-		Set(HumanoidBone.LeftHand, HumanoidBone.LeftLowerArm);
-		Set(HumanoidBone.RightHand, HumanoidBone.RightLowerArm);
+		Set(HumanoidBone.EyeLeft, HumanoidBone.Head);
+		Set(HumanoidBone.EyeRight, HumanoidBone.Head);
 
-		// Each finger is a chain of three under its hand: proximal, intermediate, distal.
-		for (var finger = 0; finger < 5; finger++)
+		SetArm(HumanoidBone.ClavicleLeft);
+		SetArm(HumanoidBone.ClavicleRight);
+		SetLeg(HumanoidBone.ThighLeft);
+		SetLeg(HumanoidBone.ThighRight);
+
+		for (var finger = 0; finger < FingerCount; finger++)
 		{
-			SetFinger(HumanoidBone.LeftThumbProximal + finger * 3, HumanoidBone.LeftHand);
-			SetFinger(HumanoidBone.RightThumbProximal + finger * 3, HumanoidBone.RightHand);
+			SetFinger(HumanoidBone.Thumb1Left + finger * BonesPerFinger, HumanoidBone.HandLeft);
+			SetFinger(HumanoidBone.Thumb1Right + finger * BonesPerFinger, HumanoidBone.HandRight);
 		}
 
 		return parents;
@@ -178,11 +172,29 @@ internal static class HumanoidBones
 			parents[(int)role] = parent.HasValue ? (int)parent.Value : -1;
 		}
 
-		void SetFinger(HumanoidBone proximal, HumanoidBone hand)
+		// Clavicle, upper arm, forearm and hand are consecutive roles.
+		void SetArm(HumanoidBone clavicle)
 		{
-			Set(proximal, hand);
-			Set(proximal + 1, proximal);
-			Set(proximal + 2, proximal + 1);
+			Set(clavicle, HumanoidBone.SpineUpper);
+			Set(clavicle + 1, clavicle);
+			Set(clavicle + 2, clavicle + 1);
+			Set(clavicle + 3, clavicle + 2);
+		}
+
+		// Thigh, calf, foot and toe are consecutive roles.
+		void SetLeg(HumanoidBone thigh)
+		{
+			Set(thigh, HumanoidBone.Pelvis);
+			Set(thigh + 1, thigh);
+			Set(thigh + 2, thigh + 1);
+			Set(thigh + 3, thigh + 2);
+		}
+
+		void SetFinger(HumanoidBone first, HumanoidBone hand)
+		{
+			Set(first, hand);
+			Set(first + 1, first);
+			Set(first + 2, first + 1);
 		}
 	}
 }
@@ -229,7 +241,7 @@ public sealed class HumanoidRigBuildResult
 /// Retargeting carries each role's rotation away from the rig's reference pose (<see cref="ReferencePoseLocal"/>), so
 /// two rigs should share the same reference pose, normally a T-pose facing +Z. A rig given none uses the skeleton's
 /// bind pose. A character whose bind pose is not a T-pose, such as a model bound in an A-pose or a prefab saved
-/// mid-animation, needs its T-pose as the reference pose, as a Unity avatar has it.
+/// mid-animation, needs its T-pose as the reference pose.
 /// </para>
 /// </remarks>
 public sealed class HumanoidRig
@@ -284,7 +296,7 @@ public sealed class HumanoidRig
 
 	/// <summary>
 	/// The role of <paramref name="role"/>'s nearest mapped ancestor, skipping parents the rig leaves unmapped; false
-	/// for Hips.
+	/// for Pelvis.
 	/// </summary>
 	public bool TryGetMappedParent(HumanoidBone role, out HumanoidBone parent)
 	{
@@ -303,7 +315,7 @@ public sealed class HumanoidRig
 	}
 
 	/// <summary>
-	/// Resolves a mapping from role names (<see cref="HumanoidBone"/> names, as Unity's <c>HumanBodyBones</c>) to bone
+	/// Resolves a mapping from role names (<see cref="HumanoidBone"/> names) to bone
 	/// names against a skeleton's bones, and checks that it describes a humanoid. Entries with an empty bone name are
 	/// unmapped roles.
 	/// </summary>

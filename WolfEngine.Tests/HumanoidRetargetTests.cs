@@ -6,9 +6,9 @@ namespace WolfEngine.Tests;
 
 /// <summary>
 /// Retargets between two synthetic humanoids that differ in bone names, proportions and bone orientations: the source
-/// has every bone's +Y along the bone, like Unity and Blender rigs; the target has each bone twisted 90 degrees about
+/// has every bone's +Y along the bone, as Blender rigs have it; the target has each bone twisted 90 degrees about
 /// its own axis, under an FBX-style armature rotated -90 degrees about X, with an extra unmapped tail and twist bone,
-/// and no bone named "Hips".
+/// and no bone named "Pelvis".
 /// </summary>
 [TestFixture]
 public sealed class HumanoidRetargetTests
@@ -22,37 +22,37 @@ public sealed class HumanoidRetargetTests
 	private static readonly (string Role, string Name, string? Parent, Vector3 Position)[] SourceBones =
 	[
 		("", "Root", null, Vector3.Zero),
-		("Hips", "Hips", "Root", new Vector3(0, 1.0f, 0)),
-		("Spine", "Spine", "Hips", new Vector3(0, 1.1f, 0)),
-		("Chest", "Chest", "Spine", new Vector3(0, 1.3f, 0)),
-		("Neck", "Neck", "Chest", new Vector3(0, 1.5f, 0)),
+		("Pelvis", "Pelvis", "Root", new Vector3(0, 1.0f, 0)),
+		("SpineLower", "SpineLower", "Pelvis", new Vector3(0, 1.1f, 0)),
+		("SpineMiddle", "SpineMiddle", "SpineLower", new Vector3(0, 1.3f, 0)),
+		("Neck", "Neck", "SpineMiddle", new Vector3(0, 1.5f, 0)),
 		("Head", "Head", "Neck", new Vector3(0, 1.6f, 0)),
-		("LeftUpperArm", "LeftUpperArm", "Chest", new Vector3(-0.2f, 1.45f, 0)),
-		("LeftLowerArm", "LeftLowerArm", "LeftUpperArm", new Vector3(-0.5f, 1.45f, 0)),
-		("LeftHand", "LeftHand", "LeftLowerArm", new Vector3(-0.75f, 1.45f, 0)),
-		("RightUpperArm", "RightUpperArm", "Chest", new Vector3(0.2f, 1.45f, 0)),
-		("RightLowerArm", "RightLowerArm", "RightUpperArm", new Vector3(0.5f, 1.45f, 0)),
-		("RightHand", "RightHand", "RightLowerArm", new Vector3(0.75f, 1.45f, 0)),
-		("LeftUpperLeg", "LeftUpperLeg", "Hips", new Vector3(-0.1f, 0.95f, 0)),
-		("LeftLowerLeg", "LeftLowerLeg", "LeftUpperLeg", new Vector3(-0.1f, 0.5f, 0)),
-		("LeftFoot", "LeftFoot", "LeftLowerLeg", new Vector3(-0.1f, 0.08f, 0)),
-		("RightUpperLeg", "RightUpperLeg", "Hips", new Vector3(0.1f, 0.95f, 0)),
-		("RightLowerLeg", "RightLowerLeg", "RightUpperLeg", new Vector3(0.1f, 0.5f, 0)),
-		("RightFoot", "RightFoot", "RightLowerLeg", new Vector3(0.1f, 0.08f, 0))
+		("UpperArmLeft", "UpperArmLeft", "SpineMiddle", new Vector3(-0.2f, 1.45f, 0)),
+		("ForearmLeft", "ForearmLeft", "UpperArmLeft", new Vector3(-0.5f, 1.45f, 0)),
+		("HandLeft", "HandLeft", "ForearmLeft", new Vector3(-0.75f, 1.45f, 0)),
+		("UpperArmRight", "UpperArmRight", "SpineMiddle", new Vector3(0.2f, 1.45f, 0)),
+		("ForearmRight", "ForearmRight", "UpperArmRight", new Vector3(0.5f, 1.45f, 0)),
+		("HandRight", "HandRight", "ForearmRight", new Vector3(0.75f, 1.45f, 0)),
+		("ThighLeft", "ThighLeft", "Pelvis", new Vector3(-0.1f, 0.95f, 0)),
+		("CalfLeft", "CalfLeft", "ThighLeft", new Vector3(-0.1f, 0.5f, 0)),
+		("FootLeft", "FootLeft", "CalfLeft", new Vector3(-0.1f, 0.08f, 0)),
+		("ThighRight", "ThighRight", "Pelvis", new Vector3(0.1f, 0.95f, 0)),
+		("CalfRight", "CalfRight", "ThighRight", new Vector3(0.1f, 0.5f, 0)),
+		("FootRight", "FootRight", "CalfRight", new Vector3(0.1f, 0.08f, 0))
 	];
 
 	/// <summary>Limbs whose world direction must survive retargeting, as (bone role, child role).</summary>
 	private static readonly (HumanoidBone Bone, HumanoidBone Child)[] Limbs =
 	[
-		(HumanoidBone.Hips, HumanoidBone.Spine),
-		(HumanoidBone.Spine, HumanoidBone.Chest),
+		(HumanoidBone.Pelvis, HumanoidBone.SpineLower),
+		(HumanoidBone.SpineLower, HumanoidBone.SpineMiddle),
 		(HumanoidBone.Neck, HumanoidBone.Head),
-		(HumanoidBone.LeftUpperArm, HumanoidBone.LeftLowerArm),
-		(HumanoidBone.LeftLowerArm, HumanoidBone.LeftHand),
-		(HumanoidBone.RightUpperArm, HumanoidBone.RightLowerArm),
-		(HumanoidBone.LeftUpperLeg, HumanoidBone.LeftLowerLeg),
-		(HumanoidBone.LeftLowerLeg, HumanoidBone.LeftFoot),
-		(HumanoidBone.RightUpperLeg, HumanoidBone.RightLowerLeg)
+		(HumanoidBone.UpperArmLeft, HumanoidBone.ForearmLeft),
+		(HumanoidBone.ForearmLeft, HumanoidBone.HandLeft),
+		(HumanoidBone.UpperArmRight, HumanoidBone.ForearmRight),
+		(HumanoidBone.ThighLeft, HumanoidBone.CalfLeft),
+		(HumanoidBone.CalfLeft, HumanoidBone.FootLeft),
+		(HumanoidBone.ThighRight, HumanoidBone.CalfRight)
 	];
 
 	private Skeleton _source = null!;
@@ -116,7 +116,7 @@ public sealed class HumanoidRetargetTests
 			AssertSameRotation(targetDelta, sourceDelta, ((HumanoidBone)role).ToString());
 		}
 
-		Assert.That(Vector3.Dot(Direction(_target, targetModel, HumanoidBone.LeftUpperArm, HumanoidBone.LeftLowerArm), Vector3.UnitY), Is.GreaterThan(0.9f), "the arm is raised");
+		Assert.That(Vector3.Dot(Direction(_target, targetModel, HumanoidBone.UpperArmLeft, HumanoidBone.ForearmLeft), Vector3.UnitY), Is.GreaterThan(0.9f), "the arm is raised");
 	}
 
 	[Test]
@@ -129,8 +129,8 @@ public sealed class HumanoidRetargetTests
 		retarget.Apply(sourcePose, targetPose, retarget.CreateScratch());
 
 		Assert.That(retarget.RootMotionScale, Is.EqualTo(1.7f).Within(Tolerance));
-		var sourceHips = _source.Humanoid!.GetBoneIndex(HumanoidBone.Hips);
-		var targetHips = _target.Humanoid!.GetBoneIndex(HumanoidBone.Hips);
+		var sourceHips = _source.Humanoid!.GetBoneIndex(HumanoidBone.Pelvis);
+		var targetHips = _target.Humanoid!.GetBoneIndex(HumanoidBone.Pelvis);
 		var sourceOffset = ModelMatrices(_source, sourcePose)[sourceHips].Translation - ModelMatrices(_source, _source.CreatePose())[sourceHips].Translation;
 		var targetOffset = ModelMatrices(_target, targetPose)[targetHips].Translation - ModelMatrices(_target, _target.CreatePose())[targetHips].Translation;
 		Assert.That(Vector3.Distance(targetOffset, sourceOffset * 1.7f), Is.LessThan(Tolerance));
@@ -193,9 +193,9 @@ public sealed class HumanoidRetargetTests
 			Assert.That(Vector3.Distance(restModel[bone].Translation, targetReference[bone].Translation), Is.LessThan(Tolerance), ((HumanoidBone)role).ToString());
 		}
 
-		var hips = posed.Humanoid!.GetBoneIndex(HumanoidBone.Hips);
+		var hips = posed.Humanoid!.GetBoneIndex(HumanoidBone.Pelvis);
 		Assert.That(Vector3.Distance(restModel[hips].Translation, targetReference[hips].Translation), Is.LessThan(Tolerance), "the hips stand at T-pose height");
-		Assert.That(Vector3.Dot(Direction(posed, restModel, HumanoidBone.LeftUpperArm, HumanoidBone.LeftLowerArm), -Vector3.UnitX), Is.GreaterThan(1 - Tolerance), "the arm is level");
+		Assert.That(Vector3.Dot(Direction(posed, restModel, HumanoidBone.UpperArmLeft, HumanoidBone.ForearmLeft), -Vector3.UnitX), Is.GreaterThan(1 - Tolerance), "the arm is level");
 		Assert.That(retarget.RootMotionScale, Is.EqualTo(1.7f).Within(Tolerance), "measured from the T-pose");
 
 		// Posed limbs point the way the source's do.
@@ -216,7 +216,7 @@ public sealed class HumanoidRetargetTests
 		var wrong = unreferenced.CreatePose();
 		fromBind.Apply(_source.CreatePose(), wrong, fromBind.CreateScratch());
 		var wrongModel = ModelMatrices(unreferenced, wrong);
-		Assert.That(Vector3.Dot(Direction(unreferenced, wrongModel, HumanoidBone.LeftUpperArm, HumanoidBone.LeftLowerArm), -Vector3.UnitX), Is.LessThan(0.7f), "the arm hangs");
+		Assert.That(Vector3.Dot(Direction(unreferenced, wrongModel, HumanoidBone.UpperArmLeft, HumanoidBone.ForearmLeft), -Vector3.UnitX), Is.LessThan(0.7f), "the arm hangs");
 	}
 
 	[Test]
@@ -309,7 +309,7 @@ public sealed class HumanoidRetargetTests
 		var sourceMask = new BoneMask
 		{
 			Skeleton = new AssetRef<Skeleton> { NodeId = SourceId },
-			Bones = [new BoneMaskEntry { Bone = "LeftUpperArm", IncludeChildren = true }]
+			Bones = [new BoneMaskEntry { Bone = "UpperArmLeft", IncludeChildren = true }]
 		};
 		var targetMask = new BoneMask
 		{
@@ -378,16 +378,16 @@ public sealed class HumanoidRetargetTests
 		Assert.That(HumanoidRig.Build(names, parents, complete).IsValid, Is.True);
 
 		var missing = new Dictionary<string, string>(complete);
-		missing.Remove("LeftFoot");
-		Assert.That(HumanoidRig.Build(names, parents, missing).Errors.Single(), Does.Contain("LeftFoot"));
+		missing.Remove("FootLeft");
+		Assert.That(HumanoidRig.Build(names, parents, missing).Errors.Single(), Does.Contain("FootLeft"));
 
 		var unknown = new Dictionary<string, string>(complete) { ["Neck"] = "Collar" };
 		Assert.That(HumanoidRig.Build(names, parents, unknown).Errors.Single(), Does.Contain("'Collar'"));
 
 		var swapped = new Dictionary<string, string>(complete)
 		{
-			["LeftUpperArm"] = "LeftLowerArm",
-			["LeftLowerArm"] = "LeftUpperArm"
+			["UpperArmLeft"] = "ForearmLeft",
+			["ForearmLeft"] = "UpperArmLeft"
 		};
 		Assert.That(HumanoidRig.Build(names, parents, swapped).Errors, Has.Some.Contains("is not below"));
 
@@ -398,16 +398,15 @@ public sealed class HumanoidRetargetTests
 	}
 
 	[Test]
-	public void RoleNames_ParseAsUnityWritesThem()
+	public void RoleNames_ParseByEnumNameIgnoringCase()
 	{
-		Assert.That(HumanoidBones.TryParse("LeftThumbProximal", out var compact), Is.True);
-		Assert.That(compact, Is.EqualTo(HumanoidBone.LeftThumbProximal));
-		Assert.That(HumanoidBones.TryParse("Left Thumb Proximal", out var spaced), Is.True);
-		Assert.That(spaced, Is.EqualTo(HumanoidBone.LeftThumbProximal));
-		Assert.That(HumanoidBones.TryParse("UpperChest", out var upperChest), Is.True);
-		Assert.That((int)upperChest, Is.EqualTo(54));
+		Assert.That(HumanoidBones.TryParse("Thumb1Left", out var thumb), Is.True);
+		Assert.That(thumb, Is.EqualTo(HumanoidBone.Thumb1Left));
+		Assert.That(HumanoidBones.TryParse("spineupper", out var spine), Is.True);
+		Assert.That(spine, Is.EqualTo(HumanoidBone.SpineUpper));
+		Assert.That(HumanoidBones.TryParse("Thumb 1 Left", out _), Is.False);
 		Assert.That(HumanoidBones.TryParse("7", out _), Is.False);
-		Assert.That(HumanoidBones.TryParse("Hips,Spine", out _), Is.False);
+		Assert.That(HumanoidBones.TryParse("Pelvis,SpineLower", out _), Is.False);
 		Assert.That(HumanoidBones.TryParse("LastBone", out _), Is.False);
 	}
 
@@ -430,10 +429,10 @@ public sealed class HumanoidRetargetTests
 
 			var read = SkeletonSerializer.Read(path);
 
-			Assert.That(read.Version, Is.EqualTo(3));
+			Assert.That(read.Version, Is.EqualTo(SkeletonSerializer.CurrentVersion));
 			Assert.That(read.HumanoidBoneIndices, Is.EqualTo(indices));
 			Assert.That(read.HumanoidReferencePose, Is.Empty);
-			Assert.That(read.ToSkeleton().Humanoid!.GetBoneIndex(HumanoidBone.LeftHand), Is.EqualTo(Array.IndexOf(_source.BoneNames, "LeftHand")));
+			Assert.That(read.ToSkeleton().Humanoid!.GetBoneIndex(HumanoidBone.HandLeft), Is.EqualTo(Array.IndexOf(_source.BoneNames, "HandLeft")));
 		}
 		finally
 		{
@@ -610,12 +609,12 @@ public sealed class HumanoidRetargetTests
 	{
 		var bends = new Dictionary<string, Quaternion>
 		{
-			["Hips"] = Quaternion.CreateFromAxisAngle(Vector3.UnitY, Radians(10)),
-			["Spine"] = Quaternion.CreateFromAxisAngle(Vector3.UnitX, Radians(20)),
-			["LeftUpperArm"] = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, Radians(-75)),
-			["LeftLowerArm"] = Quaternion.CreateFromAxisAngle(Vector3.UnitY, Radians(45)),
-			["LeftUpperLeg"] = Quaternion.CreateFromAxisAngle(Vector3.UnitX, Radians(-30)),
-			["LeftLowerLeg"] = Quaternion.CreateFromAxisAngle(Vector3.UnitX, Radians(60)),
+			["Pelvis"] = Quaternion.CreateFromAxisAngle(Vector3.UnitY, Radians(10)),
+			["SpineLower"] = Quaternion.CreateFromAxisAngle(Vector3.UnitX, Radians(20)),
+			["UpperArmLeft"] = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, Radians(-75)),
+			["ForearmLeft"] = Quaternion.CreateFromAxisAngle(Vector3.UnitY, Radians(45)),
+			["ThighLeft"] = Quaternion.CreateFromAxisAngle(Vector3.UnitX, Radians(-30)),
+			["CalfLeft"] = Quaternion.CreateFromAxisAngle(Vector3.UnitX, Radians(60)),
 			["Head"] = Quaternion.CreateFromAxisAngle(Vector3.UnitY, Radians(15))
 		};
 
@@ -635,7 +634,7 @@ public sealed class HumanoidRetargetTests
 			pose.Bones[i].Rotation = Quaternion.Normalize(Quaternion.Conjugate(parentModel) * model[i]);
 		}
 
-		_source.TryGetBoneIndex("Hips", out var hips);
+		_source.TryGetBoneIndex("Pelvis", out var hips);
 		pose.Bones[hips].Position += new Vector3(0.02f, -0.1f, 0.05f);
 
 		return pose;
@@ -715,23 +714,23 @@ public sealed class HumanoidRetargetTests
 		var names = new Dictionary<string, string>
 		{
 			["Root"] = "Armature",
-			["Hips"] = "pelvis",
-			["Spine"] = "spine_01",
-			["Chest"] = "spine_02",
+			["Pelvis"] = "pelvis",
+			["SpineLower"] = "spine_01",
+			["SpineMiddle"] = "spine_02",
 			["Neck"] = "neck_01",
 			["Head"] = "head",
-			["LeftUpperArm"] = "upperarm_l",
-			["LeftLowerArm"] = "lowerarm_l",
-			["LeftHand"] = "hand_l",
-			["RightUpperArm"] = "upperarm_r",
-			["RightLowerArm"] = "lowerarm_r",
-			["RightHand"] = "hand_r",
-			["LeftUpperLeg"] = "thigh_l",
-			["LeftLowerLeg"] = "calf_l",
-			["LeftFoot"] = "foot_l",
-			["RightUpperLeg"] = "thigh_r",
-			["RightLowerLeg"] = "calf_r",
-			["RightFoot"] = "foot_r"
+			["UpperArmLeft"] = "upperarm_l",
+			["ForearmLeft"] = "lowerarm_l",
+			["HandLeft"] = "hand_l",
+			["UpperArmRight"] = "upperarm_r",
+			["ForearmRight"] = "lowerarm_r",
+			["HandRight"] = "hand_r",
+			["ThighLeft"] = "thigh_l",
+			["CalfLeft"] = "calf_l",
+			["FootLeft"] = "foot_l",
+			["ThighRight"] = "thigh_r",
+			["CalfRight"] = "calf_r",
+			["FootRight"] = "foot_r"
 		};
 
 		var bones = SourceBones

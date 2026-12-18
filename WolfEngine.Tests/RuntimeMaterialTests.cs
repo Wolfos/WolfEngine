@@ -18,7 +18,7 @@ public sealed class RuntimeMaterialTests
 	[Test]
 	public void Load_KeepsTheCookedMaterialsUvOffsetAndScale()
 	{
-		// An atlas material that shows one quarter of its texture, as the converted Unity detail foliage does. Without
+		// An atlas material that shows one quarter of its texture, as detail foliage cut from an atlas does. Without
 		// the offset and scale, every quad shows the whole atlas.
 		var asset = new MaterialAsset
 		{

@@ -20,18 +20,16 @@ public sealed record UiSurfaceOptions
 
 	/// <summary>
 	/// For a screen surface, the height in CSS pixels that the viewport is laid out at, whatever its real size: CSS pixels
-	/// scale so that the viewport is always this tall, and its width follows the viewport's aspect ratio. This is Unity's
-	/// canvas scaler set to scale with screen size and match height, so a screen authored at 1920×1080 keeps its
-	/// proportions at any resolution. Zero, the default, lays out in the window's logical pixels. Texture surfaces ignore
-	/// it.
+	/// scale so that the viewport is always this tall, and its width follows the viewport's aspect ratio, so a screen
+	/// authored at 1920×1080 keeps its proportions at any resolution. Zero, the default, lays out in the window's logical
+	/// pixels. Texture surfaces ignore it.
 	/// </summary>
 	public float ReferenceHeight { get; init; }
 
 	/// <summary>
 	/// For a screen surface, the width in CSS pixels that the viewport is laid out at: CSS pixels scale so that the
-	/// viewport is always this wide, and its height follows its aspect ratio. This is Unity's canvas scaler set to scale
-	/// with screen size and match width. It takes precedence over <see cref="ReferenceHeight"/>. Zero, the default,
-	/// leaves it unused. Texture surfaces ignore it.
+	/// viewport is always this wide, and its height follows its aspect ratio. It takes precedence over
+	/// <see cref="ReferenceHeight"/>. Zero, the default, leaves it unused. Texture surfaces ignore it.
 	/// </summary>
 	public float ReferenceWidth { get; init; }
 	public string? Name { get; init; }

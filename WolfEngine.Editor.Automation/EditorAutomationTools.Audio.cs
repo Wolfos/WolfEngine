@@ -16,7 +16,7 @@ internal sealed partial class EditorAutomationTools
 		[Description("Source volume, from 0 to 4.")] float volume = 1.0f,
 		[Description("Distance in metres within which the source is at full volume.")] float minDistance = 1.0f,
 		[Description("Distance in metres at which attenuation ends.")] float maxDistance = 50.0f,
-		[Description("Logarithmic, Linear or Custom.")] string rolloff = "Logarithmic",
+		[Description("InverseDistance, Linear or Curve.")] string falloff = "InverseDistance",
 		[Description("From 0, plain 2D, to 1, fully positional.")] float spatialBlend = 1.0f,
 		[Description("Sfx, Music or Ambient.")] string bus = "Sfx",
 		CancellationToken cancellationToken = default) =>
@@ -28,7 +28,7 @@ internal sealed partial class EditorAutomationTools
 			volume,
 			minDistance,
 			maxDistance,
-			rolloff,
+			falloff,
 			spatialBlend,
 			bus,
 			cancellationToken);

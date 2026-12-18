@@ -47,7 +47,7 @@ Ray tracing behaves differently. Removing alpha-tested foliage beyond 30 m from 
 
 This keeps `MeshRenderer`, prefabs and scenes unchanged: a renderer still references one mesh asset, and a mesh with levels simply draws coarser further away. It is also what an entity-less foliage instance needs, a reference to one mesh.
 
-The alternative, separate mesh assets per level tied together by a component (Unity's LODGroup), makes every level a renderer and every switch an enable toggle. That needs the CPU per instance, which does not scale to foliage.
+The alternative, separate mesh assets per level tied together by a component, makes every level a renderer and every switch an enable toggle. That needs the CPU per instance, which does not scale to foliage.
 
 ### A LOD group decides for several renderers
 
@@ -70,7 +70,7 @@ A renderer draws its mesh level `groupLevel - firstLevel`, clamped to its last l
 
 ### Switching metric
 
-Thresholds are screen-relative size: the projected diameter of the group bounds as a fraction of the screen height. This is the metric Unity's LODGroup uses, so imported thresholds carry over. It does not depend on resolution, and it responds to field of view, so a zoomed camera keeps detail.
+Thresholds are screen-relative size: the projected diameter of the group bounds as a fraction of the screen height. It does not depend on resolution, and it responds to field of view, so a zoomed camera keeps detail.
 
 A global LOD bias in the render config scales every threshold, for quality settings and for performance captures.
 
@@ -123,19 +123,11 @@ FBX and glTF files from asset packs mark levels by node name: `beech_tree_05_LOD
 
 The meshes of one group are separate Assimp meshes with their own vertices. Each level is optimised with the existing `MeshOptimization` and `ShadowMeshOptimization` passes.
 
-Thresholds come from the model's import settings, defaulting to a halving of screen size per level. A source that carries its own (a converted Unity LODGroup) overrides them.
+Thresholds come from the model's import settings, defaulting to a halving of screen size per level. A source that carries its own overrides them.
 
 ### LOD groups
 
-When a model has several level-grouped meshes, the importer adds a `LodGroup` to the model root and level ranges to its renderers. A billboard (or any other last level) authored as a separate model is added to the group by hand, or by the Unity converter from the LODGroup it reads.
-
-### Unity conversion
-
-The Unity asset converter maps a prefab's LODGroup to a `LodGroup`:
-
-- its `screenRelativeHeight` values become thresholds;
-- each LOD entry's renderers get the matching level range;
-- `fadeMode` is read for when cross-fading exists.
+When a model has several level-grouped meshes, the importer adds a `LodGroup` to the model root and level ranges to its renderers. A billboard (or any other last level) authored as a separate model is added to the group by hand, or by an importer that reads groups from its source.
 
 ## Authoring
 
@@ -180,7 +172,7 @@ The measurements above say distance-based levels recover only part of the ray-tr
    - Thresholds default to 0.25 of screen height for level 1, halving per level, until phase 3 makes them editable.
    - Not built yet: the debug view that colours instances by level.
    - Measured in `ForestStress` (250 trees, 120 m across), from inside the forest: the shadow map went from 5.78 to 4.93 ms and the G-buffer from 1.36 to 1.10 ms. Most of that small forest sits within the default level 1 distance for a beech tree, about 75 m, so larger scenes save more.
-3. **LOD groups.** The `LodGroup` component, level ranges on renderers, group bounds in the cull, and Unity LODGroup conversion. The beech tree switches as one, and reaches its billboard.
+3. **LOD groups.** The `LodGroup` component, level ranges on renderers, and group bounds in the cull. The beech tree switches as one, and reaches its billboard.
 
    As built:
    - `LodGroup` (thresholds, plus bounds in the entity's local space) and `LodGroupMember` (`FirstLevel`, `LastLevel`) are components. The mesh gather walks up from each changed renderer to its nearest group, moves the group's bounds into world space, and passes a `GpuDrawLod` with the renderer's draw. A change in membership rewrites the instance data like a transform change.
@@ -188,9 +180,9 @@ The measurements above say distance-based levels recover only part of the ray-tr
    - Every member of a group steps the group level from its own stored level with the same inputs, so members created together agree. A member re-created alone, for a mesh change for example, can disagree within the hysteresis band until the size leaves it.
    - The importer generates a `LodGroup` for a model with two or more renderers that have levels, with bounds enclosing every renderer. Placing the model adds the group to its root, or to the wrapper when the model has several roots.
    - `ModelImportSettings.LodScreenSizes` holds authored thresholds, fitted to each mesh's level count and written into level 0's `.mesh.bin` (format version 5). Unlike the Authoring section intends, changing them reimports the model. The Model asset editor does not show them yet.
-   - Unity LODGroup conversion maps `screenRelativeTransitionHeight` directly, since it measures the same thing. Unity's last transition culls the object; WolfEngine has no culled level, so the last LOD stays drawn.
+   - There is no culled level: the last level stays drawn at any distance.
    - Importer version 17 regenerates models with their groups.
-   - Measured in `ForestStress`, with the beech prefab converted from its Unity LODGroup (thresholds 2.1, 1.5 and 0.2995, billboard at level 3), LOD off to on: inside the forest 19.8 to 16.9 ms in total, with the shadow map 4.9 to 2.9 ms; from 95 m 13.7 to 8.8 ms; from 200 m 9.1 to 5.6 ms. Bistro, which has no groups, renders identically.
+   - Measured in `ForestStress`, with the beech prefab's `LodGroup` (thresholds 2.1, 1.5 and 0.2995, billboard at level 3), LOD off to on: inside the forest 19.8 to 16.9 ms in total, with the shadow map 4.9 to 2.9 ms; from 95 m 13.7 to 8.8 ms; from 200 m 9.1 to 5.6 ms. Bistro, which has no groups, renders identically.
 4. **Ray-tracing levels.** CPU band selection for the ray-tracing scene, with its own bias.
 5. **Cross-fade.** Dithered transitions.
 

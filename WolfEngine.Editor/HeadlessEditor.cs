@@ -99,7 +99,7 @@ public sealed class HeadlessEditor : IDisposable
 	}
 
 	/// <summary>
-	/// Creates a <typeparamref name="T"/>, such as one of the Unity importers, resolving its constructor's parameters
+	/// Creates a <typeparamref name="T"/>, such as a tool's own importer, resolving its constructor's parameters
 	/// from <see cref="Services"/>.
 	/// </summary>
 	public T Create<T>() where T : notnull
@@ -107,6 +107,19 @@ public sealed class HeadlessEditor : IDisposable
 		ObjectDisposedException.ThrowIf(_disposed, this);
 
 		return ActivatorUtilities.CreateInstance<T>(_services);
+	}
+
+	/// <summary>
+	/// Creates a <typeparamref name="T"/> as <see cref="Create{T}()"/> does, passing <paramref name="arguments"/> to the
+	/// constructor parameters of their types, such as another of the tool's own classes, and the rest from
+	/// <see cref="Services"/>.
+	/// </summary>
+	public T Create<T>(params object[] arguments) where T : notnull
+	{
+		ObjectDisposedException.ThrowIf(_disposed, this);
+		ArgumentNullException.ThrowIfNull(arguments);
+
+		return ActivatorUtilities.CreateInstance<T>(_services, arguments);
 	}
 
 	/// <summary>Closes the project, releasing its asset database, and unloads the gameplay assembly it loaded.</summary>

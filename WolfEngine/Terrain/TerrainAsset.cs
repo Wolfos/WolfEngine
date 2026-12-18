@@ -55,7 +55,7 @@ public sealed class TerrainAsset
 	/// The terrain's placed foliage: its foliage types, and per tile the instances rooted in that tile. Saved as the
 	/// header's type list and a <c>.foliage</c> file per tile. See docs/foliage.md.
 	/// </summary>
-	internal TerrainFoliageData Foliage { get; }
+	public TerrainFoliageData Foliage { get; }
 
 	/// <summary>
 	/// The size of every tile along local X and Z, in metres, or zero when the terrain component's
@@ -111,7 +111,7 @@ public sealed class TerrainAsset
 	/// <summary>Layer-map texels per tile along Z.</summary>
 	public int LayerMapHeight { get; private set; }
 
-	internal int TileCount => _tiles.Count;
+	public int TileCount => _tiles.Count;
 
 	/// <summary>The tiles, row by row: ordered by Y, then X.</summary>
 	internal IReadOnlyList<TerrainTile> Tiles => _orderedTiles;
@@ -122,14 +122,14 @@ public sealed class TerrainAsset
 	/// </summary>
 	internal int Revision { get; private set; }
 
-	internal bool ContainsTile(TerrainTileCoordinate coordinate) => _tiles.ContainsKey(coordinate);
+	public bool ContainsTile(TerrainTileCoordinate coordinate) => _tiles.ContainsKey(coordinate);
 
-	internal bool TryGetTile(TerrainTileCoordinate coordinate, out TerrainTile tile)
+	public bool TryGetTile(TerrainTileCoordinate coordinate, out TerrainTile tile)
 	{
 		return _tiles.TryGetValue(coordinate, out tile!);
 	}
 
-	internal TerrainTile GetTile(TerrainTileCoordinate coordinate)
+	public TerrainTile GetTile(TerrainTileCoordinate coordinate)
 	{
 		if (_tiles.TryGetValue(coordinate, out var tile) == false)
 		{
@@ -152,7 +152,7 @@ public sealed class TerrainAsset
 	/// Adds a tile holding copies of the given maps, which must match the terrain's resolutions. A null hole mask gives a
 	/// tile without holes.
 	/// </summary>
-	internal TerrainTile AddTile(
+	public TerrainTile AddTile(
 		TerrainTileCoordinate coordinate,
 		Texture heightmap,
 		Texture layerIndexMap,
@@ -196,7 +196,7 @@ public sealed class TerrainAsset
 	}
 
 	/// <summary>The smallest and largest tile coordinates, or false for a terrain without tiles.</summary>
-	internal bool TryGetTileBounds(out TerrainTileCoordinate min, out TerrainTileCoordinate max)
+	public bool TryGetTileBounds(out TerrainTileCoordinate min, out TerrainTileCoordinate max)
 	{
 		min = default;
 		max = default;
@@ -228,7 +228,7 @@ public sealed class TerrainAsset
 	/// The terrain's tile layout, with <paramref name="fallbackTileSizeMeters"/> standing in when
 	/// <see cref="TileSizeMeters"/> is unset. <see cref="TerrainComponent.ResolveTileLayout"/> supplies the component's.
 	/// </summary>
-	internal TerrainTileLayout GetLayout(Vector2 fallbackTileSizeMeters)
+	public TerrainTileLayout GetLayout(Vector2 fallbackTileSizeMeters)
 	{
 		return new TerrainTileLayout(
 			HasTileSize ? _tileSizeMeters : fallbackTileSizeMeters,

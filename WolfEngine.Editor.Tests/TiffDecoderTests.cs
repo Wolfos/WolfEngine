@@ -5,7 +5,7 @@ using WolfEngine.Editor.Tooling.Imaging;
 namespace WolfEngine.Editor.Tests;
 
 /// <summary>
-/// TIFF albedo maps, which Unity reads and stb_image does not, decode with their alpha. Each test writes a TIFF in one
+/// TIFF albedo maps, which stb_image cannot read, decode with their alpha. Each test writes a TIFF in one
 /// layout and checks every decoded pixel.
 /// </summary>
 [TestFixture]

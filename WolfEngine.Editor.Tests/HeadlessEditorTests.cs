@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using WolfEngine.AssetPipeline;
 using WolfEngine.Editor.Projects;
 using WolfEngine.Editor.Tooling.Imaging;
-using WolfEngine.Editor.UnityImport;
 using WolfEngine.Importing;
 
 namespace WolfEngine.Editor.Tests;
@@ -77,7 +76,7 @@ public sealed class HeadlessEditorTests
 		Assert.That(editor.Services.GetService<IMaterialAssetStore>(), Is.Not.Null);
 		Assert.That(editor.Services.GetService<IPrefabAssetCreator>(), Is.Not.Null);
 		Assert.That(editor.Services.GetService<IGameBuildService>(), Is.Not.Null);
-		Assert.That(editor.Create<UnitySceneImporter>(), Is.Not.Null);
+		Assert.That(editor.Create<ProjectTool>(), Is.Not.Null);
 	}
 
 	[Test]
@@ -168,7 +167,7 @@ public sealed class HeadlessEditorTests
 		editor.Dispose();
 
 		Assert.That(project.HasOpenProject, Is.False);
-		Assert.Throws<ObjectDisposedException>(() => editor.Create<UnityClipImporter>());
+		Assert.Throws<ObjectDisposedException>(() => editor.Create<ProjectTool>());
 	}
 
 	private HeadlessEditorOptions CreateOptions()
@@ -196,5 +195,11 @@ public sealed class HeadlessEditorTests
 	private string GetAbsolutePath(string relativePath)
 	{
 		return Path.Combine(_root, relativePath.Replace('/', Path.DirectorySeparatorChar));
+	}
+
+	/// <summary>A tool built through <see cref="HeadlessEditor.Create{T}"/>, from a service the editor provides.</summary>
+	private sealed class ProjectTool(IEditorProjectService project)
+	{
+		public IEditorProjectService Project { get; } = project;
 	}
 }

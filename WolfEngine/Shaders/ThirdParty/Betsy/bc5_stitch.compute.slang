@@ -1,6 +1,6 @@
 // Copyright 2020-2022 Matias N. Goldberg
 // Derived from Betsy's etc2_rgba_stitch.glsl and BC4 composition flow used for BC5.
-// Ported to Slang for WolfEngine's offline GPU texture import path. See Shaders/betsy/LICENSE.md.
+// Ported to Slang for WolfEngine's offline GPU texture import path. See LICENSE.md alongside this file.
 
 cbuffer Params : register(b11)
 {

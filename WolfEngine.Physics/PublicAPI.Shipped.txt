@@ -251,7 +251,7 @@ WolfEngine.Physics.Rigidbody.AngularVelocity -> System.Numerics.Vector3
 WolfEngine.Physics.Rigidbody.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
 WolfEngine.Physics.Rigidbody.BodyType -> WolfEngine.Physics.RigidbodyBodyType
 WolfEngine.Physics.Rigidbody.GravityFactor -> float
-WolfEngine.Physics.Rigidbody.Interpolation -> WolfEngine.Physics.RigidbodyInterpolation
+WolfEngine.Physics.Rigidbody.Smoothing -> WolfEngine.Physics.RigidbodySmoothing
 WolfEngine.Physics.Rigidbody.IsSensor -> bool
 WolfEngine.Physics.Rigidbody.LinearVelocity -> System.Numerics.Vector3
 WolfEngine.Physics.Rigidbody.Mass -> float
@@ -262,10 +262,10 @@ WolfEngine.Physics.RigidbodyBodyType
 WolfEngine.Physics.RigidbodyBodyType.Dynamic = 2 -> WolfEngine.Physics.RigidbodyBodyType
 WolfEngine.Physics.RigidbodyBodyType.Kinematic = 1 -> WolfEngine.Physics.RigidbodyBodyType
 WolfEngine.Physics.RigidbodyBodyType.Static = 0 -> WolfEngine.Physics.RigidbodyBodyType
-WolfEngine.Physics.RigidbodyInterpolation
-WolfEngine.Physics.RigidbodyInterpolation.Extrapolate = 2 -> WolfEngine.Physics.RigidbodyInterpolation
-WolfEngine.Physics.RigidbodyInterpolation.Interpolate = 1 -> WolfEngine.Physics.RigidbodyInterpolation
-WolfEngine.Physics.RigidbodyInterpolation.None = 0 -> WolfEngine.Physics.RigidbodyInterpolation
+WolfEngine.Physics.RigidbodySmoothing
+WolfEngine.Physics.RigidbodySmoothing.Predict = 2 -> WolfEngine.Physics.RigidbodySmoothing
+WolfEngine.Physics.RigidbodySmoothing.Blend = 1 -> WolfEngine.Physics.RigidbodySmoothing
+WolfEngine.Physics.RigidbodySmoothing.None = 0 -> WolfEngine.Physics.RigidbodySmoothing
 WolfEngine.Physics.SphereCollider
 WolfEngine.Physics.SphereCollider.ApplyDefaultValues(WolfEngine.ECS.World! world, WolfEngine.ECS.Entity entity) -> void
 WolfEngine.Physics.SphereCollider.Center -> System.Numerics.Vector3

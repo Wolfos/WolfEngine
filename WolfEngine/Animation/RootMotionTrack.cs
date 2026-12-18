@@ -8,8 +8,8 @@ namespace WolfEngine.Animation;
 /// </summary>
 /// <remarks>
 /// Pieces split at every key of the four curves. Each takes its curves' values at its midpoint, which is exact for the
-/// step curves the Unity import writes and for linear curves; a cubic curve is approximated per key interval. Within a
-/// piece the translation is taken in the frame the piece starts in, as the Unity bake measured each frame, so turning
+/// step curves baked clips carry and for linear curves; a cubic curve is approximated per key interval. Within a
+/// piece the translation is taken in the frame the piece starts in, as a per-frame bake measures it, so turning
 /// clips follow their arc.
 /// </remarks>
 internal sealed class RootMotionTrack

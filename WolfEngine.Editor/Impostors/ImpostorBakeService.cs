@@ -8,12 +8,11 @@ using WolfEngine.AssetPipeline;
 using WolfEngine.Editor.Projects;
 using WolfEngine.Editor.Tooling.Imaging;
 using WolfEngine.Editor.Tooling.Impostors;
-using WolfEngine.Editor.UnityImport;
 using WolfEngine.Importing;
 
 namespace WolfEngine.Editor.Impostors;
 
-internal sealed class ImpostorBakeOptions
+public sealed class ImpostorBakeOptions
 {
 	public int FramesPerSide { get; init; } = 12;
 
@@ -38,7 +37,7 @@ internal sealed class ImpostorBakeOptions
 /// <param name="Level">The <see cref="LodGroup"/> level the impostor draws at.</param>
 /// <param name="AddedLevel">True when the bake added that level, false when it replaced an entity's renderer.</param>
 /// <param name="Coverage">Fraction of the frames' texels the object covers.</param>
-internal sealed record ImpostorBakeReport(
+public sealed record ImpostorBakeReport(
 	string PrefabPath,
 	string ImpostorEntityId,
 	string MaterialPath,
@@ -63,7 +62,7 @@ internal sealed record ImpostorBakeReport(
 /// that material, its transform mapping the unit sphere to the baked bounds. Baking again keeps every id and writes
 /// nothing that did not change. See docs/impostors.md.
 /// </summary>
-internal sealed class ImpostorBakeService
+public sealed class ImpostorBakeService
 {
 	private const string MeshRendererType = "WolfEngine.MeshRenderer";
 	private const string LodGroupType = "WolfEngine.LodGroup";
@@ -741,8 +740,8 @@ internal sealed class ImpostorBakeService
 
 	/// <summary>
 	/// The meta file already beside a source, which keeps its ids and settings, or a new one whose ids derive from the
-	/// path through <see cref="UnityImportIds"/>, so a bake into an empty folder, such as a Unity re-import that cleared
-	/// it, writes the same ids every time.
+	/// path through <see cref="PathDerivedIds"/>, so a bake into an empty folder, such as one an import cleared, writes
+	/// the same ids every time.
 	/// </summary>
 	private AssetSourceMetaFile LoadOrCreateMetadata(string relativePath, string importerId, AssetType type, string name)
 	{
@@ -756,7 +755,7 @@ internal sealed class ImpostorBakeService
 			}
 		}
 
-		return UnityImportIds.CreateMetadata(_projectService, _metadataStore, relativePath, importerId, type, name);
+		return PathDerivedIds.CreateMetadata(_projectService, _metadataStore, relativePath, importerId, type, name);
 	}
 
 	/// <summary>

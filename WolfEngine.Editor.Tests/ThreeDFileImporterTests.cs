@@ -80,7 +80,7 @@ public sealed class ThreeDFileImporterTests
     [Test]
     public void RemoveBindPlacement_KeepsOnlyThePlacementTheOffsetsDoNotApply()
     {
-        // Unity-exported FBX (RPG Monster Wave): the scene root turns the Z-up mesh into the rig, the mesh hangs under
+        // RPG Monster Wave's FBX: the scene root turns the Z-up mesh into the rig, the mesh hangs under
         // it, and Assimp measures the bone offsets from the mesh node, so the offsets apply that turn themselves.
         var rootTurn = Matrix4x4.CreateRotationX(MathF.PI / 2);
         var boneBindModel = Matrix4x4.CreateTranslation(0, .5f, 0) * rootTurn;

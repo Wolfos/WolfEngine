@@ -262,8 +262,8 @@ internal sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 		return a.SpatialBlend == b.SpatialBlend &&
 		       a.MinDistance == b.MinDistance &&
 		       a.MaxDistance == b.MaxDistance &&
-		       a.Rolloff == b.Rolloff &&
-		       ReferenceEquals(a.CustomRolloff, b.CustomRolloff) &&
+		       a.Falloff == b.Falloff &&
+		       ReferenceEquals(a.FalloffCurve, b.FalloffCurve) &&
 		       a.DopplerLevel == b.DopplerLevel;
 	}
 

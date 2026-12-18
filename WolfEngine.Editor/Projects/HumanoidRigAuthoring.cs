@@ -112,8 +112,8 @@ public static class HumanoidRigAuthoring
 	}
 
 	/// <summary>
-	/// Sets which bone plays each humanoid role of an imported skeleton, by role name (<see cref="HumanoidBone"/>, the
-	/// names of Unity's <c>HumanBodyBones</c>) and bone name. Writes the mapping into its model's import settings and
+	/// Sets which bone plays each humanoid role of an imported skeleton, by role name (<see cref="HumanoidBone"/>) and
+	/// bone name. Writes the mapping into its model's import settings and
 	/// reimports the model when it changed; an empty mapping removes the description. An incomplete or otherwise
 	/// invalid mapping is stored as well, and reported, but the skeleton is not a humanoid until it is valid. A stored
 	/// reference pose is kept; see <see cref="SetDescription"/>.
@@ -132,7 +132,7 @@ public static class HumanoidRigAuthoring
 	/// <summary>
 	/// Sets the whole humanoid description of an imported skeleton: which bone plays each role, as
 	/// <see cref="SetMapping"/> does, and the reference pose retargeting measures its animation from
-	/// (<see cref="HumanoidRig.ReferencePoseLocal"/>), such as a Unity avatar's T-pose. Writes both into its model's
+	/// (<see cref="HumanoidRig.ReferencePoseLocal"/>), such as a T-pose. Writes both into its model's
 	/// import settings and reimports the model when either changed.
 	/// </summary>
 	/// <param name="referencePose">

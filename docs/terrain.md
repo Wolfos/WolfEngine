@@ -47,8 +47,8 @@ global numbering of samples described next.
 
 ### Edges
 
-Heights are vertex-centred, and neighbouring tiles both store the samples of the edge they share, as Unity does
-(1025 samples over 1000 m). That keeps each tile self-contained for loading and physics. The *virtual heightfield*
+Heights are vertex-centred, and neighbouring tiles both store the samples of the edge they share (for
+example 1025 samples over 1000 m). That keeps each tile self-contained for loading and physics. The *virtual heightfield*
 numbers samples across the grid: global sample `(gx, gy)` is sample `(gx - x * (W - 1), gy - y * (H - 1))` of tile
 (x, y), and a sample on an edge belongs to two tiles, on a corner to four.
 
@@ -205,8 +205,8 @@ What each consumer makes of a hole:
   `ITerrainQueries` answers from another terrain there, or returns false.
 
 The lane has no mirrored counterpart (the GPU-driven passes have 32 lanes, one bit each in the cull participation
-mask), so a terrain with a mirroring transform draws its holed chunks with its normal winding. Holes are imported from
-Unity (see `unity-import.md`); there is no hole brush yet.
+mask), so a terrain with a mirroring transform draws its holed chunks with its normal winding. Holes come from
+importers; there is no hole brush yet.
 
 ## Editing
 

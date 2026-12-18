@@ -101,7 +101,7 @@ public sealed class AnimationClipImportVariant
 public sealed class HumanoidRigSettings
 {
 	/// <summary>
-	/// Bone name by <see cref="HumanoidBone"/> role name, the names of Unity's <c>HumanBodyBones</c>. Kept as written,
+	/// Bone name by <see cref="HumanoidBone"/> role name. Kept as written,
 	/// even while incomplete, so it can be edited role by role; it is only applied once it describes a humanoid.
 	/// </summary>
 	public Dictionary<string, string> Bones { get; set; } = new(StringComparer.Ordinal);

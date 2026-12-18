@@ -56,7 +56,7 @@ internal sealed partial class EditorRemoteAutomationController
 		float volume,
 		float minDistance,
 		float maxDistance,
-		string rolloff,
+		string falloff,
 		float spatialBlend,
 		string bus,
 		CancellationToken cancellationToken) =>
@@ -65,9 +65,9 @@ internal sealed partial class EditorRemoteAutomationController
 			var scene = _playSession.RuntimeScene
 				?? throw new InvalidOperationException("Audio sources play in Play mode. Call enter_play_mode first.");
 			var clip = ResolveAudioClip(clipPath);
-			if (Enum.TryParse<AudioRolloffMode>(rolloff, ignoreCase: true, out var rolloffMode) == false)
+			if (Enum.TryParse<AudioFalloff>(falloff, ignoreCase: true, out var falloffMode) == false)
 			{
-				throw new InvalidOperationException($"Unknown rolloff '{rolloff}'. Use Logarithmic, Linear or Custom.");
+				throw new InvalidOperationException($"Unknown falloff '{falloff}'. Use InverseDistance, Linear or Curve.");
 			}
 
 			if (Enum.TryParse<AudioBus>(bus, ignoreCase: true, out var audioBus) == false)
@@ -99,7 +99,7 @@ internal sealed partial class EditorRemoteAutomationController
 			source.Volume = volume;
 			source.MinDistance = minDistance;
 			source.MaxDistance = maxDistance;
-			source.Rolloff = rolloffMode;
+			source.Falloff = falloffMode;
 			source.SpatialBlend = spatialBlend;
 			source.Bus = audioBus;
 			if (world.HasComponent<AudioSource>(entity))

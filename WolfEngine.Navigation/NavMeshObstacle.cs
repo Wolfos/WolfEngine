@@ -13,8 +13,8 @@ public enum NavMeshObstacleShape
 }
 
 /// <summary>
-/// Cuts a hole in the navmesh while it is enabled, like A* Pathfinding's <c>NavmeshCut</c> or a carving Unity
-/// <c>NavMeshObstacle</c>: a door, a cart, a barricade. The tiles it touches are rebuilt from the baked tile-cache layers,
+/// Cuts a hole in the navmesh while it is enabled, for something that blocks paths and may move: a door, a cart, a
+/// barricade. The tiles it touches are rebuilt from the baked tile-cache layers,
 /// and again when it moves or turns past <see cref="MoveThreshold"/>. Its own colliders are left out of the bake.
 /// </summary>
 public struct NavMeshObstacle : IEntityComponent

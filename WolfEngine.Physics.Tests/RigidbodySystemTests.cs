@@ -279,7 +279,7 @@ public sealed class RigidbodySystemTests
 	[Test]
 	public void PhysicsUpdate_BoxCenterOffsetFollowsMirroredTransform()
 	{
-		// A Unity prefab with a negative scale imports as a matrix that swaps X and Z, as mirrored door walls do.
+		// A mirrored prefab's negative scale gives a matrix that swaps X and Z, as mirrored door walls do.
 		var world = new World(WorldTag.Game);
 		var entity = world.CreateEntity("Mirrored Door", CreateSwapXzMirror());
 		var collider = BoxCollider.CreateDefault();
@@ -689,7 +689,7 @@ public sealed class RigidbodySystemTests
 	{
 		const float fixedDeltaTime = 1.0f / 60.0f;
 		var world = new World(WorldTag.Game);
-		var entity = CreateInterpolatedBody(world, RigidbodyInterpolation.Interpolate);
+		var entity = CreateInterpolatedBody(world, RigidbodySmoothing.Blend);
 		using var system = new RigidbodySystem();
 
 		system.PhysicsUpdate(fixedDeltaTime, world);
@@ -708,7 +708,7 @@ public sealed class RigidbodySystemTests
 	{
 		const float fixedDeltaTime = 1.0f / 60.0f;
 		var world = new World(WorldTag.Game);
-		var entity = CreateInterpolatedBody(world, RigidbodyInterpolation.Interpolate);
+		var entity = CreateInterpolatedBody(world, RigidbodySmoothing.Blend);
 		using var system = new RigidbodySystem();
 
 		system.PhysicsUpdate(fixedDeltaTime, world);
@@ -727,7 +727,7 @@ public sealed class RigidbodySystemTests
 	{
 		const float fixedDeltaTime = 1.0f / 60.0f;
 		var world = new World(WorldTag.Game);
-		var entity = CreateInterpolatedBody(world, RigidbodyInterpolation.Extrapolate);
+		var entity = CreateInterpolatedBody(world, RigidbodySmoothing.Predict);
 		using var system = new RigidbodySystem();
 
 		system.PhysicsUpdate(fixedDeltaTime, world);
@@ -743,7 +743,7 @@ public sealed class RigidbodySystemTests
 	{
 		const float fixedDeltaTime = 1.0f / 60.0f;
 		var world = new World(WorldTag.Game);
-		var entity = CreateInterpolatedBody(world, RigidbodyInterpolation.None);
+		var entity = CreateInterpolatedBody(world, RigidbodySmoothing.None);
 		using var system = new RigidbodySystem();
 
 		system.PhysicsUpdate(fixedDeltaTime, world);
@@ -760,7 +760,7 @@ public sealed class RigidbodySystemTests
 		const float fixedDeltaTime = 1.0f / 60.0f;
 		const int stepCount = 6;
 		var world = new World(WorldTag.Game);
-		var entity = CreateInterpolatedBody(world, RigidbodyInterpolation.Interpolate);
+		var entity = CreateInterpolatedBody(world, RigidbodySmoothing.Blend);
 		using var system = new RigidbodySystem();
 
 		for (var step = 0; step < stepCount; step++)
@@ -780,7 +780,7 @@ public sealed class RigidbodySystemTests
 	{
 		const float fixedDeltaTime = 1.0f / 60.0f;
 		var world = new World(WorldTag.Game);
-		var entity = CreateInterpolatedBody(world, RigidbodyInterpolation.Interpolate);
+		var entity = CreateInterpolatedBody(world, RigidbodySmoothing.Blend);
 		using var system = new RigidbodySystem();
 		system.PhysicsUpdate(fixedDeltaTime, world);
 		RenderFrame(system, world, 0.0f, fixedDeltaTime);
@@ -806,7 +806,7 @@ public sealed class RigidbodySystemTests
 		const int frameCount = 24;
 		const int warmupFrames = 6;
 		var world = new World(WorldTag.Game);
-		var entity = CreateInterpolatedBody(world, RigidbodyInterpolation.Interpolate);
+		var entity = CreateInterpolatedBody(world, RigidbodySmoothing.Blend);
 		using var system = new RigidbodySystem();
 
 		var accumulator = 0.0f;
@@ -842,7 +842,7 @@ public sealed class RigidbodySystemTests
 		const float fixedDeltaTime = 1.0f / 60.0f;
 		const int stepCount = 4;
 		var world = new World(WorldTag.Game);
-		var entity = CreateInterpolatedBody(world, RigidbodyInterpolation.Interpolate);
+		var entity = CreateInterpolatedBody(world, RigidbodySmoothing.Blend);
 		using var system = new RigidbodySystem();
 
 		for (var step = 0; step < stepCount; step++)
@@ -865,14 +865,14 @@ public sealed class RigidbodySystemTests
 		system.PreRender(fixedDeltaTime, world);
 	}
 
-	private static Entity CreateInterpolatedBody(World world, RigidbodyInterpolation interpolation)
+	private static Entity CreateInterpolatedBody(World world, RigidbodySmoothing interpolation)
 	{
 		var entity = world.CreateEntity("Dynamic Box", Matrix4x4.Identity);
 		world.AddComponent(entity, BoxCollider.CreateDefault());
 		var rigidbody = Rigidbody.CreateDefault();
 		rigidbody.GravityFactor = 0.0f;
 		rigidbody.LinearVelocity = new Vector3(1.0f, 0.0f, 0.0f);
-		rigidbody.Interpolation = interpolation;
+		rigidbody.Smoothing = interpolation;
 		world.AddComponent(entity, rigidbody);
 		return entity;
 	}
@@ -1585,7 +1585,7 @@ public sealed class RigidbodySystemTests
 	{
 		const float fixedDeltaTime = 1.0f / 60.0f;
 		var world = CreateVehicleWorldWithGround(out var chassis);
-		SetInterpolation(world, chassis, RigidbodyInterpolation.Interpolate);
+		SetInterpolation(world, chassis, RigidbodySmoothing.Blend);
 		using var vehicleSystem = new VehicleSystem();
 		using var rigidbodySystem = new RigidbodySystem();
 
@@ -1613,7 +1613,7 @@ public sealed class RigidbodySystemTests
 		var interpolatedWorld = CreateVehicleWorldWithGround(out var interpolatedChassis);
 		SetThrottle(referenceWorld, referenceChassis);
 		SetThrottle(interpolatedWorld, interpolatedChassis);
-		SetInterpolation(interpolatedWorld, interpolatedChassis, RigidbodyInterpolation.Interpolate);
+		SetInterpolation(interpolatedWorld, interpolatedChassis, RigidbodySmoothing.Blend);
 		using var referenceVehicleSystem = new VehicleSystem();
 		using var referenceRigidbodySystem = new RigidbodySystem();
 		using var interpolatedVehicleSystem = new VehicleSystem();
@@ -1647,10 +1647,10 @@ public sealed class RigidbodySystemTests
 		input.Throttle = 1.0f;
 	}
 
-	private static void SetInterpolation(World world, Entity entity, RigidbodyInterpolation interpolation)
+	private static void SetInterpolation(World world, Entity entity, RigidbodySmoothing interpolation)
 	{
 		ref var rigidbody = ref world.GetComponent<Rigidbody>(entity);
-		rigidbody.Interpolation = interpolation;
+		rigidbody.Smoothing = interpolation;
 	}
 
 	private static Entity[] GetWheelVisuals(World world, Entity chassis)

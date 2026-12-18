@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using WolfEngine.AssetPipeline;
 using WolfEngine.Editor.Projects;
-using WolfEngine.Editor.UnityImport;
 
 namespace WolfEngine.Editor;
 
@@ -46,7 +45,6 @@ internal static class EditorProjectServices
 		services.AddSingleton<IDataAssetCreator, DataAssetCreator>();
 		services.AddSingleton<IMaterialAssetCreator, MaterialAssetCreator>();
 		services.AddSingleton<ITerrainAssetCreator, TerrainAssetCreator>();
-		services.AddSingleton<UnityPrefabImporter>();
 		services.AddSingleton<IGameBuildService, GameBuildService>();
 
 		return services;
