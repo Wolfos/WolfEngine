@@ -17,9 +17,9 @@ public sealed class SpatialAudioTests
 	[TestCase(1000.0f, 0.04f)]
 	public void Logarithmic_IsFullWithinMinDistanceThenInverseUntilMaxDistance(float distance, float expected)
 	{
-		var settings = Settings(AudioRolloffMode.Logarithmic, 2.0f, 50.0f);
+		var settings = Settings(AudioFalloff.InverseDistance, 2.0f, 50.0f);
 
-		Assert.That(AudioSpatializer.EvaluateRolloff(distance, settings), Is.EqualTo(expected).Within(Tolerance));
+		Assert.That(AudioSpatializer.EvaluateFalloff(distance, settings), Is.EqualTo(expected).Within(Tolerance));
 	}
 
 	[TestCase(1.0f, 1.0f)]
@@ -28,9 +28,9 @@ public sealed class SpatialAudioTests
 	[TestCase(100.0f, 0.0f)]
 	public void Linear_FallsToSilenceAtMaxDistance(float distance, float expected)
 	{
-		var settings = Settings(AudioRolloffMode.Linear, 1.0f, 11.0f);
+		var settings = Settings(AudioFalloff.Linear, 1.0f, 11.0f);
 
-		Assert.That(AudioSpatializer.EvaluateRolloff(distance, settings), Is.EqualTo(expected).Within(Tolerance));
+		Assert.That(AudioSpatializer.EvaluateFalloff(distance, settings), Is.EqualTo(expected).Within(Tolerance));
 	}
 
 	[TestCase(0.0f, 1.0f)]
@@ -40,30 +40,30 @@ public sealed class SpatialAudioTests
 	[TestCase(500.0f, 0.0f)]
 	public void Custom_InterpolatesKeysAsAFractionOfMaxDistance(float distance, float expected)
 	{
-		var settings = Settings(AudioRolloffMode.Custom, 1.0f, 100.0f);
+		var settings = Settings(AudioFalloff.Curve, 1.0f, 100.0f);
 		// Out of order on purpose: authored curves need not be sorted.
-		settings.CustomRolloff =
+		settings.FalloffCurve =
 		[
-			new AudioRolloffKey(1.0f, 0.0f),
-			new AudioRolloffKey(0.0f, 1.0f),
-			new AudioRolloffKey(0.5f, 0.5f)
+			new AudioFalloffKey(1.0f, 0.0f),
+			new AudioFalloffKey(0.0f, 1.0f),
+			new AudioFalloffKey(0.5f, 0.5f)
 		];
 
-		Assert.That(AudioSpatializer.EvaluateRolloff(distance, settings), Is.EqualTo(expected).Within(Tolerance));
+		Assert.That(AudioSpatializer.EvaluateFalloff(distance, settings), Is.EqualTo(expected).Within(Tolerance));
 	}
 
 	[Test]
 	public void Custom_WithoutKeysDoesNotAttenuate()
 	{
-		var settings = Settings(AudioRolloffMode.Custom, 1.0f, 100.0f);
+		var settings = Settings(AudioFalloff.Curve, 1.0f, 100.0f);
 
-		Assert.That(AudioSpatializer.EvaluateRolloff(80.0f, settings), Is.EqualTo(1.0f));
+		Assert.That(AudioSpatializer.EvaluateFalloff(80.0f, settings), Is.EqualTo(1.0f));
 	}
 
 	[Test]
 	public void SpatialBlend_MixesTowardsUnattenuatedCentredSound()
 	{
-		var settings = Settings(AudioRolloffMode.Linear, 1.0f, 11.0f);
+		var settings = Settings(AudioFalloff.Linear, 1.0f, 11.0f);
 		var source = new Vector3(6.0f, 0.0f, 0.0f);
 
 		settings.SpatialBlend = 0.0f;
@@ -129,7 +129,7 @@ public sealed class SpatialAudioTests
 	{
 		var backend = new FakeBackend();
 		using var service = new AudioService(new TestContentProvider(), 8, () => backend);
-		var settings = Settings(AudioRolloffMode.Linear, 1.0f, 11.0f);
+		var settings = Settings(AudioFalloff.Linear, 1.0f, 11.0f);
 		var handle = service.PlaySfx(AudioTestDoubles.Clip(Guid.NewGuid()), new AudioPlaybackOptions
 		{
 			Volume = 0.8f,
@@ -142,7 +142,7 @@ public sealed class SpatialAudioTests
 
 		Assert.Multiple(() =>
 		{
-			Assert.That(voice.Volume, Is.EqualTo(0.4f).Within(Tolerance), "half way along a linear rolloff");
+			Assert.That(voice.Volume, Is.EqualTo(0.4f).Within(Tolerance), "half way along a linear falloff");
 			Assert.That(voice.Pan, Is.EqualTo(1.0f).Within(Tolerance), "the source is on the listener's right");
 		});
 
@@ -415,10 +415,10 @@ public sealed class SpatialAudioTests
 		system.PreRender(1.0f / 60.0f, world);
 	}
 
-	private static AudioSpatialSettings Settings(AudioRolloffMode rolloff, float minDistance, float maxDistance)
+	private static AudioSpatialSettings Settings(AudioFalloff falloff, float minDistance, float maxDistance)
 	{
 		var settings = AudioSpatialSettings.Default;
-		settings.Rolloff = rolloff;
+		settings.Falloff = falloff;
 		settings.MinDistance = minDistance;
 		settings.MaxDistance = maxDistance;
 

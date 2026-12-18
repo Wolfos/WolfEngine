@@ -300,15 +300,14 @@ public class World
     }
 
 	/// <summary>
-	/// The component's own enabled setting, as Unity's <c>Behaviour.enabled</c>: true for a component that is switched
+	/// The component's own enabled setting: true for a component that is switched
 	/// on even while its entity is disabled. False when the entity doesn't have <typeparamref name="T"/>.
 	/// </summary>
 	public bool IsEnabled<T>(Entity e) where T : struct, IEntityComponent
 		=> Pool<T>().IsEnabled(e);
 
 	/// <summary>
-	/// Whether views visit the component: the entity has it, and it and the entity are both enabled. This is Unity's
-	/// <c>isActiveAndEnabled</c>.
+	/// Whether views visit the component: the entity has it, and it and the entity are both enabled.
 	/// </summary>
 	public bool IsEffectivelyEnabled<T>(Entity e) where T : struct, IEntityComponent
 		=> Pool<T>().HasEnabled(e);

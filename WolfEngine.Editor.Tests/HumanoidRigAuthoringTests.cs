@@ -22,21 +22,21 @@ public sealed class HumanoidRigAuthoringTests
 	/// <summary>Joint names, parents and positions; every joint is also the bone of the role of the same name, except Prop.</summary>
 	private static readonly (string Name, int Parent, Vector3 Position)[] Joints =
 	[
-		("Hips", -1, new Vector3(0, 1.0f, 0)),
-		("Spine", 0, new Vector3(0, 0.2f, 0)),
+		("Pelvis", -1, new Vector3(0, 1.0f, 0)),
+		("SpineLower", 0, new Vector3(0, 0.2f, 0)),
 		("Head", 1, new Vector3(0, 0.5f, 0)),
-		("LeftUpperArm", 1, new Vector3(-0.2f, 0.3f, 0)),
-		("LeftLowerArm", 3, new Vector3(-0.3f, 0, 0)),
-		("LeftHand", 4, new Vector3(-0.25f, 0, 0)),
-		("RightUpperArm", 1, new Vector3(0.2f, 0.3f, 0)),
-		("RightLowerArm", 6, new Vector3(0.3f, 0, 0)),
-		("RightHand", 7, new Vector3(0.25f, 0, 0)),
-		("LeftUpperLeg", 0, new Vector3(-0.1f, -0.05f, 0)),
-		("LeftLowerLeg", 9, new Vector3(0, -0.45f, 0)),
-		("LeftFoot", 10, new Vector3(0, -0.42f, 0)),
-		("RightUpperLeg", 0, new Vector3(0.1f, -0.05f, 0)),
-		("RightLowerLeg", 12, new Vector3(0, -0.45f, 0)),
-		("RightFoot", 13, new Vector3(0, -0.42f, 0)),
+		("UpperArmLeft", 1, new Vector3(-0.2f, 0.3f, 0)),
+		("ForearmLeft", 3, new Vector3(-0.3f, 0, 0)),
+		("HandLeft", 4, new Vector3(-0.25f, 0, 0)),
+		("UpperArmRight", 1, new Vector3(0.2f, 0.3f, 0)),
+		("ForearmRight", 6, new Vector3(0.3f, 0, 0)),
+		("HandRight", 7, new Vector3(0.25f, 0, 0)),
+		("ThighLeft", 0, new Vector3(-0.1f, -0.05f, 0)),
+		("CalfLeft", 9, new Vector3(0, -0.45f, 0)),
+		("FootLeft", 10, new Vector3(0, -0.42f, 0)),
+		("ThighRight", 0, new Vector3(0.1f, -0.05f, 0)),
+		("CalfRight", 12, new Vector3(0, -0.45f, 0)),
+		("FootRight", 13, new Vector3(0, -0.42f, 0)),
 		("Prop", 5, new Vector3(-0.1f, 0, 0))
 	];
 
@@ -91,7 +91,7 @@ public sealed class HumanoidRigAuthoringTests
 
 		var skeleton = ReadSkeleton(skeletonId).ToSkeleton();
 		Assert.That(skeleton.Humanoid, Is.Not.Null);
-		Assert.That(skeleton.BoneNames[skeleton.Humanoid!.GetBoneIndex(HumanoidBone.LeftHand)], Is.EqualTo("LeftHand"));
+		Assert.That(skeleton.BoneNames[skeleton.Humanoid!.GetBoneIndex(HumanoidBone.HandLeft)], Is.EqualTo("HandLeft"));
 		Assert.That(skeleton.Humanoid.MappedCount, Is.EqualTo(15));
 		Assert.That(Summary(skeletonId).HumanoidRoleCount, Is.EqualTo(15));
 		Assert.That(Summary(skeletonId).HumanoidErrors, Is.Empty);
@@ -119,7 +119,7 @@ public sealed class HumanoidRigAuthoringTests
 		var skeletonId = GetSkeletonId();
 		var mapping = RequiredMapping();
 		mapping.Remove("Head");
-		mapping["Left Thumb Proximal"] = "Prop";
+		mapping["thumb1left"] = "Prop";
 		mapping["Tail"] = "Prop";
 
 		var result = HumanoidRigAuthoring.SetMapping(_projectService, _metadataStore, skeletonId, mapping);
@@ -132,7 +132,7 @@ public sealed class HumanoidRigAuthoringTests
 		Assert.That(Summary(skeletonId).HumanoidErrors.Single(), Does.Contain("Head"));
 
 		var stored = HumanoidRigAuthoring.GetMapping(_projectService, _metadataStore, skeletonId);
-		Assert.That(stored["LeftThumbProximal"], Is.EqualTo("Prop"), "role names are stored as HumanoidBone names");
+		Assert.That(stored["Thumb1Left"], Is.EqualTo("Prop"), "role names are stored as HumanoidBone names");
 		Assert.That(stored.ContainsKey("Tail"), Is.False);
 	}
 
@@ -157,14 +157,14 @@ public sealed class HumanoidRigAuthoringTests
 		var skeletonId = GetSkeletonId();
 		var bind = ReadSkeleton(skeletonId).BindPoseLocal;
 		var names = ReadSkeleton(skeletonId).BoneNames;
-		var arm = Array.IndexOf(names, "LeftUpperArm");
+		var arm = Array.IndexOf(names, "UpperArmLeft");
 		var level = new BoneTransform(
 			bind[arm].Position,
 			Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.8f) * bind[arm].Rotation),
 			bind[arm].Scale);
 		var pose = new Dictionary<string, BoneTransform>
 		{
-			["LeftUpperArm"] = level,
+			["UpperArmLeft"] = level,
 			["Missing"] = BoneTransform.Identity
 		};
 
@@ -176,14 +176,14 @@ public sealed class HumanoidRigAuthoringTests
 		var reference = ReadSkeleton(skeletonId).ToSkeleton().Humanoid!.ReferencePoseLocal;
 		Assert.That(reference, Is.Not.Null);
 		Assert.That(Quaternion.Dot(reference![arm].Rotation, level.Rotation), Is.GreaterThan(0.9999f));
-		var hand = Array.IndexOf(names, "LeftHand");
+		var hand = Array.IndexOf(names, "HandLeft");
 		Assert.That(reference[hand], Is.EqualTo(ReadSkeleton(skeletonId).BindPoseLocal[hand]), "unposed bones keep their bind transform");
 
 		var again = HumanoidRigAuthoring.SetDescription(_projectService, _metadataStore, skeletonId, RequiredMapping(), pose);
 		Assert.That(again.Changed, Is.False);
 
 		var mapping = RequiredMapping();
-		mapping["LeftThumbProximal"] = "Prop";
+		mapping["Thumb1Left"] = "Prop";
 		HumanoidRigAuthoring.SetMapping(_projectService, _metadataStore, skeletonId, mapping);
 		Assert.That(ReadSkeleton(skeletonId).ToSkeleton().Humanoid!.ReferencePoseLocal, Is.Not.Null, "a mapping edit keeps the reference pose");
 

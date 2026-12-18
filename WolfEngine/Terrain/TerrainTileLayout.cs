@@ -9,7 +9,7 @@ namespace WolfEngine;
 /// <remarks>
 /// <para>
 /// Heights are vertex-centred: a tile's heightmap has a sample on each of its four edges, and neighbouring tiles both
-/// store the samples of the edge they share (as Unity does, 1025 samples over 1000 m). The virtual heightfield numbers
+/// store the samples of the edge they share, such as 1025 samples over 1000 m. The virtual heightfield numbers
 /// samples across the whole grid, so global sample <c>(gx, gy)</c> is sample <c>(gx - x * (W - 1), gy - y * (H - 1))</c>
 /// of tile (x, y), and a sample on a tile edge belongs to every tile that edge touches.
 /// </para>
@@ -18,7 +18,7 @@ namespace WolfEngine;
 /// <c>(qx - x * L, qy - y * L)</c> of tile (x, y) and belongs to exactly one tile.
 /// </para>
 /// </remarks>
-internal readonly struct TerrainTileLayout : IEquatable<TerrainTileLayout>
+public readonly struct TerrainTileLayout : IEquatable<TerrainTileLayout>
 {
 	public TerrainTileLayout(Vector2 tileSizeMeters, int heightmapWidth, int heightmapHeight, int layerMapWidth, int layerMapHeight)
 	{

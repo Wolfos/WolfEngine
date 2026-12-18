@@ -606,8 +606,8 @@ public struct AutoExposureConfig
 }
 
 /// <summary>
-/// Conversions between EV100 and the linear multiplier the tonemapper applies, matching the definitions HDRP uses so
-/// exposure values carry over from Unity scenes. See docs/auto-exposure.md.
+/// Conversions between EV100 and the linear multiplier the tonemapper applies, by the standard photographic definitions:
+/// a reflected-light meter calibration of 12.5 and saturation-based exposure. See docs/auto-exposure.md.
 /// </summary>
 internal static class ExposureMath
 {

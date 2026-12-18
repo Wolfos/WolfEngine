@@ -475,7 +475,7 @@ public sealed class AnimationGraphTests
 
 		Assert.Multiple(() =>
 		{
-			// Half of each: a cycle takes (1 + 0.5) / 2 = 0.75 seconds, as in a Unity blend tree.
+			// Half of each: a cycle takes (1 + 0.5) / 2 = 0.75 seconds.
 			Assert.That(Phase(AnimationSyncRate.BlendedLength), Is.EqualTo(.4f).Within(1e-5));
 
 			// Locomotion plays A at 2 / 1 and B at 2 / 3 of their rates: (2 + 4 / 3) / 2 cycles a second.
@@ -515,7 +515,7 @@ public sealed class AnimationGraphTests
 		Assert.Throws<InvalidOperationException>(() => Program(Blend(AnimationSyncRate.MatchSpeed), clips));
 	}
 
-	/// <summary>Unity's strafe layout: idle at the centre, forward, back, left and right around it.</summary>
+	/// <summary>A strafe layout: idle at the centre, forward, back, left and right around it.</summary>
 	private static (AnimationGraph Graph, AnimationNode[] Clips) Strafe()
 	{
 		var clips = new[] { Clip("Idle"), Clip("Forward"), Clip("Left"), Clip("Right"), Clip("Back") };
@@ -583,7 +583,7 @@ public sealed class AnimationGraphTests
 
 		Assert.Multiple(() =>
 		{
-			// Halfway back from idle: half of each, nothing of the clips to the sides, as Unity's freeform cartesian tree has it.
+			// Halfway back from idle: half of each, nothing of the clips to the sides.
 			Assert.That(weights.Keys, Is.EquivalentTo(new[] { "Idle", "Back" }));
 			Assert.That(weights["Idle"], Is.EqualTo(.5f).Within(1e-5));
 			Assert.That(weights["Back"], Is.EqualTo(.5f).Within(1e-5));

@@ -2,7 +2,7 @@ using WolfEngine.AssetPipeline;
 
 namespace WolfEngine.Editor.Projects;
 
-internal static class ProjectPathUtility
+public static class ProjectPathUtility
 {
 	private static readonly StringComparison PathComparison = StringComparison.OrdinalIgnoreCase;
 

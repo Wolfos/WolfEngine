@@ -5,7 +5,7 @@ using WolfEngine.Importing;
 namespace WolfEngine.Editor.Projects;
 
 /// <summary>Writes an image the editor generated, such as a repacked map, as a PNG texture source with its metadata.</summary>
-internal static class GeneratedTextureWriter
+public static class GeneratedTextureWriter
 {
 	/// <summary>
 	/// Saves <paramref name="image"/> at <paramref name="relativeTexturePath"/> with a new node id and the semantic it is

@@ -4,7 +4,7 @@ using System.IO.Compression;
 namespace WolfEngine.Editor.Tooling.Imaging;
 
 /// <summary>
-/// Decodes the first image of a TIFF file to 8-bit RGBA. stb_image has no TIFF support, but Unity reads it, so asset
+/// Decodes the first image of a TIFF file to 8-bit RGBA. stb_image has no TIFF support, yet asset
 /// packs ship albedo maps as TIFF. Covers the baseline layouts paint tools write: 8- and 16-bit unsigned samples;
 /// greyscale, RGB and palette colour; uncompressed, PackBits, LZW and Deflate; the horizontal predictor; strips or tiles;
 /// interleaved or planar samples. The first extra sample is alpha, unpremultiplied when the file marks it associated.

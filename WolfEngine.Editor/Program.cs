@@ -1,4 +1,3 @@
-using WolfEngine.Editor.UnityImport;
 using WolfEngine.Rendering;
 using Microsoft.Extensions.DependencyInjection;
 using WolfEngine.AssetPipeline;
@@ -89,7 +88,6 @@ internal static class Program
 		services.AddSingleton<IAssetSelectionService, AssetSelectionService>();
 		services.AddSingleton<ITextureAssetStore, TextureAssetStore>();
 		services.AddSingleton<IMaterialExtractionService, MaterialExtractionService>();
-		services.AddSingleton<UnitySceneImporter>();
 		services.AddSingleton<ITextureAssetImporter, TextureAssetImporter>();
 		services.AddSingleton<IAudioAssetImporter, AudioAssetImporter>();
 		services.AddSingleton<IFontAssetImporter, FontAssetImporter>();

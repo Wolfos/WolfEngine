@@ -77,7 +77,7 @@ internal sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWor
 	/// <remarks>
 	/// Call once per frame after that frame's fixed steps have run and before <see cref="PreRender"/>.
 	/// A host that never calls this poses every body at its newest simulation sample, so interpolation
-	/// degrades to the behavior of <see cref="RigidbodyInterpolation.None"/> rather than to something worse.
+	/// degrades to the behavior of <see cref="RigidbodySmoothing.None"/> rather than to something worse.
 	/// </remarks>
 	internal void PublishFixedStepAccumulator(World world, float accumulatedTime, float fixedDeltaTime)
 	{
@@ -812,7 +812,7 @@ internal sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWor
 
 				var linearVelocity = bodyState.Definition.LinearVelocity;
 				var angularVelocity = bodyState.Definition.AngularVelocity;
-				var interpolation = RigidbodyInterpolation.None;
+				var interpolation = RigidbodySmoothing.None;
 				if (world.HasComponent<Rigidbody>(pair.Key))
 				{
 					using (FrameProfiler.Instance.Measure("Physics.SyncBack.ReadVelocity"))
@@ -822,14 +822,14 @@ internal sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWor
 						rigidbody.AngularVelocity = state.BodyInterface.GetAngularVelocity(bodyState.BodyId);
 						linearVelocity = rigidbody.LinearVelocity;
 						angularVelocity = rigidbody.AngularVelocity;
-						interpolation = rigidbody.Interpolation;
+						interpolation = rigidbody.Smoothing;
 						CacheRigidbodyState(ref rigidbody);
 					}
 				}
 
 				bodyState.Interpolation.PushSample(worldPosition, rotation, linearVelocity, angularVelocity);
 
-				if (interpolation == RigidbodyInterpolation.None &&
+				if (interpolation == RigidbodySmoothing.None &&
 				    HasWorldPoseChanged(bodyState.Definition.Position, bodyState.Definition.Rotation, position, rotation))
 				{
 					changedPoses.Add(new PhysicsWorldPoseSyncItem(pair.Key, worldPosition, rotation));
@@ -873,8 +873,8 @@ internal sealed partial class RigidbodySystem : IPhysicsUpdate, IPreRender, IWor
 				continue;
 			}
 
-			var interpolation = world.GetComponent<Rigidbody>(pair.Key).Interpolation;
-			if (interpolation == RigidbodyInterpolation.None)
+			var interpolation = world.GetComponent<Rigidbody>(pair.Key).Smoothing;
+			if (interpolation == RigidbodySmoothing.None)
 			{
 				continue;
 			}

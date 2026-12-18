@@ -10,7 +10,7 @@ using WolfEngine.Editor.Projects;
 
 namespace WolfEngine.Editor;
 
-internal static class EditorEntityReferenceUtility
+public static class EditorEntityReferenceUtility
 {
 	private const string EntityReferenceIdPropertyName = "__entityRefId";
 	private static readonly ConcurrentDictionary<Type, bool> ContainsEntityReferencesCache = new();

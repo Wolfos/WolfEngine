@@ -3,30 +3,30 @@ using System.Numerics;
 namespace WolfEngine.Audio;
 
 /// <summary>How a positional sound gets quieter between <see cref="AudioSpatialSettings.MinDistance"/> and <see cref="AudioSpatialSettings.MaxDistance"/>.</summary>
-public enum AudioRolloffMode
+public enum AudioFalloff
 {
 	/// <summary>
 	/// Inverse distance, the way real sound falls off: full volume up to the minimum distance, then
 	/// <c>MinDistance / distance</c>, so it halves every time the distance doubles. It stops getting quieter at the
 	/// maximum distance and stays at that level beyond it.
 	/// </summary>
-	Logarithmic,
+	InverseDistance,
 
 	/// <summary>Full volume at the minimum distance, falling in a straight line to silence at the maximum distance.</summary>
 	Linear,
 
 	/// <summary>
-	/// Follows <see cref="AudioSpatialSettings.CustomRolloff"/>, whose key distances are a fraction of the maximum
+	/// Follows <see cref="AudioSpatialSettings.FalloffCurve"/>, whose key distances are a fraction of the maximum
 	/// distance: 0 at the source and 1 at <see cref="AudioSpatialSettings.MaxDistance"/>. Beyond the maximum distance
 	/// the last key holds.
 	/// </summary>
-	Custom
+	Curve
 }
 
-/// <summary>One point of a custom rolloff curve. The curve is piecewise linear between keys.</summary>
-public struct AudioRolloffKey
+/// <summary>One point of a falloff curve. The curve is piecewise linear between keys.</summary>
+public struct AudioFalloffKey
 {
-	public AudioRolloffKey(float distance, float gain)
+	public AudioFalloffKey(float distance, float gain)
 	{
 		Distance = distance;
 		Gain = gain;
@@ -54,24 +54,24 @@ public struct AudioSpatialSettings
 	/// <summary>Within this distance, in metres, the sound plays at full volume.</summary>
 	public float MinDistance;
 
-	/// <summary>Distance in metres at which attenuation ends: silent for Linear, constant beyond it for Logarithmic.</summary>
+	/// <summary>Distance in metres at which attenuation ends: silent for Linear, constant beyond it for InverseDistance.</summary>
 	public float MaxDistance;
 
-	public AudioRolloffMode Rolloff;
+	public AudioFalloff Falloff;
 
-	/// <summary>Keys for <see cref="AudioRolloffMode.Custom"/>, in any order. Without keys the sound does not attenuate.</summary>
-	public AudioRolloffKey[]? CustomRolloff;
+	/// <summary>Keys for <see cref="AudioFalloff.Curve"/>, in any order. Without keys the sound does not attenuate.</summary>
+	public AudioFalloffKey[]? FalloffCurve;
 
 	/// <summary>How strongly relative motion shifts the pitch. 0 turns the Doppler effect off and 1 is physically correct.</summary>
 	public float DopplerLevel;
 
-	/// <summary>A fully positional sound with logarithmic rolloff from 1 to 500 metres and no Doppler effect.</summary>
+	/// <summary>A fully positional sound with inverse-distance falloff from 1 to 500 metres and no Doppler effect.</summary>
 	public static AudioSpatialSettings Default => new()
 	{
 		SpatialBlend = 1.0f,
 		MinDistance = DefaultMinDistance,
 		MaxDistance = DefaultMaxDistance,
-		Rolloff = AudioRolloffMode.Logarithmic
+		Falloff = AudioFalloff.InverseDistance
 	};
 }
 
@@ -126,7 +126,7 @@ public static class AudioSpatializer
 			return AudioSpatialResult.NonSpatial;
 		}
 
-		var attenuation = EvaluateRolloff(distance, settings);
+		var attenuation = EvaluateFalloff(distance, settings);
 		var pan = ComputePan(sourcePosition, listener);
 		var doppler = ComputeDopplerFactor(sourcePosition, sourceVelocity, listener, settings.DopplerLevel);
 
@@ -136,16 +136,16 @@ public static class AudioSpatializer
 		return new AudioSpatialResult(distance, gain, pan * blend, pitchFactor);
 	}
 
-	/// <summary>The volume multiplier, from 0 to 1, that the rolloff gives at <paramref name="distance"/> metres.</summary>
-	public static float EvaluateRolloff(float distance, in AudioSpatialSettings settings)
+	/// <summary>The volume multiplier, from 0 to 1, that the falloff gives at <paramref name="distance"/> metres.</summary>
+	public static float EvaluateFalloff(float distance, in AudioSpatialSettings settings)
 	{
 		var minDistance = MathF.Max(Sanitize(settings.MinDistance, AudioSpatialSettings.DefaultMinDistance), MinimumMinDistance);
 		var maxDistance = MathF.Max(Sanitize(settings.MaxDistance, AudioSpatialSettings.DefaultMaxDistance), minDistance);
 		distance = MathF.Max(Sanitize(distance, 0.0f), 0.0f);
 
-		switch (settings.Rolloff)
+		switch (settings.Falloff)
 		{
-			case AudioRolloffMode.Linear:
+			case AudioFalloff.Linear:
 			{
 				if (distance <= minDistance)
 				{
@@ -160,9 +160,9 @@ public static class AudioSpatializer
 				return 1.0f - (distance - minDistance) / (maxDistance - minDistance);
 			}
 
-			case AudioRolloffMode.Custom:
+			case AudioFalloff.Curve:
 			{
-				return EvaluateCustomRolloff(settings.CustomRolloff, distance / maxDistance);
+				return EvaluateFalloffCurve(settings.FalloffCurve, distance / maxDistance);
 			}
 
 			default:
@@ -228,7 +228,7 @@ public static class AudioSpatializer
 		return Math.Clamp(factor, MinimumPitchFactor, MaximumPitchFactor);
 	}
 
-	private static float EvaluateCustomRolloff(AudioRolloffKey[]? keys, float normalizedDistance)
+	private static float EvaluateFalloffCurve(AudioFalloffKey[]? keys, float normalizedDistance)
 	{
 		if (keys is null || keys.Length == 0)
 		{
@@ -239,8 +239,8 @@ public static class AudioSpatializer
 		// than sorting a copy on the audio thread.
 		var hasBelow = false;
 		var hasAbove = false;
-		var below = default(AudioRolloffKey);
-		var above = default(AudioRolloffKey);
+		var below = default(AudioFalloffKey);
+		var above = default(AudioFalloffKey);
 		for (var i = 0; i < keys.Length; i++)
 		{
 			var key = keys[i];

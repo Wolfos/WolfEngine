@@ -1,6 +1,6 @@
 # Foliage
 
-Status: phase 1 (placed foliage) and most of phase 2 (detail foliage) built, and collision from phase 5; the rest of phases 3 to 6 are proposals.
+Status: phase 1 (placed foliage) and most of phase 2 (detail foliage) built, and collision from phase 5; the rest of phases 3 to 5 are proposals.
 
 WolfEngine draws foliage as ordinary entities with mesh renderers. This document proposes a foliage system for open worlds: how foliage is stored without entities, how it reaches the GPU-driven draws, shadows and the ray-tracing scene, how it is authored, and the order to build it in. It builds on mesh LOD (see `mesh-lod.md`), which was designed with this system in mind.
 
@@ -21,7 +21,6 @@ Entities stop scaling there, for three reasons:
 - Reuse GpuDraw's batches, materials, passes and mesh LOD, including LOD groups, rather than a second renderer.
 - Shadows and ray tracing that agree with what the camera sees, within per-type distance limits.
 - Live editing: a brush stroke or a density change shows on the next frame.
-- Convert the Unity pack's tree instances and detail maps.
 
 ## Non-goals for the first version
 
@@ -141,7 +140,7 @@ The editor saves a migration when the scene is saved: `TerrainFoliageAssetServic
 
 ### API
 
-For importers (the Unity import) and tools. Edit the in-memory `TerrainAsset` before creating it with `ITerrainAssetCreator.CreateTerrainAsset(folder, terrainAsset)`, which writes the header and every tile's foliage file; or edit a loaded terrain and save through the editor's persistence. Every method that places instances takes the `TerrainTileLayout`, from `TerrainAsset.GetLayout(tileSize)` or `TerrainComponent.TryResolveTileLayout`, since a migrated terrain may leave its tile size to the component.
+For importers and tools. Edit the in-memory `TerrainAsset` before creating it with `ITerrainAssetCreator.CreateTerrainAsset(folder, terrainAsset)`, which writes the header and every tile's foliage file; or edit a loaded terrain and save through the editor's persistence. Every method that places instances takes the `TerrainTileLayout`, from `TerrainAsset.GetLayout(tileSize)` or `TerrainComponent.TryResolveTileLayout`, since a migrated terrain may leave its tile size to the component.
 
 | Need | API on `TerrainAsset.Foliage` |
 | --- | --- |
@@ -159,7 +158,7 @@ For importers (the Unity import) and tools. Edit the in-memory `TerrainAsset` be
 
 #### Importing
 
-An importer such as the Unity scene import builds the terrain in memory and creates it once:
+An importer builds the terrain in memory and creates it once:
 
 ```csharp
 var terrain = new TerrainAsset(name, heightSamples, heightSamples, layerTexels, layerTexels)
@@ -226,8 +225,6 @@ A type takes its collision from the colliders on its prefab (`FoliageTypeCollisi
 
 On an instance, each shape is placed by the instance's position, rotation and scale. Width scales a shape along the type's X and Z axes and height along Y, as drawing does, which is exact for a capsule standing up and a box turned about the vertical, the usual trunk. Other primitives scale each of their axes by how far the instance stretches it. Meshes are exact: one shape per type in type space, scaled per instance. The terrain's scale is taken as uniform, as the cull takes it.
 
-The Unity import needs nothing of its own: the scene and prefab exporter already writes a prefab's colliders and the importer converts them, so a tree prototype's foliage type points at a prefab with its trunk collider. In one imported world, 12 of the 17 tree and bush prefabs have colliders, all capsules. The three `P_Bush` prefabs have disabled ones and the two jungle trees use HDRP prefab variants without any, so those five get none, as in Unity. The `SM_Env_Sunflower_01` type has a trigger capsule, which is left out.
-
 ### Bodies near observers
 
 Bodies exist only near `PhysicsObserver`s, a component for the player and active NPCs with a radius (48 m by default). Each physics step, before the step, `FoliageCollisionStreaming` (called from `RigidbodySystem.PhysicsUpdate`) works per foliage cell:
@@ -235,7 +232,7 @@ Bodies exist only near `PhysicsObserver`s, a component for the player and active
 - A cell gets bodies when an observer comes within its radius of the rectangle around the cell's instance roots, measured horizontally in the terrain's space, and keeps them until every observer is that radius plus 8 m away, so an observer on a cell's edge does not rebuild it every step.
 - A cell's bodies are one static body per collision layer: a compound with a sub-shape per collider of each instance, whose user data is the instance's index in the cell. A forest cell therefore costs one broad-phase entry, and Jolt's body limit is not reached by tree count.
 - Cells are immutable and replaced when edited, so a replaced cell rebuilds its bodies. A changed type list (`TerrainFoliageData.HeaderRevision`), tile layout or terrain transform rebuilds the terrain's. A disabled or removed terrain loses its bodies.
-- The bodies are tracked per terrain and per (tile, cell) key, and live in `PhysicsWorldState.BodiesByBodyId` under the terrain's entity, so raycasts, shape casts, overlaps and contacts report the terrain for a foliage hit, as Unity reports the terrain collider for a terrain tree. Gameplay can't yet turn such a hit into the instance (see docs/physics.md); inside the engine, `FoliageCollision.GetShapesInRegion` around the hit point finds it.
+- The bodies are tracked per terrain and per (tile, cell) key, and live in `PhysicsWorldState.BodiesByBodyId` under the terrain's entity, so raycasts, shape casts, overlaps and contacts report the terrain for a foliage hit. Gameplay can't yet turn such a hit into the instance (see docs/physics.md); inside the engine, `FoliageCollision.GetShapesInRegion` around the hit point finds it.
 - A query far from every observer does not see foliage, and a body appears on the step after an observer arrives.
 
 The engine-internal `FoliageCollision.GetStats` and `GetActiveCells` report observers, active cells, bodies and shapes; the automation tool `get_foliage_collision_state` returns them.
@@ -247,7 +244,7 @@ The engine-internal `FoliageCollision.GetStats` and `GetActiveCells` report obse
 ### Validation
 
 - Tests (`FoliageCollisionTests`): bodies appear near an observer and go once it leaves, with the margin; a type without a collider gets none; trunks stand on their instances on both sides of a tile edge and on it; a capsule sweep stops at a trunk; width and height scale a trunk; an edited cell rebuilds; region shapes need no observer.
-- On an imported Unity world terrain in Play mode, with the automation tools `set_physics_observer`, `raycast` and `cast_capsule`: with no observer, rays and sweeps pass through three birches; with an observer in the forest, a ray from the side meets the forest birch's trunk at its scaled radius, a ray from above meets the top of its capsule, and a 0.4 m capsule stops 0.4 m short of the trunk, all within a millimetre of the expected values, while the birches 500 m away stay open; with the observer on the tile edge at X = 1000, birches on tiles (0, 1) and (1, 1) do the same; removing the observer removes every body. The forest cells held 2 bodies and 21 shapes, the edge 3 bodies and 40.
+- On an imported open-world terrain in Play mode, with the automation tools `set_physics_observer`, `raycast` and `cast_capsule`: with no observer, rays and sweeps pass through three birches; with an observer in the forest, a ray from the side meets the forest birch's trunk at its scaled radius, a ray from above meets the top of its capsule, and a 0.4 m capsule stops 0.4 m short of the trunk, all within a millimetre of the expected values, while the birches 500 m away stay open; with the observer on the tile edge at X = 1000, birches on tiles (0, 1) and (1, 1) do the same; removing the observer removes every body. The forest cells held 2 bodies and 21 shapes, the edge 3 bodies and 40.
 
 ## Rendering
 
@@ -356,16 +353,6 @@ An edit rebuilds the runtime data of the cells it changed and reuses the rest (`
 
 Detail is regenerated every frame, so palette changes, brush strokes and layer repaints show on the next frame with no bake.
 
-## Unity conversion
-
-Unity terrain data stores trees and detail separately, which maps onto the two tiers:
-
-- Tree prototypes become `FoliageType`s pointing at the converted prefabs, such as the beech prefab with its LOD group.
-- `TreeInstances`, with normalised position, width and height scale, and rotation, become placed instances. Unity scales trees by width and height separately, which map onto the instance's width and height scales. In the Forest demo the width-to-height ratio runs from 0.43 to 2.4, too wide to approximate with one uniform scale.
-- Detail prototypes become detail `FoliageType`s. As built, their detail maps are fitted to the layers as biomes rather than kept as override paint; see phase 2.
-
-Terrain trees and detail are imported by the Unity scene import; see `unity-import.md`. It uses an exporter that runs inside Unity instead of reading Unity's binary terrain format.
-
 ## Validation
 
 - `ForestStress` is rebuilt as placed foliage from the same generator, and compared with the entity version: captures should match closely, and GPU timings and memory should drop.
@@ -401,7 +388,7 @@ Terrain trees and detail are imported by the Unity scene import; see `unity-impo
    - **Distance.** Over the fade distance, the cutoff falls to zero, and a plant shrinks to nothing as the cutoff reaches its random value, so the edge fades instead of popping.
    - **Resources.** Detail types' renderers are kept in the draw tables by resource anchors, like placed types', with their own range of sub-draw ids.
    - **Expansion region.** Its cap rose from 262,144 to 524,288 slots, about 117 MB at most, sized from placed and detail foliage together.
-   - **Unity import.** Detail maps are fitted to the layers rather than imported as override paint; see `unity-import.md`. On the Forest demo, 15 prototypes and 65,000 painted plants become eight biomes, and 43,000 candidates are generated per frame.
+   - **Forest demo.** Its detail is 15 types in eight biomes, and 43,000 candidates are generated per frame.
    - **Measured** on the Forest demo from the gameplay camera: the draw update, which now includes 15 generation dispatches, takes 0.33 ms of GPU time; the foliage cull is 0.09 ms for the camera and 0.22 ms for the shadow cascades.
    - **Placed foliage exclusion** came with foliage per tile; see [Placed foliage exclusion](#placed-foliage-exclusion).
    - **Not built:** override paint, the quality settings' density scale (generation takes a scale, always 1), reading back the dropped-instance counter, terrains with a non-uniform or non-unit scale (the window is sized in local metres), and the D3D12 backend, which compiles but was not run.
@@ -412,7 +399,7 @@ Terrain trees and detail are imported by the Unity scene import; see `unity-impo
    - **Constants.** The G-buffer camera constants, which the transparent forward pass shares, carry the current and previous state; the shadow camera constants carry the current one. Terrain and debug primitive shaders declare the same buffer without the trailing wind fields.
    - **Materials.** Every material has `Wind` (`MaterialWind`: mode `None`, `Tree` or `Grass`, strength scale, flutter scale), saved in the material file and edited in the material editor's Wind section. It travels in the two padding words of `GpuMaterialData`, the mode in one and the scales as two halves in the other, so the material table's layout did not change.
    - **Vertex function.** `Common/wind.slang` `EvaluateWindOffset` runs in the G-buffer (static and skinned), shadow map (every cascade and alpha-clip variant, not terrain) and transparent forward vertex shaders. They now read the instance's material in the vertex stage. `Tree` bends the whole object by the square of the height above its instance origin, with a slow sway along and across the wind, shortens the bent height so a trunk keeps its length, and flutters vertices by a weight that grows with distance from the vertical axis through the origin. `Grass` bends each plant from its base by the square of its height, with a faster per-plant sway and a little flutter. A bark material set to `Tree` sways with its leaves because both bend around the same origin by height alone. The G-buffer evaluates the previous position with the previous frame's state and `previousWorld`.
-   - **Per-vertex weights are derived, not authored.** The NatureManufacture shaders (`NMWind.cginc`, `NM_Foliage.shader`) read wind weights from vertex colour (alpha scales bending), but `GltfMeshWriter` writes only position, normal, tangent and the first UV set, and the engine's 48-byte packed vertex has no colour. Carrying colour would change the exporter, the glTF import, the mesh format, the packed vertex and every shader that reads it, so weights come from height and distance from the trunk axis instead.
+   - **Per-vertex weights are derived, not authored.** The NatureManufacture shaders (`NMWind.cginc`, `NM_Foliage.shader`) read wind weights from vertex colour (alpha scales bending), but the engine's 48-byte packed vertex has no colour. Carrying colour would change the glTF import, the mesh format, the packed vertex and every shader that reads it, so weights come from height and distance from the trunk axis instead.
    - **Placed and detail foliage** need nothing of their own: `foliage_cull` writes the material handle into each expanded `GpuInstanceData`, and its world matrix's translation is the plant's base. Ray-tracing BLAS stay at rest.
    - **Automation.** `set_wind` changes the wind in memory and can hold the wind clock at a time, so two captures compare known poses.
    - **Validation.** Bistro, which has no wind materials, renders within the run-to-run noise of the engine before the change, with wind on and off. In ForestDemoDetail, with leaf, cross, bark and trunk materials on `Tree` and grass, fern and plant materials on `Grass`, captures with the clock held 1.5 s apart differ across leaves, trunks, grass and the leaf shadows on the bridge, and the motion vector view shows motion on foliage only, and none with wind off.
@@ -422,7 +409,6 @@ Terrain trees and detail are imported by the Unity scene import; see `unity-impo
 5. **Ray-tracing levels and collision.** Levels by distance band for foliage in the TLAS, and Jolt static bodies for placed instances near physics observers.
 
    As built: collision, as described in [Collision](#collision). Ray-tracing levels are not built.
-6. **Unity conversion,** with terrain import.
 
 ## Decisions taken without discussion
 

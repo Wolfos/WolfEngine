@@ -107,7 +107,7 @@ internal sealed class VehicleSystem : IPhysicsUpdate, IWorldRemovedListener, IDi
 				}
 
 				vehicleState.WheelInterpolation[wheelIndex].PushDerivedSample(position, rotation, fixedDeltaTime);
-				if (interpolation == RigidbodyInterpolation.None)
+				if (interpolation == RigidbodySmoothing.None)
 				{
 					world.ApplyPhysicsWorldPose(wheelDefinition.VisualEntity, position, rotation);
 				}
@@ -127,7 +127,7 @@ internal sealed class VehicleSystem : IPhysicsUpdate, IWorldRemovedListener, IDi
 		{
 			var vehicleState = pair.Value;
 			var interpolation = GetInterpolationMode(world, pair.Key);
-			if (interpolation == RigidbodyInterpolation.None)
+			if (interpolation == RigidbodySmoothing.None)
 			{
 				continue;
 			}
@@ -183,11 +183,11 @@ internal sealed class VehicleSystem : IPhysicsUpdate, IWorldRemovedListener, IDi
 		return TryDecomposeWheelTransform(wheelMatrix, out rotation, out position);
 	}
 
-	private static RigidbodyInterpolation GetInterpolationMode(World world, Entity entity)
+	private static RigidbodySmoothing GetInterpolationMode(World world, Entity entity)
 	{
 		return world.HasComponent<Rigidbody>(entity)
-			? world.GetComponent<Rigidbody>(entity).Interpolation
-			: RigidbodyInterpolation.None;
+			? world.GetComponent<Rigidbody>(entity).Smoothing
+			: RigidbodySmoothing.None;
 	}
 
 	internal int GetTrackedVehicleCount(World world)

@@ -10,16 +10,17 @@ public enum RigidbodyBodyType
 	Dynamic
 }
 
-/// <summary>Controls how dynamic bodies render between fixed steps.</summary>
-public enum RigidbodyInterpolation
+/// <summary>How a dynamic body is drawn between fixed physics steps.</summary>
+public enum RigidbodySmoothing
 {
+	/// <summary>Drawn at its latest fixed-step pose.</summary>
 	None,
 
 	/// <summary>Blends the last two fixed-step poses.</summary>
-	Interpolate,
+	Blend,
 
 	/// <summary>Advances the latest pose using its velocity.</summary>
-	Extrapolate
+	Predict
 }
 
 public struct Rigidbody : IEntityComponent, IPhysicsSyncedComponent
@@ -35,7 +36,7 @@ public struct Rigidbody : IEntityComponent, IPhysicsSyncedComponent
 	public bool AllowSleeping;
 	public bool UseManifoldReduction;
 	public bool IsSensor;
-	public RigidbodyInterpolation Interpolation;
+	public RigidbodySmoothing Smoothing;
 	[NotSerialized]
 	[HideFromEditor]
 	internal bool PhysicsCacheValid;
@@ -78,7 +79,7 @@ public struct Rigidbody : IEntityComponent, IPhysicsSyncedComponent
 		AllowSleeping = true;
 		UseManifoldReduction = false;
 		IsSensor = false;
-		Interpolation = RigidbodyInterpolation.None;
+		Smoothing = RigidbodySmoothing.None;
 		PhysicsCacheValid = false;
 	}
 

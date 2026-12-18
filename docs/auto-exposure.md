@@ -18,7 +18,7 @@ Auto exposure is what lets one scene hold a torch-lit cellar and a sunlit valley
 | `AdaptationSpeedDown` | 1 | The same when it gets darker. Eyes adapt to light faster than to dark. |
 | `LowPercentile`, `HighPercentile` | 0.5, 0.95 | The meter averages the pixels between these fractions of the histogram, so a dark corner or the sun does not swing the exposure. |
 
-EV100 follows the definitions HDRP uses, so values carry over from Unity scenes: a scene of average luminance `L` meters at `log2(L * 100 / 12.5)`, and EV100 `e` is the exposure `1 / (1.2 * 2^e)`. `ExposureMath` has the conversions.
+EV100 follows the usual photographic definitions, with a reflected-light meter calibration of 12.5 and a saturation-based exposure: a scene of average luminance `L` meters at `log2(L * 100 / 12.5)`, and EV100 `e` is the exposure `1 / (1.2 * 2^e)`. `ExposureMath` has the conversions.
 
 ## How it runs
 
@@ -44,5 +44,5 @@ The adaptation step uses the view's `SceneFrameDeltaSeconds`, the real time sinc
 
 ## Limits
 
-- The lighting buffer is fp16, so a physically lit scene clips around 65,000 nits. A 265,000 lux sun lights a white surface to about 84,000, so the brightest highlights clip before exposure. At the other end, fp16 loses precision below about 0.00006 and the histogram counts nothing darker than log2 luminance -12 (EV100 -9). On WolfEngine's scale, with a sun of 3, a night or a dungeon lit physically relative to that sun, 12 to 15 stops darker, falls below both, so such scenes keep a scale of their own: a dungeon Unity shows at EV100 0 imports with HDRP's values (see [Unity import](unity-import.md)). Pre-exposing the lighting passes by last frame's exposure would remove both limits and is not done yet.
+- The lighting buffer is fp16, so a physically lit scene clips around 65,000 nits. A 265,000 lux sun lights a white surface to about 84,000, so the brightest highlights clip before exposure. At the other end, fp16 loses precision below about 0.00006 and the histogram counts nothing darker than log2 luminance -12 (EV100 -9). On WolfEngine's scale, with a sun of 3, a night or a dungeon lit physically relative to that sun, 12 to 15 stops darker, falls below both, so such scenes keep a scale of their own, with lighting authored to meter near EV100 0. Pre-exposing the lighting passes by last frame's exposure would remove both limits and is not done yet.
 - Metering is unweighted: the centre of the screen counts as much as the edges.

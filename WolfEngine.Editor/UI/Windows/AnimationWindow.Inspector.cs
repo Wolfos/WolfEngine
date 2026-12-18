@@ -367,7 +367,7 @@ internal sealed partial class AnimationWindow
 
 		ImGui.TextDisabled(next == AnimationSyncRate.MatchSpeed
 			? "Thresholds are movement speeds; clips play faster or slower to match the parameter."
-			: "Clips keep their own rates, like a Unity blend tree; thresholds are blend positions.");
+			: "Clips keep their own rates; thresholds are blend positions.");
 	}
 
 	private static void ParameterChoice(AnimationGraph graph, string label, ref string name)

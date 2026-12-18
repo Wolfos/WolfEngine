@@ -36,14 +36,14 @@ public enum CharacterGroundState
 }
 
 /// <summary>
-/// A kinematic capsule that walks through the world without passing through colliders, the way Unity's
-/// <c>CharacterController</c> does. It climbs steps up to <see cref="StepOffset"/>, cannot walk up slopes steeper than
+/// A kinematic capsule that walks through the world without passing through colliders. It climbs
+/// steps up to <see cref="StepOffset"/>, cannot walk up slopes steeper than
 /// <see cref="SlopeLimit"/>, slides along walls, pushes dynamic bodies, and is pushed by dynamic bodies that move into it.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Move it with <see cref="ICharacterControllerService.Move"/> or <see cref="ICharacterControllerService.SimpleMove"/>. It is
-/// not simulated: like Unity's, it applies no gravity of its own, so gameplay adds gravity to the motion it passes to
+/// not simulated: it applies no gravity of its own, so gameplay adds gravity to the motion it passes to
 /// <c>Move</c>. The results of the last move are on this component: <see cref="IsGrounded"/>,
 /// <see cref="CollisionFlags"/>, <see cref="GroundNormal"/> and <see cref="Velocity"/>.
 /// </para>

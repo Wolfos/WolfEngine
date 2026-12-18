@@ -12,7 +12,7 @@ internal sealed partial class EditorProcessController
 		float volume,
 		float minDistance,
 		float maxDistance,
-		string rolloff,
+		string falloff,
 		float spatialBlend,
 		string bus,
 		CancellationToken cancellationToken) =>
@@ -24,7 +24,7 @@ internal sealed partial class EditorProcessController
 			volume,
 			minDistance,
 			maxDistance,
-			rolloff,
+			falloff,
 			spatialBlend,
 			bus,
 			cancellationToken);

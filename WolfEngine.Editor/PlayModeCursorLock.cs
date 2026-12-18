@@ -6,7 +6,7 @@ namespace WolfEngine.Editor;
 
 /// <summary>
 /// Decides when a gameplay cursor lock may take effect in the editor. Play mode allows it while the game runs. Pausing
-/// or stopping Play mode releases the cursor, and so does Escape, the way Unity's editor does, so the editor stays
+/// or stopping Play mode releases the cursor, and so does Escape, so the editor stays
 /// usable. A left click in the game view takes the cursor back. A new play session starts without a lock request.
 /// </summary>
 internal sealed class PlayModeCursorLock

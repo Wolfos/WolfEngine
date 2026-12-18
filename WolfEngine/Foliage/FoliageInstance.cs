@@ -9,7 +9,7 @@ namespace WolfEngine;
 /// <param name="HeightScale">Scale along the type's up axis, Y.</param>
 /// <param name="TypeIndex">Index into <see cref="TerrainFoliage.Types"/>.</param>
 /// <param name="WidthScale">Scale along the type's X and Z axes, so a tree can be wider or narrower than it is tall.</param>
-internal readonly record struct FoliageInstance(
+public readonly record struct FoliageInstance(
 	Vector3 Position,
 	Quaternion Rotation,
 	float HeightScale,

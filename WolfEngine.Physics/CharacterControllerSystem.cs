@@ -79,7 +79,7 @@ internal sealed class CharacterControllerSystem : IPhysicsUpdate, IWorldRemovedL
 	/// <summary>
 	/// Moves the character by <paramref name="motion"/>, in meters, sliding along what it collides with, climbing steps up to
 	/// <see cref="CharacterController.StepOffset"/> and stopping at slopes steeper than
-	/// <see cref="CharacterController.SlopeLimit"/>. Like Unity's <c>CharacterController.Move</c>, it adds no gravity.
+	/// <see cref="CharacterController.SlopeLimit"/>. It adds no gravity.
 	/// </summary>
 	/// <param name="world">The world the character is in.</param>
 	/// <param name="entity">An enabled entity with a <see cref="CharacterController"/>.</param>
@@ -118,7 +118,7 @@ internal sealed class CharacterControllerSystem : IPhysicsUpdate, IWorldRemovedL
 
 	/// <summary>
 	/// Moves the character horizontally at <paramref name="speed"/>, in meters per second, and lets it fall under the
-	/// physics world's gravity, like Unity's <c>CharacterController.SimpleMove</c>. The vertical part of
+	/// physics world's gravity. The vertical part of
 	/// <paramref name="speed"/> is ignored.
 	/// </summary>
 	/// <returns>Whether the character stands on the ground afterwards.</returns>

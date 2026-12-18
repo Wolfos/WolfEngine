@@ -36,16 +36,16 @@ public struct AudioSource : IEntityComponent
 	/// <summary>From 0, a plain 2D sound, to 1, fully positional.</summary>
 	public float SpatialBlend;
 
-	public AudioRolloffMode Rolloff;
+	public AudioFalloff Falloff;
 
 	/// <summary>Within this distance, in metres, the sound plays at full volume.</summary>
 	public float MinDistance;
 
-	/// <summary>Distance in metres at which attenuation ends: silent for Linear, constant beyond it for Logarithmic.</summary>
+	/// <summary>Distance in metres at which attenuation ends: silent for Linear, constant beyond it for InverseDistance.</summary>
 	public float MaxDistance;
 
-	/// <summary>The curve for <see cref="AudioRolloffMode.Custom"/>; key distances are a fraction of <see cref="MaxDistance"/>.</summary>
-	public AudioRolloffKey[] CustomRolloff;
+	/// <summary>The curve for <see cref="AudioFalloff.Curve"/>; key distances are a fraction of <see cref="MaxDistance"/>.</summary>
+	public AudioFalloffKey[] FalloffCurve;
 
 	/// <summary>How strongly motion shifts the pitch. 0 turns the Doppler effect off and 1 is physically correct.</summary>
 	public float DopplerLevel;
@@ -70,10 +70,10 @@ public struct AudioSource : IEntityComponent
 		Pitch = 1.0f;
 		Priority = 128;
 		SpatialBlend = 1.0f;
-		Rolloff = AudioRolloffMode.Logarithmic;
+		Falloff = AudioFalloff.InverseDistance;
 		MinDistance = AudioSpatialSettings.DefaultMinDistance;
 		MaxDistance = AudioSpatialSettings.DefaultMaxDistance;
-		CustomRolloff = [];
+		FalloffCurve = [];
 	}
 
 	public static AudioSource CreateDefault()
@@ -92,8 +92,8 @@ public struct AudioSource : IEntityComponent
 			SpatialBlend = SpatialBlend,
 			MinDistance = MinDistance,
 			MaxDistance = MaxDistance,
-			Rolloff = Rolloff,
-			CustomRolloff = CustomRolloff,
+			Falloff = Falloff,
+			FalloffCurve = FalloffCurve,
 			DopplerLevel = DopplerLevel
 		};
 	}

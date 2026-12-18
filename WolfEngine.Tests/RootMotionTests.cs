@@ -220,7 +220,7 @@ public sealed class RootMotionTests
 	}
 
 	/// <summary>
-	/// An attack baked like the Unity import's: 18 frames at 30 fps, a step key per frame of changing velocity, and the
+	/// An attack baked as step curves: 18 frames at 30 fps, a step key per frame of changing velocity, and the
 	/// <see cref="RootMotionCurves.Enabled"/> flag. <paramref name="travel"/> is the exact integral of its velocity.
 	/// </summary>
 	private static AnimationClip CreateBakedAttackClip(out Vector3 travel)

@@ -532,13 +532,13 @@ internal struct PhysicsBodyInterpolationState
 	}
 
 	public readonly void Evaluate(
-		RigidbodyInterpolation mode,
+		RigidbodySmoothing mode,
 		float alpha,
 		float timeSinceLastStep,
 		out Vector3 position,
 		out Quaternion rotation)
 	{
-		if (mode == RigidbodyInterpolation.Extrapolate)
+		if (mode == RigidbodySmoothing.Predict)
 		{
 			position = CurrentPosition + LinearVelocity * timeSinceLastStep;
 			rotation = IntegrateRotation(CurrentRotation, AngularVelocity, timeSinceLastStep);

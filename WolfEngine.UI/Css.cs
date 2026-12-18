@@ -56,7 +56,7 @@ internal sealed record ComputedStyle
 
 	/// <summary>
 	/// <c>-wolf-image-tint</c>: multiplies the element's background image, border image and <c>&lt;img&gt;</c>, so one
-	/// white texture can be drawn in any colour, as a Unity UI image's colour does. Not inherited; white leaves images as
+	/// white texture can be drawn in any colour. Not inherited; white leaves images as
 	/// they are.
 	/// </summary>
 	public ColorRGBA ImageTint { get; init; } = ColorRGBA.White;

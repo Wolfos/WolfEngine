@@ -1,4 +1,3 @@
-using WolfEngine.Editor.UnityImport;
 namespace WolfEngine.Editor.Automation;
 
 internal sealed record EditorWorkspaceSummaryResult(
@@ -40,22 +39,6 @@ internal sealed record EditorUiStateResult(
 	string? FocusedWindowId,
 	IReadOnlyList<EditorUiWindowResult> Windows,
 	IReadOnlyList<EditorUiDockNodeResult> DockNodes,
-	long EditorFrameSequence,
-	long RenderFrameSequence);
-
-internal sealed record UnitySceneImportResult(
-	UnitySceneImportReport Report,
-	long EditorFrameSequence,
-	long RenderFrameSequence);
-
-/// <summary>The holes a Unity export cut into a scene's terrains, and the frames completed once the scene reopened.</summary>
-internal sealed record UnityTerrainHolesImportResult(
-	UnityTerrainHolesImportReport Report,
-	long EditorFrameSequence,
-	long RenderFrameSequence);
-
-internal sealed record UnityWaterImportResult(
-	UnityWaterImportReport Report,
 	long EditorFrameSequence,
 	long RenderFrameSequence);
 

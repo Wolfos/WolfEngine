@@ -57,7 +57,7 @@ public sealed class DialogueRunnerTests
 	{
 		_runner.Start(Compile("title: Start\n---\nWait.[pause/] Longer.[pause=500/] Done.\n==="), "Start");
 
-		// A self-closing marker takes the space after it, as Yarn Spinner's parser does in Unity too.
+		// A self-closing marker takes the space after it, as Yarn Spinner's own parser does.
 		var line = _runner.CurrentLine!;
 		Assert.That(line.Text, Is.EqualTo("Wait.Longer.Done."));
 		var pauses = line.Markup.Where(markup => markup.Name == "pause").ToArray();

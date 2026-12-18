@@ -43,7 +43,7 @@ const WolfEngine.AssetPipeline.ImportedMeshSerializer.CurrentVersion = 5 -> int
 const WolfEngine.AssetPipeline.ImportedSkeletonAssetFile.CurrentVersion = 3 -> int
 const WolfEngine.AssetPipeline.MaterialAsset.CurrentVersion = 2 -> int
 const WolfEngine.AssetPipeline.MaterialAsset.FileExtension = ".mat.json" -> string!
-const WolfEngine.AssetPipeline.SkeletonSerializer.CurrentVersion = 3 -> int
+const WolfEngine.AssetPipeline.SkeletonSerializer.CurrentVersion = 4 -> int
 const WolfEngine.Camera.DefaultFarPlane = 10000 -> float
 const WolfEngine.Camera.DefaultNearPlane = 0.03 -> float
 const WolfEngine.Gizmos.GizmoDrawing.CircleSegments = 32 -> int
@@ -199,7 +199,6 @@ static WolfEngine.Gameplay.SceneEntityRef.operator !=(WolfEngine.Gameplay.SceneE
 static WolfEngine.Gameplay.SceneEntityRef.operator ==(WolfEngine.Gameplay.SceneEntityRef left, WolfEngine.Gameplay.SceneEntityRef right) -> bool
 static WolfEngine.Gameplay.SceneEntityTargetInfo.operator !=(WolfEngine.Gameplay.SceneEntityTargetInfo left, WolfEngine.Gameplay.SceneEntityTargetInfo right) -> bool
 static WolfEngine.Gameplay.SceneEntityTargetInfo.operator ==(WolfEngine.Gameplay.SceneEntityTargetInfo left, WolfEngine.Gameplay.SceneEntityTargetInfo right) -> bool
-static WolfEngine.Gameplay.UserDataFolders.Get(string! company, string! product) -> string!
 static WolfEngine.Gizmos.GizmoDrawing.DrawCircle(this WolfEngine.Gizmos.IGizmoRenderer! renderer, System.Numerics.Vector3 center, System.Numerics.Vector3 axisA, System.Numerics.Vector3 axisB, float radius, WolfEngine.Rendering.ColorRGBA color, float thickness = 2) -> void
 static WolfEngine.Gizmos.GizmoDrawing.DrawPoint(this WolfEngine.Gizmos.IGizmoRenderer! renderer, System.Numerics.Vector3 position, float size, WolfEngine.Rendering.ColorRGBA color, float thickness = 2) -> void
 static WolfEngine.Gizmos.GizmoDrawing.DrawWireBox(this WolfEngine.Gizmos.IGizmoRenderer! renderer, System.Numerics.Matrix4x4 localToWorld, System.Numerics.Vector3 center, System.Numerics.Vector3 halfExtents, WolfEngine.Rendering.ColorRGBA color, float thickness = 2) -> void
@@ -707,61 +706,6 @@ WolfEngine.Animation.FloatCurve.OutTangents.get -> float[]?
 WolfEngine.Animation.FloatCurve.Times.get -> float[]!
 WolfEngine.Animation.FloatCurve.Values.get -> float[]!
 WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.Chest = 8 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.Head = 10 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.Hips = 0 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.Jaw = 23 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftEye = 21 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftFoot = 5 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftHand = 17 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftIndexDistal = 29 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftIndexIntermediate = 28 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftIndexProximal = 27 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftLittleDistal = 38 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftLittleIntermediate = 37 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftLittleProximal = 36 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftLowerArm = 15 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftLowerLeg = 3 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftMiddleDistal = 32 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftMiddleIntermediate = 31 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftMiddleProximal = 30 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftRingDistal = 35 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftRingIntermediate = 34 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftRingProximal = 33 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftShoulder = 11 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftThumbDistal = 26 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftThumbIntermediate = 25 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftThumbProximal = 24 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftToes = 19 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftUpperArm = 13 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.LeftUpperLeg = 1 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.Neck = 9 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightEye = 22 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightFoot = 6 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightHand = 18 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightIndexDistal = 44 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightIndexIntermediate = 43 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightIndexProximal = 42 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightLittleDistal = 53 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightLittleIntermediate = 52 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightLittleProximal = 51 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightLowerArm = 16 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightLowerLeg = 4 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightMiddleDistal = 47 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightMiddleIntermediate = 46 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightMiddleProximal = 45 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightRingDistal = 50 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightRingIntermediate = 49 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightRingProximal = 48 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightShoulder = 12 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightThumbDistal = 41 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightThumbIntermediate = 40 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightThumbProximal = 39 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightToes = 20 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightUpperArm = 14 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.RightUpperLeg = 2 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.Spine = 7 -> WolfEngine.Animation.HumanoidBone
-WolfEngine.Animation.HumanoidBone.UpperChest = 54 -> WolfEngine.Animation.HumanoidBone
 WolfEngine.Animation.HumanoidRig
 WolfEngine.Animation.HumanoidRig.BoneIndices.get -> System.Collections.Generic.IReadOnlyList<int>!
 WolfEngine.Animation.HumanoidRig.GetBoneIndex(WolfEngine.Animation.HumanoidBone role) -> int
@@ -1392,7 +1336,6 @@ WolfEngine.Gameplay.SceneEntityTargetInfo.SceneEntityTargetInfo(System.Guid Scen
 WolfEngine.Gameplay.SceneEntityTargetInfo.SceneId.get -> System.Guid
 WolfEngine.Gameplay.SceneEntityTargetInfo.SceneId.init -> void
 WolfEngine.Gameplay.SceneEntityTargetInfo.ToReference() -> WolfEngine.Gameplay.SceneEntityRef
-WolfEngine.Gameplay.UserDataFolders
 WolfEngine.Gizmos.GizmoDrawing
 WolfEngine.Gizmos.IGizmoRenderer
 WolfEngine.Gizmos.IGizmoRenderer.DrawLine(System.Numerics.Vector3 startWorld, System.Numerics.Vector3 endWorld, WolfEngine.Rendering.ColorRGBA color, float thickness = 2) -> void

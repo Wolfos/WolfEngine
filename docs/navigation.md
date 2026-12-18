@@ -1,7 +1,7 @@
 # Navigation: navmeshes, paths and agents
 
 `WolfEngine.Navigation` bakes navmeshes and walks agents on them. It's built on DotRecast 2026.3.1, a C# port of
-Recast and Detour by ikpil, under the zlib licence. It replaces the Unity A\* Pathfinding Project package.
+Recast and Detour by ikpil, under the zlib licence.
 
 The XML comments on each type have the API details.
 

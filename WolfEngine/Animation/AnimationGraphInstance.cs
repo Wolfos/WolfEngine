@@ -732,7 +732,7 @@ public sealed class AnimationGraphInstance
 			return 0;
 		}
 
-		// Unity's blend tree timing: one cycle takes the blend-weighted average of the clips' lengths.
+		// Blend timing: one cycle takes the blend-weighted average of the clips' lengths.
 		float BlendedLengthFrequency()
 		{
 			var length = Length(a) * (1 - weight);
@@ -762,7 +762,7 @@ public sealed class AnimationGraphInstance
 		var point = new Vector2(Value(index), _parameters[_graph.ParametersY[index]]);
 		ComputeBlend2DWeights(node.Positions, point, weights);
 
-		// Unity's blend tree timing: one cycle takes the blend-weighted average of the clips' lengths.
+		// Blend timing: one cycle takes the blend-weighted average of the clips' lengths.
 		var length = 0.0f;
 		for (var i = 0; i < inputs.Length; i++)
 		{
@@ -811,7 +811,7 @@ public sealed class AnimationGraphInstance
 	}
 
 	/// <summary>
-	/// Unity's freeform cartesian 2D blend weights, by gradient band interpolation: each input's weight is the least, over
+	/// 2D blend weights by gradient band interpolation (Johansen 2009): each input's weight is the least, over
 	/// every other input, of how far <paramref name="point"/> still is from the band between the two, normalized to sum
 	/// to 1. An input sitting at the point takes all of it.
 	/// </summary>

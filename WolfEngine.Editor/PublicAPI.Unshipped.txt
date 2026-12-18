@@ -1,1 +1,98 @@
 #nullable enable
+const WolfEngine.Editor.Projects.ProjectTypeResolverUtility.GameplayTypeIdPrefix = "gameplay:" -> string!
+override WolfEngine.Editor.Impostors.ImpostorBakeReport.Equals(object? obj) -> bool
+override WolfEngine.Editor.Impostors.ImpostorBakeReport.GetHashCode() -> int
+override WolfEngine.Editor.Impostors.ImpostorBakeReport.ToString() -> string!
+static WolfEngine.Editor.EditorEntityReferenceUtility.ContainsEntityReferences(System.Type! type) -> bool
+static WolfEngine.Editor.EditorEntityReferenceUtility.DeserializeComponentData(WolfEngine.Editor.EditorScene! scene, System.Text.Json.JsonElement data, System.Type! componentType) -> object?
+static WolfEngine.Editor.EditorEntityReferenceUtility.DeserializeValue(System.Text.Json.JsonElement data, System.Type! targetType, System.Func<System.Guid, WolfEngine.ECS.Entity?>! entityResolver) -> object?
+static WolfEngine.Editor.EditorEntityReferenceUtility.RemapEntityReferences(System.Text.Json.JsonElement data, System.Collections.Generic.IReadOnlyDictionary<System.Guid, System.Guid>! entityIdMap) -> System.Text.Json.JsonElement
+static WolfEngine.Editor.EditorEntityReferenceUtility.SerializeComponentData(WolfEngine.Editor.EditorScene! scene, System.Type! componentType, object? componentValue) -> System.Text.Json.JsonElement
+static WolfEngine.Editor.EditorEntityReferenceUtility.SerializeValue(object? value, System.Type! valueType, System.Func<WolfEngine.ECS.Entity, System.Guid?>! entityIdResolver) -> System.Text.Json.JsonElement
+static WolfEngine.Editor.Impostors.ImpostorBakeReport.operator !=(WolfEngine.Editor.Impostors.ImpostorBakeReport? left, WolfEngine.Editor.Impostors.ImpostorBakeReport? right) -> bool
+static WolfEngine.Editor.Impostors.ImpostorBakeReport.operator ==(WolfEngine.Editor.Impostors.ImpostorBakeReport? left, WolfEngine.Editor.Impostors.ImpostorBakeReport? right) -> bool
+static WolfEngine.Editor.Projects.FoliageAssetTypes.IsFoliageType(WolfEngine.AssetPipeline.AssetDatabaseEntry! asset) -> bool
+static WolfEngine.Editor.Projects.FoliageAssetTypes.IsTerrainFoliage(WolfEngine.AssetPipeline.AssetDatabaseEntry! asset) -> bool
+static WolfEngine.Editor.Projects.GeneratedTextureWriter.Write(WolfEngine.Editor.Projects.IEditorProjectService! projectService, WolfEngine.AssetPipeline.IAssetMetadataStore! metadataStore, WolfEngine.Editor.Tooling.Imaging.RgbaImage! image, string! relativeTexturePath, WolfEngine.Importing.TextureSemantic semantic, float alphaCoverageCutoff = 0) -> System.Guid
+static WolfEngine.Editor.Projects.ProjectPathUtility.GetFolderPath(string! relativePath) -> string!
+static WolfEngine.Editor.Projects.ProjectPathUtility.GetParentFolderPath(string! relativeFolderPath) -> string!
+static WolfEngine.Editor.Projects.ProjectPathUtility.IsAssetsPathOrDescendant(string! relativePath) -> bool
+static WolfEngine.Editor.Projects.ProjectPathUtility.IsSameOrDescendant(string! candidatePath, string! parentPath) -> bool
+static WolfEngine.Editor.Projects.ProjectPathUtility.NormalizeAssetsFolderPath(string? relativeFolderPath) -> string!
+static WolfEngine.Editor.Projects.ProjectPathUtility.NormalizeRelativePath(string! relativePath) -> string!
+static WolfEngine.Editor.Projects.ProjectTypeResolverUtility.ClearCaches() -> void
+static WolfEngine.Editor.Projects.ProjectTypeResolverUtility.GetLoadableTypes(System.Reflection.Assembly! assembly) -> System.Collections.Generic.IEnumerable<System.Type!>!
+static WolfEngine.Editor.Projects.ProjectTypeResolverUtility.GetStableTypeId(System.Type! type) -> string!
+static WolfEngine.Editor.Projects.ProjectTypeResolverUtility.GetTypeName(System.Type! type) -> string!
+static WolfEngine.Editor.Projects.ProjectTypeResolverUtility.IsGameplayStableTypeId(string! stableTypeId) -> bool
+static WolfEngine.Editor.Projects.ProjectTypeResolverUtility.IsGameplayType(System.Type! type) -> bool
+static WolfEngine.Editor.Projects.ProjectTypeResolverUtility.TryResolveFromLoadedAssemblies(string! typeName, out System.Type! type) -> bool
+WolfEngine.AssetPipeline.AssetMetadataStore
+WolfEngine.AssetPipeline.AssetMetadataStore.AssetMetadataStore() -> void
+WolfEngine.AssetPipeline.AssetMetadataStore.Load(string! absoluteMetaPath) -> WolfEngine.AssetPipeline.AssetSourceMetaFile!
+WolfEngine.AssetPipeline.AssetMetadataStore.Save(string! absoluteMetaPath, WolfEngine.AssetPipeline.AssetSourceMetaFile! metadata) -> void
+WolfEngine.Editor.EditorEntityReferenceUtility
+WolfEngine.Editor.HeadlessEditor.Create<T>(params object![]! arguments) -> T
+WolfEngine.Editor.Impostors.ImpostorBakeOptions
+WolfEngine.Editor.Impostors.ImpostorBakeOptions.AddedLevelScreenSize.get -> float
+WolfEngine.Editor.Impostors.ImpostorBakeOptions.AddedLevelScreenSize.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeOptions.AtlasResolution.get -> int
+WolfEngine.Editor.Impostors.ImpostorBakeOptions.AtlasResolution.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeOptions.FramesPerSide.get -> int
+WolfEngine.Editor.Impostors.ImpostorBakeOptions.FramesPerSide.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeOptions.ImpostorBakeOptions() -> void
+WolfEngine.Editor.Impostors.ImpostorBakeOptions.Projection.get -> WolfEngine.ImpostorProjection
+WolfEngine.Editor.Impostors.ImpostorBakeOptions.Projection.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeOptions.ReplaceEntityId.get -> System.Guid
+WolfEngine.Editor.Impostors.ImpostorBakeOptions.ReplaceEntityId.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeOptions.Supersampling.get -> int
+WolfEngine.Editor.Impostors.ImpostorBakeOptions.Supersampling.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport
+WolfEngine.Editor.Impostors.ImpostorBakeReport.<Clone>$() -> WolfEngine.Editor.Impostors.ImpostorBakeReport!
+WolfEngine.Editor.Impostors.ImpostorBakeReport.AddedLevel.get -> bool
+WolfEngine.Editor.Impostors.ImpostorBakeReport.AddedLevel.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.AtlasResolution.get -> int
+WolfEngine.Editor.Impostors.ImpostorBakeReport.AtlasResolution.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.BakeMilliseconds.get -> double
+WolfEngine.Editor.Impostors.ImpostorBakeReport.BakeMilliseconds.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.Center.get -> float[]!
+WolfEngine.Editor.Impostors.ImpostorBakeReport.Center.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.Coverage.get -> float
+WolfEngine.Editor.Impostors.ImpostorBakeReport.Coverage.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.Deconstruct(out string! PrefabPath, out string! ImpostorEntityId, out string! MaterialPath, out string! MaterialId, out int Level, out bool AddedLevel, out int RendererCount, out int TriangleCount, out float[]! Center, out float Radius, out int FramesPerSide, out int AtlasResolution, out string! Projection, out float Coverage, out double BakeMilliseconds, out string![]! Warnings) -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.Equals(WolfEngine.Editor.Impostors.ImpostorBakeReport? other) -> bool
+WolfEngine.Editor.Impostors.ImpostorBakeReport.FramesPerSide.get -> int
+WolfEngine.Editor.Impostors.ImpostorBakeReport.FramesPerSide.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.ImpostorBakeReport(string! PrefabPath, string! ImpostorEntityId, string! MaterialPath, string! MaterialId, int Level, bool AddedLevel, int RendererCount, int TriangleCount, float[]! Center, float Radius, int FramesPerSide, int AtlasResolution, string! Projection, float Coverage, double BakeMilliseconds, string![]! Warnings) -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.ImpostorEntityId.get -> string!
+WolfEngine.Editor.Impostors.ImpostorBakeReport.ImpostorEntityId.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.Level.get -> int
+WolfEngine.Editor.Impostors.ImpostorBakeReport.Level.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.MaterialId.get -> string!
+WolfEngine.Editor.Impostors.ImpostorBakeReport.MaterialId.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.MaterialPath.get -> string!
+WolfEngine.Editor.Impostors.ImpostorBakeReport.MaterialPath.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.PrefabPath.get -> string!
+WolfEngine.Editor.Impostors.ImpostorBakeReport.PrefabPath.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.Projection.get -> string!
+WolfEngine.Editor.Impostors.ImpostorBakeReport.Projection.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.Radius.get -> float
+WolfEngine.Editor.Impostors.ImpostorBakeReport.Radius.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.RendererCount.get -> int
+WolfEngine.Editor.Impostors.ImpostorBakeReport.RendererCount.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.TriangleCount.get -> int
+WolfEngine.Editor.Impostors.ImpostorBakeReport.TriangleCount.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeReport.Warnings.get -> string![]!
+WolfEngine.Editor.Impostors.ImpostorBakeReport.Warnings.init -> void
+WolfEngine.Editor.Impostors.ImpostorBakeService
+WolfEngine.Editor.Impostors.ImpostorBakeService.BakePrefab(string! prefabRelativePath, WolfEngine.Editor.Impostors.ImpostorBakeOptions! options) -> WolfEngine.Editor.Impostors.ImpostorBakeReport!
+WolfEngine.Editor.Impostors.ImpostorBakeService.ImpostorBakeService(WolfEngine.Editor.Projects.IEditorProjectService! projectService, WolfEngine.AssetPipeline.IAssetMetadataStore! metadataStore, WolfEngine.Editor.Projects.IMaterialAssetStore! materialAssetStore) -> void
+WolfEngine.Editor.Projects.FoliageAssetTypes
+WolfEngine.Editor.Projects.GeneratedTextureWriter
+WolfEngine.Editor.Projects.MaterialAssetStore
+WolfEngine.Editor.Projects.MaterialAssetStore.CreateDefault(WolfEngine.AssetPipeline.MaterialAssetType materialType = WolfEngine.AssetPipeline.MaterialAssetType.Opaque) -> WolfEngine.AssetPipeline.MaterialAsset!
+WolfEngine.Editor.Projects.MaterialAssetStore.LoadAsset(string! assetFilePath) -> WolfEngine.AssetPipeline.MaterialAsset!
+WolfEngine.Editor.Projects.MaterialAssetStore.MaterialAssetStore() -> void
+WolfEngine.Editor.Projects.MaterialAssetStore.SaveAsset(string! assetFilePath, WolfEngine.AssetPipeline.MaterialAsset! assetFile) -> void
+WolfEngine.Editor.Projects.ProjectPathUtility
+WolfEngine.Editor.Projects.ProjectTypeResolverUtility

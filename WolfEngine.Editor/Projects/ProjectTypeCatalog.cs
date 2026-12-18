@@ -334,7 +334,7 @@ internal sealed class ProjectTypeCatalog : IProjectTypeCatalog, IProjectTypeReso
 	}
 }
 
-internal static class ProjectTypeResolverUtility
+public static class ProjectTypeResolverUtility
 {
 	private static readonly ConcurrentDictionary<Type, string> TypeNames = new();
 	private static readonly ConcurrentDictionary<Type, string> StableTypeIds = new();

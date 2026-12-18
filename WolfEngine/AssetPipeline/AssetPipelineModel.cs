@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace WolfEngine.AssetPipeline;
 
-internal static class AssetPipelinePaths
+public static class AssetPipelinePaths
 {
 	public const string AssetsFolderName = "Assets";
 	public const string LibraryFolderName = "Library";

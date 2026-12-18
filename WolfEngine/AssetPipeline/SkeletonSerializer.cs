@@ -8,9 +8,11 @@ public static class SkeletonSerializer
 
 	/// <summary>
 	/// Version 2 appends the humanoid bone index per role; version 1 artifacts read as non-humanoid skeletons. Version 3
-	/// appends the humanoid reference pose; earlier artifacts read with the bind pose as the reference pose.
+	/// appends the humanoid reference pose; earlier artifacts read with the bind pose as the reference pose. Version 4
+	/// orders the roles as <see cref="WolfEngine.Animation.HumanoidBone"/> does now; earlier artifacts listed them in another
+	/// order, so they read as non-humanoid until their model is imported again.
 	/// </summary>
-	public const int CurrentVersion = 3;
+	public const int CurrentVersion = 4;
 
 	public static void Write(string path, ImportedSkeletonAssetFile skeleton)
 	{
@@ -77,6 +79,12 @@ public static class SkeletonSerializer
 		if (version >= 3)
 		{
 			skeleton.HumanoidReferencePose = ReadBoneTransformArray(reader);
+		}
+
+		if (version < 4)
+		{
+			skeleton.HumanoidBoneIndices = [];
+			skeleton.HumanoidReferencePose = [];
 		}
 
 		return skeleton;
