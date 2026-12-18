@@ -2,6 +2,21 @@
 
 WolfEngine follows [semantic versioning](https://semver.org). While the version is 0.x, any release may change the public API; a breaking change bumps the minor version and comes with a migration guide.
 
+## 0.1.2 (unreleased)
+
+A bug-fix release. It changes no public API.
+
+### Fixes
+
+- The editor crashing on its first frame on Direct3D 12 when compiling the impostor G-buffer shader. The impostor G-buffer and shadow shaders failed DXIL validation.
+- An asset moved together with its `.meta` file, as `git mv` or the Finder does, disappearing from the asset database until the editor restarted.
+- Imported and created files now follow Windows' naming rules on every platform. An import on macOS could keep names such as Unity's `Arm_Bear|Idle_1` clips, and the repository holding them would no longer check out on Windows. Project, material and folder names Windows would refuse are refused on every platform.
+
+### Testing
+
+- CI runs on Windows and macOS instead of Linux, so the D3D12 and Metal shader tests run on every push and pull request.
+- Render regression tests capture scenes through the editor and compare them with reference images. The references are rendered on WARP, Direct3D 12's software renderer, so CI runs the tests without a GPU; `WOLF_D3D_ADAPTER=warp` selects it. See `docs/render-tests.md`.
+
 ## 0.1.0 (unreleased)
 
 The first labelled release. Its centrepiece is a new, deliberate public API: games and game tools now see only what they are meant to use, and gameplay reaches engine functionality through DI service interfaces. It also brings everything developed since the last update of `master`: water, grass and foliage, terrain tiles, navigation, a character controller, gameplay UI, positional audio, dialogue, scene streaming, a Unity exporter and importer, and a round of rendering and performance work.
