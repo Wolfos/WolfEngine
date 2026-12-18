@@ -7,7 +7,7 @@
 //
 // Bit constants and formulations are taken verbatim from FidelityFX SDK v1.1.2
 // (ffx_core_gpu_common.h, ffx_core_hlsl.h) so that ported passes stay numerically
-// identical to the reference. See Shaders/ffx-fsr3/ for provenance and license.
+// identical to the reference. See LICENSE.txt alongside this file.
 //
 // Everything here is fp32. The fp16 variants are deliberately absent: the port
 // targets numerical parity first, and packed-half optimisation only once each
