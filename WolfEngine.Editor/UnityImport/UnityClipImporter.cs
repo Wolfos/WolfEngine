@@ -636,12 +636,7 @@ public sealed class UnityClipImporter
 
 	private static string GetBaseFileName(string name)
 	{
-		var invalid = Path.GetInvalidFileNameChars();
-		var cleaned = new string((name ?? string.Empty)
-			.Select(character => invalid.Contains(character) || character == '/' || character == '\\' ? '_' : character)
-			.ToArray()).Trim();
-
-		return cleaned.Length == 0 ? "Clip" : cleaned;
+		return PortableFileName.Sanitize(name, "Clip");
 	}
 
 	private static string ListNames(IReadOnlyCollection<string> names)

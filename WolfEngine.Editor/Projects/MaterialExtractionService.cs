@@ -33,8 +33,7 @@ internal sealed class MaterialExtractionService(
 			var folder = Path.GetDirectoryName(material.RelativeSourcePath)?.Replace('\\', '/')
 				?? throw new InvalidOperationException("The imported material has no source folder.");
 			folder = ProjectPathUtility.NormalizeAssetsFolderPath(folder);
-			var name = string.Join("_", material.Name.Split(Path.GetInvalidFileNameChars())).Trim();
-			if (string.IsNullOrEmpty(name)) name = "Material";
+			var name = PortableFileName.Sanitize(material.Name, "Material");
 			var baseName = $"{Path.GetFileNameWithoutExtension(material.RelativeSourcePath)} {name}";
 			var relativePath = $"{folder}/{baseName}{MaterialAsset.FileExtension}";
 			for (var suffix = 1; File.Exists(projectService.GetAbsolutePath(relativePath)) ||

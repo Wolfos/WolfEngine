@@ -314,6 +314,19 @@ public sealed class UnityClipImportTests
 	}
 
 	[Test]
+	public void AssignFileNames_ReplacesCharactersWindowsDoesNotAllow()
+	{
+		UnityClipIndexEntry[] clips =
+		[
+			new() { Key = "Arm_Bear_Idle_aaaaaaaa_7400000", Name = "Arm_Bear|Idle_1", SourcePath = "Assets/Bear.fbx" }
+		];
+
+		var names = UnityClipImporter.AssignFileNames(clips);
+
+		Assert.That(names["Arm_Bear_Idle_aaaaaaaa_7400000"], Is.EqualTo("Arm_Bear_Idle_1"));
+	}
+
+	[Test]
 	public void GetBakesOnRig_MapsEachClipKeyToTheBakeOnThatRig()
 	{
 		var index = new UnityClipIndexExport

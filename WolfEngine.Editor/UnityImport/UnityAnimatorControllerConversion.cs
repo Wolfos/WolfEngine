@@ -544,10 +544,7 @@ public sealed class UnityAnimatorControllerConversion
 
 	private static string SafeFileName(string name)
 	{
-		var invalid = Path.GetInvalidFileNameChars();
-		var safe = new string(name.Select(character => invalid.Contains(character) || character == '/' ? '_' : character).ToArray()).Trim();
-
-		return safe.Length == 0 ? "Controller" : safe;
+		return PortableFileName.Sanitize(name, "Controller");
 	}
 
 	internal static Guid StableId(string text)

@@ -1,1 +1,4 @@
 #nullable enable
+WolfEngine.Editor.Projects.PortableFileName
+static WolfEngine.Editor.Projects.PortableFileName.IsValid(string? name) -> bool
+static WolfEngine.Editor.Projects.PortableFileName.Sanitize(string? name, string! fallback) -> string!
