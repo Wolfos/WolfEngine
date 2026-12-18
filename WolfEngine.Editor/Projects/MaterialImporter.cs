@@ -86,7 +86,7 @@ internal sealed class MaterialImporter : IMaterialImporter
 			return MaterialImportOperationResult.Failed("Enter a material name.");
 		}
 
-		if (materialName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+		if (PortableFileName.IsValid(materialName) == false)
 		{
 			return MaterialImportOperationResult.Failed("Material name contains invalid characters.");
 		}

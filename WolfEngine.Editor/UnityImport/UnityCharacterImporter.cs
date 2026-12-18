@@ -1266,10 +1266,7 @@ public sealed class UnityCharacterImporter
 
 	private static string SanitizeFileName(string name)
 	{
-		var invalid = Path.GetInvalidFileNameChars();
-		var cleaned = new string(name.Select(character => invalid.Contains(character) ? '_' : character).ToArray()).Trim();
-
-		return cleaned.Length == 0 ? "Imported" : cleaned;
+		return PortableFileName.Sanitize(name, "Imported");
 	}
 
 	private static string MakeFileSafe(string name)

@@ -1,4 +1,5 @@
-# This workflow will build a .NET project
+# Builds and tests on Windows and macOS. Shader compilation and validation are host-specific: the D3D12 tests
+# (DXIL) run only on Windows and the Metal tests (metallib through xcrun) only on macOS, and skip elsewhere.
 # For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-net
 
 name: .NET
@@ -12,7 +13,12 @@ on:
 jobs:
   build:
 
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ windows-latest, macos-latest ]
+
+    runs-on: ${{ matrix.os }}
 
     steps:
     - uses: actions/checkout@v4
@@ -20,9 +26,52 @@ jobs:
       uses: actions/setup-dotnet@v4
       with:
         dotnet-version: 10.0.x
+    # Xcode 26 and later ship the Metal compiler as a separate component.
+    - name: Install Metal toolchain
+      if: runner.os == 'macOS'
+      run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
     - name: Restore dependencies
       run: dotnet restore
     - name: Build
       run: dotnet build --no-restore
     - name: Test
       run: dotnet test --no-build --verbosity normal
+
+  # Renders the RenderTests scenes on WARP and compares them with their references; see docs/render-tests.md.
+  # The WARP that ships with Windows stops at feature level 12_1, so the job uses the NuGet build, pinned because
+  # another WARP version may render slightly different pixels.
+  render-tests:
+
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    env:
+      WARP_VERSION: 1.0.23
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 10.0.x
+    - name: Build
+      run: dotnet build WolfEngine.Editor.Tests
+    - name: Install WARP
+      shell: pwsh
+      run: |
+        Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/$env:WARP_VERSION/microsoft.direct3d.warp.$env:WARP_VERSION.nupkg" -OutFile warp.zip
+        Expand-Archive warp.zip -DestinationPath warp-package
+        $dll = Get-ChildItem warp-package -Recurse -Filter d3d10warp.dll | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1
+        Copy-Item $dll.FullName WolfEngine.Editor/bin/Debug/net10.0/
+    - name: Render tests
+      env:
+        WOLF_RENDER_TESTS: 1
+        WOLF_RENDER_TEST_OUTPUT: ${{ github.workspace }}/render-test-output
+      run: dotnet test WolfEngine.Editor.Tests --no-build --filter Category=Render --verbosity normal
+    - name: Upload captures
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: render-tests
+        path: render-test-output/
+        if-no-files-found: ignore

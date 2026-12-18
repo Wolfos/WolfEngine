@@ -16,6 +16,15 @@ internal static class GraphicsConfig
 		string.Equals(Environment.GetEnvironmentVariable("WOLF_D3D_DEBUG_LAYER"), "1", StringComparison.Ordinal);
 
 	/// <summary>
+	/// Render on WARP, Direct3D 12's software adapter, instead of the first hardware adapter (Windows only), via
+	/// WOLF_D3D_ADAPTER=warp. The engine still requires feature level 12_2, which the WARP that ships with Windows
+	/// does not reach; the Microsoft.Direct3D.WARP NuGet package's d3d10warp.dll next to the executable does.
+	/// The render regression tests use it so that CI machines without a GPU can render.
+	/// </summary>
+	public static bool UseWarpAdapter { get; set; } =
+		string.Equals(Environment.GetEnvironmentVariable("WOLF_D3D_ADAPTER"), "warp", StringComparison.OrdinalIgnoreCase);
+
+	/// <summary>
 	/// Force per-pass GPU debug markers on.
 	/// Prefer <see cref="ShouldEmitGpuMarkers"/>, which also picks up an attached capture tool.
 	/// </summary>

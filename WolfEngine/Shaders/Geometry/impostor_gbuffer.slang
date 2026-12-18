@@ -63,7 +63,14 @@ struct VSInput
 
 struct VSOutput
 {
+#if defined(WOLF_TARGET_D3D12)
+    // DXIL validation requires noperspective centroid on the position input of a pixel shader that writes
+    // SV_DepthGreaterEqual without running per sample. Position is already noperspective, and Slang rejects
+    // naming both modifiers.
+    centroid float4 position : SV_Position;
+#else
     float4 position : SV_Position;
+#endif
     // The pixel's view ray, in impostor space; see ImpostorCardVertex.
     float3 rayOrigin : TEXCOORD0;
     float3 rayDirection : TEXCOORD1;

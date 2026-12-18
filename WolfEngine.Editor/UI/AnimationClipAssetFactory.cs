@@ -13,7 +13,7 @@ internal static class AnimationClipAssetFactory
 	/// <summary>A project-relative path for a new clip in the folder that no file uses yet.</summary>
 	public static string GetUniquePath(IEditorProjectService project, string folder, string name)
 	{
-		var baseName = SanitizeFileName(string.IsNullOrWhiteSpace(name) ? DefaultName : name.Trim());
+		var baseName = PortableFileName.Sanitize(name, DefaultName);
 		var directory = string.IsNullOrWhiteSpace(folder) ? DefaultFolder : folder.Replace('\\', '/').TrimEnd('/');
 		var path = $"{directory}/{baseName}{AuthoredAnimationClipFile.Extension}";
 		var suffix = 1;
@@ -88,20 +88,5 @@ internal static class AnimationClipAssetFactory
 		}
 
 		return Guid.Empty;
-	}
-
-	private static string SanitizeFileName(string name)
-	{
-		var invalid = Path.GetInvalidFileNameChars();
-		var characters = name.ToCharArray();
-		for (var i = 0; i < characters.Length; i++)
-		{
-			if (Array.IndexOf(invalid, characters[i]) >= 0 || characters[i] == '/' || characters[i] == '\\')
-			{
-				characters[i] = '_';
-			}
-		}
-
-		return new string(characters);
 	}
 }

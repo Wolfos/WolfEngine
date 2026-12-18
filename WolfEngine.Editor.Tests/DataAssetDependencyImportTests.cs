@@ -74,6 +74,21 @@ public sealed class DataAssetDependencyImportTests
 	}
 
 	[Test]
+	public void IncrementalRefresh_KeepsASourceMovedWithItsMeta()
+	{
+		var nodeId = Import("Old Name", new TerrainLayerSet());
+		var oldPath = Path.Combine(_root, "Assets/Old Name.data.json");
+		var newPath = Path.Combine(_root, "Assets/New Name.data.json");
+		File.Move(oldPath, newPath);
+		File.Move(oldPath + ".meta", newPath + ".meta");
+
+		var database = _pipeline.RefreshProjectIncremental(_root);
+
+		var moved = database.Assets.SingleOrDefault(asset => asset.Id == nodeId);
+		Assert.That(moved?.RelativeSourcePath, Is.EqualTo("Assets/New Name.data.json"));
+	}
+
+	[Test]
 	public void IncrementalRefresh_UpgradesExistingImporterVersionWithoutEditingSource()
 	{
 		var lookupId = Guid.NewGuid();

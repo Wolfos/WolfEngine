@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>RenderTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../WolfEngine/WolfEngine.csproj" />
+    <ProjectReference Include="../../../WolfEngine.SourceGenerators/WolfEngine.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../../WolfEngine.ECS/WolfEngine.ECS.csproj" />
+    <ProjectReference Include="../../../WolfEngine.Physics/WolfEngine.Physics.csproj" />
+    <ProjectReference Include="../../../WolfEngine.Audio/WolfEngine.Audio.csproj" />
+    <ProjectReference Include="../../../WolfEngine.UI/WolfEngine.UI.csproj" />
+  </ItemGroup>
+</Project>

@@ -136,7 +136,7 @@ internal sealed class EditorProjectService : IEditorProjectService
 			return false;
 		}
 
-		if (projectName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+		if (PortableFileName.IsValid(projectName) == false)
 		{
 			errorMessage = "Project name contains invalid characters.";
 			return false;
@@ -747,7 +747,7 @@ internal sealed class EditorProjectService : IEditorProjectService
 			throw new InvalidOperationException($"{label} cannot contain path separators.");
 		}
 
-		if (trimmedName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+		if (PortableFileName.IsValid(trimmedName) == false)
 		{
 			throw new InvalidOperationException($"{label} contains invalid characters.");
 		}

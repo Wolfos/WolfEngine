@@ -270,11 +270,7 @@ internal sealed class PrefabAssetCreator : IPrefabAssetCreator
 
 	private static string SanitizePathSegment(string value)
 	{
-		var input = string.IsNullOrWhiteSpace(value) ? "New Prefab" : value.Trim();
-		var invalidChars = Path.GetInvalidFileNameChars();
-		var chars = input.Select(character => invalidChars.Contains(character) ? '_' : character).ToArray();
-		var sanitized = new string(chars).Trim();
-		return string.IsNullOrWhiteSpace(sanitized) ? "New Prefab" : sanitized;
+		return PortableFileName.Sanitize(value, "New Prefab");
 	}
 
 	private static void WriteJsonAtomicallyIfChanged<T>(string absolutePath, T value)

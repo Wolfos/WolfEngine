@@ -2448,14 +2448,18 @@ internal sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 
 		if (loadExistingSources)
 		{
-			for (var i = 0; i < existingSources.Count; i++)
+			// Read the index again rather than using existingSources: a source moved together with its .meta keeps
+			// its source id, so the loop above already moved its record to the new path, and deleting by the old
+			// record's id would remove the asset that was just imported.
+			var currentSources = _index.GetSources(projectRootPath);
+			for (var i = 0; i < currentSources.Count; i++)
 			{
-				if (knownRelativePaths.Contains(existingSources[i].RelativeSourcePath))
+				if (knownRelativePaths.Contains(currentSources[i].RelativeSourcePath))
 				{
 					continue;
 				}
 
-				DeleteIndexedSource(projectRootPath, existingSources[i].SourceId);
+				DeleteIndexedSource(projectRootPath, currentSources[i].SourceId);
 			}
 		}
 

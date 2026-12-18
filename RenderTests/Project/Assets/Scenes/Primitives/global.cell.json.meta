@@ -1,0 +1,15 @@
+{
+  "Version": 1,
+  "SourceId": "b0000000-0000-4000-8000-000000000002",
+  "ImporterId": "scene-cell",
+  "ImporterVersion": 1,
+  "ImportSettingsJson": "{}",
+  "SubAssets": [
+    {
+      "Key": "main",
+      "NodeId": "b0000000-0000-4000-8000-000000000001",
+      "Type": "SceneCell",
+      "Name": "global"
+    }
+  ]
+}

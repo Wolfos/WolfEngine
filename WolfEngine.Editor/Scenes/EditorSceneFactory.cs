@@ -658,11 +658,7 @@ internal class EditorSceneFactory : IEditorSceneFactory
 
 	private static string SanitizePathSegment(string value)
 	{
-		var input = string.IsNullOrWhiteSpace(value) ? "Untitled Scene" : value.Trim();
-		var invalidChars = Path.GetInvalidFileNameChars();
-		var chars = input.Select(character => invalidChars.Contains(character) ? '_' : character).ToArray();
-		var sanitized = new string(chars).Trim();
-		return string.IsNullOrWhiteSpace(sanitized) ? "Untitled Scene" : sanitized;
+		return PortableFileName.Sanitize(value, "Untitled Scene");
 	}
 
 	private static string NormalizeRelativePath(string relativePath)
