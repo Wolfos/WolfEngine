@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.Json.Serialization;
 using WolfEngine.AssetPipeline;
+using WolfEngine.ECS;
 
 namespace WolfEngine.Rendering.Passes;
 
@@ -37,8 +38,8 @@ public class RenderConfig: IDataAsset
 	public AntiAliasingConfig AntiAliasing { get; set; } = new();
 	public TonemappingConfig Tonemapping { get; set; } = new();
 
-	/// <summary>Exposure picked from the scene's brightness each frame. See docs/auto-exposure.md.</summary>
-	public AutoExposureConfig AutoExposure { get; set; } = new();
+	/// <summary>How bright the image is shown, fixed or adapting to the scene. See docs/auto-exposure.md.</summary>
+	public ExposureConfig Exposure { get; set; } = new();
 	public ColorGradingConfig ColorGrading { get; set; } = new();
 	public BloomConfig Bloom { get; set; } = new();
 	public DecalConfig Decals { get; set; } = new();
@@ -509,60 +510,52 @@ public struct TonemappingConfig
 	}
 
 	public TonemappingMode Mode { get; set; } = TonemappingMode.Aces;
-
-	/// <summary>
-	/// Linear multiplier applied to the scene before tonemapping while <see cref="AutoExposureConfig.Enabled"/> is off.
-	/// </summary>
-	public float Exposure { get; set; } = 1.0f;
 }
 
 /// <summary>
-/// Histogram-based automatic exposure. Each frame a histogram of the scene's log luminance is built before temporal
-/// resolve, the darkest and brightest pixels are dropped, and the average of the rest is metered as an EV100. The
-/// exposure eases toward it at the adaptation speeds, so walking out of a dungeon into daylight dims over a moment
-/// rather than in one frame. Off uses <see cref="TonemappingConfig.Exposure"/>. Render volumes can override every
-/// setting. See docs/auto-exposure.md.
+/// How bright the image is shown, in stops: each stop doubles the light. Zero shows the scene as lit, which is what
+/// WolfEngine's lights are authored for, with a sun of 1 to 4.
 /// </summary>
-public struct AutoExposureConfig
+/// <remarks>
+/// <para>
+/// With <see cref="Automatic"/> off the exposure is <see cref="Compensation"/>. With it on, the renderer meters the
+/// scene each frame from a histogram of its brightness and picks the exposure that shows it at mid grey, within
+/// <see cref="MinExposure"/> and <see cref="MaxExposure"/>, then adds <see cref="Compensation"/>. The exposure eases
+/// toward that over the adaptation times, so walking out of a dungeon into daylight dims over a moment rather than in
+/// one frame.
+/// </para>
+/// <para>Render volumes can override every setting but the metering. See docs/auto-exposure.md.</para>
+/// </remarks>
+public struct ExposureConfig
 {
-	public const float MinSupportedEv100 = -10.0f;
-	public const float MaxSupportedEv100 = 22.0f;
+	/// <summary>The darkest <see cref="MinExposure"/> the meter can reach.</summary>
+	public const float MinSupportedExposure = -22.0f;
 
-	private float _minEv100 = -4.0f;
-	private float _maxEv100 = 18.0f;
+	/// <summary>The brightest <see cref="MaxExposure"/> the meter can reach.</summary>
+	public const float MaxSupportedExposure = 9.75f;
+
+	/// <summary>The longest adaptation time, in seconds.</summary>
+	public const float MaxAdaptationTime = 60.0f;
+
 	private float _compensation;
-	private float _adaptationSpeedUp = 3.0f;
-	private float _adaptationSpeedDown = 1.0f;
-	private float _lowPercentile = 0.5f;
-	private float _highPercentile = 0.95f;
+	private float _minExposure = -18.0f;
+	private float _maxExposure = 4.0f;
+	private float _adaptToBrightTime = 1.0f;
+	private float _adaptToDarkTime = 3.0f;
+	private float _ignoreDarkest = 0.5f;
+	private float _ignoreBrightest = 0.05f;
 
-	public AutoExposureConfig()
+	public ExposureConfig()
 	{
 	}
 
-	public bool Enabled { get; set; } = false;
+	/// <summary>Adapts the exposure to the scene's brightness each frame. Off shows the scene at <see cref="Compensation"/>.</summary>
+	public bool Automatic { get; set; } = false;
 
 	/// <summary>
-	/// Darkest EV100 the meter settles on. A scene darker than this is shown darker instead of being brightened
-	/// further, which keeps a night or a dungeon dark.
+	/// Stops added to the exposure; positive brightens. With <see cref="Automatic"/> off this is the exposure itself:
+	/// zero shows the scene as lit.
 	/// </summary>
-	public float MinEv100
-	{
-		readonly get => _minEv100;
-		set => _minEv100 = float.IsFinite(value) ? Math.Clamp(value, MinSupportedEv100, MaxSupportedEv100) : -4.0f;
-	}
-
-	/// <summary>
-	/// Brightest EV100 the meter settles on. A sunlit scene meters around 0 to 2 on WolfEngine's scale, a sun of 1 to 4,
-	/// and around 15 with a physical 100,000 lux sun.
-	/// </summary>
-	public float MaxEv100
-	{
-		readonly get => _maxEv100;
-		set => _maxEv100 = float.IsFinite(value) ? Math.Clamp(value, MinSupportedEv100, MaxSupportedEv100) : 18.0f;
-	}
-
-	/// <summary>Stops added to the metered exposure. Positive brightens the image.</summary>
 	public float Compensation
 	{
 		readonly get => _compensation;
@@ -570,44 +563,66 @@ public struct AutoExposureConfig
 	}
 
 	/// <summary>
-	/// How quickly exposure follows the scene getting brighter, as the rate of an exponential approach per second.
-	/// Eyes adapt to light faster than to dark, so this is usually higher than <see cref="AdaptationSpeedDown"/>.
-	/// Zero holds the exposure.
+	/// The darkest automatic exposure, in stops before <see cref="Compensation"/>: -4 darkens a bright scene by at most
+	/// four stops. A sunlit scene needs about -1 to -2, and a physical 100,000 lux sun about -15.
 	/// </summary>
-	public float AdaptationSpeedUp
+	[Header("Automatic")]
+	public float MinExposure
 	{
-		readonly get => _adaptationSpeedUp;
-		set => _adaptationSpeedUp = float.IsFinite(value) ? Math.Clamp(value, 0.0f, 100.0f) : 3.0f;
-	}
-
-	/// <summary>How quickly exposure follows the scene getting darker, as <see cref="AdaptationSpeedUp"/> does.</summary>
-	public float AdaptationSpeedDown
-	{
-		readonly get => _adaptationSpeedDown;
-		set => _adaptationSpeedDown = float.IsFinite(value) ? Math.Clamp(value, 0.0f, 100.0f) : 1.0f;
-	}
-
-	/// <summary>Fraction of the darkest pixels the meter ignores, in 0..1.</summary>
-	public float LowPercentile
-	{
-		readonly get => _lowPercentile;
-		set => _lowPercentile = float.IsFinite(value) ? Math.Clamp(value, 0.0f, 0.99f) : 0.5f;
+		readonly get => _minExposure;
+		set => _minExposure = float.IsFinite(value) ? Math.Clamp(value, MinSupportedExposure, MaxSupportedExposure) : -18.0f;
 	}
 
 	/// <summary>
-	/// Fraction of pixels below which the meter averages, in 0..1. Pixels above it, such as the sun or a lamp, are
-	/// ignored so they do not darken the rest of the frame.
+	/// The brightest automatic exposure, in stops before <see cref="Compensation"/>: 4 brightens a dark scene by at most
+	/// four stops. A lower value keeps a night or a dungeon dark instead of brightening it to daylight.
 	/// </summary>
-	public float HighPercentile
+	public float MaxExposure
 	{
-		readonly get => _highPercentile;
-		set => _highPercentile = float.IsFinite(value) ? Math.Clamp(value, 0.01f, 1.0f) : 0.95f;
+		readonly get => _maxExposure;
+		set => _maxExposure = float.IsFinite(value) ? Math.Clamp(value, MinSupportedExposure, MaxSupportedExposure) : 4.0f;
+	}
+
+	/// <summary>
+	/// Seconds the exposure takes to settle, 95 percent of the way, after the scene gets brighter. Eyes adapt to light
+	/// faster than to dark, so this is usually shorter than <see cref="AdaptToDarkTime"/>. Zero adapts at once.
+	/// </summary>
+	public float AdaptToBrightTime
+	{
+		readonly get => _adaptToBrightTime;
+		set => _adaptToBrightTime = float.IsFinite(value) ? Math.Clamp(value, 0.0f, MaxAdaptationTime) : 1.0f;
+	}
+
+	/// <summary>Seconds the exposure takes to settle after the scene gets darker, as <see cref="AdaptToBrightTime"/>.</summary>
+	public float AdaptToDarkTime
+	{
+		readonly get => _adaptToDarkTime;
+		set => _adaptToDarkTime = float.IsFinite(value) ? Math.Clamp(value, 0.0f, MaxAdaptationTime) : 3.0f;
+	}
+
+	/// <summary>Fraction of the darkest pixels the meter leaves out, from 0 to 0.99, such as shadows and the night sky.</summary>
+	[Header("Metering")]
+	public float IgnoreDarkest
+	{
+		readonly get => _ignoreDarkest;
+		set => _ignoreDarkest = float.IsFinite(value) ? Math.Clamp(value, 0.0f, 0.99f) : 0.5f;
+	}
+
+	/// <summary>
+	/// Fraction of the brightest pixels the meter leaves out, from 0 to 0.99, such as the sun or a lamp, so they do not
+	/// darken the rest of the frame.
+	/// </summary>
+	public float IgnoreBrightest
+	{
+		readonly get => _ignoreBrightest;
+		set => _ignoreBrightest = float.IsFinite(value) ? Math.Clamp(value, 0.0f, 0.99f) : 0.05f;
 	}
 }
 
 /// <summary>
-/// Conversions between EV100 and the linear multiplier the tonemapper applies, by the standard photographic definitions:
-/// a reflected-light meter calibration of 12.5 and saturation-based exposure. See docs/auto-exposure.md.
+/// Conversions between exposures in stops, the linear multiplier the tonemapper applies and EV100, by the standard
+/// photographic definitions: a reflected-light meter calibration of 12.5 and saturation-based exposure. See
+/// docs/auto-exposure.md.
 /// </summary>
 internal static class ExposureMath
 {
@@ -624,6 +639,27 @@ internal static class ExposureMath
 	public static float ExposureToEv100(float exposure)
 	{
 		return -MathF.Log2(1.2f * MathF.Max(exposure, 1e-12f));
+	}
+
+	/// <summary>The EV100 whose exposure is <paramref name="stops"/> stops: two to the power of it as a multiplier.</summary>
+	public static float StopsToEv100(float stops)
+	{
+		return -MathF.Log2(1.2f) - stops;
+	}
+
+	/// <summary>The exposure in stops of <paramref name="ev100"/>; the inverse of <see cref="StopsToEv100"/>.</summary>
+	public static float Ev100ToStops(float ev100)
+	{
+		return -MathF.Log2(1.2f) - ev100;
+	}
+
+	/// <summary>
+	/// The rate of the exponential approach that covers 95 percent of a change in <paramref name="seconds"/>; a very
+	/// fast rate for zero, which adapts at once.
+	/// </summary>
+	public static float AdaptationTimeToRate(float seconds)
+	{
+		return seconds > 1e-3f ? 3.0f / seconds : 3000.0f;
 	}
 
 	/// <summary>The EV100 a scene of average luminance <paramref name="luminance"/> meters at.</summary>

@@ -8,8 +8,8 @@ using WolfEngine.Rendering.Passes;
 namespace WolfEngine.Editor.Automation;
 
 /// <param name="Exposure">The linear multiplier the primary view applied, read back from the GPU.</param>
-/// <param name="AdaptedEv100">The EV100 the view had adapted to.</param>
-/// <param name="TargetEv100">The EV100 metered in that frame, clamped to the configured range.</param>
+/// <param name="AdaptedExposure">The exposure the view had adapted to, in stops before compensation.</param>
+/// <param name="TargetExposure">The exposure metered in that frame, in stops within the configured range.</param>
 /// <param name="Metered">Whether auto exposure metered the frame; false in manual mode.</param>
 /// <param name="CameraPosition">The camera the render volumes below were resolved for.</param>
 /// <param name="ActiveVolumes">The render volumes affecting that camera, in the order they apply.</param>
@@ -17,8 +17,8 @@ namespace WolfEngine.Editor.Automation;
 internal sealed record ExposureStateResult(
 	bool PlayMode,
 	float? Exposure,
-	float? AdaptedEv100,
-	float? TargetEv100,
+	float? AdaptedExposure,
+	float? TargetExposure,
 	bool? Metered,
 	float[] CameraPosition,
 	IReadOnlyList<ActiveRenderVolumeResult> ActiveVolumes,
@@ -28,13 +28,12 @@ internal sealed record ActiveRenderVolumeResult(string? EntityId, string Name, f
 
 /// <summary>The visual settings render volumes can override, after resolving them for the camera.</summary>
 internal sealed record ResolvedRenderSettingsResult(
-	bool AutoExposureEnabled,
-	float ManualExposure,
-	float MinEv100,
-	float MaxEv100,
-	float Compensation,
-	float AdaptationSpeedUp,
-	float AdaptationSpeedDown,
+	bool AutomaticExposure,
+	float ExposureCompensation,
+	float MinExposure,
+	float MaxExposure,
+	float AdaptToBrightTime,
+	float AdaptToDarkTime,
 	bool FogEnabled,
 	float FogExtinction,
 	float FogLocalVolumeDensityScale,
@@ -58,26 +57,26 @@ internal sealed record RenderVolumeCreationResult(
 	string Shape,
 	float[] Position);
 
-/// <summary>Auto exposure settings, render volumes and the exposure the renderer applied, for validating them.</summary>
+/// <summary>Exposure settings, render volumes and the exposure the renderer applied, for validating them.</summary>
 internal sealed partial class EditorRemoteAutomationController
 {
 	private readonly Projects.IDataAssetCreator _dataAssetCreator;
 
 	/// <summary>
-	/// Changes the active scene's auto exposure in memory, without saving its render config. Settings left null keep
-	/// their current values.
+	/// Changes the active scene's exposure in memory, without saving its render config. Settings left null keep their
+	/// current values.
 	/// </summary>
-	public Task<string> SetAutoExposureAsync(AutoExposureOverrides overrides, CancellationToken cancellationToken) =>
+	public Task<string> SetExposureAsync(ExposureOverrides overrides, CancellationToken cancellationToken) =>
 		Enqueue(() =>
 		{
 			var config = GetActiveRenderConfig();
-			var autoExposure = overrides.ApplyTo(config.AutoExposure);
-			config.AutoExposure = autoExposure;
+			var exposure = overrides.ApplyTo(config.Exposure);
+			config.Exposure = exposure;
 
-			return $"Auto exposure: enabled {autoExposure.Enabled}, EV100 {autoExposure.MinEv100}..{autoExposure.MaxEv100}, " +
-			       $"compensation {autoExposure.Compensation}, adaptation up {autoExposure.AdaptationSpeedUp}/s, " +
-			       $"down {autoExposure.AdaptationSpeedDown}/s, percentiles {autoExposure.LowPercentile}..{autoExposure.HighPercentile}. " +
-			       "Changed in memory only.";
+			return $"Exposure: automatic {exposure.Automatic}, compensation {exposure.Compensation} stops, range " +
+			       $"{exposure.MinExposure}..{exposure.MaxExposure} stops, adapting in {exposure.AdaptToBrightTime} s to bright " +
+			       $"and {exposure.AdaptToDarkTime} s to dark, ignoring the darkest {exposure.IgnoreDarkest} and brightest " +
+			       $"{exposure.IgnoreBrightest}. Changed in memory only.";
 		}, cancellationToken);
 
 	/// <summary>
@@ -123,13 +122,12 @@ internal sealed partial class EditorRemoteAutomationController
 			var skyTint = resolved.Sky.Tint;
 			var grading = resolved.ColorGrading;
 			var settings = new ResolvedRenderSettingsResult(
-				resolved.AutoExposure.Enabled,
-				resolved.Tonemapping.Exposure,
-				resolved.AutoExposure.MinEv100,
-				resolved.AutoExposure.MaxEv100,
-				resolved.AutoExposure.Compensation,
-				resolved.AutoExposure.AdaptationSpeedUp,
-				resolved.AutoExposure.AdaptationSpeedDown,
+				resolved.Exposure.Automatic,
+				resolved.Exposure.Compensation,
+				resolved.Exposure.MinExposure,
+				resolved.Exposure.MaxExposure,
+				resolved.Exposure.AdaptToBrightTime,
+				resolved.Exposure.AdaptToDarkTime,
 				fog.Enabled,
 				fog.Extinction,
 				fog.LocalVolumeDensityScale,
@@ -145,8 +143,8 @@ internal sealed partial class EditorRemoteAutomationController
 			return new ExposureStateResult(
 				_playSession.RuntimeScene is not null,
 				readback?.Exposure,
-				readback?.AdaptedEv100,
-				readback?.TargetEv100,
+				readback is null ? null : ExposureMath.Ev100ToStops(readback.AdaptedEv100),
+				readback is null ? null : ExposureMath.Ev100ToStops(readback.TargetEv100),
 				readback?.Metered,
 				[cameraPosition.X, cameraPosition.Y, cameraPosition.Z],
 				activeVolumes,
@@ -267,59 +265,28 @@ internal sealed partial class EditorRemoteAutomationController
 	}
 }
 
-/// <summary>Auto exposure settings an automation call changes; null leaves a setting as it is.</summary>
-internal readonly record struct AutoExposureOverrides(
-	bool? Enabled,
-	float? MinEv100,
-	float? MaxEv100,
+/// <summary>Exposure settings an automation call changes; null leaves a setting as it is.</summary>
+internal readonly record struct ExposureOverrides(
+	bool? Automatic,
 	float? Compensation,
-	float? AdaptationSpeedUp,
-	float? AdaptationSpeedDown,
-	float? LowPercentile,
-	float? HighPercentile)
+	float? MinExposure,
+	float? MaxExposure,
+	float? AdaptToBrightTime,
+	float? AdaptToDarkTime,
+	float? IgnoreDarkest,
+	float? IgnoreBrightest)
 {
-	public AutoExposureConfig ApplyTo(AutoExposureConfig autoExposure)
+	public ExposureConfig ApplyTo(ExposureConfig exposure)
 	{
-		if (Enabled.HasValue)
-		{
-			autoExposure.Enabled = Enabled.Value;
-		}
+		exposure.Automatic = Automatic ?? exposure.Automatic;
+		exposure.Compensation = Compensation ?? exposure.Compensation;
+		exposure.MinExposure = MinExposure ?? exposure.MinExposure;
+		exposure.MaxExposure = MaxExposure ?? exposure.MaxExposure;
+		exposure.AdaptToBrightTime = AdaptToBrightTime ?? exposure.AdaptToBrightTime;
+		exposure.AdaptToDarkTime = AdaptToDarkTime ?? exposure.AdaptToDarkTime;
+		exposure.IgnoreDarkest = IgnoreDarkest ?? exposure.IgnoreDarkest;
+		exposure.IgnoreBrightest = IgnoreBrightest ?? exposure.IgnoreBrightest;
 
-		if (MinEv100.HasValue)
-		{
-			autoExposure.MinEv100 = MinEv100.Value;
-		}
-
-		if (MaxEv100.HasValue)
-		{
-			autoExposure.MaxEv100 = MaxEv100.Value;
-		}
-
-		if (Compensation.HasValue)
-		{
-			autoExposure.Compensation = Compensation.Value;
-		}
-
-		if (AdaptationSpeedUp.HasValue)
-		{
-			autoExposure.AdaptationSpeedUp = AdaptationSpeedUp.Value;
-		}
-
-		if (AdaptationSpeedDown.HasValue)
-		{
-			autoExposure.AdaptationSpeedDown = AdaptationSpeedDown.Value;
-		}
-
-		if (LowPercentile.HasValue)
-		{
-			autoExposure.LowPercentile = LowPercentile.Value;
-		}
-
-		if (HighPercentile.HasValue)
-		{
-			autoExposure.HighPercentile = HighPercentile.Value;
-		}
-
-		return autoExposure;
+		return exposure;
 	}
 }

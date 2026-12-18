@@ -9,7 +9,7 @@ Visual settings only. Quality and performance settings, such as anti-aliasing, r
 | Group | Settings |
 | --- | --- |
 | `Fog` | `Enabled`, `Extinction`, `BaseHeight`, `HeightFalloff`, `Albedo`, `Anisotropy`, `ShadowDimming`, `LocalVolumeDensityScale` |
-| `Exposure` | `ManualExposure`, `AutoExposureEnabled`, `MinEv100`, `MaxEv100`, `Compensation`, `AdaptationSpeedUp`, `AdaptationSpeedDown` |
+| `Exposure` | `Automatic`, `Compensation`, `MinExposure`, `MaxExposure`, `AdaptToBrightTime`, `AdaptToDarkTime` |
 | `Sky` | `Tint` |
 | `Ambient` | `DiffuseIndirectMultiplier`, `SpecularIndirectMultiplier`, `IndirectLightMinimum` |
 | `Bloom` | `Threshold`, `SoftKnee`, `Intensity`, `Scatter`, `Tint` |
@@ -39,9 +39,8 @@ Every frame, while the frame snapshot is built on the game thread, `RenderPipeli
 
 Settings that cannot blend follow these rules:
 
-- **Switches** such as `AutoExposureEnabled` take the volume's value once its weight reaches one half. Exposure itself still eases, because auto exposure adapts from the previous frame.
+- **Switches** such as `Automatic` take the volume's value once its weight reaches one half. The exposure itself still eases, because automatic exposure adapts from the previous frame.
 - **Fog turned on** by a volume fades in from clear air: extinction and the local density scale start at zero and blend toward their targets by the weight. **Fog turned off** thins toward zero and only switches off once the volume applies fully.
-- **Manual exposure** blends in stops: half way between 1 and 4 is 2.
 - **Lookup tables**: from no table to one, the table is used at once and its contribution fades in. From one table to none, the contribution fades out and the table is dropped at full weight. Between two tables, the switch happens at weight one half, since a frame grades with one table.
 
 ## Cost

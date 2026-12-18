@@ -5,30 +5,30 @@ namespace WolfEngine.Editor.Automation;
 
 internal sealed partial class EditorAutomationTools
 {
-	[McpServerTool(Name = "set_auto_exposure"), Description("Change the active scene's auto exposure in memory without saving its render config. Settings left out keep their current values. See docs/auto-exposure.md.")]
-	public Task<string> SetAutoExposure(
-		[Description("Turn histogram auto exposure on; off uses the tonemapping exposure.")] bool? enabled = null,
-		[Description("Darkest EV100 the meter settles on.")] float? minEv100 = null,
-		[Description("Brightest EV100 the meter settles on.")] float? maxEv100 = null,
-		[Description("Stops added to the metered exposure; positive brightens.")] float? compensation = null,
-		[Description("Rate per second at which exposure follows the scene getting brighter.")] float? adaptationSpeedUp = null,
-		[Description("Rate per second at which exposure follows the scene getting darker.")] float? adaptationSpeedDown = null,
-		[Description("Fraction of the darkest pixels the meter ignores.")] float? lowPercentile = null,
-		[Description("Fraction of pixels below which the meter averages; brighter pixels are ignored.")] float? highPercentile = null,
+	[McpServerTool(Name = "set_exposure"), Description("Change the active scene's exposure in memory without saving its render config. Exposures are in stops: each doubles the light, and 0 shows the scene as lit. Settings left out keep their current values. See docs/auto-exposure.md.")]
+	public Task<string> SetExposure(
+		[Description("Adapt the exposure to the scene's brightness; off shows the scene at the compensation.")] bool? automatic = null,
+		[Description("Stops added to the exposure; positive brightens. With automatic off, the exposure itself.")] float? compensation = null,
+		[Description("The darkest automatic exposure in stops, such as -4 to darken a bright scene by at most four stops.")] float? minExposure = null,
+		[Description("The brightest automatic exposure in stops, such as 4 to brighten a dark scene by at most four stops.")] float? maxExposure = null,
+		[Description("Seconds the exposure takes to settle after the scene gets brighter.")] float? adaptToBrightTime = null,
+		[Description("Seconds the exposure takes to settle after the scene gets darker.")] float? adaptToDarkTime = null,
+		[Description("Fraction of the darkest pixels the meter leaves out.")] float? ignoreDarkest = null,
+		[Description("Fraction of the brightest pixels the meter leaves out.")] float? ignoreBrightest = null,
 		CancellationToken cancellationToken = default) =>
-		_controller.SetAutoExposureAsync(
-			new AutoExposureOverrides(
-				enabled,
-				minEv100,
-				maxEv100,
+		_controller.SetExposureAsync(
+			new ExposureOverrides(
+				automatic,
 				compensation,
-				adaptationSpeedUp,
-				adaptationSpeedDown,
-				lowPercentile,
-				highPercentile),
+				minExposure,
+				maxExposure,
+				adaptToBrightTime,
+				adaptToDarkTime,
+				ignoreDarkest,
+				ignoreBrightest),
 			cancellationToken);
 
-	[McpServerTool(Name = "get_exposure_state"), Description("Read the primary view's exposure back from the GPU (linear exposure, adapted and metered EV100) and list the render volumes affecting the camera it renders from, with their weights and the visual settings they resolve to. Waits a few render frames for the readback.")]
+	[McpServerTool(Name = "get_exposure_state"), Description("Read the primary view's exposure back from the GPU (linear exposure, and the adapted and metered exposure in stops) and list the render volumes affecting the camera it renders from, with their weights and the visual settings they resolve to. Waits a few render frames for the readback.")]
 	public Task<ExposureStateResult> GetExposureState(CancellationToken cancellationToken) =>
 		_controller.GetExposureStateAsync(cancellationToken);
 

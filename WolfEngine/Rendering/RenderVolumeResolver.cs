@@ -162,7 +162,7 @@ internal static class RenderVolumeResolver
 		}
 
 		config.VolumetricFog = ApplyFog(config.VolumetricFog, profile.Fog, t);
-		ApplyExposure(config, profile.Exposure, t);
+		config.Exposure = ApplyExposure(config.Exposure, profile.Exposure, t);
 		config.Sky = ApplySky(config.Sky, profile.Sky, t);
 		config.Lighting = ApplyAmbient(config.Lighting, profile.Ambient, t);
 		config.Bloom = ApplyBloom(config.Bloom, profile.Bloom, t);
@@ -215,27 +215,17 @@ internal static class RenderVolumeResolver
 		return fog;
 	}
 
-	private static void ApplyExposure(RenderConfig config, in RenderVolumeExposureOverrides overrides, float t)
+	private static ExposureConfig ApplyExposure(ExposureConfig exposure, in RenderVolumeExposureOverrides overrides, float t)
 	{
-		var tonemapping = config.Tonemapping;
-		if (overrides.ManualExposure.Override)
-		{
-			// Exposure is perceived in stops, so it blends in log space: half way between 1 and 4 is 2, not 2.5.
-			var from = MathF.Log2(MathF.Max(tonemapping.Exposure, 1e-6f));
-			var to = MathF.Log2(MathF.Max(overrides.ManualExposure.Value, 1e-6f));
-			tonemapping.Exposure = MathF.Pow(2.0f, Lerp(from, to, t));
-		}
+		// Stops are already logarithmic, so they blend linearly: half way between 0 and 2 stops is 1.
+		exposure.Automatic = Switch(exposure.Automatic, overrides.Automatic, t);
+		exposure.Compensation = Blend(exposure.Compensation, overrides.Compensation, t);
+		exposure.MinExposure = Blend(exposure.MinExposure, overrides.MinExposure, t);
+		exposure.MaxExposure = Blend(exposure.MaxExposure, overrides.MaxExposure, t);
+		exposure.AdaptToBrightTime = Blend(exposure.AdaptToBrightTime, overrides.AdaptToBrightTime, t);
+		exposure.AdaptToDarkTime = Blend(exposure.AdaptToDarkTime, overrides.AdaptToDarkTime, t);
 
-		config.Tonemapping = tonemapping;
-
-		var autoExposure = config.AutoExposure;
-		autoExposure.Enabled = Switch(autoExposure.Enabled, overrides.AutoExposureEnabled, t);
-		autoExposure.MinEv100 = Blend(autoExposure.MinEv100, overrides.MinEv100, t);
-		autoExposure.MaxEv100 = Blend(autoExposure.MaxEv100, overrides.MaxEv100, t);
-		autoExposure.Compensation = Blend(autoExposure.Compensation, overrides.Compensation, t);
-		autoExposure.AdaptationSpeedUp = Blend(autoExposure.AdaptationSpeedUp, overrides.AdaptationSpeedUp, t);
-		autoExposure.AdaptationSpeedDown = Blend(autoExposure.AdaptationSpeedDown, overrides.AdaptationSpeedDown, t);
-		config.AutoExposure = autoExposure;
+		return exposure;
 	}
 
 	private static SkyConfig ApplySky(SkyConfig sky, in RenderVolumeSkyOverrides overrides, float t)

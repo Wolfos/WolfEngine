@@ -138,17 +138,6 @@ internal sealed partial class EditorRemoteAutomationController
 			       $"quality {clouds.Quality}, shadows {clouds.CastShadows}. Changed in memory only.";
 		}, cancellationToken);
 
-	/// <summary>Sets the active scene's tonemapping exposure in memory, without saving its render config.</summary>
-	public Task<string> SetTonemappingExposureAsync(float exposure, CancellationToken cancellationToken) =>
-		Enqueue(() =>
-		{
-			var config = GetActiveRenderConfig();
-			var tonemapping = config.Tonemapping;
-			tonemapping.Exposure = exposure;
-			config.Tonemapping = tonemapping;
-
-			return $"Tonemapping exposure: {exposure}. Changed in memory only.";
-		}, cancellationToken);
 
 	private RenderConfig GetActiveRenderConfig()
 	{
