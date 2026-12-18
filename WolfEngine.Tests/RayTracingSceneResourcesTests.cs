@@ -1910,6 +1910,45 @@ internal sealed class RayTracingSceneResourcesTests
 	}
 
 	[Test]
+	public void RecordUpdate_AddReplayedByTheOtherSnapshotDoesNotRebuildTlas()
+	{
+		// Frame snapshots rotate, each with its own draw database, so a mesh that comes into the world is reported
+		// as an Add by one snapshot and then again by the other. The second report changes nothing.
+		var snapshotA = new GpuDrawDatabase();
+		var snapshotB = new GpuDrawDatabase();
+		var mesh = CreateTestMesh();
+		var material = new Material("opaque");
+		var entity = new Entity(1, 1);
+		var world = Matrix4x4.CreateTranslation(3, 0, 5);
+		var commandList = new TestCommandList();
+		var renderer = new TestRenderer(new TestDevice());
+		var resources = new RayTracingSceneResources(new ShaderSource(new ShaderCompiler()));
+		var updates = new List<GpuDrawUpdate>();
+		resources.RecordUpdate(CreateContext(snapshotA, commandList), renderer, updates);
+
+		snapshotA.BeginSync();
+		snapshotA.TouchMesh(entity, mesh, material, world);
+		snapshotA.EndSync();
+		snapshotA.CopyUpdates(updates);
+		resources.RecordUpdate(CreateContext(snapshotA, commandList), renderer, updates);
+		Assert.That(resources.LastStats.TopLevelRebuildCount, Is.EqualTo(1));
+
+		snapshotB.BeginSync();
+		snapshotB.TouchMesh(entity, mesh, material, world);
+		snapshotB.EndSync();
+		snapshotB.CopyUpdates(updates);
+		Assert.That(updates.Select(update => update.Type), Is.EqualTo(new[] { GpuDrawUpdateType.Add }));
+		commandList.ResetCounts();
+
+		resources.RecordUpdate(CreateContext(snapshotB, commandList), renderer, updates);
+
+		Assert.That(resources.LastStats.TopLevelRebuildCount, Is.EqualTo(0));
+		Assert.That(resources.LastStats.TopLevelInstanceCount, Is.EqualTo(1));
+		Assert.That(commandList.BottomLevelBuildCount, Is.EqualTo(0));
+		Assert.That(commandList.TopLevelBuildCount, Is.EqualTo(0));
+	}
+
+	[Test]
 	public void RecordUpdate_AlphaTestedMeshIsNonOpaqueOnItsOwnMaskBits()
 	{
 		var database = new GpuDrawDatabase();

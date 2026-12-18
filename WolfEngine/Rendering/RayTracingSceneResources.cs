@@ -474,6 +474,30 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 			return;
 		}
 
+		// Frame snapshots rotate and each has its own draw database, so every Add reaches this scene twice: once
+		// from each snapshot. An instance that keeps its mesh and opacity keeps its BLAS and its place in the TLAS;
+		// rebuilding the instance descriptions for it would cost a full pass over every instance in the scene.
+		if (hasExistingRecord &&
+		    ReferenceEquals(oldRecord.Mesh, update.Mesh) &&
+		    oldRecord.AlphaTested == IsAlphaTested(material))
+		{
+			var keptRecord = oldRecord with
+			{
+				World = update.World,
+				Material = material,
+				HasMoved = oldRecord.HasMoved || oldRecord.World != update.World || update.PreviousWorld != update.World
+			};
+			_instances[update.InstanceHandle.Value] = keptRecord;
+			if (keptRecord.World != oldRecord.World || keptRecord.HasMoved != oldRecord.HasMoved)
+			{
+				UpdateInstanceDescription(keptRecord);
+				_tlasDirty = true;
+				statsBuilder.TopLevelRebuildReason |= RayTracingSceneRebuildReason.Transform;
+			}
+
+			return;
+		}
+
 		renderer.EnsureMeshResources(update.Mesh);
 		var newBlas = AcquireMesh(update.Mesh, device);
 		if (hasExistingRecord)

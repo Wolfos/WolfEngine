@@ -924,6 +924,12 @@ internal sealed class GpuDrawResources : IDisposable
 	public void EnsureFogVolumeCapacity(IGfxDevice device, int volumeCount, int cellCount, int indexCount)
 	{
 		ArgumentNullException.ThrowIfNull(device);
+
+		// The binned counts change as the camera moves. Grown to the exact count, the buffers were replaced almost
+		// every frame a little more fog came into view, and each replacement makes every draw record re-encode.
+		volumeCount = RoundUpFogCapacity(volumeCount);
+		cellCount = RoundUpFogCapacity(cellCount);
+		indexCount = RoundUpFogCapacity(indexCount);
 		for (var i = 0; i < MaxFramesInFlight; i++)
 		{
 			ActiveView.FogVolume[i] = EnsureStructuredBufferCapacity(
@@ -935,6 +941,9 @@ internal sealed class GpuDrawResources : IDisposable
 		}
 		CommitBindingInvalidation("Fog volume capacity growth");
 	}
+
+	private static int RoundUpFogCapacity(int count) =>
+		(int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(count, 64));
 
 	public IGfxBuffer? GetBatchBufferSlot(int frameSlot)
 	{

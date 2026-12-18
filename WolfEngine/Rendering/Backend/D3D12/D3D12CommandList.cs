@@ -1025,12 +1025,12 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 
 		var count = Math.Min((uint)instances.Length, tlas.Descriptor.MaxInstanceCount);
 		WriteInstanceDescriptions(tlas, instances, count);
-		for (var i = 0; i < count; i++)
+		// The instances' BLAS builds must finish before the TLAS build reads them. One barrier on every UAV access
+		// covers them all; a barrier per instance meant one ResourceBarrier call for each of tens of thousands of
+		// instances, most of them sharing a BLAS, and cost more CPU time than the rest of the frame.
+		if (count > 0)
 		{
-			if (instances[i].AccelerationStructure is D3D12BottomLevelAccelerationStructure blas)
-			{
-				InsertUavBarrier(blas.Result.Handle);
-			}
+			InsertUavBarrier(null);
 		}
 		TransitionResource(
 			tlas.Result.Handle,
@@ -1134,8 +1134,8 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		SilkMarshal.ThrowHResult(tlas.InstanceDescriptions.Handle->Map(0, (Silk.NET.Direct3D12.Range*)null, &mapped));
 		try
 		{
-			var destination = new Span<D3D12RayTracingInstanceData>(mapped, checked((int)tlas.Descriptor.MaxInstanceCount));
-			destination.Clear();
+			// The build reads only the first count descriptions, so the rest of the capacity is left as it is.
+			var destination = new Span<D3D12RayTracingInstanceData>(mapped, checked((int)count));
 			for (var i = 0; i < count; i++)
 			{
 				if (instances[i].AccelerationStructure is not D3D12BottomLevelAccelerationStructure blas)
