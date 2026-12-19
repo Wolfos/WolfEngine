@@ -628,9 +628,17 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		_rayTracingDevice.GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &prebuildInfo);
 		const ulong alignment = Silk.NET.Direct3D12.D3D12.RaytracingAccelerationStructureByteAlignment;
 		var result = _accelerationStructureArena.Allocate(prebuildInfo.ResultDataMaxSizeInBytes, alignment);
-		var scratch = _accelerationStructureScratchArena.Allocate(prebuildInfo.ScratchDataSizeInBytes, alignment);
-		return new D3D12BottomLevelAccelerationStructure(descriptor, result, scratch);
+		return new D3D12BottomLevelAccelerationStructure(descriptor, result, prebuildInfo.ScratchDataSizeInBytes);
 	}
+
+	/// <summary>
+	/// Memory for a command list's bottom-level builds to work in, in a block that stays in COMMON and is promoted to
+	/// unordered access by each build. The command list frees it once the GPU has finished with it.
+	/// </summary>
+	internal D3D12BufferAllocation AllocateBuildScratch(ulong sizeInBytes) =>
+		_accelerationStructureScratchArena.Allocate(
+			sizeInBytes,
+			Silk.NET.Direct3D12.D3D12.RaytracingAccelerationStructureByteAlignment);
 
 	public IGfxTopLevelAccelerationStructure CreateTopLevelAccelerationStructure(
 		in TopLevelAccelerationStructureDescriptor descriptor)
@@ -1049,6 +1057,7 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 				var completed = _inFlightCommandLists[i].CommandList;
 				completed.CompleteGpuProfiling();
 				completed.RecycleConstantUploadPages();
+				completed.ReleaseBuildScratch();
 				if (_commandListPool.TryGetValue(completed.Type, out var pool) == false)
 				{
 					pool = new Queue<D3D12CommandList>();

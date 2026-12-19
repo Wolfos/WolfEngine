@@ -79,29 +79,28 @@ internal sealed unsafe class D3D12BottomLevelAccelerationStructure : IGfxBottomL
 	/// <param name="result">
 	/// Where the structure is built, in a block that stays in the acceleration-structure state.
 	/// </param>
-	/// <param name="scratch">
-	/// Memory the build works in, kept for rebuilds, in a block that stays in COMMON and is promoted to unordered
-	/// access by each build.
+	/// <param name="scratchSizeInBytes">
+	/// How much memory a build works in. Builds take it from their command list's scratch rather than keeping their
+	/// own, which for a large scene came to over a gigabyte held only for rebuilds.
 	/// </param>
 	public D3D12BottomLevelAccelerationStructure(
 		in BottomLevelAccelerationStructureDescriptor descriptor,
 		D3D12BufferAllocation result,
-		D3D12BufferAllocation scratch)
+		ulong scratchSizeInBytes)
 	{
 		Descriptor = descriptor;
 		Result = result;
-		Scratch = scratch;
+		ScratchSizeInBytes = scratchSizeInBytes;
 	}
 
 	public BottomLevelAccelerationStructureDescriptor Descriptor { get; }
 	public string? Name => null;
 	public D3D12BufferAllocation Result { get; }
-	public D3D12BufferAllocation Scratch { get; }
+	public ulong ScratchSizeInBytes { get; }
 
 	/// <summary>Frees the structure's memory. Call it only once the GPU no longer uses the structure.</summary>
 	public void Dispose()
 	{
-		Scratch.Free();
 		Result.Free();
 	}
 }

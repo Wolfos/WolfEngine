@@ -28,6 +28,9 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 	private ulong _currentConstantUploadOffset;
 	private bool _isClosed;
 	private bool _bindlessHeapsDirty = true;
+	private const ulong MinimumBuildScratchBytes = 4UL * 1024 * 1024;
+	private D3D12BufferAllocation? _buildScratch;
+	private readonly List<D3D12BufferAllocation> _outgrownBuildScratch = new();
 	private D3D12GpuProfilerBackend? _gpuProfiler;
 	private readonly List<GpuPassCaptureRange> _gpuPassCaptures = new();
 	private readonly List<D3D12GpuProfilerBackend.TimestampBlock> _gpuTimestampBlocks = new();
@@ -102,6 +105,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 	public void Dispose()
 	{
 		RecycleConstantUploadPages();
+		ReleaseBuildScratch();
 		CommandList.Dispose();
 		Allocator.Dispose();
 	}
@@ -1006,7 +1010,8 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			DescsLayout = ElementsLayout.Array
 		};
 		inputs.Anonymous.PGeometryDescs = geometryPtr;
-		BuildAccelerationStructure(inputs, blas.Result.GpuAddress, blas.Scratch.GpuAddress, blas.Result.Resource);
+		// Every build shares the list's scratch, so the barrier after it covers every resource, not just the result.
+		BuildAccelerationStructure(inputs, blas.Result.GpuAddress, RentBuildScratch(blas.ScratchSizeInBytes), null);
 	}
 
 	public void BuildTopLevelAccelerationStructure(
@@ -1074,12 +1079,15 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		CommandList.SetComputeRootShaderResourceView(rootIndex, tlas.Result.Handle->GetGPUVirtualAddress());
 	}
 
-	/// <param name="resultResource">The buffer holding the result, which a barrier makes the build finish writing.</param>
+	/// <param name="barrierResource">
+	/// What the UAV barrier after the build covers, so that what reads the structure, or builds into the same scratch,
+	/// waits for it; null for every resource.
+	/// </param>
 	private void BuildAccelerationStructure(
 		in BuildRaytracingAccelerationStructureInputs inputs,
 		ulong resultAddress,
 		ulong scratchAddress,
-		ID3D12Resource* resultResource)
+		ID3D12Resource* barrierResource)
 	{
 		var commandList4 = CommandList.QueryInterface<ID3D12GraphicsCommandList4>();
 		try
@@ -1091,12 +1099,45 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 				Inputs = inputs
 			};
 			commandList4.BuildRaytracingAccelerationStructure(in build, 0, null);
-			InsertUavBarrier(resultResource);
+			InsertUavBarrier(barrierResource);
 		}
 		finally
 		{
 			commandList4.Dispose();
 		}
+	}
+
+	/// <summary>
+	/// Scratch memory for a bottom-level build: one allocation the command list's builds take turns with, since a UAV
+	/// barrier on all resources follows each of them. A build that needs more than it holds gets a larger one, and the
+	/// smaller stays with the list for the builds recorded before.
+	/// </summary>
+	private ulong RentBuildScratch(ulong sizeInBytes)
+	{
+		if (_buildScratch is null || _buildScratch.Size < sizeInBytes)
+		{
+			if (_buildScratch is not null)
+			{
+				_outgrownBuildScratch.Add(_buildScratch);
+			}
+
+			_buildScratch = _owner.AllocateBuildScratch(Math.Max(sizeInBytes, MinimumBuildScratchBytes));
+		}
+
+		return _buildScratch.GpuAddress;
+	}
+
+	/// <summary>Frees the build scratch. Call it only once the GPU has finished with what the list recorded.</summary>
+	internal void ReleaseBuildScratch()
+	{
+		_buildScratch?.Free();
+		_buildScratch = null;
+		for (var i = 0; i < _outgrownBuildScratch.Count; i++)
+		{
+			_outgrownBuildScratch[i].Free();
+		}
+
+		_outgrownBuildScratch.Clear();
 	}
 
 	private static RaytracingGeometryDesc CreateBottomLevelGeometry(
