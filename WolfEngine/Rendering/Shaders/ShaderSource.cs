@@ -16,6 +16,8 @@ namespace WolfEngine.Rendering.Shaders;
 internal sealed class ShaderSource
 {
 	private long _appliedRevision;
+	private readonly Lock _kernelSync = new();
+	private readonly List<WeakReference<ComputeKernel>> _kernels = [];
 
 	public ShaderSource(IShaderProvider provider)
 	{
@@ -37,6 +39,35 @@ internal sealed class ShaderSource
 		Interlocked.Exchange(ref _appliedRevision, revision);
 	}
 
+	/// <summary>Records a kernel built from this source, so its pipeline can be created ahead of its first use.</summary>
+	internal void RegisterKernel(ComputeKernel kernel)
+	{
+		lock (_kernelSync)
+		{
+			_kernels.Add(new WeakReference<ComputeKernel>(kernel));
+		}
+	}
+
+	/// <summary>The kernels built from this source that are still in use.</summary>
+	internal List<ComputeKernel> GetRegisteredKernels()
+	{
+		lock (_kernelSync)
+		{
+			var kernels = new List<ComputeKernel>(_kernels.Count);
+			_kernels.RemoveAll(reference =>
+			{
+				if (reference.TryGetTarget(out var kernel) == false)
+				{
+					return true;
+				}
+
+				kernels.Add(kernel);
+				return false;
+			});
+			return kernels;
+		}
+	}
+
 	internal CompiledComputeShaderWithReflection GetComputeShader(
 		ShaderProgramId program,
 		string entryPoint,
@@ -48,6 +79,31 @@ internal sealed class ShaderSource
 			entryPoint,
 			backendKind,
 			ToArray(defines));
+	}
+
+	/// <summary>
+	/// The compute shader when the provider has it without compiling; see
+	/// <see cref="IShaderProvider.TryGetArtifactWithoutCompiling"/>.
+	/// </summary>
+	internal bool TryGetCompiledComputeShader(
+		ShaderProgramId program,
+		string entryPoint,
+		GraphicsBackendKind backendKind,
+		IReadOnlyList<string> defines,
+		out CompiledComputeShaderWithReflection shader)
+	{
+		var request = ShaderRequest.Compute(program, entryPoint, backendKind, ToArray(defines));
+		if (Provider.TryGetArtifactWithoutCompiling(request, out var artifact) && artifact is not null)
+		{
+			shader = new CompiledComputeShaderWithReflection(
+				artifact.Bytecode.Compute!.Value,
+				artifact.ReflectionLayout,
+				artifact.ThreadGroupSize!.Value);
+			return true;
+		}
+
+		shader = default!;
+		return false;
 	}
 
 	internal CompiledGraphicsShaderWithReflection GetGraphicsShader(

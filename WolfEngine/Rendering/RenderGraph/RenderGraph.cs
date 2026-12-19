@@ -740,6 +740,7 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 				() =>
 				{
 					_mainThreadDispatcher.BindToCurrentThread();
+					PipelinePrewarm.Start(_renderer.GetGfxDevice(), _shaderSource.GetRegisteredKernels());
 					startup();
 				},
 				update,

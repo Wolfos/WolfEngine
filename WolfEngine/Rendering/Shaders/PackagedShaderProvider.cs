@@ -35,6 +35,18 @@ internal sealed class PackagedShaderProvider : IPackagedShaderProvider
 		remove { }
 	}
 
+	public bool TryGetArtifactWithoutCompiling(ShaderRequest request, out CompiledShaderArtifact? artifact)
+	{
+		if (_artifacts.TryGetValue(request, out var cooked))
+		{
+			artifact = cooked;
+			return true;
+		}
+
+		artifact = null;
+		return false;
+	}
+
 	public CompiledShaderArtifact GetArtifact(ShaderRequest request)
 	{
 		if (_artifacts.TryGetValue(request, out var artifact))

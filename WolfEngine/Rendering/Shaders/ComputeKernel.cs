@@ -1,3 +1,4 @@
+using WolfEngine.Profiling;
 using WolfEngine.Rendering.Abstraction;
 using WolfEngine.Rendering.Passes;
 
@@ -37,6 +38,7 @@ internal sealed class ComputeKernel
 		_shaderVariant = _defines.Length == 0
 			? null
 			: $"{entryPoint}:{string.Join(';', _defines)}";
+		source.RegisterKernel(this);
 	}
 
 	public string EntryPoint => _entryPoint;
@@ -88,12 +90,55 @@ internal sealed class ComputeKernel
 			return _pipeline;
 		}
 
-		_compiled = _source.GetComputeShader(_program, _entryPoint, device.BackendKind, _defines);
+		using (FrameProfiler.Instance.Measure("Load shader"))
+		{
+			_compiled = _source.GetComputeShader(_program, _entryPoint, device.BackendKind, _defines);
+		}
+
 		_writers.Clear();
 		var shaders = new ShaderBytecodeSet(
 			compute: _compiled.Bytecode,
 			computeThreadGroupSize: _compiled.ThreadGroupSize);
-		var pipelineKey = new PipelineKey(
+		_pipeline = device.GetOrCreatePipeline(CreatePipelineKey(), shaders);
+		_builtRevision = appliedRevision;
+
+		return _pipeline;
+	}
+
+	/// <summary>
+	/// Creates the kernel's pipeline in the device's cache, from any thread, so that <see cref="GetPipeline"/> finds it
+	/// there rather than create it on the render thread mid-frame. Leaves the kernel itself untouched.
+	/// </summary>
+	/// <remarks>
+	/// Skipped when the shader is not compiled yet, since the provider compiles under a lock the render thread's own
+	/// shader requests would wait on, and when shaders were reloaded meanwhile: the render graph clears the pipeline
+	/// cache when it applies a reload, and a pipeline created from the older shaders must not be cached after that.
+	/// </remarks>
+	/// <returns>False when the shader is not compiled yet, so the pipeline was not created.</returns>
+	internal bool PrewarmPipeline(IGfxDevice device)
+	{
+		ArgumentNullException.ThrowIfNull(device);
+		var revision = _source.Provider.Revision;
+		if (_source.TryGetCompiledComputeShader(_program, _entryPoint, device.BackendKind, _defines, out var compiled) == false)
+		{
+			return false;
+		}
+
+		if (_source.Provider.Revision != revision)
+		{
+			return true;
+		}
+
+		var shaders = new ShaderBytecodeSet(
+			compute: compiled.Bytecode,
+			computeThreadGroupSize: compiled.ThreadGroupSize);
+		device.GetOrCreatePipeline(CreatePipelineKey(), shaders);
+		return true;
+	}
+
+	private PipelineKey CreatePipelineKey()
+	{
+		return new PipelineKey(
 			PassKind.Compute,
 			vertexEntryPoint: null,
 			pixelEntryPoint: null,
@@ -103,10 +148,6 @@ internal sealed class ComputeKernel
 			renderState: default,
 			layout: GraphicsLayoutKind.Default,
 			shaderVariant: _shaderVariant);
-		_pipeline = device.GetOrCreatePipeline(pipelineKey, shaders);
-		_builtRevision = appliedRevision;
-
-		return _pipeline;
 	}
 
 	/// <summary>Binds the kernel's pipeline, creating it first if needed.</summary>

@@ -1,3 +1,4 @@
+using WolfEngine.Profiling;
 using System.Runtime.InteropServices;
 using Silk.NET.Core.Native;
 using Silk.NET.Direct3D12;
@@ -45,7 +46,11 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 	private readonly ComPtr<Fence> _submissionFence;
 	private ulong _submissionFenceValue;
 	
-	private readonly Dictionary<PipelineKey, IGfxPipeline> _pipelineCache = new();
+	// Each pipeline is created outside the lock, once, by whichever thread asks first: creating one takes the driver
+	// tens of milliseconds, and pipelines are created ahead of use on other threads (see PipelinePrewarm).
+	private readonly Dictionary<PipelineKey, Lazy<IGfxPipeline>> _pipelineCache = new();
+	// Root signatures are created on first use, by whichever thread creates a pipeline first.
+	private readonly Lock _rootSignatureLock = new();
 	private readonly object _pipelineLock = new();
 	private readonly Dictionary<GraphicsLayoutKind, ComPtr<ID3D12RootSignature>> _graphicsRootSignatures = new();
 	private ComPtr<ID3D12RootSignature> _computeRootSignature;
@@ -739,35 +744,88 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 
 	public IGfxPipeline GetOrCreatePipeline(PipelineKey key, in ShaderBytecodeSet shaders)
 	{
+		Lazy<IGfxPipeline> entry;
 		lock (_pipelineLock)
 		{
-			if (_pipelineCache.TryGetValue(key, out var cached))
+			if (_pipelineCache.TryGetValue(key, out var cached) == false)
 			{
-				return cached;
+				var shaderSet = shaders;
+				cached = new Lazy<IGfxPipeline>(
+					() => CreatePipeline(key, shaderSet),
+					LazyThreadSafetyMode.ExecutionAndPublication);
+				_pipelineCache[key] = cached;
 			}
 
-			IGfxPipeline pipeline = key.PassKind switch
-			{
-				PassKind.Graphics => CreateGraphicsPipeline(key, shaders),
-				PassKind.Compute => CreateComputePipeline(key, shaders),
-				_ => throw new NotSupportedException($"Unsupported pass kind '{key.PassKind}'.")
-			};
-
-			_pipelineCache[key] = pipeline;
-			return pipeline;
+			entry = cached;
 		}
+
+		if (entry.IsValueCreated)
+		{
+			return entry.Value;
+		}
+
+		IGfxPipeline pipeline;
+		using (FrameProfiler.Instance.Measure("Create pipeline"))
+		{
+			try
+			{
+				pipeline = entry.Value;
+			}
+			catch
+			{
+				// A failed creation is not cached: the next request tries again, as before pipelines were created lazily.
+				lock (_pipelineLock)
+				{
+					if (_pipelineCache.TryGetValue(key, out var current) && ReferenceEquals(current, entry))
+					{
+						_pipelineCache.Remove(key);
+					}
+				}
+
+				throw;
+			}
+		}
+
+		lock (_pipelineLock)
+		{
+			// The cache was cleared while another thread created this one ahead of use; nothing else holds it. The
+			// render thread clears the cache itself, so a pipeline it asked for is never dropped here.
+			if (_pipelineCache.TryGetValue(key, out var current) == false || ReferenceEquals(current, entry) == false)
+			{
+				(pipeline as D3D12Pipeline)?.PipelineState.Dispose();
+			}
+		}
+
+		return pipeline;
+	}
+
+	private IGfxPipeline CreatePipeline(PipelineKey key, ShaderBytecodeSet shaders)
+	{
+		return key.PassKind switch
+		{
+			PassKind.Graphics => CreateGraphicsPipeline(key, shaders),
+			PassKind.Compute => CreateComputePipeline(key, shaders),
+			_ => throw new NotSupportedException($"Unsupported pass kind '{key.PassKind}'.")
+		};
 	}
 
 	public void ClearPipelineCache()
 	{
 		lock (_pipelineLock)
 		{
-			foreach (var pipeline in _pipelineCache.Values)
-			{
-				if (pipeline is D3D12Pipeline d3d12Pipeline)
-					d3d12Pipeline.PipelineState.Dispose();
-			}
+			DisposeCreatedPipelines_NoLock();
 			_pipelineCache.Clear();
+		}
+	}
+
+	private void DisposeCreatedPipelines_NoLock()
+	{
+		foreach (var entry in _pipelineCache.Values)
+		{
+			if (entry.IsValueCreated && entry.Value is D3D12Pipeline d3d12Pipeline)
+			{
+				d3d12Pipeline.PipelineState.Dispose();
+			}
 		}
 	}
 
@@ -1090,15 +1148,11 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		_accelerationStructureArena.Dispose();
 		_accelerationStructureScratchArena.Dispose();
 
-		foreach (var pipeline in _pipelineCache.Values)
+		lock (_pipelineLock)
 		{
-			if (pipeline is D3D12Pipeline d3d12Pipeline)
-			{
-				d3d12Pipeline.PipelineState.Dispose();
-			}
+			DisposeCreatedPipelines_NoLock();
+			_pipelineCache.Clear();
 		}
-
-		_pipelineCache.Clear();
 
 		foreach (var rootSignature in _graphicsRootSignatures.Values)
 		{
@@ -1662,6 +1716,14 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 
 	private ComPtr<ID3D12RootSignature> EnsureGraphicsRootSignature(GraphicsLayoutKind layout)
 	{
+		lock (_rootSignatureLock)
+		{
+			return EnsureGraphicsRootSignature_NoLock(layout);
+		}
+	}
+
+	private ComPtr<ID3D12RootSignature> EnsureGraphicsRootSignature_NoLock(GraphicsLayoutKind layout)
+	{
 		if (_graphicsRootSignatures.TryGetValue(layout, out var existing) && existing.Handle is not null)
 		{
 			return existing;
@@ -1884,6 +1946,14 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 	}
 
 	private void EnsureComputeRootSignature()
+	{
+		lock (_rootSignatureLock)
+		{
+			EnsureComputeRootSignature_NoLock();
+		}
+	}
+
+	private void EnsureComputeRootSignature_NoLock()
 	{
 		if (_computeRootSignature.Handle is not null)
 		{

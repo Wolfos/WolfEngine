@@ -87,6 +87,33 @@ internal sealed class DevelopmentShaderProvider : IShaderProvider
 		}
 	}
 
+	/// <summary>
+	/// The artifact from memory or the disk cache. It is not kept in memory, so a shader reload never has to bring
+	/// along a request nothing has used.
+	/// </summary>
+	public bool TryGetArtifactWithoutCompiling(ShaderRequest request, out CompiledShaderArtifact? artifact)
+	{
+		lock (_sync)
+		{
+			if (_artifacts.TryGetValue(request, out var cached))
+			{
+				artifact = cached;
+				return true;
+			}
+
+			_catalog.ValidateRequest(request);
+			var key = BuildContentKey(request, GetProgramFingerprint(request.ProgramId));
+			if (TryReadArtifact(request, key, out var read))
+			{
+				artifact = read;
+				return true;
+			}
+
+			artifact = null;
+			return false;
+		}
+	}
+
 	public ShaderReloadResult Reload(GraphicsBackendKind backendKind)
 	{
 		List<ShaderReloadFailure> failures = [];
