@@ -78,6 +78,9 @@ internal sealed partial class GpuDrawPass
 	private readonly PerViewIndirectCommandSets _gbufferIndirectCommandSets;
 	private bool _gbufferCompactionActive;
 	private readonly Dictionary<uint, MaterialDrawState> _materialDrawStates = new();
+	// By material handle. A released handle comes back with a new generation, so a new key: the entry of the one
+	// released goes in ForgetReleasedTerrainMaterials, or its tile set would keep every texture of a removed world,
+	// such as a stopped Play session's terrain, alive.
 	private readonly Dictionary<uint, TerrainDrawSurface> _terrainMaterialStates = new();
 	private readonly Dictionary<TerrainDrawTileSet, TerrainTileRows> _terrainTileRowsThisBatch = new(ReferenceEqualityComparer.Instance);
 	private readonly Dictionary<uint, TerrainMaterialAllocation> _terrainMaterialAllocations = new();
@@ -292,6 +295,10 @@ internal sealed partial class GpuDrawPass
 			_terrainMaterialStates.Clear();
 			_terrainMaterialAllocations.Clear();
 			_nextTerrainLayerSlot = 1;
+		}
+		else
+		{
+			ForgetReleasedTerrainMaterials(drawDatabase);
 		}
 
 		// Per batch, so a repaint reports its suspects plus a few healthy draws for comparison.
@@ -1025,6 +1032,18 @@ internal sealed partial class GpuDrawPass
 	/// A grown layer table starts empty, so everything the old one held is uploaded again this frame: the
 	/// fallback in slot 0 directly, and every allocated material's layers through the update dispatch.
 	/// </summary>
+	private void ForgetReleasedTerrainMaterials(GpuDrawDatabase drawDatabase)
+	{
+		foreach (var materialHandle in _terrainMaterialStates.Keys)
+		{
+			if (drawDatabase.IsCurrentMaterialHandle(new GpuDrawHandle(materialHandle)) == false)
+			{
+				_terrainMaterialStates.Remove(materialHandle);
+				_terrainMaterialAllocations.Remove(materialHandle);
+			}
+		}
+	}
+
 	private void RequeueTerrainLayerTable()
 	{
 		WriteFallbackTerrainLayer();
