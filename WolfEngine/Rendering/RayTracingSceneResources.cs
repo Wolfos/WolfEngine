@@ -803,11 +803,18 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 	/// but a rebuild is unconditionally correct regardless of how far the pose has moved from the
 	/// one the structure was built against.
 	/// </remarks>
-	public void QueueSkinnedInstanceRebuild(Mesh skinnedInstance)
+	public void QueueSkinnedInstanceRebuild(Mesh skinnedInstance, IGfxDevice device)
 	{
+		ArgumentNullException.ThrowIfNull(device);
 		if (skinnedInstance is null || _meshRecords.TryGetValue(skinnedInstance, out var record) == false)
 		{
 			// Not yet registered as a ray tracing instance; AcquireMesh queues the initial build.
+			return;
+		}
+
+		if (ReplaceIfGeometryMoved(skinnedInstance, ref record, device))
+		{
+			// The replacement is already queued for its first build.
 			return;
 		}
 
@@ -1030,6 +1037,66 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		_meshRecords[mesh] = new MeshAccelerationStructureRecord(accelerationStructure, 1);
 		_pendingBlasBuilds.Add(accelerationStructure);
 		return accelerationStructure;
+	}
+
+	/// <summary>
+	/// Replaces a mesh's acceleration structure when the mesh's vertices or indices now live in other buffers. The
+	/// renderer moves every mesh into new packed buffers when they grow and retires the old ones, and a structure
+	/// describes its geometry by buffer, so rebuilding the old structure would read a buffer that is freed.
+	/// </summary>
+	/// <returns>True when the structure was replaced; the replacement is queued for a build.</returns>
+	private bool ReplaceIfGeometryMoved(Mesh mesh, ref MeshAccelerationStructureRecord record, IGfxDevice device)
+	{
+		var previous = record.AccelerationStructure;
+		var descriptor = previous.Descriptor;
+		if (ReferenceEquals(descriptor.VertexBuffer, mesh.VertexBuffer) &&
+		    ReferenceEquals(descriptor.IndexBuffer, mesh.IndexBuffer) &&
+		    descriptor.VertexBufferOffsetBytes == mesh.PackedVertexOffsetBytes &&
+		    descriptor.IndexBufferOffsetBytes == mesh.PackedIndexOffsetBytes)
+		{
+			return false;
+		}
+
+		if (mesh.VertexBuffer is null || mesh.IndexBuffer is null)
+		{
+			return false;
+		}
+
+		var replacement = device.CreateBottomLevelAccelerationStructure(new BottomLevelAccelerationStructureDescriptor(
+			mesh.VertexBuffer,
+			mesh.PackedVertexOffsetBytes,
+			mesh.StrideInBytes,
+			(uint)mesh.VertexCount,
+			mesh.IndexBuffer,
+			mesh.PackedIndexOffsetBytes,
+			mesh.IndexCount));
+		record = new MeshAccelerationStructureRecord(replacement, record.RefCount);
+		_meshRecords[mesh] = record;
+		_pendingBlasBuilds.Remove(previous);
+		_pendingBlasBuilds.Add(replacement);
+
+		// Instances name their structure, and the TLAS refers to it by address.
+		List<uint>? handles = null;
+		foreach (var (handle, instance) in _instances)
+		{
+			if (ReferenceEquals(instance.AccelerationStructure, previous))
+			{
+				(handles ??= new List<uint>()).Add(handle);
+			}
+		}
+
+		if (handles is not null)
+		{
+			foreach (var handle in handles)
+			{
+				_instances[handle] = _instances[handle] with { AccelerationStructure = replacement };
+			}
+		}
+
+		QueueResourceRetirement(previous, device);
+		_tlasDirty = true;
+		_instanceDescriptionsDirty = true;
+		return true;
 	}
 
 	private void ReleaseMesh(Mesh mesh, IGfxDevice device)

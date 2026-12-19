@@ -1993,7 +1993,9 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		// GpuDrawPass re-registers each mesh's buffers on its next update.
 		_bindlessRegistry.RegisterBuffer(newBuffer);
 		_bindlessRegistry.UnregisterBuffer(oldBuffer);
-		(oldBuffer as IDisposable)?.Dispose();
+
+		// Frames in flight still draw from the old buffer.
+		_gfxDevice.Retire(() => (oldBuffer as IDisposable)?.Dispose(), isVertexBuffer ? "Packed vertex buffer" : "Packed index buffer");
 
 		return newBuffer;
 	}
