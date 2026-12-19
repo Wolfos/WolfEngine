@@ -37,6 +37,8 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 	private readonly object _submissionFenceWaitLock = new();
 	private readonly object _constantUploadLock = new();
 	private readonly object _uploadLock = new();
+	// Buffer writes recorded since the last submission; guarded by _uploadLock. See FlushUploadRange.
+	private D3D12CommandList? _pendingUploads;
 	private readonly ComPtr<Fence> _submissionFence;
 	private ulong _submissionFenceValue;
 	
@@ -261,13 +263,53 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		ComPtr<ID3D12CommandQueue> queue,
 		ID3D12CommandList* commandList)
 	{
+		// Buffer writes recorded since the last submission go first, so this work sees them.
+		lock (_uploadLock)
+		{
+			SubmitPendingUploadsLocked();
+			lock (_submissionLock)
+			{
+				var fenceValue = checked(_submissionFenceValue + 1UL);
+				queue.ExecuteCommandLists(1, &commandList);
+				SilkMarshal.ThrowHResult(queue.Signal(_submissionFence, fenceValue));
+				_submissionFenceValue = fenceValue;
+				return fenceValue;
+			}
+		}
+	}
+
+	/// <summary>Submits the buffer writes recorded since the last submission, if there are any.</summary>
+	private void SubmitPendingUploads()
+	{
+		lock (_uploadLock)
+		{
+			SubmitPendingUploadsLocked();
+		}
+	}
+
+	private void SubmitPendingUploadsLocked()
+	{
+		var pending = _pendingUploads;
+		if (pending is null)
+		{
+			return;
+		}
+
+		_pendingUploads = null;
+		pending.Close();
+		var nativeHandle = (ID3D12CommandList*)pending.CommandList.Handle;
+		ulong fenceValue;
 		lock (_submissionLock)
 		{
-			var fenceValue = checked(_submissionFenceValue + 1UL);
-			queue.ExecuteCommandLists(1, &commandList);
-			SilkMarshal.ThrowHResult(queue.Signal(_submissionFence, fenceValue));
+			fenceValue = checked(_submissionFenceValue + 1UL);
+			_graphicsQueue.ExecuteCommandLists(1, &nativeHandle);
+			SilkMarshal.ThrowHResult(_graphicsQueue.Signal(_submissionFence, fenceValue));
 			_submissionFenceValue = fenceValue;
-			return fenceValue;
+		}
+
+		lock (_commandListLock)
+		{
+			_inFlightCommandLists.Add(new(pending, fenceValue));
 		}
 	}
 
@@ -1178,8 +1220,13 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 	/// <summary>
 	/// Copies CPU data into a range of a GPU-only buffer. The copy goes on the graphics queue ahead of anything
 	/// submitted after it, so later GPU work sees the new data, but the CPU does not wait for it: the data is staged
-	/// in the copy's own command list, whose upload pages and allocator are only reused once the copy has finished.
+	/// in the pending upload list's own pages, which are only reused once the copy has finished.
 	/// </summary>
+	/// <remarks>
+	/// Every write until the next submission shares one command list and packs into its upload pages. A scene load
+	/// writes thousands of buffers in a frame, and a command list, an upload page and a queue submission for each
+	/// held the render thread for seconds.
+	/// </remarks>
 	private void FlushUploadRange(D3D12Buffer buffer, ulong byteOffset, byte* source, ulong byteCount)
 	{
 		if (buffer.Resource.Handle is null || byteCount == 0)
@@ -1190,14 +1237,13 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		// Serialises concurrent writers, so their copies reach the queue in the order they wrote.
 		lock (_uploadLock)
 		{
-			var commandList = (D3D12CommandList)CreateCommandList(CommandListType.Direct);
-			commandList.SetDebugName("Buffer upload");
-			commandList.RecordBufferUpload(buffer, byteOffset, source, byteCount);
-			var fenceValue = SubmitCommandList(commandList);
-			lock (_commandListLock)
+			if (_pendingUploads is null)
 			{
-				_inFlightCommandLists.Add(new(commandList, fenceValue));
+				_pendingUploads = (D3D12CommandList)CreateCommandList(CommandListType.Direct);
+				_pendingUploads.SetDebugName("Buffer uploads");
 			}
+
+			_pendingUploads.RecordBufferUpload(buffer, byteOffset, source, byteCount);
 		}
 	}
 
@@ -1313,6 +1359,8 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		{
 			return;
 		}
+
+		SubmitPendingUploads();
 
 		ulong lastSubmitted;
 		lock (_submissionLock)

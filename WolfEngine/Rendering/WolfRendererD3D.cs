@@ -1537,16 +1537,12 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			uploadBuffer.Unmap(0, (Range*)null);
 		}
 
-		SilkMarshal.ThrowHResult(_commandAllocators[0].Reset());
-		ComPtr<ID3D12GraphicsCommandList> uploadCommandList;
-		SilkMarshal.ThrowHResult(
-			_device.CreateCommandList<ID3D12CommandAllocator, ID3D12PipelineState, ID3D12GraphicsCommandList>(
-				0,
-				CommandListType.Direct,
-				_commandAllocators[0],
-				default,
-				out uploadCommandList));
-
+		// The copy goes on the graphics queue ahead of any frame submitted after it, so those frames see the data, but
+		// the CPU does not wait for it. The staging buffer is released once the next frame, queued after the copy, has
+		// finished on the GPU.
+		var commandList = (D3D12CommandList)_gfxDevice.BeginGraphics();
+		commandList.SetDebugName("Texture upload");
+		var uploadCommandList = commandList.NativeCommandList;
 		var shaderReadState = ResourceStates.PixelShaderResource | ResourceStates.NonPixelShaderResource;
 		if (initialState != ResourceStates.CopyDest)
 		{
@@ -1558,7 +1554,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 				StateBefore = initialState,
 				StateAfter = ResourceStates.CopyDest
 			};
-			uploadCommandList.ResourceBarrier(1, &copyBarrier);
+			uploadCommandList->ResourceBarrier(1, &copyBarrier);
 		}
 
 		for (var subresource = 0; subresource < subresourceCount; subresource++)
@@ -1577,7 +1573,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			};
 			srcLocation.Anonymous.PlacedFootprint = layouts[subresource];
 
-			uploadCommandList.CopyTextureRegion(&destLocation, 0, 0, 0, &srcLocation, (Box*)null);
+			uploadCommandList->CopyTextureRegion(&destLocation, 0, 0, 0, &srcLocation, (Box*)null);
 		}
 
 		var textureBarrier = new ResourceBarrier { Type = ResourceBarrierType.Transition, Flags = ResourceBarrierFlags.None };
@@ -1588,15 +1584,11 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			StateBefore = ResourceStates.CopyDest,
 			StateAfter = shaderReadState
 		};
-		uploadCommandList.ResourceBarrier(1, &textureBarrier);
+		uploadCommandList->ResourceBarrier(1, &textureBarrier);
 
-		SilkMarshal.ThrowHResult(uploadCommandList.Close());
-		ID3D12CommandList* uploadLists = (ID3D12CommandList*)uploadCommandList.Handle;
-		_commandQueue.ExecuteCommandLists(1, &uploadLists);
-		SignalAndWait();
-
-		uploadCommandList.Dispose();
-		uploadBuffer.Dispose();
+		_gfxDevice.Submit(commandList);
+		var retiredUploadBuffer = uploadBuffer;
+		_gfxDevice.Retire(() => retiredUploadBuffer.Dispose(), "Texture upload buffer");
 	}
 
 	private static bool SupportsUnorderedAccess(Texture texture)
