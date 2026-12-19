@@ -83,9 +83,19 @@ internal sealed class EditorSceneWorkspace : IEditorSceneWorkspace
 		ReplaceCurrentScene(LoadSceneAsset(assetId));
 	}
 
+	/// <summary>
+	/// Loads a scene into a world of its own. Scene loads call this on a worker, so the world's terrains are built here
+	/// too, before the editor thread first draws them.
+	/// </summary>
 	public EditorScene LoadSceneAsset(Guid assetId)
 	{
-		return _sceneFactory.Load(assetId);
+		var scene = _sceneFactory.Load(assetId);
+		if (scene.World is { } world)
+		{
+			TerrainRuntimeRegistry.PrepareWorld(world);
+		}
+
+		return scene;
 	}
 
 	private void SwapWorld(World nextWorld)

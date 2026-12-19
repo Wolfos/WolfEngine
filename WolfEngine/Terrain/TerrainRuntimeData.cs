@@ -512,11 +512,6 @@ internal sealed class TerrainRuntimeData
 			var tile = _orderedTiles[i];
 			if (tileSetChanged || tile.HasSourceChanged())
 			{
-				if (tile.DecodeHeights(_resolvedLayout, _resolvedHeightScale) == false)
-				{
-					tile.Clear();
-				}
-
 				changedTiles.Add(tile);
 			}
 
@@ -525,6 +520,17 @@ internal sealed class TerrainRuntimeData
 				holesChanged = true;
 			}
 		}
+
+		// Each tile decodes only its own heightmap, so a whole terrain's tiles decode at once.
+		var layout = _resolvedLayout;
+		var heightScale = _resolvedHeightScale;
+		Parallel.ForEach(changedTiles, tile =>
+		{
+			if (tile.DecodeHeights(layout, heightScale) == false)
+			{
+				tile.Clear();
+			}
+		});
 
 		if (changedTiles.Count > 0)
 		{
@@ -616,13 +622,14 @@ internal sealed class TerrainRuntimeData
 			}
 		}
 
-		foreach (var tile in rebuild)
+		// A tile's normals read its neighbours' heights, which no longer change, and write only its own normals.
+		Parallel.ForEach(rebuild, tile =>
 		{
 			if (tile.Heights.Length > 0)
 			{
 				BuildNormals(tile);
 			}
-		}
+		});
 	}
 
 	/// <summary>
