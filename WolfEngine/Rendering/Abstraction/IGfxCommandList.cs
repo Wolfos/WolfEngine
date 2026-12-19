@@ -146,6 +146,14 @@ internal interface IGfxCommandList
 
 	void BuildBottomLevelAccelerationStructure(IGfxBottomLevelAccelerationStructure accelerationStructure);
 
+	/// <summary>
+	/// Copies a structure whose <see cref="IGfxBottomLevelAccelerationStructure.CompactionState"/> is Ready into memory
+	/// of its compacted size and frees its full-size memory once the GPU is done with it. The structure keeps its
+	/// identity but moves, so every top-level structure that refers to it has to be built again.
+	/// </summary>
+	/// <returns>True when the structure moved.</returns>
+	bool CompactBottomLevelAccelerationStructure(IGfxBottomLevelAccelerationStructure accelerationStructure) => false;
+
 	void BuildTopLevelAccelerationStructure(
 		IGfxTopLevelAccelerationStructure accelerationStructure,
 		ReadOnlySpan<RayTracingInstanceDescription> instances);

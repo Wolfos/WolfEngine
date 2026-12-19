@@ -31,6 +31,12 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 	private const ulong MinimumBuildScratchBytes = 4UL * 1024 * 1024;
 	private D3D12BufferAllocation? _buildScratch;
 	private readonly List<D3D12BufferAllocation> _outgrownBuildScratch = new();
+	// Compacted sizes the list's bottom-level builds report, one slot each, read back once the GPU has finished the
+	// list. The pages stay with the list from one recording to the next.
+	private readonly List<PostbuildInfoPage> _postbuildInfoPages = new();
+	private readonly List<(D3D12BottomLevelAccelerationStructure Structure, int BuildGeneration)> _postbuildInfoEntries = new();
+	// Compaction copies recorded since the last barrier on every UAV access; the next TLAS build waits for them.
+	private bool _compactionCopiesUnordered;
 	private D3D12GpuProfilerBackend? _gpuProfiler;
 	private readonly List<GpuPassCaptureRange> _gpuPassCaptures = new();
 	private readonly List<D3D12GpuProfilerBackend.TimestampBlock> _gpuTimestampBlocks = new();
@@ -84,6 +90,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 
 		CloseGpuScope();
 		CloseGpuPassCapture();
+		CopyPostbuildInfoToReadback();
 		for (var i = 0; i < _gpuTimestampBlocks.Count; i++)
 		{
 			var block = _gpuTimestampBlocks[i];
@@ -106,6 +113,13 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 	{
 		RecycleConstantUploadPages();
 		ReleaseBuildScratch();
+		_postbuildInfoEntries.Clear();
+		for (var i = 0; i < _postbuildInfoPages.Count; i++)
+		{
+			_postbuildInfoPages[i].Dispose();
+		}
+
+		_postbuildInfoPages.Clear();
 		CommandList.Dispose();
 		Allocator.Dispose();
 	}
@@ -115,6 +129,9 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		SilkMarshal.ThrowHResult(Allocator.Reset());
 		SilkMarshal.ThrowHResult(CommandList.Reset(Allocator, (ID3D12PipelineState*)null));
 		_isClosed = false;
+		// A list recorded but never submitted reports nothing; a submitted one was read in CompletePostbuildInfo.
+		_postbuildInfoEntries.Clear();
+		_compactionCopiesUnordered = false;
 		_currentRtvCount = 0;
 		_currentDsvHandle = null;
 		_activePipelineKind = null;
@@ -1000,18 +1017,77 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		// The result's block stays in the acceleration-structure state and the scratch's in COMMON, which the build
 		// promotes to unordered access; neither is transitioned, since other structures share the blocks.
 
+		// A compactable structure is built in new memory: the TLAS built before still names the old memory, which is
+		// freed once the GPU is done with what came before.
+		var buildGeneration = blas.BeginBuild(_owner.AllocateAccelerationStructure, out var replaced);
+		if (replaced is not null)
+		{
+			_owner.Retire(replaced.Free, "BLAS built again");
+		}
+
 		var geometry = CreateBottomLevelGeometry(descriptor, vertexBuffer, indexBuffer);
 		var geometryPtr = &geometry;
 		var inputs = new BuildRaytracingAccelerationStructureInputs
 		{
 			Type = RaytracingAccelerationStructureType.BottomLevel,
-			Flags = RaytracingAccelerationStructureBuildFlags.PreferFastTrace,
+			Flags = D3D12Device.GetBottomLevelBuildFlags(descriptor),
 			NumDescs = 1,
 			DescsLayout = ElementsLayout.Array
 		};
 		inputs.Anonymous.PGeometryDescs = geometryPtr;
+		var postbuildInfo = default(RaytracingAccelerationStructurePostbuildInfoDesc);
+		var hasPostbuildInfo = descriptor.AllowCompaction;
+		if (hasPostbuildInfo)
+		{
+			postbuildInfo = new RaytracingAccelerationStructurePostbuildInfoDesc
+			{
+				DestBuffer = RentPostbuildInfoSlot(blas, buildGeneration),
+				InfoType = RaytracingAccelerationStructurePostbuildInfoType.CompactedSize
+			};
+		}
+
 		// Every build shares the list's scratch, so the barrier after it covers every resource, not just the result.
-		BuildAccelerationStructure(inputs, blas.Result.GpuAddress, RentBuildScratch(blas.ScratchSizeInBytes), null);
+		BuildAccelerationStructure(
+			inputs,
+			blas.Result!.GpuAddress,
+			RentBuildScratch(blas.ScratchSizeInBytes),
+			null,
+			hasPostbuildInfo ? &postbuildInfo : null);
+	}
+
+	public bool CompactBottomLevelAccelerationStructure(IGfxBottomLevelAccelerationStructure accelerationStructure)
+	{
+		if (accelerationStructure is not D3D12BottomLevelAccelerationStructure blas)
+		{
+			throw new InvalidOperationException("Bottom-level acceleration structure was not created by the Direct3D12 backend.");
+		}
+
+		if (blas.TryBeginCompaction(_owner.AllocateCompactedAccelerationStructure, out var source, out var destination) == false)
+		{
+			return false;
+		}
+
+		// The build that wrote the source finished in an earlier submission, which is how its compacted size is known,
+		// so the copy needs no barrier before it. Both ranges stay in the acceleration-structure state, as a compacting
+		// copy requires.
+		var commandList4 = CommandList.QueryInterface<ID3D12GraphicsCommandList4>();
+		try
+		{
+			commandList4.CopyRaytracingAccelerationStructure(
+				destination.GpuAddress,
+				source.GpuAddress,
+				RaytracingAccelerationStructureCopyMode.Compact);
+		}
+		finally
+		{
+			commandList4.Dispose();
+		}
+
+		_compactionCopiesUnordered = true;
+		// TLAS builds already submitted name the source; it is freed once the GPU has finished them and this copy.
+		_owner.Retire(source.Free, "BLAS before compaction");
+		_owner.RecordAccelerationStructureCompaction(source.Size, destination.Size);
+		return true;
 	}
 
 	public void BuildTopLevelAccelerationStructure(
@@ -1028,9 +1104,10 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		// The instances' BLAS builds must finish before the TLAS build reads them. One barrier on every UAV access
 		// covers them all; a barrier per instance meant one ResourceBarrier call for each of tens of thousands of
 		// instances, most of them sharing a BLAS, and cost more CPU time than the rest of the frame.
-		if (count > 0)
+		if (count > 0 || _compactionCopiesUnordered)
 		{
 			InsertUavBarrier(null);
+			_compactionCopiesUnordered = false;
 		}
 		TransitionResource(
 			tlas.Result.Handle,
@@ -1083,11 +1160,13 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 	/// What the UAV barrier after the build covers, so that what reads the structure, or builds into the same scratch,
 	/// waits for it; null for every resource.
 	/// </param>
+	/// <param name="postbuildInfo">What the build reports, such as its compacted size, or null for nothing.</param>
 	private void BuildAccelerationStructure(
 		in BuildRaytracingAccelerationStructureInputs inputs,
 		ulong resultAddress,
 		ulong scratchAddress,
-		ID3D12Resource* barrierResource)
+		ID3D12Resource* barrierResource,
+		RaytracingAccelerationStructurePostbuildInfoDesc* postbuildInfo = null)
 	{
 		var commandList4 = CommandList.QueryInterface<ID3D12GraphicsCommandList4>();
 		try
@@ -1098,8 +1177,12 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 				ScratchAccelerationStructureData = scratchAddress,
 				Inputs = inputs
 			};
-			commandList4.BuildRaytracingAccelerationStructure(in build, 0, null);
+			commandList4.BuildRaytracingAccelerationStructure(in build, postbuildInfo is null ? 0u : 1u, postbuildInfo);
 			InsertUavBarrier(barrierResource);
+			if (barrierResource is null)
+			{
+				_compactionCopiesUnordered = false;
+			}
 		}
 		finally
 		{
@@ -1125,6 +1208,66 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		}
 
 		return _buildScratch.GpuAddress;
+	}
+
+	/// <summary>
+	/// A slot for a bottom-level build to write its compacted size into, in a page that is in the unordered-access
+	/// state a build's postbuild information needs. The list copies the pages to readback memory when it closes.
+	/// </summary>
+	private ulong RentPostbuildInfoSlot(D3D12BottomLevelAccelerationStructure structure, int buildGeneration)
+	{
+		var index = _postbuildInfoEntries.Count;
+		var pageIndex = index / PostbuildInfoPage.SlotCount;
+		if (pageIndex == _postbuildInfoPages.Count)
+		{
+			_postbuildInfoPages.Add(_owner.CreatePostbuildInfoPage(PostbuildInfoPage.SlotCount * PostbuildInfoPage.SlotSizeInBytes));
+		}
+
+		var page = _postbuildInfoPages[pageIndex];
+		if (index % PostbuildInfoPage.SlotCount == 0)
+		{
+			TransitionResource(page.Buffer.Handle, page.State, ResourceStates.UnorderedAccess);
+			page.State = ResourceStates.UnorderedAccess;
+		}
+
+		_postbuildInfoEntries.Add((structure, buildGeneration));
+		return page.Buffer.Handle->GetGPUVirtualAddress() +
+		       (ulong)(index % PostbuildInfoPage.SlotCount) * PostbuildInfoPage.SlotSizeInBytes;
+	}
+
+	private void CopyPostbuildInfoToReadback()
+	{
+		var count = _postbuildInfoEntries.Count;
+		for (var pageIndex = 0; pageIndex * PostbuildInfoPage.SlotCount < count; pageIndex++)
+		{
+			var page = _postbuildInfoPages[pageIndex];
+			var slots = Math.Min(count - pageIndex * PostbuildInfoPage.SlotCount, PostbuildInfoPage.SlotCount);
+			TransitionResource(page.Buffer.Handle, page.State, ResourceStates.CopySource);
+			page.State = ResourceStates.CopySource;
+			CommandList.CopyBufferRegion(
+				page.Readback,
+				0,
+				page.Buffer,
+				0,
+				(ulong)slots * PostbuildInfoPage.SlotSizeInBytes);
+		}
+	}
+
+	/// <summary>
+	/// Hands the compacted sizes the list's builds reported to their structures. Call it only once the GPU has finished
+	/// the list.
+	/// </summary>
+	internal void CompletePostbuildInfo()
+	{
+		for (var i = 0; i < _postbuildInfoEntries.Count; i++)
+		{
+			var page = _postbuildInfoPages[i / PostbuildInfoPage.SlotCount];
+			var compactedSize = page.MappedReadback[i % PostbuildInfoPage.SlotCount];
+			var (structure, buildGeneration) = _postbuildInfoEntries[i];
+			structure.SetCompactedSize(buildGeneration, compactedSize);
+		}
+
+		_postbuildInfoEntries.Clear();
 	}
 
 	/// <summary>Frees the build scratch. Call it only once the GPU has finished with what the list recorded.</summary>
@@ -1185,7 +1328,8 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 				throw new InvalidOperationException("TLAS instance references a BLAS not created by the Direct3D12 backend.");
 			}
 
-			destination[i] = D3D12RayTracingInstanceData.Create(instances[i], blas.Result.GpuAddress);
+			var result = blas.Result ?? blas.GetOrAllocateResult(_owner.AllocateAccelerationStructure);
+			destination[i] = D3D12RayTracingInstanceData.Create(instances[i], result.GpuAddress);
 		}
 
 		return page.GpuAddress + offset;
@@ -1728,5 +1872,43 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			StateAfter = after
 		};
 		return true;
+	}
+	/// <summary>
+	/// Compacted sizes of a list's bottom-level builds: written by the GPU into a default-heap buffer, as postbuild
+	/// information must be, and copied into a persistently mapped readback buffer for the CPU.
+	/// </summary>
+	internal sealed class PostbuildInfoPage : IDisposable
+	{
+		// D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_COMPACTED_SIZE_DESC is one UINT64.
+		public const int SlotSizeInBytes = sizeof(ulong);
+		public const int SlotCount = 4096;
+
+		public PostbuildInfoPage(ComPtr<ID3D12Resource> buffer, ComPtr<ID3D12Resource> readback, ulong* mappedReadback)
+		{
+			Buffer = buffer;
+			Readback = readback;
+			MappedReadback = mappedReadback;
+		}
+
+		public ComPtr<ID3D12Resource> Buffer { get; private set; }
+		public ComPtr<ID3D12Resource> Readback { get; private set; }
+		public ulong* MappedReadback { get; private set; }
+
+		// Buffers are created in COMMON whatever state is asked for; see D3D12Device.CreateBuffer.
+		public ResourceStates State { get; set; } = ResourceStates.Common;
+
+		public void Dispose()
+		{
+			if (MappedReadback is not null)
+			{
+				Readback.Unmap(0, (Silk.NET.Direct3D12.Range*)null);
+				MappedReadback = null;
+			}
+
+			Readback.Dispose();
+			Buffer.Dispose();
+			Readback = default;
+			Buffer = default;
+		}
 	}
 }

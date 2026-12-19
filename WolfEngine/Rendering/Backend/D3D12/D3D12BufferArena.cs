@@ -22,20 +22,33 @@ internal sealed unsafe class D3D12BufferArena : IDisposable
 	private readonly ResourceStates _initialState;
 	private readonly string _name;
 	private readonly ulong _blockSize;
+	private readonly bool _fillNewestBlockFirst;
 	private readonly Lock _sync = new();
 	private readonly List<Block> _blocks = [];
+	private ulong _allocatedBytes;
 	private bool _isDisposed;
 
 	/// <param name="initialState">
 	/// The state the blocks are created in and stay in: ranges of one block are used by different command lists at
 	/// once, so a block is never transitioned. A buffer in COMMON is promoted to the state its first use needs.
 	/// </param>
-	public D3D12BufferArena(ComPtr<ID3D12Device> device, ResourceStates initialState, string name, ulong blockSize = DefaultBlockSize)
+	/// <param name="fillNewestBlockFirst">
+	/// Look for room in the newest block first, for ranges that mostly leave in the order they came, such as
+	/// acceleration structures waiting to be compacted: the older blocks then empty and are freed, where filling their
+	/// gaps would keep each of them in use.
+	/// </param>
+	public D3D12BufferArena(
+		ComPtr<ID3D12Device> device,
+		ResourceStates initialState,
+		string name,
+		ulong blockSize = DefaultBlockSize,
+		bool fillNewestBlockFirst = false)
 	{
 		_device = device;
 		_initialState = initialState;
 		_name = name;
 		_blockSize = blockSize;
+		_fillNewestBlockFirst = fillNewestBlockFirst;
 	}
 
 	/// <summary>The bytes of video memory the arena's blocks take, used or not.</summary>
@@ -56,6 +69,18 @@ internal sealed unsafe class D3D12BufferArena : IDisposable
 		}
 	}
 
+	/// <summary>The bytes of the blocks handed out and not yet freed.</summary>
+	public ulong AllocatedBytes
+	{
+		get
+		{
+			lock (_sync)
+			{
+				return _allocatedBytes;
+			}
+		}
+	}
+
 	public D3D12BufferAllocation Allocate(ulong sizeInBytes, ulong alignment)
 	{
 		ArgumentOutOfRangeException.ThrowIfZero(alignment);
@@ -63,6 +88,7 @@ internal sealed unsafe class D3D12BufferArena : IDisposable
 		lock (_sync)
 		{
 			ObjectDisposedException.ThrowIf(_isDisposed, this);
+			_allocatedBytes += size;
 			// A range larger than a quarter block gets a block of its own, freed with it, so one large structure does
 			// not leave most of a shared block unused once it goes.
 			if (size > _blockSize / 4)
@@ -72,8 +98,9 @@ internal sealed unsafe class D3D12BufferArena : IDisposable
 				return new D3D12BufferAllocation(this, dedicated, dedicatedOffset, size);
 			}
 
-			foreach (var existing in _blocks)
+			for (var i = 0; i < _blocks.Count; i++)
 			{
+				var existing = _blocks[_fillNewestBlockFirst ? _blocks.Count - 1 - i : i];
 				if (existing.IsDedicated == false && existing.TryAllocate(size, alignment, out var offset))
 				{
 					return new D3D12BufferAllocation(this, existing, offset, size);
@@ -96,12 +123,28 @@ internal sealed unsafe class D3D12BufferArena : IDisposable
 			}
 
 			block.Free(offset, size);
-			if (block.IsDedicated && block.IsEmpty)
+			_allocatedBytes -= size;
+			// An empty shared block is kept only while it is the one spare: compacting acceleration structures moves
+			// them into other blocks, and the blocks they leave would otherwise hold their memory for good.
+			if (block.IsEmpty && (block.IsDedicated || HasOtherEmptySharedBlock(block)))
 			{
 				_blocks.Remove(block);
 				block.Dispose();
 			}
 		}
+	}
+
+	private bool HasOtherEmptySharedBlock(Block block)
+	{
+		foreach (var other in _blocks)
+		{
+			if (ReferenceEquals(other, block) == false && other.IsDedicated == false && other.IsEmpty)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	public void Dispose()

@@ -5,6 +5,30 @@ namespace WolfEngine.Rendering.Abstraction;
 internal interface IGfxBottomLevelAccelerationStructure : IGfxResource
 {
 	BottomLevelAccelerationStructureDescriptor Descriptor { get; }
+
+	/// <summary>
+	/// Where the structure is in being compacted: a compactable structure is built at its largest size, and once its
+	/// build has finished on the GPU it can be copied into the smaller size the build reports.
+	/// </summary>
+	AccelerationStructureCompactionState CompactionState => AccelerationStructureCompactionState.NotCompactable;
+
+	/// <summary>The bytes a compacted copy takes, known once <see cref="CompactionState"/> is Ready; otherwise 0.</summary>
+	ulong CompactedSizeInBytes => 0;
+}
+
+internal enum AccelerationStructureCompactionState
+{
+	/// <summary>Not built to be compacted, or freed.</summary>
+	NotCompactable,
+
+	/// <summary>Its last build has not finished on the GPU, so its compacted size is not known yet.</summary>
+	Pending,
+
+	/// <summary>Its compacted size is known: IGfxCommandList.CompactBottomLevelAccelerationStructure can move it.</summary>
+	Ready,
+
+	/// <summary>Already moved into its compacted size, until it is built again.</summary>
+	Compacted
 }
 
 internal interface IGfxTopLevelAccelerationStructure : IGfxResource
@@ -21,7 +45,8 @@ internal readonly struct BottomLevelAccelerationStructureDescriptor
 		uint vertexCount,
 		IGfxBuffer indexBuffer,
 		ulong indexBufferOffsetBytes,
-		uint indexCount)
+		uint indexCount,
+		bool allowCompaction = false)
 	{
 		VertexBuffer = vertexBuffer ?? throw new ArgumentNullException(nameof(vertexBuffer));
 		VertexBufferOffsetBytes = vertexBufferOffsetBytes;
@@ -30,6 +55,7 @@ internal readonly struct BottomLevelAccelerationStructureDescriptor
 		IndexBuffer = indexBuffer ?? throw new ArgumentNullException(nameof(indexBuffer));
 		IndexBufferOffsetBytes = indexBufferOffsetBytes;
 		IndexCount = indexCount;
+		AllowCompaction = allowCompaction;
 	}
 
 	public IGfxBuffer VertexBuffer { get; }
@@ -40,6 +66,13 @@ internal readonly struct BottomLevelAccelerationStructureDescriptor
 	public ulong IndexBufferOffsetBytes { get; }
 	public uint IndexCount { get; }
 	public uint TriangleCount => IndexCount / 3;
+
+	/// <summary>
+	/// Whether the structure may be compacted after it is built. Only for geometry that is built rarely: a compacted
+	/// structure is built again at its full size, so compacting one rebuilt every frame, such as a skinned mesh's,
+	/// only costs copies.
+	/// </summary>
+	public bool AllowCompaction { get; }
 }
 
 internal readonly struct TopLevelAccelerationStructureDescriptor

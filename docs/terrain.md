@@ -304,6 +304,11 @@ GPU memory per tile is its heightmap, its two layer maps (plus mips) and its nor
 a 2048² layer map pair is 32 MB per tile before mips. Today every tile of a terrain is resident; tile streaming
 (MVP+) will follow distance and mip level through the indirection table, separately from scene-cell streaming.
 
+Each chunk also has a ray-tracing BLAS. On Direct3D 12 it is built at its full size, then compacted once the build has
+finished on the GPU (`RayTracingSceneResources.CompactBuiltStructures`, 64 MB of copies a frame): the BLAS of a
+large terrain scene, terrain and meshes, went from 3.9 GB to 1.3 GB. A chunk rebuilt later is built at full size again and
+compacted again. `get_memory_report` shows the acceleration-structure memory and what compaction saved.
+
 ## API for tools
 
 | Need | API |

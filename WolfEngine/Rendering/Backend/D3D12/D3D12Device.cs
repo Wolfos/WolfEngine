@@ -25,7 +25,14 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 	private readonly ComPtr<ID3D12Device5> _rayTracingDevice;
 	// Bottom-level structures come in thousands of small pieces, one per terrain chunk; see D3D12BufferArena.
 	private readonly D3D12BufferArena _accelerationStructureArena;
+	// Compacted copies have blocks of their own. Mixed in with structures waiting to be compacted, they kept every
+	// block partly used, so compaction freed none of them.
+	private readonly D3D12BufferArena _compactedAccelerationStructureArena;
 	private readonly D3D12BufferArena _accelerationStructureScratchArena;
+	// Since the device was created; see RecordAccelerationStructureCompaction.
+	private long _compactedAccelerationStructureCount;
+	private long _compactedAccelerationStructureFullBytes;
+	private long _compactedAccelerationStructureBytes;
 	private readonly ComPtr<ID3D12CommandQueue> _graphicsQueue;
 	private readonly ComPtr<ID3D12CommandQueue> _computeQueue;
 	private readonly D3D12Api _d3d12 = D3D12Api.GetApi();
@@ -147,7 +154,12 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		_accelerationStructureArena = new D3D12BufferArena(
 			_device,
 			ResourceStates.RaytracingAccelerationStructure,
-			"Acceleration structures");
+			"Acceleration structures",
+			fillNewestBlockFirst: true);
+		_compactedAccelerationStructureArena = new D3D12BufferArena(
+			_device,
+			ResourceStates.RaytracingAccelerationStructure,
+			"Compacted acceleration structures");
 		_accelerationStructureScratchArena = new D3D12BufferArena(
 			_device,
 			ResourceStates.Common,
@@ -618,7 +630,7 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		var inputs = new BuildRaytracingAccelerationStructureInputs
 		{
 			Type = RaytracingAccelerationStructureType.BottomLevel,
-			Flags = RaytracingAccelerationStructureBuildFlags.PreferFastTrace,
+			Flags = GetBottomLevelBuildFlags(descriptor),
 			NumDescs = 1,
 			DescsLayout = ElementsLayout.Array
 		};
@@ -626,9 +638,56 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		var geometryPtr = &geometry;
 		inputs.Anonymous.PGeometryDescs = geometryPtr;
 		_rayTracingDevice.GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &prebuildInfo);
-		const ulong alignment = Silk.NET.Direct3D12.D3D12.RaytracingAccelerationStructureByteAlignment;
-		var result = _accelerationStructureArena.Allocate(prebuildInfo.ResultDataMaxSizeInBytes, alignment);
-		return new D3D12BottomLevelAccelerationStructure(descriptor, result, prebuildInfo.ScratchDataSizeInBytes);
+		return new D3D12BottomLevelAccelerationStructure(
+			descriptor,
+			prebuildInfo.ResultDataMaxSizeInBytes,
+			prebuildInfo.ScratchDataSizeInBytes);
+	}
+
+	/// <summary>The build flags of a bottom-level structure; its prebuild sizes and every build of it use the same.</summary>
+	internal static RaytracingAccelerationStructureBuildFlags GetBottomLevelBuildFlags(
+		in BottomLevelAccelerationStructureDescriptor descriptor) =>
+		descriptor.AllowCompaction
+			? RaytracingAccelerationStructureBuildFlags.PreferFastTrace | RaytracingAccelerationStructureBuildFlags.AllowCompaction
+			: RaytracingAccelerationStructureBuildFlags.PreferFastTrace;
+
+	/// <summary>Memory for a bottom-level structure, in a block that stays in the acceleration-structure state.</summary>
+	internal D3D12BufferAllocation AllocateAccelerationStructure(ulong sizeInBytes) =>
+		_accelerationStructureArena.Allocate(
+			sizeInBytes,
+			Silk.NET.Direct3D12.D3D12.RaytracingAccelerationStructureByteAlignment);
+
+	/// <summary>
+	/// Memory for a compacted copy of a bottom-level structure. Structures are compacted in the order they were built,
+	/// so the blocks of the structures they leave empty one after another and are freed.
+	/// </summary>
+	internal D3D12BufferAllocation AllocateCompactedAccelerationStructure(ulong sizeInBytes) =>
+		_compactedAccelerationStructureArena.Allocate(
+			sizeInBytes,
+			Silk.NET.Direct3D12.D3D12.RaytracingAccelerationStructureByteAlignment);
+
+	/// <summary>Counts a structure moved into compacted memory, for the memory report.</summary>
+	internal void RecordAccelerationStructureCompaction(ulong fullSizeInBytes, ulong compactedSizeInBytes)
+	{
+		Interlocked.Increment(ref _compactedAccelerationStructureCount);
+		Interlocked.Add(ref _compactedAccelerationStructureFullBytes, (long)fullSizeInBytes);
+		Interlocked.Add(ref _compactedAccelerationStructureBytes, (long)compactedSizeInBytes);
+	}
+
+	/// <summary>What the acceleration-structure memory holds, for the engine memory report.</summary>
+	internal string FormatMemoryReport()
+	{
+		static string Megabytes(ulong bytes) => $"{bytes / (1024.0 * 1024.0):F1} MB";
+		var compactedCount = Interlocked.Read(ref _compactedAccelerationStructureCount);
+		var fullBytes = (ulong)Interlocked.Read(ref _compactedAccelerationStructureFullBytes);
+		var compactedBytes = (ulong)Interlocked.Read(ref _compactedAccelerationStructureBytes);
+		return
+			$"GPU acceleration structures: {Megabytes(_accelerationStructureArena.ReservedBytes)} reserved, " +
+			$"{Megabytes(_accelerationStructureArena.AllocatedBytes)} allocated; compacted " +
+			$"{Megabytes(_compactedAccelerationStructureArena.ReservedBytes)} reserved, " +
+			$"{Megabytes(_compactedAccelerationStructureArena.AllocatedBytes)} allocated; " +
+			$"build scratch {Megabytes(_accelerationStructureScratchArena.ReservedBytes)} reserved. " +
+			$"Bottom-level structures compacted since start: {compactedCount}, {Megabytes(fullBytes)} -> {Megabytes(compactedBytes)}.";
 	}
 
 	/// <summary>
@@ -639,6 +698,48 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		_accelerationStructureScratchArena.Allocate(
 			sizeInBytes,
 			Silk.NET.Direct3D12.D3D12.RaytracingAccelerationStructureByteAlignment);
+
+	/// <summary>A buffer for bottom-level builds to report their compacted sizes in, and a mapped readback copy of it.</summary>
+	internal D3D12CommandList.PostbuildInfoPage CreatePostbuildInfoPage(ulong sizeInBytes)
+	{
+		var buffer = CreateRayTracingResource(sizeInBytes, ResourceStates.Common);
+		_ = buffer.SetName("BLAS postbuild info");
+		var desc = new ResourceDesc
+		{
+			Dimension = ResourceDimension.Buffer,
+			Alignment = 0,
+			Width = Align(Math.Max(sizeInBytes, 256UL), 256UL),
+			Height = 1,
+			DepthOrArraySize = 1,
+			MipLevels = 1,
+			Format = Format.FormatUnknown,
+			SampleDesc = new SampleDesc(1, 0),
+			Layout = TextureLayout.LayoutRowMajor,
+			Flags = ResourceFlags.None
+		};
+		var heap = new HeapProperties(HeapType.Readback);
+		ComPtr<ID3D12Resource> readback;
+		try
+		{
+			SilkMarshal.ThrowHResult(_device.CreateCommittedResource(
+				&heap,
+				HeapFlags.None,
+				in desc,
+				ResourceStates.CopyDest,
+				null,
+				out readback));
+		}
+		catch
+		{
+			buffer.Dispose();
+			throw;
+		}
+
+		_ = readback.SetName("BLAS postbuild info readback");
+		void* mapped = null;
+		SilkMarshal.ThrowHResult(readback.Map(0, (Silk.NET.Direct3D12.Range*)null, &mapped));
+		return new D3D12CommandList.PostbuildInfoPage(buffer, readback, (ulong*)mapped);
+	}
 
 	public IGfxTopLevelAccelerationStructure CreateTopLevelAccelerationStructure(
 		in TopLevelAccelerationStructureDescriptor descriptor)
@@ -1058,6 +1159,7 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 				completed.CompleteGpuProfiling();
 				completed.RecycleConstantUploadPages();
 				completed.ReleaseBuildScratch();
+				completed.CompletePostbuildInfo();
 				if (_commandListPool.TryGetValue(completed.Type, out var pool) == false)
 				{
 					pool = new Queue<D3D12CommandList>();
@@ -1154,6 +1256,7 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		ClearTexturePool();
 		DisposeConstantUploadPages();
 		_accelerationStructureArena.Dispose();
+		_compactedAccelerationStructureArena.Dispose();
 		_accelerationStructureScratchArena.Dispose();
 
 		lock (_pipelineLock)

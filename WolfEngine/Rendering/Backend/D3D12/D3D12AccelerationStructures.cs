@@ -76,8 +76,19 @@ internal static class D3D12RayTracingGeometryValidation
 
 internal sealed unsafe class D3D12BottomLevelAccelerationStructure : IGfxBottomLevelAccelerationStructure, IDisposable
 {
-	/// <param name="result">
-	/// Where the structure is built, in a block that stays in the acceleration-structure state.
+	private readonly Lock _sync = new();
+	// Read without the lock when instance descriptions are written; swapped under it. Null until the first build.
+	private volatile D3D12BufferAllocation? _result;
+	// Counts builds, so a compacted size read back for an earlier build is not taken for the latest one.
+	private int _buildGeneration;
+	private ulong _compactedSizeInBytes;
+	private bool _isCompacted;
+	private bool _isDisposed;
+
+	/// <param name="resultMaxSizeInBytes">
+	/// How much memory a build writes the structure into. It is taken when the structure is first built, not when it
+	/// is created: structures are compacted in the order they are built, so the blocks they leave then empty one after
+	/// another, while a scene creates many structures long before it can build them.
 	/// </param>
 	/// <param name="scratchSizeInBytes">
 	/// How much memory a build works in. Builds take it from their command list's scratch rather than keeping their
@@ -85,23 +96,170 @@ internal sealed unsafe class D3D12BottomLevelAccelerationStructure : IGfxBottomL
 	/// </param>
 	public D3D12BottomLevelAccelerationStructure(
 		in BottomLevelAccelerationStructureDescriptor descriptor,
-		D3D12BufferAllocation result,
+		ulong resultMaxSizeInBytes,
 		ulong scratchSizeInBytes)
 	{
 		Descriptor = descriptor;
-		Result = result;
+		ResultMaxSizeInBytes = resultMaxSizeInBytes;
 		ScratchSizeInBytes = scratchSizeInBytes;
 	}
 
 	public BottomLevelAccelerationStructureDescriptor Descriptor { get; }
 	public string? Name => null;
-	public D3D12BufferAllocation Result { get; }
+
+	/// <summary>
+	/// Where the structure is now, null before its first build: compacting it or building it again after that moves it.
+	/// </summary>
+	public D3D12BufferAllocation? Result => _result;
+
+	/// <summary>The size a build needs, which a compacted structure is given back when it is built again.</summary>
+	public ulong ResultMaxSizeInBytes { get; }
 	public ulong ScratchSizeInBytes { get; }
+
+	public AccelerationStructureCompactionState CompactionState
+	{
+		get
+		{
+			lock (_sync)
+			{
+				if (_isDisposed || Descriptor.AllowCompaction == false)
+				{
+					return AccelerationStructureCompactionState.NotCompactable;
+				}
+
+				if (_isCompacted)
+				{
+					return AccelerationStructureCompactionState.Compacted;
+				}
+
+				return _compactedSizeInBytes == 0
+					? AccelerationStructureCompactionState.Pending
+					: AccelerationStructureCompactionState.Ready;
+			}
+		}
+	}
+
+	public ulong CompactedSizeInBytes
+	{
+		get
+		{
+			lock (_sync)
+			{
+				return _isDisposed || _isCompacted ? 0 : _compactedSizeInBytes;
+			}
+		}
+	}
+
+	/// <summary>
+	/// Starts a build. A compactable structure is built into new memory of its full size each time, and its old memory
+	/// is returned for the caller to free once the GPU is done with it: a compacted structure is too small to be built
+	/// into, and one rebuilt where it was would keep the block it was first built in from being freed after the rest
+	/// of the block has been compacted.
+	/// </summary>
+	/// <returns>The build's generation, which names the compacted size the build reports.</returns>
+	public int BeginBuild(Func<ulong, D3D12BufferAllocation> allocate, out D3D12BufferAllocation? replaced)
+	{
+		lock (_sync)
+		{
+			ObjectDisposedException.ThrowIf(_isDisposed, this);
+			replaced = null;
+			if (_result is null)
+			{
+				_result = allocate(ResultMaxSizeInBytes);
+			}
+			else if (_isCompacted || Descriptor.AllowCompaction)
+			{
+				replaced = _result;
+				_result = allocate(ResultMaxSizeInBytes);
+				_isCompacted = false;
+			}
+
+			_compactedSizeInBytes = 0;
+			return ++_buildGeneration;
+		}
+	}
+
+	/// <summary>
+	/// The structure's memory, taken now if it has never been built, for a TLAS that names a structure before its
+	/// first build.
+	/// </summary>
+	public D3D12BufferAllocation GetOrAllocateResult(Func<ulong, D3D12BufferAllocation> allocate)
+	{
+		var result = _result;
+		if (result is not null)
+		{
+			return result;
+		}
+
+		lock (_sync)
+		{
+			ObjectDisposedException.ThrowIf(_isDisposed, this);
+			return _result ??= allocate(ResultMaxSizeInBytes);
+		}
+	}
+
+	/// <summary>Takes the compacted size a finished build reported, unless the structure was built again since.</summary>
+	public void SetCompactedSize(int buildGeneration, ulong sizeInBytes)
+	{
+		lock (_sync)
+		{
+			if (_isDisposed || _isCompacted || buildGeneration != _buildGeneration)
+			{
+				return;
+			}
+
+			// One the build reports as no smaller is still copied, so that it leaves the block it was built in.
+			if (_result is null || sizeInBytes == 0)
+			{
+				_isCompacted = true;
+				return;
+			}
+
+			_compactedSizeInBytes = sizeInBytes;
+		}
+	}
+
+	/// <summary>
+	/// Moves a Ready structure into compacted memory: the caller records the copy from <paramref name="source"/> to
+	/// <paramref name="destination"/>, which the structure now names, and frees the source once the GPU is done with it.
+	/// </summary>
+	public bool TryBeginCompaction(
+		Func<ulong, D3D12BufferAllocation> allocate,
+		out D3D12BufferAllocation source,
+		out D3D12BufferAllocation destination)
+	{
+		lock (_sync)
+		{
+			source = null!;
+			destination = null!;
+			if (_isDisposed || _isCompacted || _compactedSizeInBytes == 0 || _result is null)
+			{
+				return false;
+			}
+
+			source = _result;
+
+			destination = allocate(_compactedSizeInBytes);
+			_result = destination;
+			_isCompacted = true;
+			_compactedSizeInBytes = 0;
+			return true;
+		}
+	}
 
 	/// <summary>Frees the structure's memory. Call it only once the GPU no longer uses the structure.</summary>
 	public void Dispose()
 	{
-		Result.Free();
+		lock (_sync)
+		{
+			if (_isDisposed)
+			{
+				return;
+			}
+
+			_isDisposed = true;
+			_result?.Free();
+		}
 	}
 }
 

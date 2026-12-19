@@ -2044,7 +2044,7 @@ internal sealed class RayTracingSceneResourcesTests
 	}
 
 	[Test]
-	public void RecordUpdate_TerrainGeometryRevisionRebuildsBlasWithoutRebuildingTlas()
+	public void RecordUpdate_TerrainGeometryRevisionRebuildsBlasAndTlas()
 	{
 		if (OperatingSystem.IsMacOS() == false)
 		{
@@ -2096,10 +2096,146 @@ internal sealed class RayTracingSceneResourcesTests
 
 		resources.RecordUpdate(context, renderer, updates);
 
+		// The TLAS holds the chunk's bounds and, once the structure is compacted, the address a rebuild moves it from.
 		Assert.That(resources.LastStats.PendingBottomLevelBuildCount, Is.EqualTo(1));
-		Assert.That(resources.LastStats.TopLevelRebuildCount, Is.EqualTo(0));
+		Assert.That(resources.LastStats.TopLevelRebuildCount, Is.EqualTo(1));
 		Assert.That(commandList.BottomLevelBuildCount, Is.EqualTo(1));
+		Assert.That(commandList.TopLevelBuildCount, Is.EqualTo(1));
+	}
+
+	[Test]
+	public void RecordUpdate_CompactsStaticMeshStructureOnceItsBuildHasFinished()
+	{
+		var database = new GpuDrawDatabase();
+		var material = new Material("opaque");
+		var commandList = new TestCommandList();
+		var context = CreateContext(database, commandList);
+		var resources = new RayTracingSceneResources(new ShaderSource(new ShaderCompiler()));
+		var renderer = new TestRenderer(new TestDevice());
+		database.BeginSync();
+		database.TouchMesh(new Entity(1, 1), CreateTestMesh(), material, Matrix4x4.Identity);
+		database.EndSync();
+		var updates = new List<GpuDrawUpdate>();
+		database.CopyUpdates(updates);
+		resources.RecordUpdate(context, renderer, updates);
+		database.ConsumeUpdates(updates);
+		var structure = (TestBottomLevelAccelerationStructure)commandList.BottomLevelBuilds.Single();
+		Assert.That(structure.Descriptor.AllowCompaction, Is.True);
+		Assert.That(commandList.Compactions, Is.Empty);
+
+		// The build has not finished on the GPU yet.
+		structure.CompactionState = AccelerationStructureCompactionState.Pending;
+		commandList.ResetCounts();
+		resources.RecordUpdate(context, renderer, Array.Empty<GpuDrawUpdate>());
+		Assert.That(commandList.Compactions, Is.Empty);
 		Assert.That(commandList.TopLevelBuildCount, Is.EqualTo(0));
+
+		structure.MakeReady(4096);
+		commandList.ResetCounts();
+		resources.RecordUpdate(context, renderer, Array.Empty<GpuDrawUpdate>());
+		Assert.That(commandList.Compactions, Is.EqualTo(new[] { structure }));
+		Assert.That(commandList.TopLevelBuildCount, Is.EqualTo(1), "The structure moved, so the TLAS is built again.");
+		Assert.That(commandList.TopLevelInstances.Single().AccelerationStructure, Is.SameAs(structure));
+
+		commandList.ResetCounts();
+		resources.RecordUpdate(context, renderer, Array.Empty<GpuDrawUpdate>());
+		Assert.That(commandList.Compactions, Is.Empty);
+		Assert.That(commandList.TopLevelBuildCount, Is.EqualTo(0));
+	}
+
+	[Test]
+	public void RecordUpdate_DoesNotCompactSkinnedMeshStructures()
+	{
+		var database = new GpuDrawDatabase();
+		var commandList = new TestCommandList();
+		var context = CreateContext(database, commandList);
+		var resources = new RayTracingSceneResources(new ShaderSource(new ShaderCompiler()));
+		var renderer = new TestRenderer(new TestDevice());
+		var skinnedMesh = new Mesh(
+			[
+				new Vector4(0.0f, 0.0f, 0.0f, 1.0f),
+				new Vector4(1.0f, 0.0f, 0.0f, 1.0f),
+				new Vector4(0.0f, 1.0f, 0.0f, 1.0f)
+			],
+			[0u, 1u, 2u],
+			boneIndices: new uint[3 * Mesh.InfluencesPerVertex],
+			boneWeights: Enumerable.Repeat(0.25f, 3 * Mesh.InfluencesPerVertex).ToArray());
+		database.BeginSync();
+		database.TouchMesh(new Entity(1, 1), skinnedMesh, new Material("opaque"), Matrix4x4.Identity);
+		database.EndSync();
+		var updates = new List<GpuDrawUpdate>();
+		database.CopyUpdates(updates);
+
+		resources.RecordUpdate(context, renderer, updates);
+
+		Assert.That(commandList.BottomLevelBuilds.Single().Descriptor.AllowCompaction, Is.False);
+	}
+
+	[Test]
+	public void RecordUpdate_DoesNotCompactStructureOfRemovedInstance()
+	{
+		var database = new GpuDrawDatabase();
+		var entity = new Entity(1, 1);
+		var mesh = CreateTestMesh();
+		var commandList = new TestCommandList();
+		var context = CreateContext(database, commandList);
+		var resources = new RayTracingSceneResources(new ShaderSource(new ShaderCompiler()));
+		var renderer = new TestRenderer(new TestDevice());
+		database.BeginSync();
+		database.TouchMesh(entity, mesh, new Material("opaque"), Matrix4x4.Identity);
+		database.EndSync();
+		var updates = new List<GpuDrawUpdate>();
+		database.CopyUpdates(updates);
+		resources.RecordUpdate(context, renderer, updates);
+		database.ConsumeUpdates(updates);
+		var structure = (TestBottomLevelAccelerationStructure)commandList.BottomLevelBuilds.Single();
+
+		database.BeginSync();
+		database.EndSync();
+		database.CopyUpdates(updates);
+		structure.MakeReady(4096);
+		commandList.ResetCounts();
+		resources.RecordUpdate(context, renderer, updates);
+
+		Assert.That(resources.LastStats.TopLevelInstanceCount, Is.EqualTo(0));
+		Assert.That(structure.IsDisposed, Is.False, "Retired, not yet freed: the GPU may still use it.");
+		Assert.That(commandList.Compactions, Is.Empty);
+	}
+
+	[Test]
+	public void RecordUpdate_CompactsWithinTheBytesOfOneFrame()
+	{
+		var database = new GpuDrawDatabase();
+		var material = new Material("opaque");
+		var commandList = new TestCommandList();
+		var context = CreateContext(database, commandList);
+		var resources = new RayTracingSceneResources(new ShaderSource(new ShaderCompiler()));
+		var renderer = new TestRenderer(new TestDevice());
+		database.BeginSync();
+		for (var i = 0; i < 3; i++)
+		{
+			database.TouchMesh(new Entity(i + 1, 1), CreateTestMesh(), material, Matrix4x4.Identity);
+		}
+
+		database.EndSync();
+		var updates = new List<GpuDrawUpdate>();
+		database.CopyUpdates(updates);
+		resources.RecordUpdate(context, renderer, updates);
+		database.ConsumeUpdates(updates);
+		var structures = commandList.BottomLevelBuilds.Cast<TestBottomLevelAccelerationStructure>().ToArray();
+		Assert.That(structures, Has.Length.EqualTo(3));
+		foreach (var structure in structures)
+		{
+			structure.MakeReady(RayTracingSceneResources.CompactionBytesPerFrame / 2);
+		}
+
+		commandList.ResetCounts();
+		resources.RecordUpdate(context, renderer, Array.Empty<GpuDrawUpdate>());
+		Assert.That(commandList.Compactions, Is.EqualTo(structures.Take(2)), "Oldest builds first, within the frame's bytes.");
+
+		commandList.ResetCounts();
+		resources.RecordUpdate(context, renderer, Array.Empty<GpuDrawUpdate>());
+		Assert.That(commandList.Compactions, Is.EqualTo(structures.Skip(2)));
 	}
 
 	[Test]
@@ -2339,6 +2475,7 @@ internal sealed class RayTracingSceneResourcesTests
 		public int BottomLevelBuildCount { get; private set; }
 		public int TopLevelBuildCount { get; private set; }
 		public List<IGfxBottomLevelAccelerationStructure> BottomLevelBuilds { get; } = new();
+		public List<IGfxBottomLevelAccelerationStructure> Compactions { get; } = new();
 		public RayTracingInstanceDescription[] TopLevelInstances { get; private set; } = [];
 		public GraphicsBackendKind BackendKind => GraphicsBackendKind.Metal;
 		public void ResetCounts()
@@ -2346,6 +2483,7 @@ internal sealed class RayTracingSceneResourcesTests
 			BottomLevelBuildCount = 0;
 			TopLevelBuildCount = 0;
 			BottomLevelBuilds.Clear();
+			Compactions.Clear();
 			TopLevelInstances = [];
 		}
 
@@ -2353,6 +2491,19 @@ internal sealed class RayTracingSceneResourcesTests
 		{
 			BottomLevelBuildCount++;
 			BottomLevelBuilds.Add(accelerationStructure);
+		}
+
+		public bool CompactBottomLevelAccelerationStructure(IGfxBottomLevelAccelerationStructure accelerationStructure)
+		{
+			if (accelerationStructure.CompactionState != AccelerationStructureCompactionState.Ready)
+			{
+				return false;
+			}
+
+			Compactions.Add(accelerationStructure);
+			((TestBottomLevelAccelerationStructure)accelerationStructure).CompactionState =
+				AccelerationStructureCompactionState.Compacted;
+			return true;
 		}
 		public void BuildTopLevelAccelerationStructure(IGfxTopLevelAccelerationStructure accelerationStructure, ReadOnlySpan<RayTracingInstanceDescription> instances)
 		{
@@ -2400,7 +2551,16 @@ internal sealed class RayTracingSceneResourcesTests
 		public string? Name => null;
 		public BottomLevelAccelerationStructureDescriptor Descriptor { get; }
 		public bool IsDisposed { get; private set; }
+		public AccelerationStructureCompactionState CompactionState { get; set; } = AccelerationStructureCompactionState.Pending;
+		public ulong CompactedSizeInBytes { get; private set; }
 		public void Dispose() => IsDisposed = true;
+
+		/// <summary>As when the GPU has finished the build and its compacted size has been read back.</summary>
+		public void MakeReady(ulong compactedSizeInBytes)
+		{
+			CompactionState = AccelerationStructureCompactionState.Ready;
+			CompactedSizeInBytes = compactedSizeInBytes;
+		}
 	}
 
 	private sealed class TestTopLevelAccelerationStructure : IGfxTopLevelAccelerationStructure

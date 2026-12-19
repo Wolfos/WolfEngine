@@ -111,6 +111,10 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 	private uint[] _instanceIndexToInstanceHandle = Array.Empty<uint>();
 	private uint[] _instanceIndexToTerrainRayTracingResolution = Array.Empty<uint>();
 	private readonly List<IGfxBottomLevelAccelerationStructure> _pendingBlasBuilds = new();
+	// Structures built to be compacted, in build order, from their build until they are compacted, built again
+	// without compaction or freed. The set says which are still wanted: a freed structure leaves it at once.
+	private readonly List<IGfxBottomLevelAccelerationStructure> _compactionQueue = new();
+	private readonly HashSet<IGfxBottomLevelAccelerationStructure> _queuedForCompaction = new(ReferenceEqualityComparer.Instance);
 	private readonly List<TerrainVertexUpdateRecord> _pendingTerrainVertexUpdates = new();
 	private readonly List<uint> _pendingTerrainRetryHandles = new();
 	private readonly List<GpuDrawEntry> _drawEntries = new();
@@ -136,6 +140,16 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 
 	/// <summary>TLAS instances the scene starts with room for; the TLAS doubles as the scene outgrows it.</summary>
 	public const int InitialTopLevelCapacity = 4096;
+
+	/// <summary>
+	/// The most compacted memory one frame copies structures into. A structure's full-size memory is freed only a few
+	/// frames after its copy, so compacting a whole terrain at once would hold both for a while, gigabytes on a large
+	/// scene.
+	/// </summary>
+	internal const ulong CompactionBytesPerFrame = 64UL * 1024 * 1024;
+
+	/// <summary>The most structures one frame compacts, which bounds the CPU time it takes.</summary>
+	internal const int MaxCompactionsPerFrame = 512;
 
 	public RayTracingSceneResources(ShaderSource shaderSource)
 	{
@@ -229,10 +243,32 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		{
 			for (var i = 0; i < _pendingBlasBuilds.Count; i++)
 			{
-				commandList.BuildBottomLevelAccelerationStructure(_pendingBlasBuilds[i]);
+				var structure = _pendingBlasBuilds[i];
+				commandList.BuildBottomLevelAccelerationStructure(structure);
+				if (structure.Descriptor.AllowCompaction && _queuedForCompaction.Add(structure))
+				{
+					_compactionQueue.Add(structure);
+				}
 			}
 		}
+
+		// The TLAS holds each instance's bounds and the address of its structure, and building a compacted structure
+		// again moves it back to full-size memory, so a TLAS over a rebuilt structure is built again too.
+		if (_pendingBlasBuilds.Count > 0)
+		{
+			_tlasDirty = true;
+		}
+
 		_pendingBlasBuilds.Clear();
+
+		using (FrameProfiler.Instance.Measure("Compact BLAS"))
+		{
+			if (CompactBuiltStructures(commandList))
+			{
+				// Compacted structures moved; the instance descriptions name structures, not addresses, so they stay.
+				_tlasDirty = true;
+			}
+		}
 
 		using var tlasProfile = FrameProfiler.Instance.Measure("TLAS");
 		var tlasRebuildCount = 0;
@@ -265,6 +301,68 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 			statsBuilder.SkippedTerrainCount,
 			statsBuilder.SkippedTransparentCount,
 			_instanceIndexToInstanceHandleBuffer is not null);
+	}
+
+	/// <summary>
+	/// Moves structures whose builds have finished into memory of their compacted size, oldest build first, within
+	/// <see cref="CompactionBytesPerFrame"/>. Compacted, a large terrain's chunk structures took a third of
+	/// the memory they were built in.
+	/// </summary>
+	/// <returns>True when a structure moved, so the TLAS has to be built again.</returns>
+	private bool CompactBuiltStructures(IGfxCommandList commandList)
+	{
+		if (_compactionQueue.Count == 0)
+		{
+			return false;
+		}
+
+		var moved = false;
+		var budget = CompactionBytesPerFrame;
+		var compactions = 0;
+		var write = 0;
+		for (var read = 0; read < _compactionQueue.Count; read++)
+		{
+			var structure = _compactionQueue[read];
+			var keep = false;
+			if (_queuedForCompaction.Contains(structure))
+			{
+				switch (structure.CompactionState)
+				{
+					case AccelerationStructureCompactionState.Pending:
+						keep = true;
+						break;
+					case AccelerationStructureCompactionState.Ready:
+						var size = structure.CompactedSizeInBytes;
+						if (compactions < MaxCompactionsPerFrame && (size <= budget || compactions == 0))
+						{
+							if (commandList.CompactBottomLevelAccelerationStructure(structure))
+							{
+								moved = true;
+								compactions++;
+								budget -= Math.Min(size, budget);
+							}
+						}
+						else
+						{
+							keep = true;
+						}
+
+						break;
+				}
+			}
+
+			if (keep)
+			{
+				_compactionQueue[write++] = structure;
+			}
+			else
+			{
+				_queuedForCompaction.Remove(structure);
+			}
+		}
+
+		_compactionQueue.RemoveRange(write, _compactionQueue.Count - write);
+		return moved;
 	}
 
 	/// <summary>
@@ -706,7 +804,8 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 			vertexCount,
 			indexRecord.IndexBuffer,
 			0,
-			indexRecord.IndexCount);
+			indexRecord.IndexCount,
+			allowCompaction: true);
 		var accelerationStructure = device.CreateBottomLevelAccelerationStructure(descriptor);
 		record = new TerrainInstanceRecord(
 			instanceHandle,
@@ -1032,7 +1131,8 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 			(uint)mesh.VertexCount,
 			mesh.IndexBuffer,
 			mesh.PackedIndexOffsetBytes,
-			mesh.IndexCount);
+			mesh.IndexCount,
+			allowCompaction: IsCompactable(mesh));
 		var accelerationStructure = device.CreateBottomLevelAccelerationStructure(descriptor);
 		_meshRecords[mesh] = new MeshAccelerationStructureRecord(accelerationStructure, 1);
 		_pendingBlasBuilds.Add(accelerationStructure);
@@ -1069,7 +1169,8 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 			(uint)mesh.VertexCount,
 			mesh.IndexBuffer,
 			mesh.PackedIndexOffsetBytes,
-			mesh.IndexCount));
+			mesh.IndexCount,
+			allowCompaction: IsCompactable(mesh)));
 		record = new MeshAccelerationStructureRecord(replacement, record.RefCount);
 		_meshRecords[mesh] = record;
 		_pendingBlasBuilds.Remove(previous);
@@ -1098,6 +1199,12 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		_instanceDescriptionsDirty = true;
 		return true;
 	}
+
+	/// <summary>
+	/// Whether a mesh's structure is compacted once built. A skinned mesh's is built again every frame, and a compacted
+	/// structure has to be given its full size back for each build.
+	/// </summary>
+	private static bool IsCompactable(Mesh mesh) => mesh.IsSkinned == false;
 
 	private void ReleaseMesh(Mesh mesh, IGfxDevice device)
 	{
@@ -1168,6 +1275,12 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		if (resource is not IDisposable disposable)
 		{
 			return;
+		}
+
+		if (resource is IGfxBottomLevelAccelerationStructure structure)
+		{
+			// Compacting a structure on its way out would only hold more memory until it is freed.
+			_queuedForCompaction.Remove(structure);
 		}
 
 		// RecordUpdate runs while building a command list that can still reference this resource.
@@ -1369,6 +1482,8 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		}
 
 		_meshRecords.Clear();
+		_compactionQueue.Clear();
+		_queuedForCompaction.Clear();
 		foreach (var record in _terrainInstances.Values)
 		{
 			DisposeTerrainRecordImmediately(record);
