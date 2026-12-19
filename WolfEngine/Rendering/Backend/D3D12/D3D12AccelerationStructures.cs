@@ -290,6 +290,32 @@ internal sealed unsafe class D3D12TopLevelAccelerationStructure : IGfxTopLevelAc
 	internal ResourceStates ResultState { get; set; } = ResourceStates.RaytracingAccelerationStructure;
 	internal ResourceStates ScratchState { get; set; } = ResourceStates.Common;
 
+	/// <summary>The flags of every build; its prebuild sizes, which cover an update too, use the same.</summary>
+	internal const RaytracingAccelerationStructureBuildFlags BuildFlags =
+		RaytracingAccelerationStructureBuildFlags.PreferFastTrace | RaytracingAccelerationStructureBuildFlags.AllowUpdate;
+
+	/// <summary>
+	/// How many updates in a row may follow a build before the next is a build again, which a tree updated as its
+	/// instances move fits less and less well.
+	/// </summary>
+	internal const int MaxUpdatesBetweenBuilds = 120;
+
+	/// <summary>Whether the structure has been built, so that an update has a tree to start from.</summary>
+	internal bool IsBuilt { get; set; }
+
+	/// <summary>Updates since the last build.</summary>
+	internal int UpdatesSinceBuild { get; set; }
+
+	/// <summary>What an update may not change of each instance the structure was last built or updated from.</summary>
+	internal InstanceIdentity[] BuiltInstances { get; set; } = [];
+
+	internal uint BuiltInstanceCount { get; set; }
+
+	internal readonly record struct InstanceIdentity(
+		ulong AccelerationStructure,
+		uint InstanceIdAndMask,
+		uint InstanceContributionAndFlags);
+
 	public void Dispose()
 	{
 		Scratch.Dispose();

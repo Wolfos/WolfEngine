@@ -464,24 +464,25 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 
 	/// <summary>
 	/// Times acceleration structure work under its own name rather than the pipeline bound before it, which it does not
-	/// use. Consecutive builds share one scope.
+	/// use: <see cref="GpuProfileNames.AccelerationStructures"/> for bottom-level work, or
+	/// <see cref="GpuProfileNames.TopLevelAccelerationStructure"/>. Consecutive work of one kind shares a scope.
 	/// </summary>
-	private void BeginAccelerationStructureGpuScope()
+	private void BeginAccelerationStructureGpuScope(string name = GpuProfileNames.AccelerationStructures)
 	{
-		if (_gpuProfiler is null || _gpuProfilingFailed ||
-		    ReferenceEquals(_activeGpuScopeName, GpuProfileNames.AccelerationStructures))
+		if (_gpuProfiler is null || _gpuProfilingFailed || ReferenceEquals(_activeGpuScopeName, name))
 		{
 			return;
 		}
 
-		BeginGpuScope(GpuProfileNames.AccelerationStructures);
+		BeginGpuScope(name);
 	}
 
 	/// <summary>Before a draw or dispatch: times it under the bound pipeline again after acceleration structure work.</summary>
 	private void ResumePipelineGpuScope()
 	{
 		if (_boundPipelineGpuScopeName is not null &&
-		    ReferenceEquals(_activeGpuScopeName, GpuProfileNames.AccelerationStructures))
+		    (ReferenceEquals(_activeGpuScopeName, GpuProfileNames.AccelerationStructures) ||
+		     ReferenceEquals(_activeGpuScopeName, GpuProfileNames.TopLevelAccelerationStructure)))
 		{
 			BeginGpuScope(_boundPipelineGpuScopeName);
 		}
@@ -1206,9 +1207,8 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			throw new InvalidOperationException("Top-level acceleration structure was not created by the Direct3D12 backend.");
 		}
 
-		BeginAccelerationStructureGpuScope();
 		var count = Math.Min((uint)instances.Length, tlas.Descriptor.MaxInstanceCount);
-		var instanceDescriptionsAddress = WriteInstanceDescriptions(instances, count);
+		var instanceDescriptionsAddress = WriteInstanceDescriptions(instances, count, tlas, out var instancesMatchBuild);
 		// The instances' BLAS builds must finish before the TLAS build reads them. One barrier on every UAV access
 		// covers them all; a barrier per instance meant one ResourceBarrier call for each of tens of thousands of
 		// instances, most of them sharing a BLAS, and cost more CPU time than the rest of the frame.
@@ -1216,6 +1216,8 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		{
 			InsertUavBarrier(null);
 		}
+
+		BeginAccelerationStructureGpuScope(GpuProfileNames.TopLevelAccelerationStructure);
 		TransitionResource(
 			tlas.Result.Handle,
 			tlas.ResultState,
@@ -1224,19 +1226,27 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		TransitionResource(tlas.Scratch.Handle, tlas.ScratchState, ResourceStates.UnorderedAccess);
 		tlas.ScratchState = ResourceStates.UnorderedAccess;
 
+		// The same instances naming the same structures, with only transforms or bounds changed, update the tree the last
+		// build made, as a BLAS refit does. That tree fits the scene less well the more it moves, so it is built again
+		// every so often.
+		var update = instancesMatchBuild && tlas.UpdatesSinceBuild < D3D12TopLevelAccelerationStructure.MaxUpdatesBetweenBuilds;
+		tlas.UpdatesSinceBuild = update ? tlas.UpdatesSinceBuild + 1 : 0;
+		var resultAddress = tlas.Result.Handle->GetGPUVirtualAddress();
 		var inputs = new BuildRaytracingAccelerationStructureInputs
 		{
 			Type = RaytracingAccelerationStructureType.TopLevel,
-			Flags = RaytracingAccelerationStructureBuildFlags.PreferFastTrace,
+			Flags = D3D12TopLevelAccelerationStructure.BuildFlags |
+			        (update ? RaytracingAccelerationStructureBuildFlags.PerformUpdate : 0),
 			NumDescs = count,
 			DescsLayout = ElementsLayout.Array
 		};
 		inputs.Anonymous.InstanceDescs = instanceDescriptionsAddress;
 		BuildAccelerationStructure(
 			inputs,
-			tlas.Result.Handle->GetGPUVirtualAddress(),
+			resultAddress,
 			tlas.Scratch.Handle->GetGPUVirtualAddress(),
-			tlas.Result.Handle);
+			tlas.Result.Handle,
+			sourceAddress: update ? resultAddress : 0);
 	}
 
 	public void SynchronizeAccelerationStructureBuildForComputeRead(IGfxTopLevelAccelerationStructure accelerationStructure)
@@ -1451,12 +1461,29 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 	/// buffer per TLAS, which the CPU overwrote while recording the next frame, so a build still queued from the frame
 	/// before read instances whose structures that frame had not built, and the GPU hung.
 	/// </summary>
-	private ulong WriteInstanceDescriptions(ReadOnlySpan<RayTracingInstanceDescription> instances, uint count)
+	/// <param name="matchesBuild">
+	/// Whether the instances are those <paramref name="tlas"/> was last built from, in the same order, each naming the
+	/// same structure at the same address with the same index, mask and flags: what an update may not change. The
+	/// instances are recorded as the TLAS's own for the next comparison.
+	/// </param>
+	private ulong WriteInstanceDescriptions(
+		ReadOnlySpan<RayTracingInstanceDescription> instances,
+		uint count,
+		D3D12TopLevelAccelerationStructure tlas,
+		out bool matchesBuild)
 	{
 		var (page, offset) = AllocateUpload(
 			Math.Max(count, 1u) * (ulong)sizeof(D3D12RayTracingInstanceData),
 			Silk.NET.Direct3D12.D3D12.RaytracingInstanceDescsByteAlignment);
 		var destination = new Span<D3D12RayTracingInstanceData>(page.MappedData + offset, checked((int)count));
+		var built = tlas.BuiltInstances;
+		matchesBuild = tlas.IsBuilt && tlas.BuiltInstanceCount == count;
+		if (built.Length < count)
+		{
+			Array.Resize(ref built, (int)count);
+			tlas.BuiltInstances = built;
+		}
+
 		for (var i = 0; i < count; i++)
 		{
 			if (instances[i].AccelerationStructure is not D3D12BottomLevelAccelerationStructure blas)
@@ -1465,9 +1492,23 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			}
 
 			var result = blas.Result ?? blas.GetOrAllocateResult(_owner.AllocateAccelerationStructure);
-			destination[i] = D3D12RayTracingInstanceData.Create(instances[i], result.GpuAddress);
+			// Composed here, not read back from the upload page, which is write-combined memory.
+			var instance = D3D12RayTracingInstanceData.Create(instances[i], result.GpuAddress);
+			destination[i] = instance;
+			var identity = new D3D12TopLevelAccelerationStructure.InstanceIdentity(
+				instance.AccelerationStructure,
+				instance.InstanceIdAndMask,
+				instance.InstanceContributionAndFlags);
+			if (matchesBuild && built[i] != identity)
+			{
+				matchesBuild = false;
+			}
+
+			built[i] = identity;
 		}
 
+		tlas.BuiltInstanceCount = count;
+		tlas.IsBuilt = true;
 		return page.GpuAddress + offset;
 	}
 
