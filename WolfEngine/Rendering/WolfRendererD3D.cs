@@ -1995,15 +1995,8 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		}
 
 		EnsurePackedGeometryBuffers();
-		var vertexCount = mesh.Vertices.Length;
-		var vertices = new VertexData[vertexCount];
-		for (var i = 0; i < vertexCount; i++)
-		{
-			vertices[i].Position = new Vector3(mesh.Vertices[i].X, mesh.Vertices[i].Y, mesh.Vertices[i].Z);
-			vertices[i].Normal = i < mesh.Normals.Length ? mesh.Normals[i] : Vector3.UnitY;
-			vertices[i].TexCoord = i < mesh.UVs.Length ? mesh.UVs[i] : Vector2.Zero;
-			vertices[i].Tangent = i < mesh.Tangents.Length ? mesh.Tangents[i] : new Vector4(1, 0, 0, 1);
-		}
+		var vertices = PackVertices(mesh);
+		var vertexCount = vertices.Length;
 
 		var vertexStride = (uint)Unsafe.SizeOf<VertexData>();
 		var vertexDataSize = (ulong)vertexStride * (uint)vertexCount;
@@ -2053,6 +2046,52 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		mesh.PackedBaseVertex = checked((int)(vertexOffsetBytes / vertexStride));
 
 		return new PackedMeshRanges(vertexOffsetBytes, vertexDataSize, indexOffsetBytes, indexDataSize);
+	}
+
+	/// <summary>
+	/// The mesh's vertices in the packed vertex format. The first frame of a large scene packs millions of vertices,
+	/// so the arrays are read once rather than per vertex, and a large mesh is packed on several threads.
+	/// </summary>
+	private static VertexData[] PackVertices(Mesh mesh)
+	{
+		var positions = mesh.Vertices;
+		var normals = mesh.Normals;
+		var uvs = mesh.UVs;
+		var tangents = mesh.Tangents;
+		var vertices = GC.AllocateUninitializedArray<VertexData>(positions.Length);
+		const int ChunkSize = 16384;
+		if (positions.Length <= ChunkSize)
+		{
+			PackVertexRange(positions, normals, uvs, tangents, vertices, 0, positions.Length);
+			return vertices;
+		}
+
+		Parallel.For(0, (positions.Length + ChunkSize - 1) / ChunkSize, chunk =>
+		{
+			var start = chunk * ChunkSize;
+			PackVertexRange(positions, normals, uvs, tangents, vertices, start, Math.Min(start + ChunkSize, positions.Length));
+		});
+		return vertices;
+	}
+
+	private static void PackVertexRange(
+		Vector4[] positions,
+		Vector3[] normals,
+		Vector2[] uvs,
+		Vector4[] tangents,
+		VertexData[] vertices,
+		int start,
+		int end)
+	{
+		for (var i = start; i < end; i++)
+		{
+			ref var vertex = ref vertices[i];
+			var position = positions[i];
+			vertex.Position = new Vector3(position.X, position.Y, position.Z);
+			vertex.Normal = i < normals.Length ? normals[i] : Vector3.UnitY;
+			vertex.TexCoord = i < uvs.Length ? uvs[i] : Vector2.Zero;
+			vertex.Tangent = i < tangents.Length ? tangents[i] : new Vector4(1, 0, 0, 1);
+		}
 	}
 
 	public void EnsureMeshResources(Mesh mesh)

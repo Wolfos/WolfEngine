@@ -190,8 +190,15 @@ internal sealed partial class GpuDrawPass
 			SampleDiagnostics();
 			_hardeningStats.ResetSubmissionDiagnostics();
 		}
-		EnsureGBufferPipelines(device);
-		EnsureTableCapacity(device, sources);
+		using (FrameProfiler.Instance.Measure("Ensure draw pipelines"))
+		{
+			EnsureGBufferPipelines(device);
+		}
+
+		using (FrameProfiler.Instance.Measure("Ensure draw table capacity"))
+		{
+			EnsureTableCapacity(device, sources);
+		}
 
 		// Draw records check these again whenever they are encoded, because a buffer can be replaced while passes
 		// are still recording. GPU draw state is only re-uploaded here, so a replacement during recording is cured
@@ -292,6 +299,7 @@ internal sealed partial class GpuDrawPass
 
 		var updateCount = _updates.Count;
 
+		var applyProfile = FrameProfiler.Instance.Measure("Apply draw updates");
 		for (var i = 0; i < updateCount; i++)
 		{
 			var update = _updates[i];
@@ -670,15 +678,23 @@ internal sealed partial class GpuDrawPass
 				terrainSurfaceReady);
 		}
 
+		applyProfile.Dispose();
+
 		_gpuDrawResources.PackedMeshVertexBuffer = _renderer.GetPackedMeshVertexBuffer();
 		_gpuDrawResources.PackedMeshIndexBuffer = _renderer.GetPackedMeshIndexBuffer();
 
-		PrepareFoliage(sources, device, activeSlot);
+		using (FrameProfiler.Instance.Measure("Prepare foliage"))
+		{
+			PrepareFoliage(sources, device, activeSlot);
+		}
 
-		_batches.PublishStructuralChanges(_records);
-		_gpuDrawResources.ActiveDrawCommandUpperBound = _batches.ActiveBatchUpperBound;
-		UploadBatchTable(activeSlot);
-		UploadLodThresholdSets(activeSlot);
+		using (FrameProfiler.Instance.Measure("Publish draw batches"))
+		{
+			_batches.PublishStructuralChanges(_records);
+			_gpuDrawResources.ActiveDrawCommandUpperBound = _batches.ActiveBatchUpperBound;
+			UploadBatchTable(activeSlot);
+			UploadLodThresholdSets(activeSlot);
+		}
 
 		var hasUpdates = _instanceUpdateData.Count > 0 ||
 		                 _meshUpdateData.Count > 0 ||
@@ -687,6 +703,7 @@ internal sealed partial class GpuDrawPass
 		                 _terrainLayerUpdateData.Count > 0;
 		if (hasUpdates)
 		{
+			using var dispatchProfile = FrameProfiler.Instance.Measure("Dispatch draw table updates");
 			_gpuDrawResources.EnsureUpdateBufferCapacity(
 				device,
 				_instanceUpdateData.Count,
@@ -703,10 +720,16 @@ internal sealed partial class GpuDrawPass
 		}
 
 		// After the updates, which resolved the indirection tables that queue these, and before any pass draws terrain.
-		_terrainNormalMaps.RecordPendingWrites(context.CommandList, device);
+		using (FrameProfiler.Instance.Measure("Terrain normal maps"))
+		{
+			_terrainNormalMaps.RecordPendingWrites(context.CommandList, device);
+		}
 
 		// Detail is generated every frame, whether or not the tables changed, since it follows the camera.
-		RecordDetailGeneration(context, device);
+		using (FrameProfiler.Instance.Measure("Detail generation"))
+		{
+			RecordDetailGeneration(context, device);
+		}
 
 		if (hasUpdates && GpuDrawDiagnosticsEnabled)
 		{
