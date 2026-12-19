@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using WolfEngine.Profiling;
 using WolfEngine.Rendering.Abstraction;
 using WolfEngine.Rendering.Shaders;
 
@@ -103,6 +104,8 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 	private readonly Dictionary<uint, InstanceRecord> _instances = new();
 	private readonly Dictionary<uint, TerrainInstanceRecord> _terrainInstances = new();
 	private readonly Dictionary<int, TerrainIndexBufferRecord> _terrainIndexBuffers = new();
+	private readonly TerrainVertexPool _terrainVertexPool = new();
+	private readonly List<IGfxBuffer> _terrainVertexPagesWritten = new();
 	private readonly List<RayTracingInstanceDescription> _instanceDescriptions = new();
 	// Indexed by TLAS instance index, and as long as the TLAS's capacity.
 	private uint[] _instanceIndexToInstanceHandle = Array.Empty<uint>();
@@ -190,6 +193,7 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		var appliedBootstrap = false;
 		if (_bootstrapPending)
 		{
+			using var bootstrapProfile = FrameProfiler.Instance.Measure("Ray tracing bootstrap");
 			RebuildFromCurrentDrawEntries(context.GpuDrawDatabase, renderer, device, ref statsBuilder);
 			statsBuilder.TopLevelRebuildReason |= RayTracingSceneRebuildReason.Bootstrap;
 			_bootstrapPending = false;
@@ -198,22 +202,31 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 
 		if (appliedBootstrap == false)
 		{
+			using var updateProfile = FrameProfiler.Instance.Measure("Ray tracing draw updates");
 			for (var i = 0; i < updates.Count; i++)
 			{
 				ApplyUpdate(updates[i], renderer, device, ref statsBuilder);
 			}
 		}
 
-		RetryPendingTerrainVertexUpdates(ref statsBuilder);
 		var pendingBlasBuildCount = _pendingBlasBuilds.Count;
 		var commandList = context.CommandList;
-		DispatchPendingTerrainVertexUpdates(commandList, device);
-		for (var i = 0; i < _pendingBlasBuilds.Count; i++)
+		using (FrameProfiler.Instance.Measure("Terrain ray tracing vertices"))
 		{
-			commandList.BuildBottomLevelAccelerationStructure(_pendingBlasBuilds[i]);
+			RetryPendingTerrainVertexUpdates(ref statsBuilder);
+			DispatchPendingTerrainVertexUpdates(commandList, device);
+		}
+
+		using (FrameProfiler.Instance.Measure("Record BLAS builds"))
+		{
+			for (var i = 0; i < _pendingBlasBuilds.Count; i++)
+			{
+				commandList.BuildBottomLevelAccelerationStructure(_pendingBlasBuilds[i]);
+			}
 		}
 		_pendingBlasBuilds.Clear();
 
+		using var tlasProfile = FrameProfiler.Instance.Measure("TLAS");
 		var tlasRebuildCount = 0;
 		var terrainInstanceCount = CountValidTerrainInstances();
 		if (EnsureTopLevelCapacity(device, _instances.Count + terrainInstanceCount))
@@ -672,18 +685,15 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		}
 
 		var vertexCount = (uint)((resolution + 1) * (resolution + 1));
-		var vertexBuffer = device.CreateBuffer(new BufferDescriptor(
-			(ulong)vertexCount * TerrainRayTracingVertexStrideBytes,
-			BufferUsage.Vertex | BufferUsage.Structured,
-			BufferFlags.AllowUnorderedAccess | BufferFlags.AllowShaderResource));
+		var vertexSlot = _terrainVertexPool.Allocate(device, (ulong)vertexCount * TerrainRayTracingVertexStrideBytes);
 		var ownsIndexBuffer = rayTracingChunk.HoleQuads is not null &&
 		                      rayTracingChunk.HoleQuads.ResolutionInQuads == resolution;
 		var indexRecord = ownsIndexBuffer
 			? CreateTerrainIndexBuffer(device, BuildTerrainIndices(resolution, rayTracingChunk.HoleQuads))
 			: GetOrCreateTerrainIndexBuffer(device, resolution);
 		var descriptor = new BottomLevelAccelerationStructureDescriptor(
-			vertexBuffer,
-			0,
+			vertexSlot.Buffer,
+			vertexSlot.OffsetBytes,
 			TerrainRayTracingVertexStrideBytes,
 			vertexCount,
 			indexRecord.IndexBuffer,
@@ -695,7 +705,7 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 			world,
 			rayTracingChunk,
 			surface,
-			vertexBuffer,
+			vertexSlot,
 			indexRecord.IndexBuffer,
 			accelerationStructure,
 			false,
@@ -838,7 +848,7 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		}
 
 		_pendingTerrainVertexUpdates.Add(new TerrainVertexUpdateRecord(
-			record.VertexBuffer,
+			record.VertexSlot,
 			heightmaps,
 			residentMips,
 			presentMask,
@@ -962,13 +972,27 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 			writer.SetVector4("chunkOriginSize", update.RayTracingChunk.ChunkOriginSize);
 			writer.SetVector4("heightmapUvScaleOffset", update.RayTracingChunk.HeightmapUvScaleOffset);
 			commandList.SetComputeConstants(writer.RegisterIndex, writer.AsBytes());
-			commandList.SetComputeBuffer(0, update.VertexBuffer);
+			commandList.SetComputeBuffer(0, update.VertexSlot.Buffer, update.VertexSlot.OffsetBytes);
 			var vertexCount = (uint)((update.RayTracingChunk.ResolutionInQuads + 1) * (update.RayTracingChunk.ResolutionInQuads + 1));
 			var (dispatchX, dispatchY, dispatchZ) = threadGroupSize.GetDispatchGroupCount(vertexCount, 1, 1);
 			commandList.Dispatch(dispatchX, dispatchY, dispatchZ);
-			commandList.Barrier(new ResourceBarrierDescription(update.VertexBuffer, ResourceState.UnorderedAccess, ResourceState.ShaderResource));
+			if (_terrainVertexPagesWritten.Contains(update.VertexSlot.Buffer) == false)
+			{
+				_terrainVertexPagesWritten.Add(update.VertexSlot.Buffer);
+			}
 		}
 
+		// Chunks share pages but write disjoint slots, so the dispatches need no barrier between them; each page is
+		// made readable once, after all of them.
+		for (var i = 0; i < _terrainVertexPagesWritten.Count; i++)
+		{
+			commandList.Barrier(new ResourceBarrierDescription(
+				_terrainVertexPagesWritten[i],
+				ResourceState.UnorderedAccess,
+				ResourceState.ShaderResource));
+		}
+
+		_terrainVertexPagesWritten.Clear();
 		_pendingTerrainVertexUpdates.Clear();
 	}
 
@@ -1057,7 +1081,7 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 	private void DisposeTerrainRecord(in TerrainInstanceRecord record, IGfxDevice device)
 	{
 		QueueResourceRetirement(record.AccelerationStructure, device);
-		QueueResourceRetirement(record.VertexBuffer, device);
+		QueueResourceRetirement(record.VertexSlot, device);
 		if (record.OwnsIndexBuffer)
 		{
 			QueueResourceRetirement(record.IndexBuffer, device);
@@ -1275,6 +1299,7 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 			DisposeTerrainRecordImmediately(record);
 		}
 		_terrainInstances.Clear();
+		_terrainVertexPool.Dispose();
 		foreach (var record in _terrainIndexBuffers.Values)
 		{
 			if (record.IndexBuffer is IDisposable disposableIndexBuffer)
@@ -1307,7 +1332,7 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 	private static void DisposeTerrainRecordImmediately(in TerrainInstanceRecord record)
 	{
 		(record.AccelerationStructure as IDisposable)?.Dispose();
-		(record.VertexBuffer as IDisposable)?.Dispose();
+		record.VertexSlot.Dispose();
 		if (record.OwnsIndexBuffer)
 		{
 			(record.IndexBuffer as IDisposable)?.Dispose();
@@ -1335,7 +1360,7 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		Matrix4x4 World,
 		TerrainRayTracingChunkData RayTracingChunk,
 		TerrainDrawSurface TerrainSurface,
-		IGfxBuffer VertexBuffer,
+		TerrainVertexSlot VertexSlot,
 		IGfxBuffer IndexBuffer,
 		IGfxBottomLevelAccelerationStructure AccelerationStructure,
 		bool HasValidGeometry,
@@ -1346,7 +1371,7 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 
 	/// <summary>One BLAS vertex rebuild: the chunk's tile and its neighbours, indexed as in terrain_rt_vertex_update.</summary>
 	private readonly record struct TerrainVertexUpdateRecord(
-		IGfxBuffer VertexBuffer,
+		TerrainVertexSlot VertexSlot,
 		uint[] NeighborHeightmaps,
 		uint[] NeighborResidentMips,
 		uint NeighborPresentMask,
@@ -1354,6 +1379,114 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		float HeightScale,
 		int HeightmapWidth,
 		int HeightmapHeight);
+
+	/// <summary>
+	/// Terrain chunks' BLAS vertices, in slots of a few large buffers. A buffer each meant thousands of buffers for a
+	/// large terrain, each taking 0.3 ms to create and at least 64 KB of video memory for a few kilobytes of vertices.
+	/// </summary>
+	private sealed class TerrainVertexPool : IDisposable
+	{
+		private const ulong PageSizeBytes = 4UL * 1024 * 1024;
+		// Slots start on 256-byte boundaries, which both the compute shader's root UAV and BLAS vertex reads accept.
+		private const ulong SlotAlignmentBytes = 256;
+
+		private readonly Lock _sync = new();
+		private readonly Dictionary<ulong, SlotSize> _sizes = new();
+		private bool _isDisposed;
+
+		public TerrainVertexSlot Allocate(IGfxDevice device, ulong bytes)
+		{
+			var slotBytes = (bytes + SlotAlignmentBytes - 1) / SlotAlignmentBytes * SlotAlignmentBytes;
+			lock (_sync)
+			{
+				ObjectDisposedException.ThrowIf(_isDisposed, this);
+				if (_sizes.TryGetValue(slotBytes, out var size) == false)
+				{
+					size = new SlotSize();
+					_sizes.Add(slotBytes, size);
+				}
+
+				if (size.Free.Count == 0)
+				{
+					var slotsPerPage = Math.Max(PageSizeBytes / slotBytes, 1UL);
+					var page = device.CreateBuffer(new BufferDescriptor(
+						slotsPerPage * slotBytes,
+						BufferUsage.Vertex | BufferUsage.Structured,
+						BufferFlags.AllowUnorderedAccess | BufferFlags.AllowShaderResource));
+					size.Pages.Add(page);
+					for (var slot = slotsPerPage; slot > 0; slot--)
+					{
+						size.Free.Push((page, (slot - 1) * slotBytes));
+					}
+				}
+
+				var (buffer, offset) = size.Free.Pop();
+				return new TerrainVertexSlot(this, size, buffer, offset);
+			}
+		}
+
+		public void Free(SlotSize size, IGfxBuffer buffer, ulong offset)
+		{
+			lock (_sync)
+			{
+				if (_isDisposed == false)
+				{
+					size.Free.Push((buffer, offset));
+				}
+			}
+		}
+
+		/// <summary>Disposes every page at once: call it only when the GPU no longer reads any slot.</summary>
+		public void Dispose()
+		{
+			lock (_sync)
+			{
+				_isDisposed = true;
+				foreach (var size in _sizes.Values)
+				{
+					foreach (var page in size.Pages)
+					{
+						(page as IDisposable)?.Dispose();
+					}
+				}
+
+				_sizes.Clear();
+			}
+		}
+
+		public sealed class SlotSize
+		{
+			public List<IGfxBuffer> Pages { get; } = [];
+			public Stack<(IGfxBuffer Buffer, ulong Offset)> Free { get; } = new();
+		}
+	}
+
+	/// <summary>One chunk's vertices in a <see cref="TerrainVertexPool"/> page; disposing it frees the slot.</summary>
+	private sealed class TerrainVertexSlot : IDisposable
+	{
+		private readonly TerrainVertexPool _pool;
+		private readonly TerrainVertexPool.SlotSize _size;
+		private int _freed;
+
+		public TerrainVertexSlot(TerrainVertexPool pool, TerrainVertexPool.SlotSize size, IGfxBuffer buffer, ulong offsetBytes)
+		{
+			_pool = pool;
+			_size = size;
+			Buffer = buffer;
+			OffsetBytes = offsetBytes;
+		}
+
+		public IGfxBuffer Buffer { get; }
+		public ulong OffsetBytes { get; }
+
+		public void Dispose()
+		{
+			if (Interlocked.Exchange(ref _freed, 1) == 0)
+			{
+				_pool.Free(_size, Buffer, OffsetBytes);
+			}
+		}
+	}
 
 	private struct MeshAccelerationStructureRecord
 	{

@@ -76,10 +76,17 @@ internal static class D3D12RayTracingGeometryValidation
 
 internal sealed unsafe class D3D12BottomLevelAccelerationStructure : IGfxBottomLevelAccelerationStructure, IDisposable
 {
+	/// <param name="result">
+	/// Where the structure is built, in a block that stays in the acceleration-structure state.
+	/// </param>
+	/// <param name="scratch">
+	/// Memory the build works in, kept for rebuilds, in a block that stays in COMMON and is promoted to unordered
+	/// access by each build.
+	/// </param>
 	public D3D12BottomLevelAccelerationStructure(
 		in BottomLevelAccelerationStructureDescriptor descriptor,
-		ComPtr<ID3D12Resource> result,
-		ComPtr<ID3D12Resource> scratch)
+		D3D12BufferAllocation result,
+		D3D12BufferAllocation scratch)
 	{
 		Descriptor = descriptor;
 		Result = result;
@@ -88,15 +95,14 @@ internal sealed unsafe class D3D12BottomLevelAccelerationStructure : IGfxBottomL
 
 	public BottomLevelAccelerationStructureDescriptor Descriptor { get; }
 	public string? Name => null;
-	public ComPtr<ID3D12Resource> Result { get; private set; }
-	public ComPtr<ID3D12Resource> Scratch { get; private set; }
-	internal ResourceStates ResultState { get; set; } = ResourceStates.RaytracingAccelerationStructure;
-	internal ResourceStates ScratchState { get; set; } = ResourceStates.Common;
+	public D3D12BufferAllocation Result { get; }
+	public D3D12BufferAllocation Scratch { get; }
 
+	/// <summary>Frees the structure's memory. Call it only once the GPU no longer uses the structure.</summary>
 	public void Dispose()
 	{
-		Scratch.Dispose();
-		Result.Dispose();
+		Scratch.Free();
+		Result.Free();
 	}
 }
 

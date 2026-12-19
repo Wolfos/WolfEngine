@@ -993,13 +993,8 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		D3D12RayTracingGeometryValidation.Validate(in descriptor, vertexBuffer, indexBuffer);
 		TransitionBufferIfNeeded(vertexBuffer, ResourceStates.NonPixelShaderResource);
 		TransitionBufferIfNeeded(indexBuffer, ResourceStates.NonPixelShaderResource);
-		TransitionResource(
-			blas.Result.Handle,
-			blas.ResultState,
-			ResourceStates.RaytracingAccelerationStructure);
-		blas.ResultState = ResourceStates.RaytracingAccelerationStructure;
-		TransitionResource(blas.Scratch.Handle, blas.ScratchState, ResourceStates.UnorderedAccess);
-		blas.ScratchState = ResourceStates.UnorderedAccess;
+		// The result's block stays in the acceleration-structure state and the scratch's in COMMON, which the build
+		// promotes to unordered access; neither is transitioned, since other structures share the blocks.
 
 		var geometry = CreateBottomLevelGeometry(descriptor, vertexBuffer, indexBuffer);
 		var geometryPtr = &geometry;
@@ -1011,7 +1006,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			DescsLayout = ElementsLayout.Array
 		};
 		inputs.Anonymous.PGeometryDescs = geometryPtr;
-		BuildAccelerationStructure(inputs, blas.Result.Handle, blas.Scratch.Handle);
+		BuildAccelerationStructure(inputs, blas.Result.GpuAddress, blas.Scratch.GpuAddress, blas.Result.Resource);
 	}
 
 	public void BuildTopLevelAccelerationStructure(
@@ -1048,7 +1043,11 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			DescsLayout = ElementsLayout.Array
 		};
 		inputs.Anonymous.InstanceDescs = tlas.InstanceDescriptions.Handle->GetGPUVirtualAddress();
-		BuildAccelerationStructure(inputs, tlas.Result.Handle, tlas.Scratch.Handle);
+		BuildAccelerationStructure(
+			inputs,
+			tlas.Result.Handle->GetGPUVirtualAddress(),
+			tlas.Scratch.Handle->GetGPUVirtualAddress(),
+			tlas.Result.Handle);
 	}
 
 	public void SynchronizeAccelerationStructureBuildForComputeRead(IGfxTopLevelAccelerationStructure accelerationStructure)
@@ -1075,22 +1074,24 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		CommandList.SetComputeRootShaderResourceView(rootIndex, tlas.Result.Handle->GetGPUVirtualAddress());
 	}
 
+	/// <param name="resultResource">The buffer holding the result, which a barrier makes the build finish writing.</param>
 	private void BuildAccelerationStructure(
 		in BuildRaytracingAccelerationStructureInputs inputs,
-		ID3D12Resource* result,
-		ID3D12Resource* scratch)
+		ulong resultAddress,
+		ulong scratchAddress,
+		ID3D12Resource* resultResource)
 	{
 		var commandList4 = CommandList.QueryInterface<ID3D12GraphicsCommandList4>();
 		try
 		{
 			var build = new BuildRaytracingAccelerationStructureDesc
 			{
-				DestAccelerationStructureData = result->GetGPUVirtualAddress(),
-				ScratchAccelerationStructureData = scratch->GetGPUVirtualAddress(),
+				DestAccelerationStructureData = resultAddress,
+				ScratchAccelerationStructureData = scratchAddress,
 				Inputs = inputs
 			};
 			commandList4.BuildRaytracingAccelerationStructure(in build, 0, null);
-			InsertUavBarrier(result);
+			InsertUavBarrier(resultResource);
 		}
 		finally
 		{
@@ -1142,7 +1143,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 				{
 					throw new InvalidOperationException("TLAS instance references a BLAS not created by the Direct3D12 backend.");
 				}
-				destination[i] = D3D12RayTracingInstanceData.Create(instances[i], blas.Result.Handle->GetGPUVirtualAddress());
+				destination[i] = D3D12RayTracingInstanceData.Create(instances[i], blas.Result.GpuAddress);
 			}
 		}
 		finally

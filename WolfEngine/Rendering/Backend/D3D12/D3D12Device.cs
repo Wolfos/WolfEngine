@@ -22,6 +22,9 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 
 	private readonly ComPtr<ID3D12Device> _device;
 	private readonly ComPtr<ID3D12Device5> _rayTracingDevice;
+	// Bottom-level structures come in thousands of small pieces, one per terrain chunk; see D3D12BufferArena.
+	private readonly D3D12BufferArena _accelerationStructureArena;
+	private readonly D3D12BufferArena _accelerationStructureScratchArena;
 	private readonly ComPtr<ID3D12CommandQueue> _graphicsQueue;
 	private readonly ComPtr<ID3D12CommandQueue> _computeQueue;
 	private readonly D3D12Api _d3d12 = D3D12Api.GetApi();
@@ -136,6 +139,14 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 			rayTracingDevice = default;
 		}
 		_rayTracingDevice = rayTracingDevice;
+		_accelerationStructureArena = new D3D12BufferArena(
+			_device,
+			ResourceStates.RaytracingAccelerationStructure,
+			"Acceleration structures");
+		_accelerationStructureScratchArena = new D3D12BufferArena(
+			_device,
+			ResourceStates.Common,
+			"Acceleration structure scratch");
 		_graphicsQueue = graphicsQueue;
 		_computeQueue = computeQueue ?? graphicsQueue;
 		_globalTable = new D3D12DescriptorTable(_device);
@@ -610,8 +621,9 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		var geometryPtr = &geometry;
 		inputs.Anonymous.PGeometryDescs = geometryPtr;
 		_rayTracingDevice.GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &prebuildInfo);
-		var result = CreateRayTracingResultResource(prebuildInfo.ResultDataMaxSizeInBytes);
-		var scratch = CreateRayTracingScratchResource(prebuildInfo.ScratchDataSizeInBytes);
+		const ulong alignment = Silk.NET.Direct3D12.D3D12.RaytracingAccelerationStructureByteAlignment;
+		var result = _accelerationStructureArena.Allocate(prebuildInfo.ResultDataMaxSizeInBytes, alignment);
+		var scratch = _accelerationStructureScratchArena.Allocate(prebuildInfo.ScratchDataSizeInBytes, alignment);
 		return new D3D12BottomLevelAccelerationStructure(descriptor, result, scratch);
 	}
 
@@ -1075,6 +1087,8 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 
 		ClearTexturePool();
 		DisposeConstantUploadPages();
+		_accelerationStructureArena.Dispose();
+		_accelerationStructureScratchArena.Dispose();
 
 		foreach (var pipeline in _pipelineCache.Values)
 		{
