@@ -651,8 +651,7 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		_rayTracingDevice.GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &prebuildInfo);
 		var result = CreateRayTracingResultResource(prebuildInfo.ResultDataMaxSizeInBytes);
 		var scratch = CreateRayTracingScratchResource(prebuildInfo.ScratchDataSizeInBytes);
-		var instanceDescriptions = CreateUploadBuffer((ulong)descriptor.MaxInstanceCount * 64UL);
-		return new D3D12TopLevelAccelerationStructure(descriptor, result, scratch, instanceDescriptions);
+		return new D3D12TopLevelAccelerationStructure(descriptor, result, scratch);
 	}
 
 	private RaytracingGeometryDesc CreateBottomLevelGeometry(

@@ -111,26 +111,22 @@ internal sealed unsafe class D3D12TopLevelAccelerationStructure : IGfxTopLevelAc
 	public D3D12TopLevelAccelerationStructure(
 		in TopLevelAccelerationStructureDescriptor descriptor,
 		ComPtr<ID3D12Resource> result,
-		ComPtr<ID3D12Resource> scratch,
-		ComPtr<ID3D12Resource> instanceDescriptions)
+		ComPtr<ID3D12Resource> scratch)
 	{
 		Descriptor = descriptor;
 		Result = result;
 		Scratch = scratch;
-		InstanceDescriptions = instanceDescriptions;
 	}
 
 	public TopLevelAccelerationStructureDescriptor Descriptor { get; }
 	public string? Name => null;
 	public ComPtr<ID3D12Resource> Result { get; private set; }
 	public ComPtr<ID3D12Resource> Scratch { get; private set; }
-	public ComPtr<ID3D12Resource> InstanceDescriptions { get; private set; }
 	internal ResourceStates ResultState { get; set; } = ResourceStates.RaytracingAccelerationStructure;
 	internal ResourceStates ScratchState { get; set; } = ResourceStates.Common;
 
 	public void Dispose()
 	{
-		InstanceDescriptions.Dispose();
 		Scratch.Dispose();
 		Result.Dispose();
 	}

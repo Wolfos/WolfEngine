@@ -1019,7 +1019,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		}
 
 		var count = Math.Min((uint)instances.Length, tlas.Descriptor.MaxInstanceCount);
-		WriteInstanceDescriptions(tlas, instances, count);
+		var instanceDescriptionsAddress = WriteInstanceDescriptions(instances, count);
 		// The instances' BLAS builds must finish before the TLAS build reads them. One barrier on every UAV access
 		// covers them all; a barrier per instance meant one ResourceBarrier call for each of tens of thousands of
 		// instances, most of them sharing a BLAS, and cost more CPU time than the rest of the frame.
@@ -1042,7 +1042,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			NumDescs = count,
 			DescsLayout = ElementsLayout.Array
 		};
-		inputs.Anonymous.InstanceDescs = tlas.InstanceDescriptions.Handle->GetGPUVirtualAddress();
+		inputs.Anonymous.InstanceDescs = instanceDescriptionsAddress;
 		BuildAccelerationStructure(
 			inputs,
 			tlas.Result.Handle->GetGPUVirtualAddress(),
@@ -1126,30 +1126,28 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		return geometry;
 	}
 
-	private static void WriteInstanceDescriptions(
-		D3D12TopLevelAccelerationStructure tlas,
-		ReadOnlySpan<RayTracingInstanceDescription> instances,
-		uint count)
+	/// <summary>
+	/// Writes the instances into this list's upload pages and returns their GPU address. They were written into one
+	/// buffer per TLAS, which the CPU overwrote while recording the next frame, so a build still queued from the frame
+	/// before read instances whose structures that frame had not built, and the GPU hung.
+	/// </summary>
+	private ulong WriteInstanceDescriptions(ReadOnlySpan<RayTracingInstanceDescription> instances, uint count)
 	{
-		void* mapped = null;
-		SilkMarshal.ThrowHResult(tlas.InstanceDescriptions.Handle->Map(0, (Silk.NET.Direct3D12.Range*)null, &mapped));
-		try
+		var (page, offset) = AllocateUpload(
+			Math.Max(count, 1u) * (ulong)sizeof(D3D12RayTracingInstanceData),
+			Silk.NET.Direct3D12.D3D12.RaytracingInstanceDescsByteAlignment);
+		var destination = new Span<D3D12RayTracingInstanceData>(page.MappedData + offset, checked((int)count));
+		for (var i = 0; i < count; i++)
 		{
-			// The build reads only the first count descriptions, so the rest of the capacity is left as it is.
-			var destination = new Span<D3D12RayTracingInstanceData>(mapped, checked((int)count));
-			for (var i = 0; i < count; i++)
+			if (instances[i].AccelerationStructure is not D3D12BottomLevelAccelerationStructure blas)
 			{
-				if (instances[i].AccelerationStructure is not D3D12BottomLevelAccelerationStructure blas)
-				{
-					throw new InvalidOperationException("TLAS instance references a BLAS not created by the Direct3D12 backend.");
-				}
-				destination[i] = D3D12RayTracingInstanceData.Create(instances[i], blas.Result.GpuAddress);
+				throw new InvalidOperationException("TLAS instance references a BLAS not created by the Direct3D12 backend.");
 			}
+
+			destination[i] = D3D12RayTracingInstanceData.Create(instances[i], blas.Result.GpuAddress);
 		}
-		finally
-		{
-			tlas.InstanceDescriptions.Handle->Unmap(0, (Silk.NET.Direct3D12.Range*)null);
-		}
+
+		return page.GpuAddress + offset;
 	}
 
 	private void InsertUavBarrier(ID3D12Resource* resource)
