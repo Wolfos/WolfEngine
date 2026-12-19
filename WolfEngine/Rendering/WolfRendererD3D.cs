@@ -1,5 +1,7 @@
-﻿using System.Numerics;
+﻿using System.Diagnostics;
+using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using ImGuiNET;
 using Silk.NET.Core.Native;
@@ -75,14 +77,22 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 	private Action _startupCallback = static () => { };
 	private Action<float> _updateCallback = static deltaTime => { };
 	private Action<float> _renderCallback = static deltaTime => { };
-	private bool _isInitialized;
+	private volatile bool _isInitialized;
+
+	// The window's messages are handled on the thread that runs Run, and everything else on this render thread, so a
+	// long frame never stops the window from responding. See Run.
+	private Thread? _renderThread;
+	private volatile bool _stopRendering;
+	private ExceptionDispatchInfo? _renderThreadFailure;
+	private readonly object _resizeSync = new();
+	private Int2? _pendingWindowFramebufferSize;
 
 	/// <summary>
 	/// Set for the whole of <see cref="Dispose"/>. Tearing the window down synchronously reenters the window
 	/// callbacks (SetWindowPos raises a framebuffer resize before DetachWindow returns), and by that point the
 	/// D3D objects those callbacks use have already been released.
 	/// </summary>
-	private bool _isDisposing;
+	private volatile bool _isDisposing;
 
 	private DXGI _dxgi = null!;
 	private D3D12 _d3d12 = null!;
@@ -173,6 +183,12 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		_hardeningStats = hardeningStats ?? throw new ArgumentNullException(nameof(hardeningStats));
 	}
 
+	/// <summary>
+	/// Opens the window and runs until it closes. The calling thread owns the window and only handles its messages and
+	/// input; a render thread creates the device and renders. A frame that takes seconds, such as the first frame of a
+	/// large scene, then leaves the window responding: Windows marks a window as not responding when its thread stops
+	/// handling messages, and with both on one thread the messages waited for every frame.
+	/// </summary>
 	public void Run(Action startup, Action<float> update, Action<float> render)
 	{
 		_startupCallback = startup;
@@ -186,17 +202,117 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		window.Load += OnWindowLoad;
 		window.FocusChanged += OnWindowFocusChanged;
 		window.Update += OnWindowUpdate;
-		window.Render += OnWindowRender;
 		window.FramebufferResize += OnWindowFramebufferResize;
 		window.Closing += OnWindowClosing;
 
 		try
 		{
-			window.Run();
+			window.Initialize();
+			var glfw = Silk.NET.GLFW.GlfwProvider.GLFW.Value;
+			while (window.IsClosing == false && _renderThreadFailure is null)
+			{
+				// Wakes at once for input, and at least every few milliseconds for the per-tick work in OnWindowUpdate.
+				glfw.WaitEventsTimeout(0.004);
+				window.DoEvents();
+				if (window.IsClosing)
+				{
+					break;
+				}
+
+				window.DoUpdate();
+			}
+
+			StopRenderThread(glfw);
+			window.DoEvents();
+			window.Reset();
 		}
 		finally
 		{
+			StopRenderThread(null);
 			Dispose();
+		}
+
+		_renderThreadFailure?.Throw();
+	}
+
+	private void StartRenderThread()
+	{
+		_renderThread = new Thread(RenderThreadMain) { IsBackground = true, Name = "RenderThread" };
+		_renderThread.Start();
+	}
+
+	private void RenderThreadMain()
+	{
+		try
+		{
+			OnLoad();
+			_startupCallback();
+			_isInitialized = true;
+
+			var clock = Stopwatch.StartNew();
+			var last = clock.Elapsed;
+			while (_stopRendering == false)
+			{
+				ApplyPendingFramebufferResize();
+				var now = clock.Elapsed;
+				var deltaTime = (now - last).TotalSeconds;
+				last = now;
+				if (OnWindowRender(deltaTime) == false)
+				{
+					// Minimised or closing: nothing to draw, so do not spin.
+					Thread.Sleep(5);
+				}
+			}
+		}
+		catch (Exception exception)
+		{
+			_renderThreadFailure = ExceptionDispatchInfo.Capture(exception);
+			Silk.NET.GLFW.GlfwProvider.GLFW.Value.PostEmptyEvent();
+		}
+	}
+
+	/// <summary>
+	/// Stops the render thread and waits for it. Presenting and resizing the swapchain can send messages to the window
+	/// and wait for them, so the window's messages keep being handled meanwhile when <paramref name="glfw"/> is given.
+	/// </summary>
+	private void StopRenderThread(Silk.NET.GLFW.Glfw? glfw)
+	{
+		_stopRendering = true;
+		var thread = _renderThread;
+		if (thread is null)
+		{
+			return;
+		}
+
+		while (thread.Join(5) == false)
+		{
+			glfw?.PollEvents();
+		}
+
+		_renderThread = null;
+	}
+
+	/// <summary>Records the window's new client size; the render thread resizes the swapchain before its next frame.</summary>
+	private void RequestFramebufferResize(Int2 windowFramebufferSize)
+	{
+		lock (_resizeSync)
+		{
+			_pendingWindowFramebufferSize = windowFramebufferSize;
+		}
+	}
+
+	private void ApplyPendingFramebufferResize()
+	{
+		Int2? pending;
+		lock (_resizeSync)
+		{
+			pending = _pendingWindowFramebufferSize;
+			_pendingWindowFramebufferSize = null;
+		}
+
+		if (pending is { } size)
+		{
+			OnFramebufferResize(size);
 		}
 	}
 
@@ -416,8 +532,6 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 
 		UpdateFramebufferSize();
 
-		OnLoad();
-
 		if (_window is null)
 		{
 			throw new InvalidOperationException("Window was not initialised.");
@@ -427,9 +541,8 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		HookKeyboards();
 		HookMice();
 
-		_startupCallback();
-		// Command processing is now handled by the render graph
-		_isInitialized = true;
+		// The device, the swapchain and the startup callback are made on the render thread, which then renders.
+		StartRenderThread();
 	}
 
 	private void OnWindowUpdate(double deltaTime)
@@ -450,21 +563,23 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		OnUpdate((float) deltaTime);
 	}
 
-	private void OnWindowRender(double deltaTime)
+	/// <summary>Renders a frame on the render thread. Returns false when there was nothing to render.</summary>
+	private bool OnWindowRender(double deltaTime)
 	{
 		if (_isDisposing || _isInitialized == false)
 		{
-			return;
+			return false;
 		}
 
 		if (_framebufferSize.X <= 0 || _framebufferSize.Y <= 0)
 		{
-			return;
+			return false;
 		}
 
 		try
 		{
 			_renderCallback((float) deltaTime);
+			return true;
 		}
 		catch
 		{
@@ -481,18 +596,7 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			return;
 		}
 
-		if (_isInitialized == false)
-		{
-			if (newSize.X > 0 && newSize.Y > 0)
-			{
-				_windowFramebufferSize = new(newSize.X, newSize.Y);
-				_framebufferSize = ResolveBackbufferSize();
-			}
-
-			return;
-		}
-
-		OnFramebufferResize(new(newSize.X, newSize.Y));
+		RequestFramebufferResize(new(newSize.X, newSize.Y));
 	}
 
 	private void OnWindowClosing()
@@ -850,9 +954,10 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 		ApplyWindowConfiguration(configuration);
 
 		// A resolution change within fullscreen leaves the window as it is, so no resize event resizes the swapchain.
-		if (_isInitialized)
+		var size = _window?.FramebufferSize ?? default;
+		if (size.X > 0 && size.Y > 0)
 		{
-			OnFramebufferResize(_windowFramebufferSize);
+			RequestFramebufferResize(new Int2(size.X, size.Y));
 		}
 	}
 
@@ -2667,7 +2772,6 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			_window.Load -= OnWindowLoad;
 			_window.FocusChanged -= OnWindowFocusChanged;
 			_window.Update -= OnWindowUpdate;
-			_window.Render -= OnWindowRender;
 			_window.FramebufferResize -= OnWindowFramebufferResize;
 			_window.Closing -= OnWindowClosing;
 			_windowChromeController.DetachWindow();
