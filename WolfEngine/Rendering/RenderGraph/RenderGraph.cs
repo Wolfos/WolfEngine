@@ -97,6 +97,10 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	// Weak, so that an unloaded texture goes.
 	private readonly WeaklyOwnedResources<Texture, ITextureResources> _textureResources = new();
 	private int _lastObservedFullCollection;
+	// Render frames until a requested full collection; 0 when none is requested. See CollectAfterWorldRemoved.
+	private int _framesUntilCollection;
+	// A removed world stays reachable a few frames longer, through the snapshots in flight.
+	private const int RemovedWorldCollectionDelayFrames = 8;
 
 	// New textures upload at most this much per frame, so that loading a cell's textures doesn't hold a frame up.
 	private const long TextureUploadBytesPerFrame = 16L * 1024 * 1024;
@@ -1654,8 +1658,24 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	/// Releases the GPU resources of textures and meshes nothing refers to any more. They are found after the garbage
 	/// collections that can have collected them.
 	/// </summary>
+	/// <summary>
+	/// Starts a background full collection a few frames from now, once nothing holds the removed world any more, so
+	/// the GPU memory of textures only it used is freed.
+	/// </summary>
+	public void CollectAfterWorldRemoved() =>
+		Interlocked.Exchange(ref _framesUntilCollection, RemovedWorldCollectionDelayFrames);
+
 	private void ReleaseCollectedResources()
 	{
+		var framesUntilCollection = Volatile.Read(ref _framesUntilCollection);
+		if (framesUntilCollection > 0 &&
+		    Interlocked.CompareExchange(ref _framesUntilCollection, framesUntilCollection - 1, framesUntilCollection) == 1)
+		{
+			// In the background: a blocking full collection of the editor's heap pauses every thread for long enough
+			// to show.
+			GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false, compacting: false);
+		}
+
 		var fullCollection = GC.CollectionCount(GC.MaxGeneration);
 		if (fullCollection == _lastObservedFullCollection)
 		{

@@ -208,6 +208,7 @@ internal class WolfEngineEditor
 		_worldManager.AddSystem(new TerrainQuerySystem(_serviceProvider.GetRequiredService<TerrainQueries>()));
 		_worldManager.AddSystem<CameraResolutionUpdater>();
         _worldManager.AddSystem(new AnimationRenderResourceLifecycle(_serviceProvider.GetRequiredService<RenderGraph>()));
+		_worldManager.AddSystem(new RemovedWorldTextureCollection(_serviceProvider.GetRequiredService<RenderGraph>()));
         // Authoring renders skeletons at rest without advancing or compiling animation graphs.
         // Keep this before TransformSystem so newly added bind-pose sockets propagate immediately.
         _worldManager.AddSystem(new BindPoseAnimationSystem(), SystemExecutionGroup.Shared);
