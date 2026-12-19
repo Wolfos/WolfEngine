@@ -125,6 +125,8 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 	private RayTracingSceneRebuildReason _lastTopLevelUpdateReason;
 	private int _pendingResourceRetirementCount;
 	private bool _bootstrapPending = true;
+	// The bootstrap waits until the scene these structures replace has been freed; see RayTracingScene.Reset.
+	private volatile bool _waitingForPreviousScene;
 	// The TLAS has to be built again.
 	private bool _tlasDirty;
 	// _instanceDescriptions has to be gathered again, as instances came, went or changed. Moved ones are updated in place.
@@ -146,6 +148,11 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 	}
 
 	public IGfxTopLevelAccelerationStructure? TopLevelAccelerationStructure => _topLevelAccelerationStructure;
+
+	/// <summary>Holds back the first build until <see cref="PreviousSceneReleased"/>; the TLAS stays empty meanwhile.</summary>
+	internal void WaitForPreviousScene() => _waitingForPreviousScene = true;
+
+	internal void PreviousSceneReleased() => _waitingForPreviousScene = false;
 
 	public IGfxBuffer? InstanceIndexToInstanceHandleBuffer => _instanceIndexToInstanceHandleBuffer;
 
@@ -191,7 +198,7 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 
 		var statsBuilder = new RayTracingSceneStatsBuilder();
 		var appliedBootstrap = false;
-		if (_bootstrapPending)
+		if (_bootstrapPending && _waitingForPreviousScene == false)
 		{
 			using var bootstrapProfile = FrameProfiler.Instance.Measure("Ray tracing bootstrap");
 			RebuildFromCurrentDrawEntries(context.GpuDrawDatabase, renderer, device, ref statsBuilder);
@@ -200,7 +207,8 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 			appliedBootstrap = true;
 		}
 
-		if (appliedBootstrap == false)
+		// The bootstrap reads the draw database as it is then, which covers the updates that came before it.
+		if (appliedBootstrap == false && _bootstrapPending == false)
 		{
 			using var updateProfile = FrameProfiler.Instance.Measure("Ray tracing draw updates");
 			for (var i = 0; i < updates.Count; i++)

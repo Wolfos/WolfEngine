@@ -23,12 +23,25 @@ internal sealed class RayTracingScene
 	/// Starts over with empty acceleration structures and retires the old ones, which frames in flight may still
 	/// trace against.
 	/// </summary>
+	/// <remarks>
+	/// The new structures are not built until the old ones are freed. A large scene's take gigabytes, and two of
+	/// them at once can exceed video memory, which pages the frame that builds the new ones past the operating
+	/// system's GPU timeout. Entering and leaving Play mode replace them too.
+	/// </remarks>
 	public void Reset(IGfxDevice device)
 	{
 		ArgumentNullException.ThrowIfNull(device);
 
 		var previous = Resources;
-		Resources = new RayTracingSceneResources(_shaderSource);
-		device.Retire(previous, "Replaced scene ray tracing resources");
+		var replacement = new RayTracingSceneResources(_shaderSource);
+		replacement.WaitForPreviousScene();
+		Resources = replacement;
+		device.Retire(
+			() =>
+			{
+				previous.Dispose();
+				replacement.PreviousSceneReleased();
+			},
+			"Replaced scene ray tracing resources");
 	}
 }
