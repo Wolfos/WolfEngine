@@ -205,27 +205,56 @@ internal sealed class FrameProfiler : IFrameProfiler
 		// Scopes that are a sizeable part of the frame, so the report names where the time went without listing
 		// every pass.
 		var minimumMs = Math.Max(5.0, root.DurationMs * 0.02);
-		AppendSlowScopes(builder, root, minimumMs, depth: 1);
+		AppendSlowScopes(builder, [root], minimumMs, depth: 1);
 		observer(builder.ToString());
 	}
 
-	private static void AppendSlowScopes(System.Text.StringBuilder builder, ProfileNode node, double minimumMs, int depth)
+	/// <summary>
+	/// Lists the children of <paramref name="parents"/> that took at least <paramref name="minimumMs"/>. Siblings with
+	/// the same name, such as one scope per shadow cascade or per pipeline created, are listed once with their total
+	/// and count, so many short ones that add up to a stall still show.
+	/// </summary>
+	private static void AppendSlowScopes(System.Text.StringBuilder builder, List<ProfileNode> parents, double minimumMs, int depth)
 	{
 		if (depth > 10)
 		{
 			return;
 		}
 
-		foreach (var child in node.Children)
+		var groups = new List<(string Name, List<ProfileNode> Nodes, double TotalMs)>();
+		foreach (var parent in parents)
 		{
-			if (child.DurationMs < minimumMs)
+			foreach (var child in parent.Children)
+			{
+				var index = groups.FindIndex(group => string.Equals(group.Name, child.Name, StringComparison.Ordinal));
+				if (index < 0)
+				{
+					groups.Add((child.Name, [child], child.DurationMs));
+				}
+				else
+				{
+					var group = groups[index];
+					group.Nodes.Add(child);
+					groups[index] = (group.Name, group.Nodes, group.TotalMs + child.DurationMs);
+				}
+			}
+		}
+
+		foreach (var (name, nodes, totalMs) in groups)
+		{
+			if (totalMs < minimumMs)
 			{
 				continue;
 			}
 
 			builder.AppendLine();
-			builder.Append(' ', depth * 2).Append(child.Name).Append(' ').Append(child.DurationMs.ToString("F0")).Append(" ms");
-			AppendSlowScopes(builder, child, minimumMs, depth + 1);
+			builder.Append(' ', depth * 2).Append(name).Append(' ').Append(totalMs.ToString("F0")).Append(" ms");
+			if (nodes.Count > 1)
+			{
+				builder.Append(" (").Append(nodes.Count).Append(" times)");
+			}
+
+			AppendSlowScopes(builder, nodes, minimumMs, depth + 1);
 		}
 	}
 
