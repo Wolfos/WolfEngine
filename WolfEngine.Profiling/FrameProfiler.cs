@@ -47,16 +47,27 @@ internal sealed class FrameProfiler : IFrameProfiler
 
 	public static FrameProfiler Instance { get; } = new();
 
+	/// <summary>
+	/// A thread's frame that takes longer than this, or a gap longer than this between two of its frames, is described
+	/// to <see cref="StallObserver"/>. Zero, the default, reports nothing.
+	/// </summary>
+	public double StallThresholdMilliseconds { get; set; }
+
+	/// <summary>Receives a description of each stall: the thread, how long it took and its slowest scopes.</summary>
+	public Action<string>? StallObserver { get; set; }
+
 	public void BeginFrame(string name = "Frame")
 	{
 		var generation = Volatile.Read(ref _collectionGeneration);
 		if (!Enabled) return;
 		var state = _state.Value!;
+		var startTicks = Stopwatch.GetTimestamp();
+		ReportGap(state, startTicks);
 		state.CollectionGeneration = generation;
 		state.FrameActive = true;
 		state.Root = new ProfileNode(name)
 		{
-			StartTicks = Stopwatch.GetTimestamp(),
+			StartTicks = startTicks,
 			StartAllocatedBytes = GC.GetAllocatedBytesForCurrentThread()
 		};
 		state.Stack.Clear();
@@ -82,6 +93,8 @@ internal sealed class FrameProfiler : IFrameProfiler
 		state.Root.EndAllocatedBytes = GC.GetAllocatedBytesForCurrentThread();
 		state.Stack.Clear();
 		state.FrameActive = false;
+		state.LastEndTicks = state.Root.EndTicks;
+		ReportSlowFrame(state.Root);
 
 		var thread = Thread.CurrentThread;
 		var threadId = thread.ManagedThreadId;
@@ -156,6 +169,64 @@ internal sealed class FrameProfiler : IFrameProfiler
 		}
 	}
 
+	private void ReportGap(ProfilerState state, long startTicks)
+	{
+		var threshold = StallThresholdMilliseconds;
+		if (threshold <= 0.0 || StallObserver is not { } observer || state.LastEndTicks == 0)
+		{
+			return;
+		}
+
+		var gapMs = (startTicks - state.LastEndTicks) * TickToMs;
+		if (gapMs > threshold)
+		{
+			observer($"[Stall] {CurrentThreadName()}: {gapMs:F0} ms between frames, outside any profiled frame.");
+		}
+	}
+
+	private void ReportSlowFrame(ProfileNode root)
+	{
+		var threshold = StallThresholdMilliseconds;
+		if (threshold <= 0.0 || StallObserver is not { } observer || root.DurationMs <= threshold)
+		{
+			return;
+		}
+
+		var builder = new System.Text.StringBuilder();
+		builder.Append($"[Stall] {CurrentThreadName()}: {root.Name} took {root.DurationMs:F0} ms");
+		// Scopes that are a sizeable part of the frame, so the report names where the time went without listing
+		// every pass.
+		var minimumMs = Math.Max(10.0, root.DurationMs * 0.05);
+		AppendSlowScopes(builder, root, minimumMs, depth: 1);
+		observer(builder.ToString());
+	}
+
+	private static void AppendSlowScopes(System.Text.StringBuilder builder, ProfileNode node, double minimumMs, int depth)
+	{
+		if (depth > 10)
+		{
+			return;
+		}
+
+		foreach (var child in node.Children)
+		{
+			if (child.DurationMs < minimumMs)
+			{
+				continue;
+			}
+
+			builder.AppendLine();
+			builder.Append(' ', depth * 2).Append(child.Name).Append(' ').Append(child.DurationMs.ToString("F0")).Append(" ms");
+			AppendSlowScopes(builder, child, minimumMs, depth + 1);
+		}
+	}
+
+	private static string CurrentThreadName()
+	{
+		var thread = Thread.CurrentThread;
+		return string.IsNullOrWhiteSpace(thread.Name) ? $"Thread {thread.ManagedThreadId}" : thread.Name;
+	}
+
 	private void EndSample()
 	{
 		var state = _state.Value!;
@@ -174,6 +245,7 @@ internal sealed class FrameProfiler : IFrameProfiler
 	{
 		public bool FrameActive;
 		public int CollectionGeneration;
+		public long LastEndTicks;
 		public ProfileNode Root = new("Frame");
 		public Stack<ProfileNode> Stack = new();
 	}
