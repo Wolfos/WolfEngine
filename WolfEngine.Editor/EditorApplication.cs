@@ -26,7 +26,11 @@ internal sealed class EditorApplication : IDisposable
 	{
 		WolfEngine.ConfigureServices(services);
 		services.AddWolfEngineGameplayUi();
-		services.AddEditorToolingShaders(new EngineShaderOptions { EngineContentRoot = engineContentRoot });
+		services.AddEditorToolingShaders(new EngineShaderOptions
+		{
+			EngineContentRoot = engineContentRoot,
+			NoProjectCacheRoot = EngineShaderOptions.DefaultNoProjectCacheRoot
+		});
 		services.AddEditorToolingImporter();
 		Program.ConfigureServices(services);
 		services.AddEngineAssetMount(engineContentRoot);
