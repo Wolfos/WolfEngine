@@ -31,6 +31,12 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 	private const ulong MinimumBuildScratchBytes = 4UL * 1024 * 1024;
 	private D3D12BufferAllocation? _buildScratch;
 	private readonly List<D3D12BufferAllocation> _outgrownBuildScratch = new();
+	// Bottom-level builds recorded since the last barrier on every UAV access each take their own range of the scratch,
+	// from here on, so the GPU can run them at once. The barrier comes before anything that reads what they built: the
+	// TLAS build, a build that needs scratch already taken, or one of a structure already built since.
+	private ulong _buildScratchCursor;
+	private bool _bottomLevelBuildsUnordered;
+	private readonly HashSet<ulong> _unorderedBuildResults = new();
 	// Compacted sizes the list's bottom-level builds report, one slot each, read back once the GPU has finished the
 	// list. The pages stay with the list from one recording to the next.
 	private readonly List<PostbuildInfoPage> _postbuildInfoPages = new();
@@ -93,6 +99,12 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 
 		CloseGpuScope();
 		CloseGpuPassCapture();
+		// What reads the structures built last may come in a later list.
+		if (_bottomLevelBuildsUnordered)
+		{
+			InsertUavBarrier(null);
+		}
+
 		CopyPostbuildInfoToReadback();
 		for (var i = 0; i < _gpuTimestampBlocks.Count; i++)
 		{
@@ -135,6 +147,9 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		// A list recorded but never submitted reports nothing; a submitted one was read in CompletePostbuildInfo.
 		_postbuildInfoEntries.Clear();
 		_compactionCopiesUnordered = false;
+		_bottomLevelBuildsUnordered = false;
+		_unorderedBuildResults.Clear();
+		_buildScratchCursor = 0;
 		_currentRtvCount = 0;
 		_currentDsvHandle = null;
 		_activePipelineKind = null;
@@ -1087,13 +1102,14 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			};
 		}
 
-		// Every build shares the list's scratch, so the barrier after it covers every resource, not just the result.
+		var resultAddress = blas.Result!.GpuAddress;
 		BuildAccelerationStructure(
 			inputs,
-			blas.Result!.GpuAddress,
-			RentBuildScratch(blas.ScratchSizeInBytes),
+			resultAddress,
+			RentBuildScratch(blas.ScratchSizeInBytes, resultAddress),
 			null,
-			hasPostbuildInfo ? &postbuildInfo : null);
+			hasPostbuildInfo ? &postbuildInfo : null,
+			barrierAfter: false);
 	}
 
 	public void RefitBottomLevelAccelerationStructure(IGfxBottomLevelAccelerationStructure accelerationStructure)
@@ -1139,9 +1155,10 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		BuildAccelerationStructure(
 			inputs,
 			address,
-			RentBuildScratch(blas.UpdateScratchSizeInBytes),
+			RentBuildScratch(blas.UpdateScratchSizeInBytes, address),
 			null,
-			sourceAddress: address);
+			sourceAddress: address,
+			barrierAfter: false);
 	}
 
 	public bool CompactBottomLevelAccelerationStructure(IGfxBottomLevelAccelerationStructure accelerationStructure)
@@ -1195,10 +1212,9 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		// The instances' BLAS builds must finish before the TLAS build reads them. One barrier on every UAV access
 		// covers them all; a barrier per instance meant one ResourceBarrier call for each of tens of thousands of
 		// instances, most of them sharing a BLAS, and cost more CPU time than the rest of the frame.
-		if (count > 0 || _compactionCopiesUnordered)
+		if (count > 0 || _compactionCopiesUnordered || _bottomLevelBuildsUnordered)
 		{
 			InsertUavBarrier(null);
-			_compactionCopiesUnordered = false;
 		}
 		TransitionResource(
 			tlas.Result.Handle,
@@ -1253,13 +1269,18 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 	/// </param>
 	/// <param name="postbuildInfo">What the build reports, such as its compacted size, or null for nothing.</param>
 	/// <param name="sourceAddress">For an update, the structure it updates; 0 for a build.</param>
+	/// <param name="barrierAfter">
+	/// False for a bottom-level build, which took scratch of its own from <see cref="RentBuildScratch"/>: the barrier
+	/// is left for what reads it.
+	/// </param>
 	private void BuildAccelerationStructure(
 		in BuildRaytracingAccelerationStructureInputs inputs,
 		ulong resultAddress,
 		ulong scratchAddress,
 		ID3D12Resource* barrierResource,
 		RaytracingAccelerationStructurePostbuildInfoDesc* postbuildInfo = null,
-		ulong sourceAddress = 0)
+		ulong sourceAddress = 0,
+		bool barrierAfter = true)
 	{
 		var commandList4 = CommandList.QueryInterface<ID3D12GraphicsCommandList4>();
 		try
@@ -1272,10 +1293,9 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 				Inputs = inputs
 			};
 			commandList4.BuildRaytracingAccelerationStructure(in build, postbuildInfo is null ? 0u : 1u, postbuildInfo);
-			InsertUavBarrier(barrierResource);
-			if (barrierResource is null)
+			if (barrierAfter)
 			{
-				_compactionCopiesUnordered = false;
+				InsertUavBarrier(barrierResource);
 			}
 		}
 		finally
@@ -1285,24 +1305,45 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 	}
 
 	/// <summary>
-	/// Scratch memory for a bottom-level build: one allocation the command list's builds take turns with, since a UAV
-	/// barrier on all resources follows each of them. A build that needs more than it holds gets a larger one, and the
-	/// smaller stays with the list for the builds recorded before.
+	/// Scratch memory for a bottom-level build that writes <paramref name="resultAddress"/>. Builds since the last
+	/// barrier on every UAV access take consecutive ranges of one allocation, so none waits for another: 23 skinned
+	/// characters built one after another, a barrier after each, left the GPU idle between small builds. When the
+	/// allocation is used up, or the build writes a structure built since the barrier, a barrier comes first and the
+	/// ranges are taken again from the start. A build that needs more than the allocation holds gets a larger one, and
+	/// the smaller stays with the list for the builds recorded before.
 	/// </summary>
-	private ulong RentBuildScratch(ulong sizeInBytes)
+	private ulong RentBuildScratch(ulong sizeInBytes, ulong resultAddress)
 	{
-		if (_buildScratch is null || _buildScratch.Size < sizeInBytes)
+		var alignedSize = AlignUp(sizeInBytes, Silk.NET.Direct3D12.D3D12.RaytracingAccelerationStructureByteAlignment);
+		if (_unorderedBuildResults.Contains(resultAddress))
+		{
+			// Building or refitting a structure again reads or writes what the earlier build is still writing.
+			InsertUavBarrier(null);
+		}
+
+		if (_buildScratch is null || _buildScratch.Size < alignedSize)
 		{
 			if (_buildScratch is not null)
 			{
 				_outgrownBuildScratch.Add(_buildScratch);
 			}
 
-			_buildScratch = _owner.AllocateBuildScratch(Math.Max(sizeInBytes, MinimumBuildScratchBytes));
+			_buildScratch = _owner.AllocateBuildScratch(Math.Max(alignedSize, MinimumBuildScratchBytes));
+			_buildScratchCursor = 0;
+		}
+		else if (_buildScratchCursor + alignedSize > _buildScratch.Size)
+		{
+			InsertUavBarrier(null);
 		}
 
-		return _buildScratch.GpuAddress;
+		var address = _buildScratch.GpuAddress + _buildScratchCursor;
+		_buildScratchCursor += alignedSize;
+		_unorderedBuildResults.Add(resultAddress);
+		_bottomLevelBuildsUnordered = true;
+		return address;
 	}
+
+	private static ulong AlignUp(ulong value, ulong alignment) => (value + alignment - 1) / alignment * alignment;
 
 	/// <summary>
 	/// A slot for a bottom-level build to write its compacted size into, in a page that is in the unordered-access
@@ -1369,6 +1410,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 	{
 		_buildScratch?.Free();
 		_buildScratch = null;
+		_buildScratchCursor = 0;
 		for (var i = 0; i < _outgrownBuildScratch.Count; i++)
 		{
 			_outgrownBuildScratch[i].Free();
@@ -1429,11 +1471,20 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		return page.GpuAddress + offset;
 	}
 
+	/// <param name="resource">The resource whose UAV accesses are ordered, or null for every resource.</param>
 	private void InsertUavBarrier(ID3D12Resource* resource)
 	{
 		var barrier = new ResourceBarrier { Type = ResourceBarrierType.Uav };
 		barrier.Anonymous.UAV = new ResourceUavBarrier { PResource = resource };
 		CommandList.ResourceBarrier(1, &barrier);
+		if (resource is null)
+		{
+			// Everything recorded before is ordered ahead of what follows, so the build scratch can be taken again.
+			_compactionCopiesUnordered = false;
+			_bottomLevelBuildsUnordered = false;
+			_unorderedBuildResults.Clear();
+			_buildScratchCursor = 0;
+		}
 	}
 
 	internal void TransitionResource(
