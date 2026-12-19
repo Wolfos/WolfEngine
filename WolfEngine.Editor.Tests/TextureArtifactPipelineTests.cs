@@ -331,6 +331,11 @@ public sealed class TextureArtifactPipelineTests
 	private sealed class ImmediateMainThreadDispatcher : IMainThreadDispatcher
 	{
 		public bool IsMainThread => true;
+		public event Action? WorkQueued { add { } remove { } }
+		public void BindToCurrentThread()
+		{
+		}
+
 		public void ExecutePending()
 		{
 		}

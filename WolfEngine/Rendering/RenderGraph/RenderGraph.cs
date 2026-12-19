@@ -174,6 +174,7 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		_renderFrameCoordinator =
 			renderFrameCoordinator ?? throw new ArgumentNullException(nameof(renderFrameCoordinator));
 		_mainThreadDispatcher = mainThreadDispatcher;
+		_mainThreadDispatcher.WorkQueued += _editorFrameCoordinator.WakeRenderThread;
 		_compiler = new(resourceRegistry);
 		_gpuHardeningLogInterval = GraphicsConfig.GpuHardeningLogIntervalFrames;
 		_materialUploadTarget = new MaterialUploadTarget(this);
@@ -732,12 +733,30 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 
 	public void Startup(Action startup, Action<float> update)
 	{
-		_renderer.Run(startup, update, OnRender);
+		try
+		{
+			// The renderer may render on a thread of its own; work queued for the main thread runs on that one.
+			_renderer.Run(
+				() =>
+				{
+					_mainThreadDispatcher.BindToCurrentThread();
+					startup();
+				},
+				update,
+				OnRender);
+		}
+		finally
+		{
+			// Rendering stopped; teardown that queues main-thread work runs it on this thread, as before rendering.
+			_mainThreadDispatcher.BindToCurrentThread();
+			_mainThreadDispatcher.ExecutePending();
+		}
 	}
 
 	/// <summary>Starts rendering on the calling thread without taking it over. See <see cref="IRenderer.Start"/>.</summary>
 	public void Start(Action startup, Action<float> update)
 	{
+		_mainThreadDispatcher.BindToCurrentThread();
 		_renderer.Start(startup, update, OnRender);
 	}
 
