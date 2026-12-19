@@ -196,7 +196,7 @@ internal sealed class FrameProfiler : IFrameProfiler
 		builder.Append($"[Stall] {CurrentThreadName()}: {root.Name} took {root.DurationMs:F0} ms");
 		// Scopes that are a sizeable part of the frame, so the report names where the time went without listing
 		// every pass.
-		var minimumMs = Math.Max(10.0, root.DurationMs * 0.05);
+		var minimumMs = Math.Max(5.0, root.DurationMs * 0.02);
 		AppendSlowScopes(builder, root, minimumMs, depth: 1);
 		observer(builder.ToString());
 	}

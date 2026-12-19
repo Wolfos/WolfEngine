@@ -1,5 +1,6 @@
 using System.Numerics;
 using WolfEngine.ECS;
+using WolfEngine.Profiling;
 using WolfEngine.Rendering;
 
 namespace WolfEngine;
@@ -22,7 +23,12 @@ internal sealed class TerrainRuntimeCache
 		ArgumentNullException.ThrowIfNull(world);
 		ArgumentNullException.ThrowIfNull(gpuDrawDatabase);
 		var runtime = TerrainRuntimeRegistry.GetOrCreateRuntime(world, entity);
-		var built = runtime.EnsureBuilt(component);
+		bool built;
+		using (FrameProfiler.Instance.Measure("Build terrain runtime"))
+		{
+			built = runtime.EnsureBuilt(component);
+		}
+
 		runtime.ReleasePendingMeshResources(renderGraph);
 		if (built == false)
 		{
@@ -32,7 +38,12 @@ internal sealed class TerrainRuntimeCache
 		var material = ResolveTerrainMaterial(ref component, renderGraph);
 		var records = _records;
 		records.Clear();
-		runtime.CollectChunkDrawRecords(renderGraph, material, cameraOrigin, transform.LocalToWorld, records);
+		using (FrameProfiler.Instance.Measure("Collect terrain chunks"))
+		{
+			runtime.CollectChunkDrawRecords(renderGraph, material, cameraOrigin, transform.LocalToWorld, records);
+		}
+
+		using var touch = FrameProfiler.Instance.Measure("Touch terrain chunks");
 		for (var i = 0; i < records.Count; i++)
 		{
 			var record = records[i];

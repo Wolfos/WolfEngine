@@ -609,21 +609,38 @@ internal class RenderPipeline : IRenderPipeline
 							gpuDrawDatabase);
 
 						TerrainFoliageMigration.TryMigrate(entry.Second);
-						if (entry.Second.TerrainAsset.Asset is { } terrainAsset &&
-						    _foliageRuntimeCache.Resolve(terrainAsset, _renderGraph) is { } foliageRuntime)
+						TerrainFoliageRuntime? foliageRuntime = null;
+						using (FrameProfiler.Instance.Measure("Resolve foliage"))
 						{
-							_foliageDrawGather.Gather(
-								gpuDrawDatabase,
-								entry.Entity,
-								foliageRuntime,
-								entry.First.LocalToWorld,
-								cameraOrigin);
+							if (entry.Second.TerrainAsset.Asset is { } terrainAsset)
+							{
+								foliageRuntime = _foliageRuntimeCache.Resolve(terrainAsset, _renderGraph);
+							}
 						}
 
-						CollectDetailFoliage(entry.Entity, ref entry.Second, entry.First.LocalToWorld, cameraOrigin);
+						if (foliageRuntime is not null)
+						{
+							using (FrameProfiler.Instance.Measure("Gather foliage"))
+							{
+								_foliageDrawGather.Gather(
+									gpuDrawDatabase,
+									entry.Entity,
+									foliageRuntime,
+									entry.First.LocalToWorld,
+									cameraOrigin);
+							}
+						}
+
+						using (FrameProfiler.Instance.Measure("Collect detail foliage"))
+						{
+							CollectDetailFoliage(entry.Entity, ref entry.Second, entry.First.LocalToWorld, cameraOrigin);
+						}
 					}
 
-					TouchDetailFoliage(gpuDrawDatabase);
+					using (FrameProfiler.Instance.Measure("Touch detail foliage"))
+					{
+						TouchDetailFoliage(gpuDrawDatabase);
+					}
 				}
 
 				using (FrameProfiler.Instance.Measure("Gather water"))
@@ -684,10 +701,21 @@ internal class RenderPipeline : IRenderPipeline
 					_debugPrimitiveMeshFactory);
 			}
 
-			_foliageDrawGather.EndSync(gpuDrawDatabase);
-			snapshot.SetWater(_waterRuntimeCache.EndSync(worlds));
-			gpuDrawDatabase.EndSync();
-			TrackNewMaterials(gpuDrawDatabase);
+			using (FrameProfiler.Instance.Measure("End foliage sync"))
+			{
+				_foliageDrawGather.EndSync(gpuDrawDatabase);
+			}
+
+			using (FrameProfiler.Instance.Measure("End water sync"))
+			{
+				snapshot.SetWater(_waterRuntimeCache.EndSync(worlds));
+			}
+
+			using (FrameProfiler.Instance.Measure("End draw sync"))
+			{
+				gpuDrawDatabase.EndSync();
+				TrackNewMaterials(gpuDrawDatabase);
+			}
 	}
 
 	/// <summary>
