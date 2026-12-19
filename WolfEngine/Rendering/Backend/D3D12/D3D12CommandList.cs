@@ -44,6 +44,9 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 	private D3D12GpuProfilerBackend.TimestampBlock? _activeGpuBlock;
 	private uint _activeGpuStartIndex;
 	private string? _activeGpuScopeName;
+	// The bound pipeline's scope name. Acceleration structure work binds no pipeline but gets a scope of its own, so
+	// the next draw or dispatch, which runs with the pipeline still bound, goes back to this name.
+	private string? _boundPipelineGpuScopeName;
 	private bool _gpuProfilingFailed;
 	// Latched per recording: toggling the marker flag mid-frame must not leave BeginEvent/EndEvent unpaired.
 	private bool _markersEnabled = GraphicsConfig.ShouldEmitGpuMarkers();
@@ -144,6 +147,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		_gpuTimestampBlocks.Clear();
 		_activeGpuBlock = null;
 		_activeGpuScopeName = null;
+		_boundPipelineGpuScopeName = null;
 		_gpuProfilingFailed = false;
 		_markersEnabled = GraphicsConfig.ShouldEmitGpuMarkers();
 	}
@@ -302,7 +306,12 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 
 	public void BindPipeline(IGfxPipeline pipeline)
 	{
-		BeginGpuScope(pipeline.Key);
+		if (_gpuProfiler is not null && _gpuProfilingFailed == false)
+		{
+			_boundPipelineGpuScopeName = GpuProfileNames.FromPipeline(pipeline.Key);
+			BeginGpuScope(_boundPipelineGpuScopeName);
+		}
+
 		if (pipeline is not D3D12Pipeline nativePipeline)
 		{
 			throw new InvalidOperationException("Pipeline was not created by the Direct3D12 backend.");
@@ -413,7 +422,8 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		}
 	}
 
-	private void BeginGpuScope(in PipelineKey key)
+	/// <summary>Times what follows under <paramref name="name"/>, until the next scope starts or the list closes.</summary>
+	private void BeginGpuScope(string name)
 	{
 		if (_gpuProfiler is null || _gpuProfilingFailed)
 		{
@@ -434,7 +444,32 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		_activeGpuStartIndex = block.UsedSamples++;
 		CommandList.EndQuery(block.Heap, QueryType.Timestamp, _activeGpuStartIndex);
 		_activeGpuBlock = block;
-		_activeGpuScopeName = GpuProfileNames.FromPipeline(key);
+		_activeGpuScopeName = name;
+	}
+
+	/// <summary>
+	/// Times acceleration structure work under its own name rather than the pipeline bound before it, which it does not
+	/// use. Consecutive builds share one scope.
+	/// </summary>
+	private void BeginAccelerationStructureGpuScope()
+	{
+		if (_gpuProfiler is null || _gpuProfilingFailed ||
+		    ReferenceEquals(_activeGpuScopeName, GpuProfileNames.AccelerationStructures))
+		{
+			return;
+		}
+
+		BeginGpuScope(GpuProfileNames.AccelerationStructures);
+	}
+
+	/// <summary>Before a draw or dispatch: times it under the bound pipeline again after acceleration structure work.</summary>
+	private void ResumePipelineGpuScope()
+	{
+		if (_boundPipelineGpuScopeName is not null &&
+		    ReferenceEquals(_activeGpuScopeName, GpuProfileNames.AccelerationStructures))
+		{
+			BeginGpuScope(_boundPipelineGpuScopeName);
+		}
 	}
 
 	private void CloseGpuScope()
@@ -861,6 +896,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 
 	public void Draw(in AbstractionDrawArguments arguments)
 	{
+		ResumePipelineGpuScope();
 		EnsureBindlessDescriptorHeaps();
 		ApplyBindlessRootBindings();
 		CommandList.DrawIndexedInstanced(
@@ -879,6 +915,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		}
 
 		SetIndexBuffer(indexBuffer);
+		ResumePipelineGpuScope();
 		EnsureBindlessDescriptorHeaps();
 		ApplyBindlessRootBindings();
 
@@ -907,6 +944,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			return;
 		}
 
+		ResumePipelineGpuScope();
 		EnsureBindlessDescriptorHeaps();
 		ApplyBindlessRootBindings();
 		CommandList.ExecuteIndirect(
@@ -945,6 +983,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			return;
 		}
 
+		ResumePipelineGpuScope();
 		EnsureBindlessDescriptorHeaps();
 		ApplyBindlessRootBindings();
 
@@ -982,6 +1021,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			throw new InvalidOperationException("Command count/range buffer was not created by the Direct3D12 backend.");
 		}
 
+		ResumePipelineGpuScope();
 		EnsureBindlessDescriptorHeaps();
 		ApplyBindlessRootBindings();
 
@@ -1012,6 +1052,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		var indexBuffer = descriptor.IndexBuffer as D3D12Buffer
 			?? throw new InvalidOperationException("BLAS index buffer was not created by the Direct3D12 backend.");
 		D3D12RayTracingGeometryValidation.Validate(in descriptor, vertexBuffer, indexBuffer);
+		BeginAccelerationStructureGpuScope();
 		TransitionBufferIfNeeded(vertexBuffer, ResourceStates.NonPixelShaderResource);
 		TransitionBufferIfNeeded(indexBuffer, ResourceStates.NonPixelShaderResource);
 		// The result's block stays in the acceleration-structure state and the scratch's in COMMON, which the build
@@ -1067,6 +1108,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			return false;
 		}
 
+		BeginAccelerationStructureGpuScope();
 		// The build that wrote the source finished in an earlier submission, which is how its compacted size is known,
 		// so the copy needs no barrier before it. Both ranges stay in the acceleration-structure state, as a compacting
 		// copy requires.
@@ -1099,6 +1141,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			throw new InvalidOperationException("Top-level acceleration structure was not created by the Direct3D12 backend.");
 		}
 
+		BeginAccelerationStructureGpuScope();
 		var count = Math.Min((uint)instances.Length, tlas.Descriptor.MaxInstanceCount);
 		var instanceDescriptionsAddress = WriteInstanceDescriptions(instances, count);
 		// The instances' BLAS builds must finish before the TLAS build reads them. One barrier on every UAV access
@@ -1365,6 +1408,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 
 	public void Dispatch(uint groupCountX, uint groupCountY, uint groupCountZ)
 	{
+		ResumePipelineGpuScope();
 		EnsureBindlessDescriptorHeaps();
 		ApplyBindlessRootBindings();
 		CommandList.Dispatch(groupCountX, groupCountY, groupCountZ);

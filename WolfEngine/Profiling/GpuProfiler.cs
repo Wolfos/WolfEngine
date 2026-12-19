@@ -421,6 +421,9 @@ internal sealed class GpuProfilePassCapture
 
 internal static class GpuProfileNames
 {
+	/// <summary>Builds, refits and compaction copies of ray tracing acceleration structures.</summary>
+	public const string AccelerationStructures = "Acceleration structures";
+
 	public static string FromPipeline(in PipelineKey key)
 	{
 		if (!string.IsNullOrWhiteSpace(key.ShaderVariant))
