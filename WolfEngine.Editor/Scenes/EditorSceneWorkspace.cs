@@ -84,15 +84,15 @@ internal sealed class EditorSceneWorkspace : IEditorSceneWorkspace
 	}
 
 	/// <summary>
-	/// Loads a scene into a world of its own. Scene loads call this on a worker, so the world's terrains are built here
-	/// too, before the editor thread first draws them.
+	/// Loads a scene into a world of its own. Scene loads call this on a worker, so the world is prepared here too,
+	/// before the editor thread first updates and draws it.
 	/// </summary>
 	public EditorScene LoadSceneAsset(Guid assetId)
 	{
 		var scene = _sceneFactory.Load(assetId);
 		if (scene.World is { } world)
 		{
-			TerrainRuntimeRegistry.PrepareWorld(world);
+			LoadedWorldPreparation.Prepare(world);
 		}
 
 		return scene;
