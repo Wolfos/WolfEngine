@@ -41,12 +41,16 @@ internal interface IGameplayAssemblyHost
 	string? LoadedAssemblyPath { get; }
 
 	/// <summary>
-	/// Whether the gameplay source has changed since the loaded assembly was built. Cheap to read every frame: it
-	/// rescans the source only after a file watcher reported a change.
+	/// Whether the gameplay source had changed since the loaded assembly was built, as of the last scan. Cheap to read
+	/// every frame: after a file watcher reports a change it starts a rescan in the background and answers from the
+	/// previous one until that finishes. Call <see cref="CheckSourceStale"/> for an answer that is current now.
 	/// </summary>
 	bool IsSourceStale { get; }
 
-	/// <summary>Whether the last build failed and the source has not changed since.</summary>
+	/// <summary>
+	/// Whether the last build failed and the source has not changed since, as of the last scan, like
+	/// <see cref="IsSourceStale"/>.
+	/// </summary>
 	bool LastBuildFailedForCurrentSource { get; }
 
 	bool HasPendingBuildResult { get; }
@@ -81,6 +85,8 @@ internal sealed class GameplayAssemblyHost : IGameplayAssemblyHost
 	private string? _currentSourceFingerprint;
 	private bool _isSourceStale;
 	private volatile bool _sourceStateDirty = true;
+	private readonly Lock _sourceScanLock = new();
+	private int _sourceRefreshRunning;
 	private FileSystemWatcher? _sourceWatcher;
 	private string? _watchedDirectoryPath;
 
@@ -165,11 +171,7 @@ internal sealed class GameplayAssemblyHost : IGameplayAssemblyHost
 	{
 		get
 		{
-			if (_sourceStateDirty)
-			{
-				RefreshSourceState();
-			}
-
+			StartSourceRefreshIfDirty();
 			lock (_sync)
 			{
 				return _isSourceStale;
@@ -181,11 +183,7 @@ internal sealed class GameplayAssemblyHost : IGameplayAssemblyHost
 	{
 		get
 		{
-			if (_sourceStateDirty)
-			{
-				RefreshSourceState();
-			}
-
+			StartSourceRefreshIfDirty();
 			lock (_sync)
 			{
 				return _failedBuildFingerprint is not null &&
@@ -526,7 +524,41 @@ internal sealed class GameplayAssemblyHost : IGameplayAssemblyHost
 		_sourceStateDirty = true;
 	}
 
+	/// <summary>
+	/// Rescans the source on the thread pool when a change was reported and no rescan is running. Walking a large
+	/// gameplay project for write times takes most of a second while the disk cache is cold, which the toolbar, reading
+	/// the state every frame, would otherwise spend on the editor thread.
+	/// </summary>
+	private void StartSourceRefreshIfDirty()
+	{
+		if (_sourceStateDirty == false || Interlocked.CompareExchange(ref _sourceRefreshRunning, 1, 0) != 0)
+		{
+			return;
+		}
+
+		ThreadPool.UnsafeQueueUserWorkItem(static host =>
+		{
+			try
+			{
+				host.RefreshSourceState();
+			}
+			finally
+			{
+				Volatile.Write(ref host._sourceRefreshRunning, 0);
+			}
+		}, this, preferLocal: false);
+	}
+
 	private void RefreshSourceState()
+	{
+		// One scan at a time, so an older scan never finishes after a newer one and overwrites its answer.
+		lock (_sourceScanLock)
+		{
+			RefreshSourceState_NoScanLock();
+		}
+	}
+
+	private void RefreshSourceState_NoScanLock()
 	{
 		_sourceStateDirty = false;
 		var projectService = GetProjectService();
