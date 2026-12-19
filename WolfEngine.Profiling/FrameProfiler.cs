@@ -65,6 +65,8 @@ internal sealed class FrameProfiler : IFrameProfiler
 		ReportGap(state, startTicks);
 		state.CollectionGeneration = generation;
 		state.FrameActive = true;
+		state.StartGcPause = GC.GetTotalPauseDuration();
+		state.StartJitTime = System.Runtime.JitInfo.GetCompilationTime(currentThread: true);
 		state.Root = new ProfileNode(name)
 		{
 			StartTicks = startTicks,
@@ -94,7 +96,7 @@ internal sealed class FrameProfiler : IFrameProfiler
 		state.Stack.Clear();
 		state.FrameActive = false;
 		state.LastEndTicks = state.Root.EndTicks;
-		ReportSlowFrame(state.Root);
+		ReportSlowFrame(state);
 
 		var thread = Thread.CurrentThread;
 		var threadId = thread.ManagedThreadId;
@@ -184,8 +186,9 @@ internal sealed class FrameProfiler : IFrameProfiler
 		}
 	}
 
-	private void ReportSlowFrame(ProfileNode root)
+	private void ReportSlowFrame(ProfilerState state)
 	{
+		var root = state.Root;
 		var threshold = StallThresholdMilliseconds;
 		if (threshold <= 0.0 || StallObserver is not { } observer || root.DurationMs <= threshold)
 		{
@@ -194,6 +197,11 @@ internal sealed class FrameProfiler : IFrameProfiler
 
 		var builder = new System.Text.StringBuilder();
 		builder.Append($"[Stall] {CurrentThreadName()}: {root.Name} took {root.DurationMs:F0} ms");
+		// Time no scope accounts for: the runtime pausing every thread to collect garbage, or compiling methods this
+		// thread runs for the first time.
+		var gcPauseMs = (GC.GetTotalPauseDuration() - state.StartGcPause).TotalMilliseconds;
+		var jitMs = (System.Runtime.JitInfo.GetCompilationTime(currentThread: true) - state.StartJitTime).TotalMilliseconds;
+		builder.Append($" (GC pauses {gcPauseMs:F0} ms, JIT on this thread {jitMs:F0} ms)");
 		// Scopes that are a sizeable part of the frame, so the report names where the time went without listing
 		// every pass.
 		var minimumMs = Math.Max(5.0, root.DurationMs * 0.02);
@@ -246,6 +254,8 @@ internal sealed class FrameProfiler : IFrameProfiler
 		public bool FrameActive;
 		public int CollectionGeneration;
 		public long LastEndTicks;
+		public TimeSpan StartGcPause;
+		public TimeSpan StartJitTime;
 		public ProfileNode Root = new("Frame");
 		public Stack<ProfileNode> Stack = new();
 	}
