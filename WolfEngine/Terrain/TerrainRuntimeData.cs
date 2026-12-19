@@ -1771,7 +1771,6 @@ internal sealed class TerrainTileRuntime
 	private float[] _heights = [];
 	private Vector3[] _normals = [];
 	private int _sourceRevision = -1;
-	private byte[]? _sourceTopMipData;
 	private int _sourceWidth;
 	private int _sourceHeight;
 	private Texture? _layerIndexSamplingSource;
@@ -1822,24 +1821,25 @@ internal sealed class TerrainTileRuntime
 		return true;
 	}
 
+	/// <summary>
+	/// Whether the heightmap's data was replaced since the heights were decoded. It compares the content revision, not
+	/// the resource revision, which also changes when the renderer uploads the heightmap, and it does not read the mip
+	/// data, which a texture whose CPU copy was released after upload would load again.
+	/// </summary>
 	internal bool HasSourceChanged()
 	{
 		var heightmap = Source.Heightmap;
-		var topMipData = heightmap.MipLevels.Length > 0 ? heightmap.MipLevels[0].Data : null;
-
-		return _sourceRevision != heightmap.ResourceRevision ||
+		return _sourceRevision != heightmap.ContentRevision ||
 		       _sourceWidth != heightmap.Width ||
-		       _sourceHeight != heightmap.Height ||
-		       ReferenceEquals(_sourceTopMipData, topMipData) == false;
+		       _sourceHeight != heightmap.Height;
 	}
 
 	internal bool DecodeHeights(TerrainTileLayout layout, float heightScale)
 	{
 		var heightmap = Source.Heightmap;
-		_sourceRevision = heightmap.ResourceRevision;
+		_sourceRevision = heightmap.ContentRevision;
 		_sourceWidth = heightmap.Width;
 		_sourceHeight = heightmap.Height;
-		_sourceTopMipData = heightmap.MipLevels.Length > 0 ? heightmap.MipLevels[0].Data : null;
 		var heights = TerrainRuntimeData.DecodeHeightSamples(heightmap, out var width, out var height);
 		if (heights is null ||
 		    width < 2 ||
@@ -1925,7 +1925,7 @@ internal sealed class TerrainTileRuntime
 			return source;
 		}
 
-		var sourceRevision = source.ResourceRevision;
+		var sourceRevision = source.ContentRevision;
 		if (ReferenceEquals(_layerIndexSamplingSource, source) &&
 		    _layerIndexSamplingSourceRevision == sourceRevision &&
 		    _layerIndexSamplingTexture is not null)

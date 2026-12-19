@@ -168,6 +168,13 @@ public sealed class Texture
         }
     }
 
+    /// <summary>
+    /// Changes whenever the texture's data is replaced, and only then. <see cref="ResourceRevision"/> also changes when
+    /// the renderer creates or drops the GPU copy, so CPU readers of the data, such as terrain height sampling, compare
+    /// this instead.
+    /// </summary>
+    internal int ContentRevision => Volatile.Read(ref _contentRevision);
+
     internal bool HasGpuResources
     {
         get
@@ -192,6 +199,7 @@ public sealed class Texture
 
     private ITextureResources? _resources;
     private int _resourceRevision;
+    private int _contentRevision;
     private bool _hasGpuResources;
     private bool _resourceRequestPending;
 
@@ -271,6 +279,7 @@ public sealed class Texture
 
         _dimension = dimension;
         _depth = depth;
+        Interlocked.Increment(ref _contentRevision);
         MarkGpuResourcesDirty();
     }
 
