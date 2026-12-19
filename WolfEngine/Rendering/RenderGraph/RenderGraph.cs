@@ -218,7 +218,9 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	public void Execute()
 	{
 		ApplyPendingShaderReload();
-		// Compile barriers before execution
+		// Compile barriers before execution. Viewport resolution below already materializes transient textures,
+		// so alias slots have to be assigned first; the final states are only committed once nothing can abandon
+		// the frame.
 		_compiler.Compile(_passes);
 
 		// Every view this graph executes: the bound one, which runs the shared passes and publishes state even
@@ -290,6 +292,10 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 			ReleasePasses();
 			return;
 		}
+
+		// The passes are recorded and submitted from here on, so the states they leave resources in become the
+		// tracked ones. An abandoned frame submits nothing and must leave them as they were.
+		_compiler.CommitFinalStates();
 
 		// Sealed by OnRender once the UI submission that follows the graph has joined it.
 		_gpuFrameCapture = _gpuProfiler.BeginFrame((ulong)_frameIndex);
