@@ -312,7 +312,19 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 
 		if (pending is { } size)
 		{
-			OnFramebufferResize(size);
+			// A frame of its own for the profiler: resizing waits for the GPU to finish every frame in flight.
+			Profiling.FrameProfiler.Instance.BeginFrame("Resize Swapchain");
+			try
+			{
+				using (Profiling.FrameProfiler.Instance.Measure("Wait for GPU and resize"))
+				{
+					OnFramebufferResize(size);
+				}
+			}
+			finally
+			{
+				Profiling.FrameProfiler.Instance.EndFrame();
+			}
 		}
 	}
 
