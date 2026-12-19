@@ -1096,6 +1096,54 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			hasPostbuildInfo ? &postbuildInfo : null);
 	}
 
+	public void RefitBottomLevelAccelerationStructure(IGfxBottomLevelAccelerationStructure accelerationStructure)
+	{
+		if (accelerationStructure is not D3D12BottomLevelAccelerationStructure blas)
+		{
+			throw new InvalidOperationException("Bottom-level acceleration structure was not created by the Direct3D12 backend.");
+		}
+
+		// A refit reads the tree a build made, so one that has none yet, or may not be refitted, is built.
+		if (blas.Descriptor.AllowUpdate == false || blas.IsBuilt == false)
+		{
+			BuildBottomLevelAccelerationStructure(blas);
+			return;
+		}
+
+		var descriptor = blas.Descriptor;
+		var vertexBuffer = descriptor.VertexBuffer as D3D12Buffer
+			?? throw new InvalidOperationException("BLAS vertex buffer was not created by the Direct3D12 backend.");
+		var indexBuffer = descriptor.IndexBuffer as D3D12Buffer
+			?? throw new InvalidOperationException("BLAS index buffer was not created by the Direct3D12 backend.");
+		D3D12RayTracingGeometryValidation.Validate(in descriptor, vertexBuffer, indexBuffer);
+		BeginAccelerationStructureGpuScope();
+		TransitionBufferIfNeeded(vertexBuffer, ResourceStates.NonPixelShaderResource);
+		TransitionBufferIfNeeded(indexBuffer, ResourceStates.NonPixelShaderResource);
+
+		var geometry = CreateBottomLevelGeometry(descriptor, vertexBuffer, indexBuffer);
+		var geometryPtr = &geometry;
+		var inputs = new BuildRaytracingAccelerationStructureInputs
+		{
+			Type = RaytracingAccelerationStructureType.BottomLevel,
+			// An update must name the flags the structure was built with.
+			Flags = D3D12Device.GetBottomLevelBuildFlags(descriptor) |
+			        RaytracingAccelerationStructureBuildFlags.PerformUpdate,
+			NumDescs = 1,
+			DescsLayout = ElementsLayout.Array
+		};
+		inputs.Anonymous.PGeometryDescs = geometryPtr;
+
+		// In place: an updatable structure is never compacted, so it stays where its build put it. TLAS builds already
+		// recorded read it before this, in queue order.
+		var address = blas.Result!.GpuAddress;
+		BuildAccelerationStructure(
+			inputs,
+			address,
+			RentBuildScratch(blas.UpdateScratchSizeInBytes),
+			null,
+			sourceAddress: address);
+	}
+
 	public bool CompactBottomLevelAccelerationStructure(IGfxBottomLevelAccelerationStructure accelerationStructure)
 	{
 		if (accelerationStructure is not D3D12BottomLevelAccelerationStructure blas)
@@ -1204,12 +1252,14 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 	/// waits for it; null for every resource.
 	/// </param>
 	/// <param name="postbuildInfo">What the build reports, such as its compacted size, or null for nothing.</param>
+	/// <param name="sourceAddress">For an update, the structure it updates; 0 for a build.</param>
 	private void BuildAccelerationStructure(
 		in BuildRaytracingAccelerationStructureInputs inputs,
 		ulong resultAddress,
 		ulong scratchAddress,
 		ID3D12Resource* barrierResource,
-		RaytracingAccelerationStructurePostbuildInfoDesc* postbuildInfo = null)
+		RaytracingAccelerationStructurePostbuildInfoDesc* postbuildInfo = null,
+		ulong sourceAddress = 0)
 	{
 		var commandList4 = CommandList.QueryInterface<ID3D12GraphicsCommandList4>();
 		try
@@ -1217,6 +1267,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			var build = new BuildRaytracingAccelerationStructureDesc
 			{
 				DestAccelerationStructureData = resultAddress,
+				SourceAccelerationStructureData = sourceAddress,
 				ScratchAccelerationStructureData = scratchAddress,
 				Inputs = inputs
 			};

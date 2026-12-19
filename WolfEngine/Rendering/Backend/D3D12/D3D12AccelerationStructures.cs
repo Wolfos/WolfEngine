@@ -97,11 +97,13 @@ internal sealed unsafe class D3D12BottomLevelAccelerationStructure : IGfxBottomL
 	public D3D12BottomLevelAccelerationStructure(
 		in BottomLevelAccelerationStructureDescriptor descriptor,
 		ulong resultMaxSizeInBytes,
-		ulong scratchSizeInBytes)
+		ulong scratchSizeInBytes,
+		ulong updateScratchSizeInBytes = 0)
 	{
 		Descriptor = descriptor;
 		ResultMaxSizeInBytes = resultMaxSizeInBytes;
 		ScratchSizeInBytes = scratchSizeInBytes;
+		UpdateScratchSizeInBytes = updateScratchSizeInBytes;
 	}
 
 	public BottomLevelAccelerationStructureDescriptor Descriptor { get; }
@@ -115,6 +117,12 @@ internal sealed unsafe class D3D12BottomLevelAccelerationStructure : IGfxBottomL
 	/// <summary>The size a build needs, which a compacted structure is given back when it is built again.</summary>
 	public ulong ResultMaxSizeInBytes { get; }
 	public ulong ScratchSizeInBytes { get; }
+
+	/// <summary>How much memory a refit works in; 0 for a structure not built with AllowUpdate.</summary>
+	public ulong UpdateScratchSizeInBytes { get; }
+
+	/// <summary>Whether a build has been recorded, so that there is a tree for a refit to update.</summary>
+	public bool IsBuilt => Volatile.Read(ref _buildGeneration) > 0;
 
 	public AccelerationStructureCompactionState CompactionState
 	{

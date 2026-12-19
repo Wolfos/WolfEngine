@@ -641,15 +641,30 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		return new D3D12BottomLevelAccelerationStructure(
 			descriptor,
 			prebuildInfo.ResultDataMaxSizeInBytes,
-			prebuildInfo.ScratchDataSizeInBytes);
+			prebuildInfo.ScratchDataSizeInBytes,
+			descriptor.AllowUpdate ? prebuildInfo.UpdateScratchDataSizeInBytes : 0);
 	}
 
-	/// <summary>The build flags of a bottom-level structure; its prebuild sizes and every build of it use the same.</summary>
+	/// <summary>
+	/// The build flags of a bottom-level structure; its prebuild sizes and every build of it use the same, and a refit
+	/// adds PerformUpdate to them.
+	/// </summary>
 	internal static RaytracingAccelerationStructureBuildFlags GetBottomLevelBuildFlags(
-		in BottomLevelAccelerationStructureDescriptor descriptor) =>
-		descriptor.AllowCompaction
-			? RaytracingAccelerationStructureBuildFlags.PreferFastTrace | RaytracingAccelerationStructureBuildFlags.AllowCompaction
-			: RaytracingAccelerationStructureBuildFlags.PreferFastTrace;
+		in BottomLevelAccelerationStructureDescriptor descriptor)
+	{
+		var flags = RaytracingAccelerationStructureBuildFlags.PreferFastTrace;
+		if (descriptor.AllowCompaction)
+		{
+			flags |= RaytracingAccelerationStructureBuildFlags.AllowCompaction;
+		}
+
+		if (descriptor.AllowUpdate)
+		{
+			flags |= RaytracingAccelerationStructureBuildFlags.AllowUpdate;
+		}
+
+		return flags;
+	}
 
 	/// <summary>Memory for a bottom-level structure, in a block that stays in the acceleration-structure state.</summary>
 	internal D3D12BufferAllocation AllocateAccelerationStructure(ulong sizeInBytes) =>

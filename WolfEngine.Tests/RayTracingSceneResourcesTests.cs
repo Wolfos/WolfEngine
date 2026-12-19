@@ -2172,6 +2172,51 @@ internal sealed class RayTracingSceneResourcesTests
 	}
 
 	[Test]
+	public void RecordUpdate_RefitsDeformedSkinnedStructureAfterItsFirstBuild()
+	{
+		var database = new GpuDrawDatabase();
+		var commandList = new TestCommandList();
+		var context = CreateContext(database, commandList);
+		var resources = new RayTracingSceneResources(new ShaderSource(new ShaderCompiler()));
+		var device = new TestDevice();
+		var renderer = new TestRenderer(device);
+		var skinnedMesh = new Mesh(
+			[
+				new Vector4(0.0f, 0.0f, 0.0f, 1.0f),
+				new Vector4(1.0f, 0.0f, 0.0f, 1.0f),
+				new Vector4(0.0f, 1.0f, 0.0f, 1.0f)
+			],
+			[0u, 1u, 2u],
+			boneIndices: new uint[3 * Mesh.InfluencesPerVertex],
+			boneWeights: Enumerable.Repeat(0.25f, 3 * Mesh.InfluencesPerVertex).ToArray());
+		database.BeginSync();
+		database.TouchMesh(new Entity(1, 1), skinnedMesh, new Material("opaque"), Matrix4x4.Identity);
+		database.EndSync();
+		var updates = new List<GpuDrawUpdate>();
+		database.CopyUpdates(updates);
+
+		// A deformation queued before the structure's first build is the build.
+		resources.QueueSkinnedInstanceUpdate(skinnedMesh, device);
+		resources.RecordUpdate(context, renderer, updates);
+		var structure = commandList.BottomLevelBuilds.Single();
+		Assert.That(structure.Descriptor.AllowUpdate, Is.True);
+		Assert.That(commandList.Refits, Is.Empty);
+
+		commandList.ResetCounts();
+		resources.QueueSkinnedInstanceUpdate(skinnedMesh, device);
+		resources.RecordUpdate(context, renderer, Array.Empty<GpuDrawUpdate>());
+
+		Assert.That(commandList.BottomLevelBuilds, Is.Empty);
+		Assert.That(commandList.Refits, Is.EqualTo(new[] { structure }));
+		Assert.That(commandList.TopLevelBuildCount, Is.EqualTo(1), "The TLAS holds the refitted structure's bounds.");
+
+		commandList.ResetCounts();
+		resources.RecordUpdate(context, renderer, Array.Empty<GpuDrawUpdate>());
+		Assert.That(commandList.Refits, Is.Empty, "A frame without deformation leaves the structure alone.");
+		Assert.That(commandList.TopLevelBuildCount, Is.EqualTo(0));
+	}
+
+	[Test]
 	public void RecordUpdate_DoesNotCompactStructureOfRemovedInstance()
 	{
 		var database = new GpuDrawDatabase();
@@ -2476,6 +2521,7 @@ internal sealed class RayTracingSceneResourcesTests
 		public int TopLevelBuildCount { get; private set; }
 		public List<IGfxBottomLevelAccelerationStructure> BottomLevelBuilds { get; } = new();
 		public List<IGfxBottomLevelAccelerationStructure> Compactions { get; } = new();
+		public List<IGfxBottomLevelAccelerationStructure> Refits { get; } = new();
 		public RayTracingInstanceDescription[] TopLevelInstances { get; private set; } = [];
 		public GraphicsBackendKind BackendKind => GraphicsBackendKind.Metal;
 		public void ResetCounts()
@@ -2484,6 +2530,7 @@ internal sealed class RayTracingSceneResourcesTests
 			TopLevelBuildCount = 0;
 			BottomLevelBuilds.Clear();
 			Compactions.Clear();
+			Refits.Clear();
 			TopLevelInstances = [];
 		}
 
@@ -2492,6 +2539,9 @@ internal sealed class RayTracingSceneResourcesTests
 			BottomLevelBuildCount++;
 			BottomLevelBuilds.Add(accelerationStructure);
 		}
+
+		public void RefitBottomLevelAccelerationStructure(IGfxBottomLevelAccelerationStructure accelerationStructure) =>
+			Refits.Add(accelerationStructure);
 
 		public bool CompactBottomLevelAccelerationStructure(IGfxBottomLevelAccelerationStructure accelerationStructure)
 		{

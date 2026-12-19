@@ -2345,7 +2345,7 @@ internal sealed class RenderGraphFrameBuilder
 			for (var i = 0; i < skinningPackets.Count; i++)
 			{
 				if (_skinningPass.WasDeformed(skinningPackets[i].InstanceMesh))
-                    _rayTracingScene.Resources.QueueSkinnedInstanceRebuild(skinningPackets[i].InstanceMesh, device);
+                    _rayTracingScene.Resources.QueueSkinnedInstanceUpdate(skinningPackets[i].InstanceMesh, device);
 			}
 
 			using var profile = FrameProfiler.Instance.Measure("Animation acceleration structures");

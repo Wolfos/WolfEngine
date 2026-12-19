@@ -46,8 +46,14 @@ internal readonly struct BottomLevelAccelerationStructureDescriptor
 		IGfxBuffer indexBuffer,
 		ulong indexBufferOffsetBytes,
 		uint indexCount,
-		bool allowCompaction = false)
+		bool allowCompaction = false,
+		bool allowUpdate = false)
 	{
+		if (allowCompaction && allowUpdate)
+		{
+			throw new ArgumentException("A structure is either compacted or refitted, not both: a compacted one is too small to refit in place.");
+		}
+
 		VertexBuffer = vertexBuffer ?? throw new ArgumentNullException(nameof(vertexBuffer));
 		VertexBufferOffsetBytes = vertexBufferOffsetBytes;
 		VertexStrideBytes = vertexStrideBytes;
@@ -56,6 +62,7 @@ internal readonly struct BottomLevelAccelerationStructureDescriptor
 		IndexBufferOffsetBytes = indexBufferOffsetBytes;
 		IndexCount = indexCount;
 		AllowCompaction = allowCompaction;
+		AllowUpdate = allowUpdate;
 	}
 
 	public IGfxBuffer VertexBuffer { get; }
@@ -73,6 +80,14 @@ internal readonly struct BottomLevelAccelerationStructureDescriptor
 	/// only costs copies.
 	/// </summary>
 	public bool AllowCompaction { get; }
+
+	/// <summary>
+	/// Whether the structure may be refitted to moved vertices after it is built, through
+	/// IGfxCommandList.RefitBottomLevelAccelerationStructure. For geometry whose vertices move every frame while its
+	/// triangles stay the same, such as a skinned mesh's: a refit only updates the bounds of the tree the build made,
+	/// which costs a fraction of building it again.
+	/// </summary>
+	public bool AllowUpdate { get; }
 }
 
 internal readonly struct TopLevelAccelerationStructureDescriptor

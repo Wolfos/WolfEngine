@@ -111,6 +111,10 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 	private uint[] _instanceIndexToInstanceHandle = Array.Empty<uint>();
 	private uint[] _instanceIndexToTerrainRayTracingResolution = Array.Empty<uint>();
 	private readonly List<IGfxBottomLevelAccelerationStructure> _pendingBlasBuilds = new();
+	// Updatable structures whose vertices moved since they were last built or refitted, refitted after this frame's builds.
+	private readonly List<IGfxBottomLevelAccelerationStructure> _pendingBlasRefits = new();
+	// Updatable structures with a recorded build, which is the tree a refit updates. A structure leaves when it is freed.
+	private readonly HashSet<IGfxBottomLevelAccelerationStructure> _refittableStructures = new(ReferenceEqualityComparer.Instance);
 	// Structures built to be compacted, in build order, from their build until they are compacted, built again
 	// without compaction or freed. The set says which are still wanted: a freed structure leaves it at once.
 	private readonly List<IGfxBottomLevelAccelerationStructure> _compactionQueue = new();
@@ -249,17 +253,36 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 				{
 					_compactionQueue.Add(structure);
 				}
+
+				if (structure.Descriptor.AllowUpdate)
+				{
+					_refittableStructures.Add(structure);
+				}
+			}
+		}
+
+		using (FrameProfiler.Instance.Measure("Record BLAS refits"))
+		{
+			for (var i = 0; i < _pendingBlasRefits.Count; i++)
+			{
+				// A structure built this frame already has this frame's vertices.
+				var structure = _pendingBlasRefits[i];
+				if (_pendingBlasBuilds.Contains(structure) == false)
+				{
+					commandList.RefitBottomLevelAccelerationStructure(structure);
+				}
 			}
 		}
 
 		// The TLAS holds each instance's bounds and the address of its structure, and building a compacted structure
-		// again moves it back to full-size memory, so a TLAS over a rebuilt structure is built again too.
-		if (_pendingBlasBuilds.Count > 0)
+		// again moves it back to full-size memory, so a TLAS over a rebuilt or refitted structure is built again too.
+		if (_pendingBlasBuilds.Count > 0 || _pendingBlasRefits.Count > 0)
 		{
 			_tlasDirty = true;
 		}
 
 		_pendingBlasBuilds.Clear();
+		_pendingBlasRefits.Clear();
 
 		using (FrameProfiler.Instance.Measure("Compact BLAS"))
 		{
@@ -894,15 +917,16 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 	}
 
 	/// <summary>
-	/// Marks a skinned instance's acceleration structure as stale for this frame.
+	/// Marks a skinned instance's acceleration structure as stale for this frame: it is refitted to the vertices this
+	/// frame's skinning wrote, or built if it has never been.
 	/// </summary>
 	/// <remarks>
-	/// This is a full rebuild rather than a refit, matching what terrain already does. Refitting
-	/// would be considerably cheaper and is the obvious next step once character counts justify it,
-	/// but a rebuild is unconditionally correct regardless of how far the pose has moved from the
-	/// one the structure was built against.
+	/// A refit keeps the tree of the first build, made over the first pose drawn, and only moves its bounds. Rebuilding
+	/// every animated character each frame cost about 2 ms of GPU time for 23 structures in BCAB. Tracing a refitted
+	/// tree gets slower as the pose moves away from the built one, which an animation that keeps the character's
+	/// shape, such as walking, barely does.
 	/// </remarks>
-	public void QueueSkinnedInstanceRebuild(Mesh skinnedInstance, IGfxDevice device)
+	public void QueueSkinnedInstanceUpdate(Mesh skinnedInstance, IGfxDevice device)
 	{
 		ArgumentNullException.ThrowIfNull(device);
 		if (skinnedInstance is null || _meshRecords.TryGetValue(skinnedInstance, out var record) == false)
@@ -917,12 +941,20 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 			return;
 		}
 
-		if (_pendingBlasBuilds.Contains(record.AccelerationStructure))
+		var structure = record.AccelerationStructure;
+		if (_pendingBlasBuilds.Contains(structure) || _pendingBlasRefits.Contains(structure))
 		{
 			return;
 		}
 
-		_pendingBlasBuilds.Add(record.AccelerationStructure);
+		if (_refittableStructures.Contains(structure))
+		{
+			_pendingBlasRefits.Add(structure);
+		}
+		else
+		{
+			_pendingBlasBuilds.Add(structure);
+		}
 
 		// The structure's contents change even though the instance transform does not, so the
 		// top-level structure has to be rebuilt against the new geometry.
@@ -1132,7 +1164,8 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 			mesh.IndexBuffer,
 			mesh.PackedIndexOffsetBytes,
 			mesh.IndexCount,
-			allowCompaction: IsCompactable(mesh));
+			allowCompaction: IsCompactable(mesh),
+			allowUpdate: IsRefittable(mesh));
 		var accelerationStructure = device.CreateBottomLevelAccelerationStructure(descriptor);
 		_meshRecords[mesh] = new MeshAccelerationStructureRecord(accelerationStructure, 1);
 		_pendingBlasBuilds.Add(accelerationStructure);
@@ -1170,10 +1203,12 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 			mesh.IndexBuffer,
 			mesh.PackedIndexOffsetBytes,
 			mesh.IndexCount,
-			allowCompaction: IsCompactable(mesh)));
+			allowCompaction: IsCompactable(mesh),
+			allowUpdate: IsRefittable(mesh)));
 		record = new MeshAccelerationStructureRecord(replacement, record.RefCount);
 		_meshRecords[mesh] = record;
 		_pendingBlasBuilds.Remove(previous);
+		_pendingBlasRefits.Remove(previous);
 		_pendingBlasBuilds.Add(replacement);
 
 		// Instances name their structure, and the TLAS refers to it by address.
@@ -1205,6 +1240,9 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 	/// structure has to be given its full size back for each build.
 	/// </summary>
 	private static bool IsCompactable(Mesh mesh) => mesh.IsSkinned == false;
+
+	/// <summary>Whether a mesh's structure is refitted when its vertices move: a skinned mesh's, deformed every frame.</summary>
+	private static bool IsRefittable(Mesh mesh) => mesh.IsSkinned;
 
 	private void ReleaseMesh(Mesh mesh, IGfxDevice device)
 	{
@@ -1281,6 +1319,8 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		{
 			// Compacting a structure on its way out would only hold more memory until it is freed.
 			_queuedForCompaction.Remove(structure);
+			_refittableStructures.Remove(structure);
+			_pendingBlasRefits.Remove(structure);
 		}
 
 		// RecordUpdate runs while building a command list that can still reference this resource.
@@ -1484,6 +1524,8 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		_meshRecords.Clear();
 		_compactionQueue.Clear();
 		_queuedForCompaction.Clear();
+		_refittableStructures.Clear();
+		_pendingBlasRefits.Clear();
 		foreach (var record in _terrainInstances.Values)
 		{
 			DisposeTerrainRecordImmediately(record);
