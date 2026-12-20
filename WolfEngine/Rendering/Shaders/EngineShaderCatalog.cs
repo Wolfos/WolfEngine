@@ -109,6 +109,7 @@ internal static class EngineShaderPrograms
 	public static readonly ShaderProgramId GpuDrawTerrainLayerUpdate = Id("gpu-draw-terrain-layer-update");
 	public static readonly ShaderProgramId GpuDrawTerrainMaterialUpdate = Id("gpu-draw-terrain-material-update");
 	public static readonly ShaderProgramId TerrainRayTracingVertexUpdate = Id("terrain-rt-vertex-update");
+	public static readonly ShaderProgramId TerrainNormalMap = Id("terrain-normal-map");
 	public static readonly ShaderProgramId Skinning = Id("skinning");
 	public static readonly ShaderProgramId ScreenSpaceDecal = Id("screen-space-decal");
 	public static readonly ShaderProgramId SelectionOutline = Id("selection-outline");
@@ -209,6 +210,7 @@ internal sealed class EngineShaderCatalog
 			D(EngineShaderPrograms.GpuDrawTerrainLayerUpdate, "GpuDraw/gpu_draw_terrain_layer_update.compute.slang"),
 			D(EngineShaderPrograms.GpuDrawTerrainMaterialUpdate, "GpuDraw/gpu_draw_terrain_material_update.compute.slang"),
 			D(EngineShaderPrograms.TerrainRayTracingVertexUpdate, "Terrain/terrain_rt_vertex_update.compute.slang"),
+			D(EngineShaderPrograms.TerrainNormalMap, "Terrain/terrain_normal_map.compute.slang"),
 			D(EngineShaderPrograms.Skinning, "Animation/skinning.compute.slang"),
 			D(EngineShaderPrograms.ScreenSpaceDecal, "Geometry/screen_space_decal.slang"),
 			D(EngineShaderPrograms.SelectionOutline, "Geometry/selection_outline.slang"),
@@ -487,6 +489,7 @@ internal sealed class EngineShaderCatalog
 		if (id == EngineShaderPrograms.GpuDrawTerrainLayerUpdate) return ["CSUpdateTerrainLayer"];
 		if (id == EngineShaderPrograms.GpuDrawTerrainMaterialUpdate) return ["CSUpdateTerrainMaterial"];
 		if (id == EngineShaderPrograms.TerrainRayTracingVertexUpdate) return ["TerrainRayTracingVertexUpdateCS"];
+		if (id == EngineShaderPrograms.TerrainNormalMap) return ["TerrainNormalMapCS"];
 		if (id == EngineShaderPrograms.Skinning) return ["SkinningCS"];
 		if (id == EngineShaderPrograms.GBufferDecalSeed) return ["GBufferDecalSeedCS"];
 		if (id == EngineShaderPrograms.VolumetricFog) return ["VolumetricFogInjectCS", "VolumetricFogTemporalCS", "VolumetricFogIntegrateCS"];

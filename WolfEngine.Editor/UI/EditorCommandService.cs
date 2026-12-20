@@ -941,7 +941,9 @@ internal sealed class EditorCommandService : IEditorCommandService
 		_automationSceneLoadCompletion = _deferredAutomationSceneLoadCompletion;
 		_deferredAutomationSceneLoadCompletion = null;
 
-		// The build output was already reported when the failed result was applied.
+		// The build output was already reported when the failed result was applied. Applying the build marked the
+		// source for a rescan; check it now rather than read the scan from before the build.
+		_gameplayAssemblyHost?.CheckSourceStale();
 		if (_gameplayAssemblyHost?.LastBuildFailedForCurrentSource == true)
 		{
 			_notificationService.ReportError(GameplayStaleBuildMessage.Create(buildOutput: null));

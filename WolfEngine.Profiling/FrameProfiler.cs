@@ -47,16 +47,29 @@ internal sealed class FrameProfiler : IFrameProfiler
 
 	public static FrameProfiler Instance { get; } = new();
 
+	/// <summary>
+	/// A thread's frame that takes longer than this, or a gap longer than this between two of its frames, is described
+	/// to <see cref="StallObserver"/>. Zero, the default, reports nothing.
+	/// </summary>
+	public double StallThresholdMilliseconds { get; set; }
+
+	/// <summary>Receives a description of each stall: the thread, how long it took and its slowest scopes.</summary>
+	public Action<string>? StallObserver { get; set; }
+
 	public void BeginFrame(string name = "Frame")
 	{
 		var generation = Volatile.Read(ref _collectionGeneration);
 		if (!Enabled) return;
 		var state = _state.Value!;
+		var startTicks = Stopwatch.GetTimestamp();
+		ReportGap(state, startTicks);
 		state.CollectionGeneration = generation;
 		state.FrameActive = true;
+		state.StartGcPause = GC.GetTotalPauseDuration();
+		state.StartJitTime = System.Runtime.JitInfo.GetCompilationTime(currentThread: true);
 		state.Root = new ProfileNode(name)
 		{
-			StartTicks = Stopwatch.GetTimestamp(),
+			StartTicks = startTicks,
 			StartAllocatedBytes = GC.GetAllocatedBytesForCurrentThread()
 		};
 		state.Stack.Clear();
@@ -82,6 +95,8 @@ internal sealed class FrameProfiler : IFrameProfiler
 		state.Root.EndAllocatedBytes = GC.GetAllocatedBytesForCurrentThread();
 		state.Stack.Clear();
 		state.FrameActive = false;
+		state.LastEndTicks = state.Root.EndTicks;
+		ReportSlowFrame(state);
 
 		var thread = Thread.CurrentThread;
 		var threadId = thread.ManagedThreadId;
@@ -156,6 +171,99 @@ internal sealed class FrameProfiler : IFrameProfiler
 		}
 	}
 
+	private void ReportGap(ProfilerState state, long startTicks)
+	{
+		var threshold = StallThresholdMilliseconds;
+		if (threshold <= 0.0 || StallObserver is not { } observer || state.LastEndTicks == 0)
+		{
+			return;
+		}
+
+		var gapMs = (startTicks - state.LastEndTicks) * TickToMs;
+		if (gapMs > threshold)
+		{
+			observer($"[Stall] {CurrentThreadName()}: {gapMs:F0} ms between frames, outside any profiled frame.");
+		}
+	}
+
+	private void ReportSlowFrame(ProfilerState state)
+	{
+		var root = state.Root;
+		var threshold = StallThresholdMilliseconds;
+		if (threshold <= 0.0 || StallObserver is not { } observer || root.DurationMs <= threshold)
+		{
+			return;
+		}
+
+		var builder = new System.Text.StringBuilder();
+		builder.Append($"[Stall] {CurrentThreadName()}: {root.Name} took {root.DurationMs:F0} ms");
+		// Time no scope accounts for: the runtime pausing every thread to collect garbage, or compiling methods this
+		// thread runs for the first time.
+		var gcPauseMs = (GC.GetTotalPauseDuration() - state.StartGcPause).TotalMilliseconds;
+		var jitMs = (System.Runtime.JitInfo.GetCompilationTime(currentThread: true) - state.StartJitTime).TotalMilliseconds;
+		builder.Append($" (GC pauses {gcPauseMs:F0} ms, JIT on this thread {jitMs:F0} ms)");
+		// Scopes that are a sizeable part of the frame, so the report names where the time went without listing
+		// every pass.
+		var minimumMs = Math.Max(5.0, root.DurationMs * 0.02);
+		AppendSlowScopes(builder, [root], minimumMs, depth: 1);
+		observer(builder.ToString());
+	}
+
+	/// <summary>
+	/// Lists the children of <paramref name="parents"/> that took at least <paramref name="minimumMs"/>. Siblings with
+	/// the same name, such as one scope per shadow cascade or per pipeline created, are listed once with their total
+	/// and count, so many short ones that add up to a stall still show.
+	/// </summary>
+	private static void AppendSlowScopes(System.Text.StringBuilder builder, List<ProfileNode> parents, double minimumMs, int depth)
+	{
+		if (depth > 10)
+		{
+			return;
+		}
+
+		var groups = new List<(string Name, List<ProfileNode> Nodes, double TotalMs)>();
+		foreach (var parent in parents)
+		{
+			foreach (var child in parent.Children)
+			{
+				var index = groups.FindIndex(group => string.Equals(group.Name, child.Name, StringComparison.Ordinal));
+				if (index < 0)
+				{
+					groups.Add((child.Name, [child], child.DurationMs));
+				}
+				else
+				{
+					var group = groups[index];
+					group.Nodes.Add(child);
+					groups[index] = (group.Name, group.Nodes, group.TotalMs + child.DurationMs);
+				}
+			}
+		}
+
+		foreach (var (name, nodes, totalMs) in groups)
+		{
+			if (totalMs < minimumMs)
+			{
+				continue;
+			}
+
+			builder.AppendLine();
+			builder.Append(' ', depth * 2).Append(name).Append(' ').Append(totalMs.ToString("F0")).Append(" ms");
+			if (nodes.Count > 1)
+			{
+				builder.Append(" (").Append(nodes.Count).Append(" times)");
+			}
+
+			AppendSlowScopes(builder, nodes, minimumMs, depth + 1);
+		}
+	}
+
+	private static string CurrentThreadName()
+	{
+		var thread = Thread.CurrentThread;
+		return string.IsNullOrWhiteSpace(thread.Name) ? $"Thread {thread.ManagedThreadId}" : thread.Name;
+	}
+
 	private void EndSample()
 	{
 		var state = _state.Value!;
@@ -174,6 +282,9 @@ internal sealed class FrameProfiler : IFrameProfiler
 	{
 		public bool FrameActive;
 		public int CollectionGeneration;
+		public long LastEndTicks;
+		public TimeSpan StartGcPause;
+		public TimeSpan StartJitTime;
 		public ProfileNode Root = new("Frame");
 		public Stack<ProfileNode> Stack = new();
 	}

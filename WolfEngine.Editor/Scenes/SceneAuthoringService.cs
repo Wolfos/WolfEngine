@@ -161,8 +161,11 @@ internal interface ISceneAuthoringService
 internal sealed class SceneAuthoringService : ISceneAuthoringService
 {
 	// Lights shine along local +Z. Pitching down keeps a new directional light clear of the horizon fade.
-	private static readonly Quaternion DirectionalLightRotation =
+	internal static readonly Quaternion DirectionalLightRotation =
 		Quaternion.CreateFromAxisAngle(Vector3.UnitX, 50.0f * MathF.PI / 180.0f);
+
+	// A daylight sun at the default exposure of zero stops. One reads as dusk.
+	internal const float DefaultSunIntensity = 3.0f;
 
 	private readonly IEditorSceneSnapshotService _sceneSnapshotService;
 	private readonly IEditorUndoRedoService _undoRedoService;
@@ -224,7 +227,7 @@ internal sealed class SceneAuthoringService : ISceneAuthoringService
 				{
 					Type = LightType.Directional,
 					Color = ColorRGBA.White,
-					Intensity = 1.0f,
+					Intensity = DefaultSunIntensity,
 					Range = 25.0f,
 					HorizonFade = true
 				});

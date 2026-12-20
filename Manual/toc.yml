@@ -1,5 +1,31 @@
-- name: Animation graphs
+- name: Getting started
+  href: GettingStarted.md
+  items:
+    - name: 1. Run WolfEngine
+      href: RunWolfEngine.md
+    - name: 2. Create a project
+      href: FirstProject.md
+    - name: 3. Explore the editor
+      href: EditorTour.md
+    - name: 4. Set up the scene
+      href: FirstScene.md
+    - name: 5. Write the gameplay
+      href: FirstGameplay.md
+    - name: 6. Build and play
+      href: FirstBuild.md
+- name: Gameplay modules and services
+  href: Gameplay.md
+- name: Animation
   href: Animation.md
+  items:
+    - name: Animation clip editor
+      href: AnimationClipEditor.md
+    - name: Animation graphs
+      href: AnimationGraphs.md
+    - name: Retargeting
+      href: Retargeting.md
+    - name: Root motion
+      href: RootMotion.md
 - name: Audio
   href: Audio.md
 - name: Graphics settings

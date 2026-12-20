@@ -97,6 +97,10 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	// Weak, so that an unloaded texture goes.
 	private readonly WeaklyOwnedResources<Texture, ITextureResources> _textureResources = new();
 	private int _lastObservedFullCollection;
+	// Render frames until a requested full collection; 0 when none is requested. See CollectAfterWorldRemoved.
+	private int _framesUntilCollection;
+	// A removed world stays reachable a few frames longer, through the snapshots in flight.
+	private const int RemovedWorldCollectionDelayFrames = 8;
 
 	// New textures upload at most this much per frame, so that loading a cell's textures doesn't hold a frame up.
 	private const long TextureUploadBytesPerFrame = 16L * 1024 * 1024;
@@ -174,6 +178,7 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		_renderFrameCoordinator =
 			renderFrameCoordinator ?? throw new ArgumentNullException(nameof(renderFrameCoordinator));
 		_mainThreadDispatcher = mainThreadDispatcher;
+		_mainThreadDispatcher.WorkQueued += _editorFrameCoordinator.WakeRenderThread;
 		_compiler = new(resourceRegistry);
 		_gpuHardeningLogInterval = GraphicsConfig.GpuHardeningLogIntervalFrames;
 		_materialUploadTarget = new MaterialUploadTarget(this);
@@ -217,7 +222,9 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	public void Execute()
 	{
 		ApplyPendingShaderReload();
-		// Compile barriers before execution
+		// Compile barriers before execution. Viewport resolution below already materializes transient textures,
+		// so alias slots have to be assigned first; the final states are only committed once nothing can abandon
+		// the frame.
 		_compiler.Compile(_passes);
 
 		// Every view this graph executes: the bound one, which runs the shared passes and publishes state even
@@ -289,6 +296,10 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 			ReleasePasses();
 			return;
 		}
+
+		// The passes are recorded and submitted from here on, so the states they leave resources in become the
+		// tracked ones. An abandoned frame submits nothing and must leave them as they were.
+		_compiler.CommitFinalStates();
 
 		// Sealed by OnRender once the UI submission that follows the graph has joined it.
 		_gpuFrameCapture = _gpuProfiler.BeginFrame((ulong)_frameIndex);
@@ -732,12 +743,31 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 
 	public void Startup(Action startup, Action<float> update)
 	{
-		_renderer.Run(startup, update, OnRender);
+		try
+		{
+			// The renderer may render on a thread of its own; work queued for the main thread runs on that one.
+			_renderer.Run(
+				() =>
+				{
+					_mainThreadDispatcher.BindToCurrentThread();
+					PipelinePrewarm.Start(_renderer.GetGfxDevice(), _shaderSource.GetRegisteredKernels());
+					startup();
+				},
+				update,
+				OnRender);
+		}
+		finally
+		{
+			// Rendering stopped; teardown that queues main-thread work runs it on this thread, as before rendering.
+			_mainThreadDispatcher.BindToCurrentThread();
+			_mainThreadDispatcher.ExecutePending();
+		}
 	}
 
 	/// <summary>Starts rendering on the calling thread without taking it over. See <see cref="IRenderer.Start"/>.</summary>
 	public void Start(Action startup, Action<float> update)
 	{
+		_mainThreadDispatcher.BindToCurrentThread();
 		_renderer.Start(startup, update, OnRender);
 	}
 
@@ -1628,8 +1658,24 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 	/// Releases the GPU resources of textures and meshes nothing refers to any more. They are found after the garbage
 	/// collections that can have collected them.
 	/// </summary>
+	/// <summary>
+	/// Starts a background full collection a few frames from now, once nothing holds the removed world any more, so
+	/// the GPU memory of textures only it used is freed.
+	/// </summary>
+	public void CollectAfterWorldRemoved() =>
+		Interlocked.Exchange(ref _framesUntilCollection, RemovedWorldCollectionDelayFrames);
+
 	private void ReleaseCollectedResources()
 	{
+		var framesUntilCollection = Volatile.Read(ref _framesUntilCollection);
+		if (framesUntilCollection > 0 &&
+		    Interlocked.CompareExchange(ref _framesUntilCollection, framesUntilCollection - 1, framesUntilCollection) == 1)
+		{
+			// In the background: a blocking full collection of the editor's heap pauses every thread for long enough
+			// to show.
+			GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false, compacting: false);
+		}
+
 		var fullCollection = GC.CollectionCount(GC.MaxGeneration);
 		if (fullCollection == _lastObservedFullCollection)
 		{

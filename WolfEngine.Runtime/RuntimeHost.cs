@@ -159,6 +159,7 @@ public sealed class RuntimeHost : IDisposable
 		_worldManager.AddSystem(new TerrainQuerySystem(services.GetRequiredService<TerrainQueries>()));
 		_worldManager.AddSystem<CameraResolutionUpdater>();
 		_worldManager.AddSystem(new AnimationRenderResourceLifecycle(services.GetRequiredService<RenderGraph>()));
+		_worldManager.AddSystem(new RemovedWorldTextureCollection(services.GetRequiredService<RenderGraph>()));
 		// Before TransformSystem, so exposed bone sockets propagate in the frame they are posed.
 		// Tagged Game, not the default All, so animation holds its pose while the world is paused.
 		_worldManager.AddSystem(new AnimationSystem(WorldTag.Game, services.GetService<ILogService>()));

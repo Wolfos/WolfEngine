@@ -512,11 +512,6 @@ internal sealed class TerrainRuntimeData
 			var tile = _orderedTiles[i];
 			if (tileSetChanged || tile.HasSourceChanged())
 			{
-				if (tile.DecodeHeights(_resolvedLayout, _resolvedHeightScale) == false)
-				{
-					tile.Clear();
-				}
-
 				changedTiles.Add(tile);
 			}
 
@@ -525,6 +520,17 @@ internal sealed class TerrainRuntimeData
 				holesChanged = true;
 			}
 		}
+
+		// Each tile decodes only its own heightmap, so a whole terrain's tiles decode at once.
+		var layout = _resolvedLayout;
+		var heightScale = _resolvedHeightScale;
+		Parallel.ForEach(changedTiles, tile =>
+		{
+			if (tile.DecodeHeights(layout, heightScale) == false)
+			{
+				tile.Clear();
+			}
+		});
 
 		if (changedTiles.Count > 0)
 		{
@@ -616,13 +622,14 @@ internal sealed class TerrainRuntimeData
 			}
 		}
 
-		foreach (var tile in rebuild)
+		// A tile's normals read its neighbours' heights, which no longer change, and write only its own normals.
+		Parallel.ForEach(rebuild, tile =>
 		{
 			if (tile.Heights.Length > 0)
 			{
 				BuildNormals(tile);
 			}
-		}
+		});
 	}
 
 	/// <summary>
@@ -887,7 +894,8 @@ internal sealed class TerrainRuntimeData
 				heightmap,
 				tile.ResolveLayerIndexSamplingTexture(tile.Source.LayerIndexMap),
 				tile.Source.LayerWeightMap,
-				holeMask: tile.Source.HoleMask);
+				holeMask: tile.Source.HoleMask,
+				normalMapOwner: tile.DrawIdentity);
 			if (changed == false &&
 			    tiles[i].HasSameTextures(_drawTileSet!.Tiles[i]) == false)
 			{
@@ -1770,7 +1778,6 @@ internal sealed class TerrainTileRuntime
 	private float[] _heights = [];
 	private Vector3[] _normals = [];
 	private int _sourceRevision = -1;
-	private byte[]? _sourceTopMipData;
 	private int _sourceWidth;
 	private int _sourceHeight;
 	private Texture? _layerIndexSamplingSource;
@@ -1780,10 +1787,14 @@ internal sealed class TerrainTileRuntime
 	internal TerrainTileRuntime(TerrainTile source)
 	{
 		Source = source ?? throw new ArgumentNullException(nameof(source));
+		DrawIdentity = new WeakReference<object>(this);
 	}
 
 	/// <summary>The asset tile this runtime samples.</summary>
 	public TerrainTile Source { get; }
+
+	/// <summary>This tile, weakly, as the renderer keys its per-tile GPU resources; see <see cref="TerrainDrawTile.NormalMapOwner"/>.</summary>
+	public WeakReference<object> DrawIdentity { get; }
 
 	public TerrainTileCoordinate Coordinate => Source.Coordinate;
 
@@ -1817,24 +1828,25 @@ internal sealed class TerrainTileRuntime
 		return true;
 	}
 
+	/// <summary>
+	/// Whether the heightmap's data was replaced since the heights were decoded. It compares the content revision, not
+	/// the resource revision, which also changes when the renderer uploads the heightmap, and it does not read the mip
+	/// data, which a texture whose CPU copy was released after upload would load again.
+	/// </summary>
 	internal bool HasSourceChanged()
 	{
 		var heightmap = Source.Heightmap;
-		var topMipData = heightmap.MipLevels.Length > 0 ? heightmap.MipLevels[0].Data : null;
-
-		return _sourceRevision != heightmap.ResourceRevision ||
+		return _sourceRevision != heightmap.ContentRevision ||
 		       _sourceWidth != heightmap.Width ||
-		       _sourceHeight != heightmap.Height ||
-		       ReferenceEquals(_sourceTopMipData, topMipData) == false;
+		       _sourceHeight != heightmap.Height;
 	}
 
 	internal bool DecodeHeights(TerrainTileLayout layout, float heightScale)
 	{
 		var heightmap = Source.Heightmap;
-		_sourceRevision = heightmap.ResourceRevision;
+		_sourceRevision = heightmap.ContentRevision;
 		_sourceWidth = heightmap.Width;
 		_sourceHeight = heightmap.Height;
-		_sourceTopMipData = heightmap.MipLevels.Length > 0 ? heightmap.MipLevels[0].Data : null;
 		var heights = TerrainRuntimeData.DecodeHeightSamples(heightmap, out var width, out var height);
 		if (heights is null ||
 		    width < 2 ||
@@ -1920,7 +1932,7 @@ internal sealed class TerrainTileRuntime
 			return source;
 		}
 
-		var sourceRevision = source.ResourceRevision;
+		var sourceRevision = source.ContentRevision;
 		if (ReferenceEquals(_layerIndexSamplingSource, source) &&
 		    _layerIndexSamplingSourceRevision == sourceRevision &&
 		    _layerIndexSamplingTexture is not null)

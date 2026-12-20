@@ -26,7 +26,11 @@ internal sealed class EditorApplication : IDisposable
 	{
 		WolfEngine.ConfigureServices(services);
 		services.AddWolfEngineGameplayUi();
-		services.AddEditorToolingShaders(new EngineShaderOptions { EngineContentRoot = engineContentRoot });
+		services.AddEditorToolingShaders(new EngineShaderOptions
+		{
+			EngineContentRoot = engineContentRoot,
+			NoProjectCacheRoot = EngineShaderOptions.DefaultNoProjectCacheRoot
+		});
 		services.AddEditorToolingImporter();
 		Program.ConfigureServices(services);
 		services.AddEngineAssetMount(engineContentRoot);
@@ -56,6 +60,11 @@ internal sealed class EditorApplication : IDisposable
 		global::WolfEngine.Mathematics.Int2? windowSize = null)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
+		// The editor thread and the render thread, which also handles the window's messages, should never be busy
+		// for longer than this. Each time one is, its slowest scopes go to standard output.
+		Profiling.FrameProfiler.Instance.StallThresholdMilliseconds = 200.0;
+		Profiling.FrameProfiler.Instance.StallObserver = static report =>
+			Console.Out.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {report}");
 		var worldManager = _services.GetRequiredService<IWorldManager>();
 		worldManager.AddSystem(new VehicleSystem(), SystemExecutionGroup.Gameplay);
 		worldManager.AddSystem(_services.GetRequiredService<RigidbodySystem>(), SystemExecutionGroup.Gameplay);

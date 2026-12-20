@@ -208,6 +208,7 @@ internal class WolfEngineEditor
 		_worldManager.AddSystem(new TerrainQuerySystem(_serviceProvider.GetRequiredService<TerrainQueries>()));
 		_worldManager.AddSystem<CameraResolutionUpdater>();
         _worldManager.AddSystem(new AnimationRenderResourceLifecycle(_serviceProvider.GetRequiredService<RenderGraph>()));
+		_worldManager.AddSystem(new RemovedWorldTextureCollection(_serviceProvider.GetRequiredService<RenderGraph>()));
         // Authoring renders skeletons at rest without advancing or compiling animation graphs.
         // Keep this before TransformSystem so newly added bind-pose sockets propagate immediately.
         _worldManager.AddSystem(new BindPoseAnimationSystem(), SystemExecutionGroup.Shared);
@@ -244,9 +245,11 @@ internal class WolfEngineEditor
 		var sun = authoringWorld.CreateEntity("Sun");
 		var light = new Light
 		{
-			Color = ColorRGBA.White, Intensity = 1, Range = 25.0f, Type = LightType.Directional, HorizonFade = true
+			Color = ColorRGBA.White, Intensity = SceneAuthoringService.DefaultSunIntensity, Range = 25.0f,
+			Type = LightType.Directional, HorizonFade = true
 		};
-		authoringWorld.AddTransform(sun, Matrix4x4.Identity);
+		// Pitched down like a new directional light: an unrotated sun shines along the horizon, where it fades.
+		authoringWorld.AddTransform(sun, Matrix4x4.CreateFromQuaternion(SceneAuthoringService.DirectionalLightRotation));
 		authoringWorld.AddComponent(sun, light);
 		
 		authoringScene.EntityIcons.Add(sun, "light");

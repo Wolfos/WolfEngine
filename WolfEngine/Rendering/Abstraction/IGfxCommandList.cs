@@ -146,6 +146,22 @@ internal interface IGfxCommandList
 
 	void BuildBottomLevelAccelerationStructure(IGfxBottomLevelAccelerationStructure accelerationStructure);
 
+	/// <summary>
+	/// Updates a structure built with <see cref="BottomLevelAccelerationStructureDescriptor.AllowUpdate"/> to its
+	/// geometry's current vertices, keeping the tree its last build made. Only the bounds change, so tracing it gets
+	/// slower the further the vertices have moved from where they were built. A backend that cannot refit builds it.
+	/// </summary>
+	void RefitBottomLevelAccelerationStructure(IGfxBottomLevelAccelerationStructure accelerationStructure) =>
+		BuildBottomLevelAccelerationStructure(accelerationStructure);
+
+	/// <summary>
+	/// Copies a structure whose <see cref="IGfxBottomLevelAccelerationStructure.CompactionState"/> is Ready into memory
+	/// of its compacted size and frees its full-size memory once the GPU is done with it. The structure keeps its
+	/// identity but moves, so every top-level structure that refers to it has to be built again.
+	/// </summary>
+	/// <returns>True when the structure moved.</returns>
+	bool CompactBottomLevelAccelerationStructure(IGfxBottomLevelAccelerationStructure accelerationStructure) => false;
+
 	void BuildTopLevelAccelerationStructure(
 		IGfxTopLevelAccelerationStructure accelerationStructure,
 		ReadOnlySpan<RayTracingInstanceDescription> instances);

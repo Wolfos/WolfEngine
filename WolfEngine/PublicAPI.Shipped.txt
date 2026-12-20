@@ -53,8 +53,6 @@ const WolfEngine.Mesh.DefaultFirstLodScreenSize = 0.25 -> float
 const WolfEngine.Mesh.InfluencesPerVertex = 4 -> int
 const WolfEngine.Prefab.EntityReferenceIdPropertyName = "__entityRefId" -> string!
 const WolfEngine.PrefabDocument.CurrentVersion = 1 -> int
-const WolfEngine.Rendering.Passes.AutoExposureConfig.MaxSupportedEv100 = 22 -> float
-const WolfEngine.Rendering.Passes.AutoExposureConfig.MinSupportedEv100 = -10 -> float
 const WolfEngine.Rendering.Passes.CloudConfig.MaxBaseAltitude = 10000 -> float
 const WolfEngine.Rendering.Passes.CloudConfig.MaxThickness = 8000 -> float
 const WolfEngine.Rendering.Passes.CloudConfig.MinThickness = 100 -> float
@@ -1823,24 +1821,6 @@ WolfEngine.Rendering.Passes.AntiAliasingConfig.UsesFsr3.get -> bool
 WolfEngine.Rendering.Passes.AntiAliasingMode
 WolfEngine.Rendering.Passes.AntiAliasingMode.Fsr3 = 1 -> WolfEngine.Rendering.Passes.AntiAliasingMode
 WolfEngine.Rendering.Passes.AntiAliasingMode.Taa = 0 -> WolfEngine.Rendering.Passes.AntiAliasingMode
-WolfEngine.Rendering.Passes.AutoExposureConfig
-WolfEngine.Rendering.Passes.AutoExposureConfig.AdaptationSpeedDown.get -> float
-WolfEngine.Rendering.Passes.AutoExposureConfig.AdaptationSpeedDown.set -> void
-WolfEngine.Rendering.Passes.AutoExposureConfig.AdaptationSpeedUp.get -> float
-WolfEngine.Rendering.Passes.AutoExposureConfig.AdaptationSpeedUp.set -> void
-WolfEngine.Rendering.Passes.AutoExposureConfig.AutoExposureConfig() -> void
-WolfEngine.Rendering.Passes.AutoExposureConfig.Compensation.get -> float
-WolfEngine.Rendering.Passes.AutoExposureConfig.Compensation.set -> void
-WolfEngine.Rendering.Passes.AutoExposureConfig.Enabled.get -> bool
-WolfEngine.Rendering.Passes.AutoExposureConfig.Enabled.set -> void
-WolfEngine.Rendering.Passes.AutoExposureConfig.HighPercentile.get -> float
-WolfEngine.Rendering.Passes.AutoExposureConfig.HighPercentile.set -> void
-WolfEngine.Rendering.Passes.AutoExposureConfig.LowPercentile.get -> float
-WolfEngine.Rendering.Passes.AutoExposureConfig.LowPercentile.set -> void
-WolfEngine.Rendering.Passes.AutoExposureConfig.MaxEv100.get -> float
-WolfEngine.Rendering.Passes.AutoExposureConfig.MaxEv100.set -> void
-WolfEngine.Rendering.Passes.AutoExposureConfig.MinEv100.get -> float
-WolfEngine.Rendering.Passes.AutoExposureConfig.MinEv100.set -> void
 WolfEngine.Rendering.Passes.BloomConfig
 WolfEngine.Rendering.Passes.BloomConfig.BloomConfig() -> void
 WolfEngine.Rendering.Passes.BloomConfig.Enabled.get -> bool
@@ -2143,8 +2123,6 @@ WolfEngine.Rendering.Passes.RenderConfig.AmbientOcclusion.get -> WolfEngine.Rend
 WolfEngine.Rendering.Passes.RenderConfig.AmbientOcclusion.set -> void
 WolfEngine.Rendering.Passes.RenderConfig.AntiAliasing.get -> WolfEngine.Rendering.Passes.AntiAliasingConfig
 WolfEngine.Rendering.Passes.RenderConfig.AntiAliasing.set -> void
-WolfEngine.Rendering.Passes.RenderConfig.AutoExposure.get -> WolfEngine.Rendering.Passes.AutoExposureConfig
-WolfEngine.Rendering.Passes.RenderConfig.AutoExposure.set -> void
 WolfEngine.Rendering.Passes.RenderConfig.Bloom.get -> WolfEngine.Rendering.Passes.BloomConfig
 WolfEngine.Rendering.Passes.RenderConfig.Bloom.set -> void
 WolfEngine.Rendering.Passes.RenderConfig.Clone() -> WolfEngine.Rendering.Passes.RenderConfig!
@@ -2261,8 +2239,6 @@ WolfEngine.Rendering.Passes.TemporalAntiAliasingConfig.TemporalAntiAliasingConfi
 WolfEngine.Rendering.Passes.TemporalAntiAliasingConfig.VarianceClipGamma.get -> float
 WolfEngine.Rendering.Passes.TemporalAntiAliasingConfig.VarianceClipGamma.set -> void
 WolfEngine.Rendering.Passes.TonemappingConfig
-WolfEngine.Rendering.Passes.TonemappingConfig.Exposure.get -> float
-WolfEngine.Rendering.Passes.TonemappingConfig.Exposure.set -> void
 WolfEngine.Rendering.Passes.TonemappingConfig.Mode.get -> WolfEngine.Rendering.Passes.TonemappingMode
 WolfEngine.Rendering.Passes.TonemappingConfig.Mode.set -> void
 WolfEngine.Rendering.Passes.TonemappingConfig.TonemappingConfig() -> void
@@ -2374,20 +2350,6 @@ WolfEngine.Rendering.RenderVolumeColorGradingOverrides.LookupTable.get -> WolfEn
 WolfEngine.Rendering.RenderVolumeColorGradingOverrides.LookupTable.set -> void
 WolfEngine.Rendering.RenderVolumeColorGradingOverrides.RenderVolumeColorGradingOverrides() -> void
 WolfEngine.Rendering.RenderVolumeExposureOverrides
-WolfEngine.Rendering.RenderVolumeExposureOverrides.AdaptationSpeedDown.get -> WolfEngine.Rendering.VolumeOverride<float>
-WolfEngine.Rendering.RenderVolumeExposureOverrides.AdaptationSpeedDown.set -> void
-WolfEngine.Rendering.RenderVolumeExposureOverrides.AdaptationSpeedUp.get -> WolfEngine.Rendering.VolumeOverride<float>
-WolfEngine.Rendering.RenderVolumeExposureOverrides.AdaptationSpeedUp.set -> void
-WolfEngine.Rendering.RenderVolumeExposureOverrides.AutoExposureEnabled.get -> WolfEngine.Rendering.VolumeOverride<bool>
-WolfEngine.Rendering.RenderVolumeExposureOverrides.AutoExposureEnabled.set -> void
-WolfEngine.Rendering.RenderVolumeExposureOverrides.Compensation.get -> WolfEngine.Rendering.VolumeOverride<float>
-WolfEngine.Rendering.RenderVolumeExposureOverrides.Compensation.set -> void
-WolfEngine.Rendering.RenderVolumeExposureOverrides.ManualExposure.get -> WolfEngine.Rendering.VolumeOverride<float>
-WolfEngine.Rendering.RenderVolumeExposureOverrides.ManualExposure.set -> void
-WolfEngine.Rendering.RenderVolumeExposureOverrides.MaxEv100.get -> WolfEngine.Rendering.VolumeOverride<float>
-WolfEngine.Rendering.RenderVolumeExposureOverrides.MaxEv100.set -> void
-WolfEngine.Rendering.RenderVolumeExposureOverrides.MinEv100.get -> WolfEngine.Rendering.VolumeOverride<float>
-WolfEngine.Rendering.RenderVolumeExposureOverrides.MinEv100.set -> void
 WolfEngine.Rendering.RenderVolumeExposureOverrides.RenderVolumeExposureOverrides() -> void
 WolfEngine.Rendering.RenderVolumeFogOverrides
 WolfEngine.Rendering.RenderVolumeFogOverrides.Albedo.get -> WolfEngine.Rendering.VolumeOverride<WolfEngine.Rendering.ColorRGBA>

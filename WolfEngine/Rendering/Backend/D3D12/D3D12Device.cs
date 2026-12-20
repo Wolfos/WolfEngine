@@ -1,3 +1,4 @@
+using WolfEngine.Profiling;
 using System.Runtime.InteropServices;
 using Silk.NET.Core.Native;
 using Silk.NET.Direct3D12;
@@ -22,6 +23,16 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 
 	private readonly ComPtr<ID3D12Device> _device;
 	private readonly ComPtr<ID3D12Device5> _rayTracingDevice;
+	// Bottom-level structures come in thousands of small pieces, one per terrain chunk; see D3D12BufferArena.
+	private readonly D3D12BufferArena _accelerationStructureArena;
+	// Compacted copies have blocks of their own. Mixed in with structures waiting to be compacted, they kept every
+	// block partly used, so compaction freed none of them.
+	private readonly D3D12BufferArena _compactedAccelerationStructureArena;
+	private readonly D3D12BufferArena _accelerationStructureScratchArena;
+	// Since the device was created; see RecordAccelerationStructureCompaction.
+	private long _compactedAccelerationStructureCount;
+	private long _compactedAccelerationStructureFullBytes;
+	private long _compactedAccelerationStructureBytes;
 	private readonly ComPtr<ID3D12CommandQueue> _graphicsQueue;
 	private readonly ComPtr<ID3D12CommandQueue> _computeQueue;
 	private readonly D3D12Api _d3d12 = D3D12Api.GetApi();
@@ -37,10 +48,16 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 	private readonly object _submissionFenceWaitLock = new();
 	private readonly object _constantUploadLock = new();
 	private readonly object _uploadLock = new();
+	// Buffer writes recorded since the last submission; guarded by _uploadLock. See FlushUploadRange.
+	private D3D12CommandList? _pendingUploads;
 	private readonly ComPtr<Fence> _submissionFence;
 	private ulong _submissionFenceValue;
 	
-	private readonly Dictionary<PipelineKey, IGfxPipeline> _pipelineCache = new();
+	// Each pipeline is created outside the lock, once, by whichever thread asks first: creating one takes the driver
+	// tens of milliseconds, and pipelines are created ahead of use on other threads (see PipelinePrewarm).
+	private readonly Dictionary<PipelineKey, Lazy<IGfxPipeline>> _pipelineCache = new();
+	// Root signatures are created on first use, by whichever thread creates a pipeline first.
+	private readonly Lock _rootSignatureLock = new();
 	private readonly object _pipelineLock = new();
 	private readonly Dictionary<GraphicsLayoutKind, ComPtr<ID3D12RootSignature>> _graphicsRootSignatures = new();
 	private ComPtr<ID3D12RootSignature> _computeRootSignature;
@@ -134,6 +151,19 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 			rayTracingDevice = default;
 		}
 		_rayTracingDevice = rayTracingDevice;
+		_accelerationStructureArena = new D3D12BufferArena(
+			_device,
+			ResourceStates.RaytracingAccelerationStructure,
+			"Acceleration structures",
+			fillNewestBlockFirst: true);
+		_compactedAccelerationStructureArena = new D3D12BufferArena(
+			_device,
+			ResourceStates.RaytracingAccelerationStructure,
+			"Compacted acceleration structures");
+		_accelerationStructureScratchArena = new D3D12BufferArena(
+			_device,
+			ResourceStates.Common,
+			"Acceleration structure scratch");
 		_graphicsQueue = graphicsQueue;
 		_computeQueue = computeQueue ?? graphicsQueue;
 		_globalTable = new D3D12DescriptorTable(_device);
@@ -261,13 +291,53 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		ComPtr<ID3D12CommandQueue> queue,
 		ID3D12CommandList* commandList)
 	{
+		// Buffer writes recorded since the last submission go first, so this work sees them.
+		lock (_uploadLock)
+		{
+			SubmitPendingUploadsLocked();
+			lock (_submissionLock)
+			{
+				var fenceValue = checked(_submissionFenceValue + 1UL);
+				queue.ExecuteCommandLists(1, &commandList);
+				SilkMarshal.ThrowHResult(queue.Signal(_submissionFence, fenceValue));
+				_submissionFenceValue = fenceValue;
+				return fenceValue;
+			}
+		}
+	}
+
+	/// <summary>Submits the buffer writes recorded since the last submission, if there are any.</summary>
+	private void SubmitPendingUploads()
+	{
+		lock (_uploadLock)
+		{
+			SubmitPendingUploadsLocked();
+		}
+	}
+
+	private void SubmitPendingUploadsLocked()
+	{
+		var pending = _pendingUploads;
+		if (pending is null)
+		{
+			return;
+		}
+
+		_pendingUploads = null;
+		pending.Close();
+		var nativeHandle = (ID3D12CommandList*)pending.CommandList.Handle;
+		ulong fenceValue;
 		lock (_submissionLock)
 		{
-			var fenceValue = checked(_submissionFenceValue + 1UL);
-			queue.ExecuteCommandLists(1, &commandList);
-			SilkMarshal.ThrowHResult(queue.Signal(_submissionFence, fenceValue));
+			fenceValue = checked(_submissionFenceValue + 1UL);
+			_graphicsQueue.ExecuteCommandLists(1, &nativeHandle);
+			SilkMarshal.ThrowHResult(_graphicsQueue.Signal(_submissionFence, fenceValue));
 			_submissionFenceValue = fenceValue;
-			return fenceValue;
+		}
+
+		lock (_commandListLock)
+		{
+			_inFlightCommandLists.Add(new(pending, fenceValue));
 		}
 	}
 
@@ -560,7 +630,7 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		var inputs = new BuildRaytracingAccelerationStructureInputs
 		{
 			Type = RaytracingAccelerationStructureType.BottomLevel,
-			Flags = RaytracingAccelerationStructureBuildFlags.PreferFastTrace,
+			Flags = GetBottomLevelBuildFlags(descriptor),
 			NumDescs = 1,
 			DescsLayout = ElementsLayout.Array
 		};
@@ -568,9 +638,122 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		var geometryPtr = &geometry;
 		inputs.Anonymous.PGeometryDescs = geometryPtr;
 		_rayTracingDevice.GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &prebuildInfo);
-		var result = CreateRayTracingResultResource(prebuildInfo.ResultDataMaxSizeInBytes);
-		var scratch = CreateRayTracingScratchResource(prebuildInfo.ScratchDataSizeInBytes);
-		return new D3D12BottomLevelAccelerationStructure(descriptor, result, scratch);
+		return new D3D12BottomLevelAccelerationStructure(
+			descriptor,
+			prebuildInfo.ResultDataMaxSizeInBytes,
+			prebuildInfo.ScratchDataSizeInBytes,
+			descriptor.AllowUpdate ? prebuildInfo.UpdateScratchDataSizeInBytes : 0);
+	}
+
+	/// <summary>
+	/// The build flags of a bottom-level structure; its prebuild sizes and every build of it use the same, and a refit
+	/// adds PerformUpdate to them.
+	/// </summary>
+	internal static RaytracingAccelerationStructureBuildFlags GetBottomLevelBuildFlags(
+		in BottomLevelAccelerationStructureDescriptor descriptor)
+	{
+		var flags = RaytracingAccelerationStructureBuildFlags.PreferFastTrace;
+		if (descriptor.AllowCompaction)
+		{
+			flags |= RaytracingAccelerationStructureBuildFlags.AllowCompaction;
+		}
+
+		if (descriptor.AllowUpdate)
+		{
+			flags |= RaytracingAccelerationStructureBuildFlags.AllowUpdate;
+		}
+
+		return flags;
+	}
+
+	/// <summary>Memory for a bottom-level structure, in a block that stays in the acceleration-structure state.</summary>
+	internal D3D12BufferAllocation AllocateAccelerationStructure(ulong sizeInBytes) =>
+		_accelerationStructureArena.Allocate(
+			sizeInBytes,
+			Silk.NET.Direct3D12.D3D12.RaytracingAccelerationStructureByteAlignment);
+
+	/// <summary>
+	/// Memory for a compacted copy of a bottom-level structure. Structures are compacted in the order they were built,
+	/// so the blocks of the structures they leave empty one after another and are freed.
+	/// </summary>
+	internal D3D12BufferAllocation AllocateCompactedAccelerationStructure(ulong sizeInBytes) =>
+		_compactedAccelerationStructureArena.Allocate(
+			sizeInBytes,
+			Silk.NET.Direct3D12.D3D12.RaytracingAccelerationStructureByteAlignment);
+
+	/// <summary>Counts a structure moved into compacted memory, for the memory report.</summary>
+	internal void RecordAccelerationStructureCompaction(ulong fullSizeInBytes, ulong compactedSizeInBytes)
+	{
+		Interlocked.Increment(ref _compactedAccelerationStructureCount);
+		Interlocked.Add(ref _compactedAccelerationStructureFullBytes, (long)fullSizeInBytes);
+		Interlocked.Add(ref _compactedAccelerationStructureBytes, (long)compactedSizeInBytes);
+	}
+
+	/// <summary>What the acceleration-structure memory holds, for the engine memory report.</summary>
+	internal string FormatMemoryReport()
+	{
+		static string Megabytes(ulong bytes) => $"{bytes / (1024.0 * 1024.0):F1} MB";
+		var compactedCount = Interlocked.Read(ref _compactedAccelerationStructureCount);
+		var fullBytes = (ulong)Interlocked.Read(ref _compactedAccelerationStructureFullBytes);
+		var compactedBytes = (ulong)Interlocked.Read(ref _compactedAccelerationStructureBytes);
+		return
+			$"GPU acceleration structures: {Megabytes(_accelerationStructureArena.ReservedBytes)} reserved, " +
+			$"{Megabytes(_accelerationStructureArena.AllocatedBytes)} allocated; compacted " +
+			$"{Megabytes(_compactedAccelerationStructureArena.ReservedBytes)} reserved, " +
+			$"{Megabytes(_compactedAccelerationStructureArena.AllocatedBytes)} allocated; " +
+			$"build scratch {Megabytes(_accelerationStructureScratchArena.ReservedBytes)} reserved. " +
+			$"Bottom-level structures compacted since start: {compactedCount}, {Megabytes(fullBytes)} -> {Megabytes(compactedBytes)}.";
+	}
+
+	/// <summary>
+	/// Memory for a command list's bottom-level builds to work in, in a block that stays in COMMON and is promoted to
+	/// unordered access by each build. The command list frees it once the GPU has finished with it.
+	/// </summary>
+	internal D3D12BufferAllocation AllocateBuildScratch(ulong sizeInBytes) =>
+		_accelerationStructureScratchArena.Allocate(
+			sizeInBytes,
+			Silk.NET.Direct3D12.D3D12.RaytracingAccelerationStructureByteAlignment);
+
+	/// <summary>A buffer for bottom-level builds to report their compacted sizes in, and a mapped readback copy of it.</summary>
+	internal D3D12CommandList.PostbuildInfoPage CreatePostbuildInfoPage(ulong sizeInBytes)
+	{
+		var buffer = CreateRayTracingResource(sizeInBytes, ResourceStates.Common);
+		_ = buffer.SetName("BLAS postbuild info");
+		var desc = new ResourceDesc
+		{
+			Dimension = ResourceDimension.Buffer,
+			Alignment = 0,
+			Width = Align(Math.Max(sizeInBytes, 256UL), 256UL),
+			Height = 1,
+			DepthOrArraySize = 1,
+			MipLevels = 1,
+			Format = Format.FormatUnknown,
+			SampleDesc = new SampleDesc(1, 0),
+			Layout = TextureLayout.LayoutRowMajor,
+			Flags = ResourceFlags.None
+		};
+		var heap = new HeapProperties(HeapType.Readback);
+		ComPtr<ID3D12Resource> readback;
+		try
+		{
+			SilkMarshal.ThrowHResult(_device.CreateCommittedResource(
+				&heap,
+				HeapFlags.None,
+				in desc,
+				ResourceStates.CopyDest,
+				null,
+				out readback));
+		}
+		catch
+		{
+			buffer.Dispose();
+			throw;
+		}
+
+		_ = readback.SetName("BLAS postbuild info readback");
+		void* mapped = null;
+		SilkMarshal.ThrowHResult(readback.Map(0, (Silk.NET.Direct3D12.Range*)null, &mapped));
+		return new D3D12CommandList.PostbuildInfoPage(buffer, readback, (ulong*)mapped);
 	}
 
 	public IGfxTopLevelAccelerationStructure CreateTopLevelAccelerationStructure(
@@ -584,16 +767,17 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		var inputs = new BuildRaytracingAccelerationStructureInputs
 		{
 			Type = RaytracingAccelerationStructureType.TopLevel,
-			Flags = RaytracingAccelerationStructureBuildFlags.PreferFastTrace,
+			Flags = D3D12TopLevelAccelerationStructure.BuildFlags,
 			NumDescs = descriptor.MaxInstanceCount,
 			DescsLayout = ElementsLayout.Array
 		};
 		RaytracingAccelerationStructurePrebuildInfo prebuildInfo = default;
 		_rayTracingDevice.GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &prebuildInfo);
 		var result = CreateRayTracingResultResource(prebuildInfo.ResultDataMaxSizeInBytes);
-		var scratch = CreateRayTracingScratchResource(prebuildInfo.ScratchDataSizeInBytes);
-		var instanceDescriptions = CreateUploadBuffer((ulong)descriptor.MaxInstanceCount * 64UL);
-		return new D3D12TopLevelAccelerationStructure(descriptor, result, scratch, instanceDescriptions);
+		// The structure is built and updated in the same scratch.
+		var scratch = CreateRayTracingScratchResource(
+			Math.Max(prebuildInfo.ScratchDataSizeInBytes, prebuildInfo.UpdateScratchDataSizeInBytes));
+		return new D3D12TopLevelAccelerationStructure(descriptor, result, scratch);
 	}
 
 	private RaytracingGeometryDesc CreateBottomLevelGeometry(
@@ -685,35 +869,88 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 
 	public IGfxPipeline GetOrCreatePipeline(PipelineKey key, in ShaderBytecodeSet shaders)
 	{
+		Lazy<IGfxPipeline> entry;
 		lock (_pipelineLock)
 		{
-			if (_pipelineCache.TryGetValue(key, out var cached))
+			if (_pipelineCache.TryGetValue(key, out var cached) == false)
 			{
-				return cached;
+				var shaderSet = shaders;
+				cached = new Lazy<IGfxPipeline>(
+					() => CreatePipeline(key, shaderSet),
+					LazyThreadSafetyMode.ExecutionAndPublication);
+				_pipelineCache[key] = cached;
 			}
 
-			IGfxPipeline pipeline = key.PassKind switch
-			{
-				PassKind.Graphics => CreateGraphicsPipeline(key, shaders),
-				PassKind.Compute => CreateComputePipeline(key, shaders),
-				_ => throw new NotSupportedException($"Unsupported pass kind '{key.PassKind}'.")
-			};
-
-			_pipelineCache[key] = pipeline;
-			return pipeline;
+			entry = cached;
 		}
+
+		if (entry.IsValueCreated)
+		{
+			return entry.Value;
+		}
+
+		IGfxPipeline pipeline;
+		using (FrameProfiler.Instance.Measure("Create pipeline"))
+		{
+			try
+			{
+				pipeline = entry.Value;
+			}
+			catch
+			{
+				// A failed creation is not cached: the next request tries again, as before pipelines were created lazily.
+				lock (_pipelineLock)
+				{
+					if (_pipelineCache.TryGetValue(key, out var current) && ReferenceEquals(current, entry))
+					{
+						_pipelineCache.Remove(key);
+					}
+				}
+
+				throw;
+			}
+		}
+
+		lock (_pipelineLock)
+		{
+			// The cache was cleared while another thread created this one ahead of use; nothing else holds it. The
+			// render thread clears the cache itself, so a pipeline it asked for is never dropped here.
+			if (_pipelineCache.TryGetValue(key, out var current) == false || ReferenceEquals(current, entry) == false)
+			{
+				(pipeline as D3D12Pipeline)?.PipelineState.Dispose();
+			}
+		}
+
+		return pipeline;
+	}
+
+	private IGfxPipeline CreatePipeline(PipelineKey key, ShaderBytecodeSet shaders)
+	{
+		return key.PassKind switch
+		{
+			PassKind.Graphics => CreateGraphicsPipeline(key, shaders),
+			PassKind.Compute => CreateComputePipeline(key, shaders),
+			_ => throw new NotSupportedException($"Unsupported pass kind '{key.PassKind}'.")
+		};
 	}
 
 	public void ClearPipelineCache()
 	{
 		lock (_pipelineLock)
 		{
-			foreach (var pipeline in _pipelineCache.Values)
-			{
-				if (pipeline is D3D12Pipeline d3d12Pipeline)
-					d3d12Pipeline.PipelineState.Dispose();
-			}
+			DisposeCreatedPipelines_NoLock();
 			_pipelineCache.Clear();
+		}
+	}
+
+	private void DisposeCreatedPipelines_NoLock()
+	{
+		foreach (var entry in _pipelineCache.Values)
+		{
+			if (entry.IsValueCreated && entry.Value is D3D12Pipeline d3d12Pipeline)
+			{
+				d3d12Pipeline.PipelineState.Dispose();
+			}
 		}
 	}
 
@@ -938,6 +1175,8 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 				var completed = _inFlightCommandLists[i].CommandList;
 				completed.CompleteGpuProfiling();
 				completed.RecycleConstantUploadPages();
+				completed.ReleaseBuildScratch();
+				completed.CompletePostbuildInfo();
 				if (_commandListPool.TryGetValue(completed.Type, out var pool) == false)
 				{
 					pool = new Queue<D3D12CommandList>();
@@ -1033,16 +1272,15 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 
 		ClearTexturePool();
 		DisposeConstantUploadPages();
+		_accelerationStructureArena.Dispose();
+		_compactedAccelerationStructureArena.Dispose();
+		_accelerationStructureScratchArena.Dispose();
 
-		foreach (var pipeline in _pipelineCache.Values)
+		lock (_pipelineLock)
 		{
-			if (pipeline is D3D12Pipeline d3d12Pipeline)
-			{
-				d3d12Pipeline.PipelineState.Dispose();
-			}
+			DisposeCreatedPipelines_NoLock();
+			_pipelineCache.Clear();
 		}
-
-		_pipelineCache.Clear();
 
 		foreach (var rootSignature in _graphicsRootSignatures.Values)
 		{
@@ -1178,8 +1416,13 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 	/// <summary>
 	/// Copies CPU data into a range of a GPU-only buffer. The copy goes on the graphics queue ahead of anything
 	/// submitted after it, so later GPU work sees the new data, but the CPU does not wait for it: the data is staged
-	/// in the copy's own command list, whose upload pages and allocator are only reused once the copy has finished.
+	/// in the pending upload list's own pages, which are only reused once the copy has finished.
 	/// </summary>
+	/// <remarks>
+	/// Every write until the next submission shares one command list and packs into its upload pages. A scene load
+	/// writes thousands of buffers in a frame, and a command list, an upload page and a queue submission for each
+	/// held the render thread for seconds.
+	/// </remarks>
 	private void FlushUploadRange(D3D12Buffer buffer, ulong byteOffset, byte* source, ulong byteCount)
 	{
 		if (buffer.Resource.Handle is null || byteCount == 0)
@@ -1190,14 +1433,13 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		// Serialises concurrent writers, so their copies reach the queue in the order they wrote.
 		lock (_uploadLock)
 		{
-			var commandList = (D3D12CommandList)CreateCommandList(CommandListType.Direct);
-			commandList.SetDebugName("Buffer upload");
-			commandList.RecordBufferUpload(buffer, byteOffset, source, byteCount);
-			var fenceValue = SubmitCommandList(commandList);
-			lock (_commandListLock)
+			if (_pendingUploads is null)
 			{
-				_inFlightCommandLists.Add(new(commandList, fenceValue));
+				_pendingUploads = (D3D12CommandList)CreateCommandList(CommandListType.Direct);
+				_pendingUploads.SetDebugName("Buffer uploads");
 			}
+
+			_pendingUploads.RecordBufferUpload(buffer, byteOffset, source, byteCount);
 		}
 	}
 
@@ -1313,6 +1555,8 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		{
 			return;
 		}
+
+		SubmitPendingUploads();
 
 		ulong lastSubmitted;
 		lock (_submissionLock)
@@ -1600,6 +1844,14 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 
 	private ComPtr<ID3D12RootSignature> EnsureGraphicsRootSignature(GraphicsLayoutKind layout)
 	{
+		lock (_rootSignatureLock)
+		{
+			return EnsureGraphicsRootSignature_NoLock(layout);
+		}
+	}
+
+	private ComPtr<ID3D12RootSignature> EnsureGraphicsRootSignature_NoLock(GraphicsLayoutKind layout)
+	{
 		if (_graphicsRootSignatures.TryGetValue(layout, out var existing) && existing.Handle is not null)
 		{
 			return existing;
@@ -1822,6 +2074,14 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 	}
 
 	private void EnsureComputeRootSignature()
+	{
+		lock (_rootSignatureLock)
+		{
+			EnsureComputeRootSignature_NoLock();
+		}
+	}
+
+	private void EnsureComputeRootSignature_NoLock()
 	{
 		if (_computeRootSignature.Handle is not null)
 		{

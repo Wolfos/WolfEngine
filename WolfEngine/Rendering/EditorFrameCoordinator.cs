@@ -41,6 +41,18 @@ internal sealed class EditorFrameCoordinator
         }
     }
 
+    /// <summary>
+    /// Wakes the render thread if it is waiting for a frame, so it runs work queued for it now rather than at its next
+    /// timer tick, which on Windows is up to 15.6 ms away.
+    /// </summary>
+    public void WakeRenderThread()
+    {
+        lock (_sync)
+        {
+            Monitor.PulseAll(_sync);
+        }
+    }
+
     public void RequestShutdown()
     {
         lock (_sync)

@@ -4,8 +4,8 @@ namespace WolfEngine.Editor.Automation;
 
 internal sealed partial class EditorProcessController
 {
-	public Task<string> SetAutoExposureAsync(AutoExposureOverrides overrides, CancellationToken cancellationToken) =>
-		GetRunningEditor().SetAutoExposureAsync(overrides, cancellationToken);
+	public Task<string> SetExposureAsync(ExposureOverrides overrides, CancellationToken cancellationToken) =>
+		GetRunningEditor().SetExposureAsync(overrides, cancellationToken);
 
 	public Task<ExposureStateResult> GetExposureStateAsync(CancellationToken cancellationToken) =>
 		GetRunningEditor().GetExposureStateAsync(cancellationToken);

@@ -115,6 +115,28 @@ displace their edge vertices identically. Without a neighbour the edge clamps, a
 g-buffer, shadow, ray-hit and detail-foliage shaders all use these, and the ray-tracing BLAS vertices are written from
 the same neighbourhood, passed in the dispatch's constants.
 
+A bicubic tap at a sample returns that sample, so `SampleTerrainHeightTiled` reads it alone when the position falls on
+one. Chunk meshes whose quads divide the heightmap, as the defaults do, put every vertex on a sample, so a vertex's
+height costs one heightmap read rather than sixteen. Before this, height and normal sampling was most of the g-buffer
+cost of a large terrain: 9.6 ms of an 11.7 ms g-buffer at 1255x800 on an RTX 3060, against 0.9 ms after.
+
+### Normal maps
+
+Each tile has a **normal map**, an RG16F texture with a texel per heightmap sample holding the height gradient there
+(`ComputeTerrainHeightGradientAtSample`: the central differences of the 0-to-1 height per unit of tile uv, read across
+edges like everything above). It leaves out the height scale and tile size, so changing either rewrites nothing, and
+`TerrainNormalFromGradient` turns it into the normal `ComputeTerrainNormalTiled` gives at that sample. The map's handle and
+whether it exists are in the indirection row's last two fields.
+
+`TerrainNormalMapCache` keeps one map per tile, keyed by the tile's `TerrainDrawTile.NormalMapOwner`, and writes it with
+`terrain_normal_map.compute.slang` in the GPU draw update whenever the heightmap of the tile or a neighbour changes
+texture or revision, so imports, edits and stroke previews all reach it. A map whose owner has been collected is retired.
+
+The g-buffer takes the surface normal per pixel from the map, so lighting, slope-driven layers and triplanar projection
+no longer change with a chunk's level of detail. The map has no mips; where a heightmap sample covers less than about a
+pixel, from roughly a kilometre out at 1080p with a sample a metre, the pixel normal fades to the vertex normal, read from
+the map at the vertex. A tile without a map yet falls back to normals from the heights at each vertex.
+
 `TerrainRuntimeData` hands the renderer a `TerrainDrawTileSet` per frame: every tile's textures, the authoring preview
 substituted for the tile a stroke previews. The set is reused until a texture changes, so the GPU draw database sees a
 change by reference.
@@ -277,9 +299,15 @@ Checksums identify which tiles a stroke or an undo changed, and that a save and 
 
 ## Memory
 
-GPU memory per tile is its heightmap and its two layer maps (plus mips), so it grows with resident tiles, not the grid:
+GPU memory per tile is its heightmap, its two layer maps (plus mips) and its normal map (4 bytes a sample, 4.2 MB at
+1025²), so it grows with resident tiles, not the grid:
 a 2048² layer map pair is 32 MB per tile before mips. Today every tile of a terrain is resident; tile streaming
 (MVP+) will follow distance and mip level through the indirection table, separately from scene-cell streaming.
+
+Each chunk also has a ray-tracing BLAS. On Direct3D 12 it is built at its full size, then compacted once the build has
+finished on the GPU (`RayTracingSceneResources.CompactBuiltStructures`, 64 MB of copies a frame): the BLAS of a
+large terrain scene, terrain and meshes, went from 3.9 GB to 1.3 GB. A chunk rebuilt later is built at full size again and
+compacted again. `get_memory_report` shows the acceleration-structure memory and what compaction saved.
 
 ## API for tools
 

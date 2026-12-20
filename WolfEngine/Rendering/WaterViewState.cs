@@ -9,7 +9,8 @@ namespace WolfEngine.Rendering;
 /// One view's window of the water map: two textures covering <see cref="WindowTexels"/> texels on a side around the
 /// camera, the surface height and the flow, foam and look, which the water lane and under-water fog read. The window
 /// moves in steps of <see cref="RecentreStepTexels"/> as the camera does, and is uploaded again only when it moves or the
-/// maps change. Render thread only. See docs/water.md.
+/// maps change. The textures are stored toroidally (<see cref="GetStorageTexel"/>), so a move fills only the texels that
+/// came into view. Render thread only. See docs/water.md.
 /// </summary>
 internal sealed class WaterViewState
 {
@@ -103,8 +104,18 @@ internal sealed class WaterViewState
 			return;
 		}
 
-		OriginTexel = moved || _uploadedMaps is null ? desired : OriginTexel;
-		FillTexels(water.Maps);
+		var origin = moved || _uploadedMaps is null ? desired : OriginTexel;
+		if (_uploadedMaps is not null && water.HasSameMaps(_uploadedMaps))
+		{
+			FillExposedTexels(water.Maps, OriginTexel, origin);
+		}
+		else
+		{
+			LastFilledTexelCount = 0;
+			FillRegion(water.Maps, origin.X, origin.Y, WindowTexels, WindowTexels);
+		}
+
+		OriginTexel = origin;
 		_uploadedMaps = water.Maps;
 		UploadPending = true;
 	}
@@ -121,6 +132,19 @@ internal sealed class WaterViewState
 		var snappedZ = (int)MathF.Round(cameraZ / (float)RecentreStepTexels) * RecentreStepTexels;
 
 		return new Int2(snappedX - (WindowTexels / 2), snappedZ - (WindowTexels / 2));
+	}
+
+	/// <summary>Texels the last fill wrote, for tests.</summary>
+	internal int LastFilledTexelCount { get; private set; }
+
+	/// <summary>Where the window's textures hold a global texel. Mirrors WaterWindowStorageTexel in water_common.slang.</summary>
+	public static Int2 GetStorageTexel(int globalX, int globalZ) =>
+		new(PositiveModulo(globalX, WindowTexels), PositiveModulo(globalZ, WindowTexels));
+
+	private static int PositiveModulo(int value, int modulus)
+	{
+		var remainder = value % modulus;
+		return remainder < 0 ? remainder + modulus : remainder;
 	}
 
 	/// <summary>
@@ -202,40 +226,84 @@ internal sealed class WaterViewState
 		_uploadedMaps = null;
 	}
 
-	private void FillTexels(IReadOnlyList<WaterMap> maps)
+	/// <summary>
+	/// Fills the texels a move from <paramref name="from"/> to <paramref name="to"/> brought into the window: a band of
+	/// columns along its full height and a band of rows across the columns the two windows share. The texels both
+	/// windows cover keep their place, since the textures are stored toroidally.
+	/// </summary>
+	private void FillExposedTexels(IReadOnlyList<WaterMap> maps, Int2 from, Int2 to)
 	{
-		var texelCount = WindowTexels * WindowTexels;
-		if (_merged.Length != texelCount * WaterMap.TexelStride)
+		LastFilledTexelCount = 0;
+		var dx = to.X - from.X;
+		var dz = to.Y - from.Y;
+		if (Math.Abs(dx) >= WindowTexels || Math.Abs(dz) >= WindowTexels)
 		{
-			_merged = new float[texelCount * WaterMap.TexelStride];
-			_heightTexels = new byte[texelCount * sizeof(float)];
-			_surfaceTexels = new byte[texelCount * 4 * 2];
+			FillRegion(maps, to.X, to.Y, WindowTexels, WindowTexels);
+			return;
 		}
 
-		for (var i = 0; i < _merged.Length; i += WaterMap.TexelStride)
+		if (dx != 0)
 		{
-			_merged[i] = WaterMap.NoWaterHeight;
-			_merged[i + 1] = 0.0f;
-			_merged[i + 2] = 0.0f;
-			_merged[i + 3] = 0.0f;
-			_merged[i + 4] = 0.0f;
+			var columnsX = dx > 0 ? from.X + WindowTexels : to.X;
+			FillRegion(maps, columnsX, to.Y, Math.Abs(dx), WindowTexels);
+		}
+
+		if (dz != 0)
+		{
+			var rowsZ = dz > 0 ? from.Y + WindowTexels : to.Y;
+			FillRegion(maps, Math.Max(from.X, to.X), rowsZ, WindowTexels - Math.Abs(dx), Math.Abs(dz));
+		}
+	}
+
+	/// <summary>Fills a rectangle of global texels from the maps, each at its toroidal place in the textures.</summary>
+	private void FillRegion(IReadOnlyList<WaterMap> maps, int originX, int originZ, int width, int height)
+	{
+		EnsureTexelArrays();
+		var regionTexels = width * height;
+		LastFilledTexelCount += regionTexels;
+		var merged = _merged.AsSpan(0, regionTexels * WaterMap.TexelStride);
+		for (var i = 0; i < merged.Length; i += WaterMap.TexelStride)
+		{
+			merged[i] = WaterMap.NoWaterHeight;
+			merged[i + 1] = 0.0f;
+			merged[i + 2] = 0.0f;
+			merged[i + 3] = 0.0f;
+			merged[i + 4] = 0.0f;
 		}
 
 		for (var i = 0; i < maps.Count; i++)
 		{
-			maps[i].MergeWindow(OriginTexel.X, OriginTexel.Y, WindowTexels, _merged);
+			maps[i].MergeRegion(originX, originZ, width, height, merged);
 		}
 
 		var heights = MemoryMarshal.Cast<byte, float>(_heightTexels.AsSpan());
 		var surface = MemoryMarshal.Cast<byte, Half>(_surfaceTexels.AsSpan());
-		for (var texel = 0; texel < texelCount; texel++)
+		for (var z = 0; z < height; z++)
 		{
-			var source = texel * WaterMap.TexelStride;
-			heights[texel] = _merged[source];
-			surface[(texel * 4) + 0] = (Half)_merged[source + 1];
-			surface[(texel * 4) + 1] = (Half)_merged[source + 2];
-			surface[(texel * 4) + 2] = (Half)_merged[source + 3];
-			surface[(texel * 4) + 3] = (Half)_merged[source + 4];
+			var storageRow = PositiveModulo(originZ + z, WindowTexels) * WindowTexels;
+			for (var x = 0; x < width; x++)
+			{
+				var source = ((z * width) + x) * WaterMap.TexelStride;
+				var texel = storageRow + PositiveModulo(originX + x, WindowTexels);
+				heights[texel] = merged[source];
+				surface[(texel * 4) + 0] = (Half)merged[source + 1];
+				surface[(texel * 4) + 1] = (Half)merged[source + 2];
+				surface[(texel * 4) + 2] = (Half)merged[source + 3];
+				surface[(texel * 4) + 3] = (Half)merged[source + 4];
+			}
 		}
+	}
+
+	private void EnsureTexelArrays()
+	{
+		var texelCount = WindowTexels * WindowTexels;
+		if (_merged.Length == texelCount * WaterMap.TexelStride)
+		{
+			return;
+		}
+
+		_merged = new float[texelCount * WaterMap.TexelStride];
+		_heightTexels = new byte[texelCount * sizeof(float)];
+		_surfaceTexels = new byte[texelCount * 4 * 2];
 	}
 }

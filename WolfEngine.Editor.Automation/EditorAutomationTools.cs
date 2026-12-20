@@ -649,10 +649,6 @@ internal sealed partial class EditorAutomationTools
 		CancellationToken cancellationToken = default) =>
 		_controller.SetSunAsync(elevationDegrees, azimuthDegrees, intensity, cancellationToken);
 
-	[McpServerTool(Name = "set_tonemapping_exposure"), Description("Set the active scene's tonemapping exposure in memory without saving its render config.")]
-	public Task<string> SetTonemappingExposure(float exposure, CancellationToken cancellationToken) =>
-		_controller.SetTonemappingExposureAsync(exposure, cancellationToken);
-
 	[McpServerTool(Name = "set_fsr3_settings"), Description("Set the active scene's FSR3 settings in memory without saving its render config: alpha-test reactivity, the transparency and composition mask scale, and RCAS sharpening.")]
 	public Task<string> SetFsr3Settings(
 		[Description("Reactivity for surviving alpha-tested samples, 0 to 1.")] float alphaTestReactiveScale,

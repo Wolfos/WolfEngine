@@ -39,6 +39,7 @@ internal sealed class RenderGraphCompiler
 
 	private readonly RenderGraphResourceRegistry _registry;
 	private readonly Dictionary<int, ResourceState> _resourceStates = new();
+	private readonly List<(int TrackingKey, ResourceState State)> _finalStates = new();
 	// Scratch for alias assignment, kept between compiles: the graph is compiled every frame.
 	private readonly Dictionary<int, (int FirstUse, int LastUse, TextureDescriptor Descriptor)> _lifetimesByHandle = new();
 	private readonly List<TransientLifetime> _lifetimes = new();
@@ -51,10 +52,18 @@ internal sealed class RenderGraphCompiler
 	}
 
 	/// <summary>
-	/// Compiles barriers for all passes based on resource usage patterns.
+	/// Compiles barriers for all passes based on resource usage patterns. The states the passes leave their
+	/// resources in are held back until <see cref="CommitFinalStates"/>.
 	/// </summary>
+	/// <remarks>
+	/// The registry's states describe what the GPU will see once every submitted command list has run. A frame
+	/// can be compiled and then abandoned without submitting anything, so writing the final states here would
+	/// leave persistent textures tracked in states they never reached, and the next frame's barriers would start
+	/// from the wrong state.
+	/// </remarks>
 	public void Compile(IReadOnlyList<RenderGraphPass> passes)
 	{
+		_finalStates.Clear();
 		if (passes == null || passes.Count == 0)
 		{
 			return;
@@ -91,10 +100,25 @@ internal sealed class RenderGraphCompiler
 
 		foreach (var (trackingKey, finalState) in resourceStates)
 		{
-			_registry.SetResourceStateByTrackingKey(trackingKey, finalState);
+			_finalStates.Add((trackingKey, finalState));
 		}
 
 		resourceStates.Clear();
+	}
+
+	/// <summary>
+	/// Records the states the last <see cref="Compile"/> leaves its resources in, once its passes are certain to
+	/// be recorded and submitted. A frame that is abandoned instead does not call this, and its resources keep
+	/// the states they had.
+	/// </summary>
+	public void CommitFinalStates()
+	{
+		foreach (var (trackingKey, finalState) in _finalStates)
+		{
+			_registry.SetResourceStateByTrackingKey(trackingKey, finalState);
+		}
+
+		_finalStates.Clear();
 	}
 
 	/// <summary>

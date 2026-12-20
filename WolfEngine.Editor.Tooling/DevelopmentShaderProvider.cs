@@ -11,6 +11,17 @@ namespace WolfEngine.Rendering.Shaders;
 internal sealed class EngineShaderOptions
 {
 	public required string EngineContentRoot { get; init; }
+
+	/// <summary>
+	/// Where compiled shaders are cached while no project is open, or null not to cache them then. An open project
+	/// caches them in its own library. Without this, the editor compiled every engine shader its first frame needs on
+	/// each launch, before it opened the last project, and the window stopped responding for seconds.
+	/// </summary>
+	public string? NoProjectCacheRoot { get; init; }
+
+	/// <summary>The per-user folder the editor caches compiled engine shaders in while no project is open.</summary>
+	public static string DefaultNoProjectCacheRoot => Path.Combine(
+		Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WolfEngine", "ShaderCache");
 }
 
 internal sealed class DevelopmentShaderProvider : IShaderProvider
@@ -19,6 +30,7 @@ internal sealed class DevelopmentShaderProvider : IShaderProvider
 	private readonly object _sync = new();
 	private readonly EngineShaderCatalog _catalog;
 	private readonly string _shaderSourceRoot;
+	private readonly string? _noProjectCacheRoot;
 	private readonly Dictionary<ShaderRequest, CompiledShaderArtifact> _artifacts = new();
 	private readonly HashSet<ShaderRequest> _observedRequests = new();
 	private string? _projectRootPath;
@@ -31,6 +43,7 @@ internal sealed class DevelopmentShaderProvider : IShaderProvider
 		_catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
 		var engineContentRoot = Path.GetFullPath(options.EngineContentRoot);
 		_shaderSourceRoot = Path.Combine(engineContentRoot, "Shaders");
+		_noProjectCacheRoot = string.IsNullOrWhiteSpace(options.NoProjectCacheRoot) ? null : Path.GetFullPath(options.NoProjectCacheRoot);
 		if (Directory.Exists(_shaderSourceRoot) == false)
 			throw new DirectoryNotFoundException($"Engine shader source root '{_shaderSourceRoot}' does not exist.");
 		_catalog.ValidateSourceTree(_shaderSourceRoot);
@@ -71,6 +84,33 @@ internal sealed class DevelopmentShaderProvider : IShaderProvider
 			WriteArtifactFile(compiled);
 			WriteManifest();
 			return compiled;
+		}
+	}
+
+	/// <summary>
+	/// The artifact from memory or the disk cache. It is not kept in memory, so a shader reload never has to bring
+	/// along a request nothing has used.
+	/// </summary>
+	public bool TryGetArtifactWithoutCompiling(ShaderRequest request, out CompiledShaderArtifact? artifact)
+	{
+		lock (_sync)
+		{
+			if (_artifacts.TryGetValue(request, out var cached))
+			{
+				artifact = cached;
+				return true;
+			}
+
+			_catalog.ValidateRequest(request);
+			var key = BuildContentKey(request, GetProgramFingerprint(request.ProgramId));
+			if (TryReadArtifact(request, key, out var read))
+			{
+				artifact = read;
+				return true;
+			}
+
+			artifact = null;
+			return false;
 		}
 	}
 
@@ -198,9 +238,13 @@ internal sealed class DevelopmentShaderProvider : IShaderProvider
 		File.Move(tempPath, path, true);
 	}
 
-	private string? GetArtifactPath(GraphicsBackendKind backendKind, string contentKey) => _projectRootPath is null
-		? null
-		: Path.Combine(AssetPipelinePaths.GetLibraryPath(_projectRootPath), "ShaderCache", backendKind.ToString(), contentKey + ".wolfshader");
+	private string? GetArtifactPath(GraphicsBackendKind backendKind, string contentKey)
+	{
+		var cacheRoot = _projectRootPath is null
+			? _noProjectCacheRoot
+			: Path.Combine(AssetPipelinePaths.GetLibraryPath(_projectRootPath), "ShaderCache");
+		return cacheRoot is null ? null : Path.Combine(cacheRoot, backendKind.ToString(), contentKey + ".wolfshader");
+	}
 
 	private static bool ReflectionCompatible(ShaderReflectionLayout previous, ShaderReflectionLayout current)
 	{

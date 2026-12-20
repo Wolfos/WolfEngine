@@ -340,6 +340,37 @@ public sealed class TerrainTests
 	}
 
 	[Test]
+	public void EnsureBuilt_DoesNotResampleHeightsWhenTheHeightmapIsUploaded()
+	{
+		using var registry = new TestAssetRegistry();
+		var heightmapId = Guid.NewGuid();
+		registry.Register(heightmapId, CreateHeightTexture("height-source", 5, 5, 0));
+		var component = new TerrainComponent
+		{
+			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
+			WorldSizeMeters = new Vector2(64.0f, 64.0f),
+			HeightScaleMeters = 8.0f,
+			ChunkSizeMeters = 64.0f,
+			LodCount = 2,
+			Lod0ResolutionInQuads = 4,
+			LodDistancesMeters = [120.0f]
+		};
+		var runtime = new TerrainRuntimeData();
+		Assert.That(runtime.EnsureBuilt(component), Is.True);
+		var baselineVersion = runtime.RuntimeVersion;
+		var heightmap = component.TerrainAsset.Asset!.Tiles[0].Heightmap;
+
+		// The renderer creating the texture's GPU copy changes nothing the CPU samples.
+		heightmap.MarkGpuResourcesCreated(Mock.Of<Rendering.Abstraction.ITextureResources>());
+		Assert.That(runtime.EnsureBuilt(component), Is.True);
+		Assert.That(runtime.RuntimeVersion, Is.EqualTo(baselineVersion));
+
+		heightmap.ApplyTextureData(5, 5, false, TextureFormat.R16Unorm, heightmap.MipLevels);
+		Assert.That(runtime.EnsureBuilt(component), Is.True);
+		Assert.That(runtime.RuntimeVersion, Is.GreaterThan(baselineVersion));
+	}
+
+	[Test]
 	public void EnsureBuilt_UsesAuthoringPreviewForRenderingWithoutRefreshingHeightSamples()
 	{
 		using var registry = new TestAssetRegistry();

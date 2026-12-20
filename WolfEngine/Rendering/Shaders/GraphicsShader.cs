@@ -1,3 +1,4 @@
+using WolfEngine.Profiling;
 using WolfEngine.Rendering.Abstraction;
 
 namespace WolfEngine.Rendering.Shaders;
@@ -79,12 +80,15 @@ internal sealed class GraphicsShader
 		var appliedRevision = _source.AppliedRevision;
 		if (_compiled is not null && _builtRevision == appliedRevision) return;
 
-		_compiled = _source.GetGraphicsShader(
-			_program,
-			_vertexEntryPoint,
-			_pixelEntryPoint,
-			device.BackendKind,
-			_defines);
+		using (FrameProfiler.Instance.Measure("Load shader"))
+		{
+			_compiled = _source.GetGraphicsShader(
+				_program,
+				_vertexEntryPoint,
+				_pixelEntryPoint,
+				device.BackendKind,
+				_defines);
+		}
 		_pipelines.Clear();
 		_writers.Clear();
 		_builtRevision = appliedRevision;

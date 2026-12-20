@@ -15,9 +15,9 @@ internal sealed record ExposureReadback(float Exposure, float AdaptedEv100, floa
 
 /// <summary>
 /// Writes each view's exposure into a 1x1 texture that tonemapping, the bloom threshold and FSR3 all read, so the
-/// engine has one exposure. With <see cref="AutoExposureConfig.Enabled"/> on it builds a histogram of the lighting
+/// engine has one exposure. With <see cref="ExposureConfig.Automatic"/> on it builds a histogram of the lighting
 /// buffer's log luminance just before temporal resolve, meters it and eases the previous frame's exposure toward
-/// the result; otherwise it writes <see cref="TonemappingConfig.Exposure"/>. See docs/auto-exposure.md.
+/// the result; otherwise it writes the fixed <see cref="ExposureConfig.Compensation"/>. See docs/auto-exposure.md.
 /// </summary>
 internal sealed class AutoExposurePass
 {
@@ -104,7 +104,7 @@ internal sealed class AutoExposurePass
 		var handles = view.GetPassState<ViewHandles>();
 		handles.Histogram = default;
 
-		if (resources.Config.AutoExposure.Enabled)
+		if (resources.Config.Exposure.Automatic)
 		{
 			handles.Histogram = graph.Resources.CreateTransientTexture(new TextureDescriptor(
 				HistogramBinCount,
@@ -239,22 +239,24 @@ internal sealed class AutoExposurePass
 		float deltaSeconds,
 		bool writeReadback)
 	{
-		var autoExposure = config.AutoExposure;
+		var exposure = config.Exposure;
+		var minEv100 = ExposureMath.StopsToEv100(MathF.Max(exposure.MinExposure, exposure.MaxExposure));
+		var maxEv100 = ExposureMath.StopsToEv100(MathF.Min(exposure.MinExposure, exposure.MaxExposure));
 		settings.SetUInt("inputSizeX", (uint)Math.Max(inputSize.X, 1));
 		settings.SetUInt("inputSizeY", (uint)Math.Max(inputSize.Y, 1));
-		settings.SetUInt("autoExposureEnabled", autoExposure.Enabled ? 1u : 0u);
+		settings.SetUInt("autoExposureEnabled", exposure.Automatic ? 1u : 0u);
 		settings.SetUInt("historyValid", historyValid ? 1u : 0u);
-		settings.SetFloat("manualExposure", MathF.Max(config.Tonemapping.Exposure, 0.0f));
+		settings.SetFloat("manualExposure", MathF.Pow(2.0f, exposure.Compensation));
 		settings.SetFloat("histogramMinLog2", HistogramMinLog2Luminance);
 		settings.SetFloat("histogramLog2Range", HistogramMaxLog2Luminance - HistogramMinLog2Luminance);
 		settings.SetFloat("deltaSeconds", float.IsFinite(deltaSeconds) ? Math.Clamp(deltaSeconds, 0.0f, 1.0f) : 0.0f);
-		settings.SetFloat("minEv100", MathF.Min(autoExposure.MinEv100, autoExposure.MaxEv100));
-		settings.SetFloat("maxEv100", MathF.Max(autoExposure.MinEv100, autoExposure.MaxEv100));
-		settings.SetFloat("compensation", autoExposure.Compensation);
-		settings.SetFloat("lowPercentile", autoExposure.LowPercentile);
-		settings.SetFloat("highPercentile", autoExposure.HighPercentile);
-		settings.SetFloat("adaptationSpeedUp", autoExposure.AdaptationSpeedUp);
-		settings.SetFloat("adaptationSpeedDown", autoExposure.AdaptationSpeedDown);
+		settings.SetFloat("minEv100", minEv100);
+		settings.SetFloat("maxEv100", maxEv100);
+		settings.SetFloat("compensation", exposure.Compensation);
+		settings.SetFloat("lowPercentile", exposure.IgnoreDarkest);
+		settings.SetFloat("highPercentile", 1.0f - exposure.IgnoreBrightest);
+		settings.SetFloat("adaptationSpeedUp", ExposureMath.AdaptationTimeToRate(exposure.AdaptToBrightTime));
+		settings.SetFloat("adaptationSpeedDown", ExposureMath.AdaptationTimeToRate(exposure.AdaptToDarkTime));
 		settings.SetUInt("writeReadback", writeReadback ? 1u : 0u);
 	}
 

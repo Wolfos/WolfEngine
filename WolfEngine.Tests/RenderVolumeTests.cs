@@ -94,7 +94,7 @@ public sealed class RenderVolumeTests
 		Assert.That(config.Bloom.Threshold, Is.EqualTo(before.Bloom.Threshold));
 		Assert.That(config.VolumetricFog, Is.EqualTo(before.VolumetricFog));
 		Assert.That(config.Tonemapping, Is.EqualTo(before.Tonemapping));
-		Assert.That(config.AutoExposure, Is.EqualTo(before.AutoExposure));
+		Assert.That(config.Exposure, Is.EqualTo(before.Exposure));
 		Assert.That(config.Sky.Tint, Is.EqualTo(before.Sky.Tint));
 		Assert.That(config.Lighting, Is.EqualTo(before.Lighting));
 		Assert.That(config.ColorGrading, Is.EqualTo(before.ColorGrading));
@@ -125,25 +125,27 @@ public sealed class RenderVolumeTests
 	}
 
 	[Test]
-	public void Apply_BlendsManualExposureInStops()
+	public void Apply_BlendsExposureLinearlyInStops()
 	{
 		var config = new RenderConfig();
 		var profile = new RenderVolumeProfile();
 		var exposure = profile.Exposure;
-		exposure.ManualExposure = new VolumeOverride<float>(4.0f) { Override = true };
+		exposure.Compensation = new VolumeOverride<float>(2.0f) { Override = true };
+		exposure.MaxExposure = new VolumeOverride<float>(0.0f) { Override = true };
 		profile.Exposure = exposure;
 
 		RenderVolumeResolver.Apply(config, profile, 0.5f);
 
-		Assert.That(config.Tonemapping.Exposure, Is.EqualTo(2.0f).Within(1e-5f));
+		Assert.That(config.Exposure.Compensation, Is.EqualTo(1.0f).Within(1e-5f));
+		Assert.That(config.Exposure.MaxExposure, Is.EqualTo(2.0f).Within(1e-5f));
 	}
 
 	[Test]
-	public void Apply_SwitchesAutoExposureOnlyFromHalfWeight()
+	public void Apply_SwitchesAutomaticExposureOnlyFromHalfWeight()
 	{
 		var profile = new RenderVolumeProfile();
 		var exposure = profile.Exposure;
-		exposure.AutoExposureEnabled = new VolumeOverride<bool>(true) { Override = true };
+		exposure.Automatic = new VolumeOverride<bool>(true) { Override = true };
 		exposure.Compensation = new VolumeOverride<float>(2.0f) { Override = true };
 		profile.Exposure = exposure;
 
@@ -152,9 +154,9 @@ public sealed class RenderVolumeTests
 		var halfInside = new RenderConfig();
 		RenderVolumeResolver.Apply(halfInside, profile, 0.5f);
 
-		Assert.That(lightlyInside.AutoExposure.Enabled, Is.False);
-		Assert.That(lightlyInside.AutoExposure.Compensation, Is.EqualTo(0.5f).Within(1e-6f));
-		Assert.That(halfInside.AutoExposure.Enabled, Is.True);
+		Assert.That(lightlyInside.Exposure.Automatic, Is.False);
+		Assert.That(lightlyInside.Exposure.Compensation, Is.EqualTo(0.5f).Within(1e-6f));
+		Assert.That(halfInside.Exposure.Automatic, Is.True);
 	}
 
 	[Test]
@@ -283,8 +285,14 @@ public sealed class RenderVolumeTests
 	}
 
 	[Test]
-	public void ExposureMath_MatchesHdrpDefinitions()
+	public void ExposureMath_FollowsThePhotographicDefinitions()
 	{
+		// Zero stops is the scene as lit, a multiplier of one.
+		Assert.That(ExposureMath.Ev100ToExposure(ExposureMath.StopsToEv100(0.0f)), Is.EqualTo(1.0f).Within(1e-6f));
+		Assert.That(ExposureMath.Ev100ToExposure(ExposureMath.StopsToEv100(3.0f)), Is.EqualTo(8.0f).Within(1e-5f));
+		Assert.That(ExposureMath.Ev100ToStops(ExposureMath.StopsToEv100(-4.5f)), Is.EqualTo(-4.5f).Within(1e-5f));
+		// An adaptation time covers 95 percent of a change: e^-3 is about 5 percent left.
+		Assert.That(MathF.Exp(-ExposureMath.AdaptationTimeToRate(2.0f) * 2.0f), Is.EqualTo(0.0498f).Within(1e-3f));
 		Assert.That(ExposureMath.Ev100ToExposure(0.0f), Is.EqualTo(1.0f / 1.2f).Within(1e-6f));
 		Assert.That(ExposureMath.ExposureToEv100(ExposureMath.Ev100ToExposure(12.5f)), Is.EqualTo(12.5f).Within(1e-4f));
 		// Average luminance 1 meters at EV100 log2(100 / 12.5) = 3.
@@ -292,21 +300,22 @@ public sealed class RenderVolumeTests
 	}
 
 	[Test]
-	public void AutoExposureConfig_ClampsOutOfRangeValues()
+	public void ExposureConfig_ClampsOutOfRangeValues()
 	{
-		var config = new AutoExposureConfig
+		var config = new ExposureConfig
 		{
-			MinEv100 = -100.0f,
-			MaxEv100 = float.NaN,
-			AdaptationSpeedUp = -1.0f,
-			HighPercentile = 2.0f
+			MinExposure = -100.0f,
+			MaxExposure = float.NaN,
+			AdaptToBrightTime = -1.0f,
+			IgnoreBrightest = 2.0f
 		};
 
-		Assert.That(config.Enabled, Is.False, "Auto exposure is off by default so existing scenes keep their look.");
-		Assert.That(config.MinEv100, Is.EqualTo(AutoExposureConfig.MinSupportedEv100));
-		Assert.That(config.MaxEv100, Is.EqualTo(18.0f));
-		Assert.That(config.AdaptationSpeedUp, Is.Zero);
-		Assert.That(config.HighPercentile, Is.EqualTo(1.0f));
+		Assert.That(config.Automatic, Is.False, "Exposure is fixed by default so existing scenes keep their look.");
+		Assert.That(config.Compensation, Is.Zero);
+		Assert.That(config.MinExposure, Is.EqualTo(ExposureConfig.MinSupportedExposure));
+		Assert.That(config.MaxExposure, Is.EqualTo(4.0f));
+		Assert.That(config.AdaptToBrightTime, Is.Zero);
+		Assert.That(config.IgnoreBrightest, Is.EqualTo(0.99f));
 	}
 
 	private static RenderConfig CreateFoggyConfig(float extinction)

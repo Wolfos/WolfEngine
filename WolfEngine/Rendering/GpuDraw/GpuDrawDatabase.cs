@@ -605,6 +605,11 @@ internal sealed class GpuDrawDatabase
 		(uint)handle.Index < (uint)_instanceGenerations.Count &&
 		_instanceGenerations[handle.Index] == handle.Generation;
 
+	public bool IsCurrentMaterialHandle(in GpuDrawHandle handle) =>
+		handle.IsValid &&
+		(uint)handle.Index < (uint)_materialGenerations.Count &&
+		_materialGenerations[handle.Index] == handle.Generation;
+
 	private static void CopyList(List<uint> source, List<uint> destination)
 	{
 		destination.Clear();

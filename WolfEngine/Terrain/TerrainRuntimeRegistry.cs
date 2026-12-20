@@ -25,6 +25,32 @@ internal static class TerrainRuntimeRegistry
 		}
 	}
 
+	/// <summary>
+	/// Builds the runtime of every terrain in a world that no other thread uses yet, such as a scene a worker has just
+	/// loaded, and loads the assets its placed foliage draws with. The first frame that draws the world then finds
+	/// them ready; otherwise it decodes every tile's heights and builds its normals, which takes seconds for a large
+	/// terrain and holds up the thread that builds frames.
+	/// </summary>
+	public static void PrepareWorld(World world)
+	{
+		ArgumentNullException.ThrowIfNull(world);
+		foreach (var entry in world.View<TerrainComponent>())
+		{
+			var component = entry.First;
+			GetOrCreateRuntime(world, entry.Entity).EnsureBuilt(component);
+			if (component.TerrainAsset.Asset is not { } terrainAsset)
+			{
+				continue;
+			}
+
+			var types = terrainAsset.Foliage.Types;
+			for (var i = 0; i < types.Count; i++)
+			{
+				_ = types[i].Asset?.Prefab.Asset;
+			}
+		}
+	}
+
 	public static void MarkHeightmapEdited(World world, Entity entity, TerrainTileCoordinate tile, in TerrainHeightmapDirtyRegion dirtyRegion)
 	{
 		ArgumentNullException.ThrowIfNull(world);

@@ -62,21 +62,19 @@ public struct RenderVolumeFogOverrides
 	public VolumeOverride<float> LocalVolumeDensityScale { get; set; } = new(1.0f);
 }
 
-/// <summary>Overrides of <see cref="TonemappingConfig.Exposure"/> and <see cref="AutoExposureConfig"/>.</summary>
+/// <summary>Overrides of <see cref="ExposureConfig"/>, apart from its metering.</summary>
 public struct RenderVolumeExposureOverrides
 {
 	public RenderVolumeExposureOverrides()
 	{
 	}
 
-	/// <summary>The manual exposure multiplier, blended in stops.</summary>
-	public VolumeOverride<float> ManualExposure { get; set; } = new(1.0f);
-	public VolumeOverride<bool> AutoExposureEnabled { get; set; } = new(true);
-	public VolumeOverride<float> MinEv100 { get; set; } = new(-4.0f);
-	public VolumeOverride<float> MaxEv100 { get; set; } = new(18.0f);
+	public VolumeOverride<bool> Automatic { get; set; } = new(true);
 	public VolumeOverride<float> Compensation { get; set; } = new(0.0f);
-	public VolumeOverride<float> AdaptationSpeedUp { get; set; } = new(3.0f);
-	public VolumeOverride<float> AdaptationSpeedDown { get; set; } = new(1.0f);
+	public VolumeOverride<float> MinExposure { get; set; } = new(-18.0f);
+	public VolumeOverride<float> MaxExposure { get; set; } = new(4.0f);
+	public VolumeOverride<float> AdaptToBrightTime { get; set; } = new(1.0f);
+	public VolumeOverride<float> AdaptToDarkTime { get; set; } = new(3.0f);
 }
 
 /// <summary>Overrides of <see cref="SkyConfig"/>.</summary>

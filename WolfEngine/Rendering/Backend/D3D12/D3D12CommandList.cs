@@ -28,6 +28,21 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 	private ulong _currentConstantUploadOffset;
 	private bool _isClosed;
 	private bool _bindlessHeapsDirty = true;
+	private const ulong MinimumBuildScratchBytes = 4UL * 1024 * 1024;
+	private D3D12BufferAllocation? _buildScratch;
+	private readonly List<D3D12BufferAllocation> _outgrownBuildScratch = new();
+	// Bottom-level builds recorded since the last barrier on every UAV access each take their own range of the scratch,
+	// from here on, so the GPU can run them at once. The barrier comes before anything that reads what they built: the
+	// TLAS build, a build that needs scratch already taken, or one of a structure already built since.
+	private ulong _buildScratchCursor;
+	private bool _bottomLevelBuildsUnordered;
+	private readonly HashSet<ulong> _unorderedBuildResults = new();
+	// Compacted sizes the list's bottom-level builds report, one slot each, read back once the GPU has finished the
+	// list. The pages stay with the list from one recording to the next.
+	private readonly List<PostbuildInfoPage> _postbuildInfoPages = new();
+	private readonly List<(D3D12BottomLevelAccelerationStructure Structure, int BuildGeneration)> _postbuildInfoEntries = new();
+	// Compaction copies recorded since the last barrier on every UAV access; the next TLAS build waits for them.
+	private bool _compactionCopiesUnordered;
 	private D3D12GpuProfilerBackend? _gpuProfiler;
 	private readonly List<GpuPassCaptureRange> _gpuPassCaptures = new();
 	private readonly List<D3D12GpuProfilerBackend.TimestampBlock> _gpuTimestampBlocks = new();
@@ -35,6 +50,9 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 	private D3D12GpuProfilerBackend.TimestampBlock? _activeGpuBlock;
 	private uint _activeGpuStartIndex;
 	private string? _activeGpuScopeName;
+	// The bound pipeline's scope name. Acceleration structure work binds no pipeline but gets a scope of its own, so
+	// the next draw or dispatch, which runs with the pipeline still bound, goes back to this name.
+	private string? _boundPipelineGpuScopeName;
 	private bool _gpuProfilingFailed;
 	// Latched per recording: toggling the marker flag mid-frame must not leave BeginEvent/EndEvent unpaired.
 	private bool _markersEnabled = GraphicsConfig.ShouldEmitGpuMarkers();
@@ -81,6 +99,13 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 
 		CloseGpuScope();
 		CloseGpuPassCapture();
+		// What reads the structures built last may come in a later list.
+		if (_bottomLevelBuildsUnordered)
+		{
+			InsertUavBarrier(null);
+		}
+
+		CopyPostbuildInfoToReadback();
 		for (var i = 0; i < _gpuTimestampBlocks.Count; i++)
 		{
 			var block = _gpuTimestampBlocks[i];
@@ -102,6 +127,14 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 	public void Dispose()
 	{
 		RecycleConstantUploadPages();
+		ReleaseBuildScratch();
+		_postbuildInfoEntries.Clear();
+		for (var i = 0; i < _postbuildInfoPages.Count; i++)
+		{
+			_postbuildInfoPages[i].Dispose();
+		}
+
+		_postbuildInfoPages.Clear();
 		CommandList.Dispose();
 		Allocator.Dispose();
 	}
@@ -111,6 +144,12 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		SilkMarshal.ThrowHResult(Allocator.Reset());
 		SilkMarshal.ThrowHResult(CommandList.Reset(Allocator, (ID3D12PipelineState*)null));
 		_isClosed = false;
+		// A list recorded but never submitted reports nothing; a submitted one was read in CompletePostbuildInfo.
+		_postbuildInfoEntries.Clear();
+		_compactionCopiesUnordered = false;
+		_bottomLevelBuildsUnordered = false;
+		_unorderedBuildResults.Clear();
+		_buildScratchCursor = 0;
 		_currentRtvCount = 0;
 		_currentDsvHandle = null;
 		_activePipelineKind = null;
@@ -123,6 +162,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		_gpuTimestampBlocks.Clear();
 		_activeGpuBlock = null;
 		_activeGpuScopeName = null;
+		_boundPipelineGpuScopeName = null;
 		_gpuProfilingFailed = false;
 		_markersEnabled = GraphicsConfig.ShouldEmitGpuMarkers();
 	}
@@ -281,7 +321,12 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 
 	public void BindPipeline(IGfxPipeline pipeline)
 	{
-		BeginGpuScope(pipeline.Key);
+		if (_gpuProfiler is not null && _gpuProfilingFailed == false)
+		{
+			_boundPipelineGpuScopeName = GpuProfileNames.FromPipeline(pipeline.Key);
+			BeginGpuScope(_boundPipelineGpuScopeName);
+		}
+
 		if (pipeline is not D3D12Pipeline nativePipeline)
 		{
 			throw new InvalidOperationException("Pipeline was not created by the Direct3D12 backend.");
@@ -392,7 +437,8 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		}
 	}
 
-	private void BeginGpuScope(in PipelineKey key)
+	/// <summary>Times what follows under <paramref name="name"/>, until the next scope starts or the list closes.</summary>
+	private void BeginGpuScope(string name)
 	{
 		if (_gpuProfiler is null || _gpuProfilingFailed)
 		{
@@ -413,7 +459,33 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		_activeGpuStartIndex = block.UsedSamples++;
 		CommandList.EndQuery(block.Heap, QueryType.Timestamp, _activeGpuStartIndex);
 		_activeGpuBlock = block;
-		_activeGpuScopeName = GpuProfileNames.FromPipeline(key);
+		_activeGpuScopeName = name;
+	}
+
+	/// <summary>
+	/// Times acceleration structure work under its own name rather than the pipeline bound before it, which it does not
+	/// use: <see cref="GpuProfileNames.AccelerationStructures"/> for bottom-level work, or
+	/// <see cref="GpuProfileNames.TopLevelAccelerationStructure"/>. Consecutive work of one kind shares a scope.
+	/// </summary>
+	private void BeginAccelerationStructureGpuScope(string name = GpuProfileNames.AccelerationStructures)
+	{
+		if (_gpuProfiler is null || _gpuProfilingFailed || ReferenceEquals(_activeGpuScopeName, name))
+		{
+			return;
+		}
+
+		BeginGpuScope(name);
+	}
+
+	/// <summary>Before a draw or dispatch: times it under the bound pipeline again after acceleration structure work.</summary>
+	private void ResumePipelineGpuScope()
+	{
+		if (_boundPipelineGpuScopeName is not null &&
+		    (ReferenceEquals(_activeGpuScopeName, GpuProfileNames.AccelerationStructures) ||
+		     ReferenceEquals(_activeGpuScopeName, GpuProfileNames.TopLevelAccelerationStructure)))
+		{
+			BeginGpuScope(_boundPipelineGpuScopeName);
+		}
 	}
 
 	private void CloseGpuScope()
@@ -840,6 +912,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 
 	public void Draw(in AbstractionDrawArguments arguments)
 	{
+		ResumePipelineGpuScope();
 		EnsureBindlessDescriptorHeaps();
 		ApplyBindlessRootBindings();
 		CommandList.DrawIndexedInstanced(
@@ -858,6 +931,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		}
 
 		SetIndexBuffer(indexBuffer);
+		ResumePipelineGpuScope();
 		EnsureBindlessDescriptorHeaps();
 		ApplyBindlessRootBindings();
 
@@ -886,6 +960,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			return;
 		}
 
+		ResumePipelineGpuScope();
 		EnsureBindlessDescriptorHeaps();
 		ApplyBindlessRootBindings();
 		CommandList.ExecuteIndirect(
@@ -924,6 +999,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			return;
 		}
 
+		ResumePipelineGpuScope();
 		EnsureBindlessDescriptorHeaps();
 		ApplyBindlessRootBindings();
 
@@ -961,6 +1037,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			throw new InvalidOperationException("Command count/range buffer was not created by the Direct3D12 backend.");
 		}
 
+		ResumePipelineGpuScope();
 		EnsureBindlessDescriptorHeaps();
 		ApplyBindlessRootBindings();
 
@@ -991,27 +1068,134 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		var indexBuffer = descriptor.IndexBuffer as D3D12Buffer
 			?? throw new InvalidOperationException("BLAS index buffer was not created by the Direct3D12 backend.");
 		D3D12RayTracingGeometryValidation.Validate(in descriptor, vertexBuffer, indexBuffer);
+		BeginAccelerationStructureGpuScope();
 		TransitionBufferIfNeeded(vertexBuffer, ResourceStates.NonPixelShaderResource);
 		TransitionBufferIfNeeded(indexBuffer, ResourceStates.NonPixelShaderResource);
-		TransitionResource(
-			blas.Result.Handle,
-			blas.ResultState,
-			ResourceStates.RaytracingAccelerationStructure);
-		blas.ResultState = ResourceStates.RaytracingAccelerationStructure;
-		TransitionResource(blas.Scratch.Handle, blas.ScratchState, ResourceStates.UnorderedAccess);
-		blas.ScratchState = ResourceStates.UnorderedAccess;
+		// The result's block stays in the acceleration-structure state and the scratch's in COMMON, which the build
+		// promotes to unordered access; neither is transitioned, since other structures share the blocks.
+
+		// A compactable structure is built in new memory: the TLAS built before still names the old memory, which is
+		// freed once the GPU is done with what came before.
+		var buildGeneration = blas.BeginBuild(_owner.AllocateAccelerationStructure, out var replaced);
+		if (replaced is not null)
+		{
+			_owner.Retire(replaced.Free, "BLAS built again");
+		}
 
 		var geometry = CreateBottomLevelGeometry(descriptor, vertexBuffer, indexBuffer);
 		var geometryPtr = &geometry;
 		var inputs = new BuildRaytracingAccelerationStructureInputs
 		{
 			Type = RaytracingAccelerationStructureType.BottomLevel,
-			Flags = RaytracingAccelerationStructureBuildFlags.PreferFastTrace,
+			Flags = D3D12Device.GetBottomLevelBuildFlags(descriptor),
 			NumDescs = 1,
 			DescsLayout = ElementsLayout.Array
 		};
 		inputs.Anonymous.PGeometryDescs = geometryPtr;
-		BuildAccelerationStructure(inputs, blas.Result.Handle, blas.Scratch.Handle);
+		var postbuildInfo = default(RaytracingAccelerationStructurePostbuildInfoDesc);
+		var hasPostbuildInfo = descriptor.AllowCompaction;
+		if (hasPostbuildInfo)
+		{
+			postbuildInfo = new RaytracingAccelerationStructurePostbuildInfoDesc
+			{
+				DestBuffer = RentPostbuildInfoSlot(blas, buildGeneration),
+				InfoType = RaytracingAccelerationStructurePostbuildInfoType.CompactedSize
+			};
+		}
+
+		var resultAddress = blas.Result!.GpuAddress;
+		BuildAccelerationStructure(
+			inputs,
+			resultAddress,
+			RentBuildScratch(blas.ScratchSizeInBytes, resultAddress),
+			null,
+			hasPostbuildInfo ? &postbuildInfo : null,
+			barrierAfter: false);
+	}
+
+	public void RefitBottomLevelAccelerationStructure(IGfxBottomLevelAccelerationStructure accelerationStructure)
+	{
+		if (accelerationStructure is not D3D12BottomLevelAccelerationStructure blas)
+		{
+			throw new InvalidOperationException("Bottom-level acceleration structure was not created by the Direct3D12 backend.");
+		}
+
+		// A refit reads the tree a build made, so one that has none yet, or may not be refitted, is built.
+		if (blas.Descriptor.AllowUpdate == false || blas.IsBuilt == false)
+		{
+			BuildBottomLevelAccelerationStructure(blas);
+			return;
+		}
+
+		var descriptor = blas.Descriptor;
+		var vertexBuffer = descriptor.VertexBuffer as D3D12Buffer
+			?? throw new InvalidOperationException("BLAS vertex buffer was not created by the Direct3D12 backend.");
+		var indexBuffer = descriptor.IndexBuffer as D3D12Buffer
+			?? throw new InvalidOperationException("BLAS index buffer was not created by the Direct3D12 backend.");
+		D3D12RayTracingGeometryValidation.Validate(in descriptor, vertexBuffer, indexBuffer);
+		BeginAccelerationStructureGpuScope();
+		TransitionBufferIfNeeded(vertexBuffer, ResourceStates.NonPixelShaderResource);
+		TransitionBufferIfNeeded(indexBuffer, ResourceStates.NonPixelShaderResource);
+
+		var geometry = CreateBottomLevelGeometry(descriptor, vertexBuffer, indexBuffer);
+		var geometryPtr = &geometry;
+		var inputs = new BuildRaytracingAccelerationStructureInputs
+		{
+			Type = RaytracingAccelerationStructureType.BottomLevel,
+			// An update must name the flags the structure was built with.
+			Flags = D3D12Device.GetBottomLevelBuildFlags(descriptor) |
+			        RaytracingAccelerationStructureBuildFlags.PerformUpdate,
+			NumDescs = 1,
+			DescsLayout = ElementsLayout.Array
+		};
+		inputs.Anonymous.PGeometryDescs = geometryPtr;
+
+		// In place: an updatable structure is never compacted, so it stays where its build put it. TLAS builds already
+		// recorded read it before this, in queue order.
+		var address = blas.Result!.GpuAddress;
+		BuildAccelerationStructure(
+			inputs,
+			address,
+			RentBuildScratch(blas.UpdateScratchSizeInBytes, address),
+			null,
+			sourceAddress: address,
+			barrierAfter: false);
+	}
+
+	public bool CompactBottomLevelAccelerationStructure(IGfxBottomLevelAccelerationStructure accelerationStructure)
+	{
+		if (accelerationStructure is not D3D12BottomLevelAccelerationStructure blas)
+		{
+			throw new InvalidOperationException("Bottom-level acceleration structure was not created by the Direct3D12 backend.");
+		}
+
+		if (blas.TryBeginCompaction(_owner.AllocateCompactedAccelerationStructure, out var source, out var destination) == false)
+		{
+			return false;
+		}
+
+		BeginAccelerationStructureGpuScope();
+		// The build that wrote the source finished in an earlier submission, which is how its compacted size is known,
+		// so the copy needs no barrier before it. Both ranges stay in the acceleration-structure state, as a compacting
+		// copy requires.
+		var commandList4 = CommandList.QueryInterface<ID3D12GraphicsCommandList4>();
+		try
+		{
+			commandList4.CopyRaytracingAccelerationStructure(
+				destination.GpuAddress,
+				source.GpuAddress,
+				RaytracingAccelerationStructureCopyMode.Compact);
+		}
+		finally
+		{
+			commandList4.Dispose();
+		}
+
+		_compactionCopiesUnordered = true;
+		// TLAS builds already submitted name the source; it is freed once the GPU has finished them and this copy.
+		_owner.Retire(source.Free, "BLAS before compaction");
+		_owner.RecordAccelerationStructureCompaction(source.Size, destination.Size);
+		return true;
 	}
 
 	public void BuildTopLevelAccelerationStructure(
@@ -1024,14 +1208,16 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		}
 
 		var count = Math.Min((uint)instances.Length, tlas.Descriptor.MaxInstanceCount);
-		WriteInstanceDescriptions(tlas, instances, count);
-		for (var i = 0; i < count; i++)
+		var instanceDescriptionsAddress = WriteInstanceDescriptions(instances, count, tlas, out var instancesMatchBuild);
+		// The instances' BLAS builds must finish before the TLAS build reads them. One barrier on every UAV access
+		// covers them all; a barrier per instance meant one ResourceBarrier call for each of tens of thousands of
+		// instances, most of them sharing a BLAS, and cost more CPU time than the rest of the frame.
+		if (count > 0 || _compactionCopiesUnordered || _bottomLevelBuildsUnordered)
 		{
-			if (instances[i].AccelerationStructure is D3D12BottomLevelAccelerationStructure blas)
-			{
-				InsertUavBarrier(blas.Result.Handle);
-			}
+			InsertUavBarrier(null);
 		}
+
+		BeginAccelerationStructureGpuScope(GpuProfileNames.TopLevelAccelerationStructure);
 		TransitionResource(
 			tlas.Result.Handle,
 			tlas.ResultState,
@@ -1040,15 +1226,27 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		TransitionResource(tlas.Scratch.Handle, tlas.ScratchState, ResourceStates.UnorderedAccess);
 		tlas.ScratchState = ResourceStates.UnorderedAccess;
 
+		// The same instances naming the same structures, with only transforms or bounds changed, update the tree the last
+		// build made, as a BLAS refit does. That tree fits the scene less well the more it moves, so it is built again
+		// every so often.
+		var update = instancesMatchBuild && tlas.UpdatesSinceBuild < D3D12TopLevelAccelerationStructure.MaxUpdatesBetweenBuilds;
+		tlas.UpdatesSinceBuild = update ? tlas.UpdatesSinceBuild + 1 : 0;
+		var resultAddress = tlas.Result.Handle->GetGPUVirtualAddress();
 		var inputs = new BuildRaytracingAccelerationStructureInputs
 		{
 			Type = RaytracingAccelerationStructureType.TopLevel,
-			Flags = RaytracingAccelerationStructureBuildFlags.PreferFastTrace,
+			Flags = D3D12TopLevelAccelerationStructure.BuildFlags |
+			        (update ? RaytracingAccelerationStructureBuildFlags.PerformUpdate : 0),
 			NumDescs = count,
 			DescsLayout = ElementsLayout.Array
 		};
-		inputs.Anonymous.InstanceDescs = tlas.InstanceDescriptions.Handle->GetGPUVirtualAddress();
-		BuildAccelerationStructure(inputs, tlas.Result.Handle, tlas.Scratch.Handle);
+		inputs.Anonymous.InstanceDescs = instanceDescriptionsAddress;
+		BuildAccelerationStructure(
+			inputs,
+			resultAddress,
+			tlas.Scratch.Handle->GetGPUVirtualAddress(),
+			tlas.Result.Handle,
+			sourceAddress: update ? resultAddress : 0);
 	}
 
 	public void SynchronizeAccelerationStructureBuildForComputeRead(IGfxTopLevelAccelerationStructure accelerationStructure)
@@ -1075,27 +1273,160 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		CommandList.SetComputeRootShaderResourceView(rootIndex, tlas.Result.Handle->GetGPUVirtualAddress());
 	}
 
+	/// <param name="barrierResource">
+	/// What the UAV barrier after the build covers, so that what reads the structure, or builds into the same scratch,
+	/// waits for it; null for every resource.
+	/// </param>
+	/// <param name="postbuildInfo">What the build reports, such as its compacted size, or null for nothing.</param>
+	/// <param name="sourceAddress">For an update, the structure it updates; 0 for a build.</param>
+	/// <param name="barrierAfter">
+	/// False for a bottom-level build, which took scratch of its own from <see cref="RentBuildScratch"/>: the barrier
+	/// is left for what reads it.
+	/// </param>
 	private void BuildAccelerationStructure(
 		in BuildRaytracingAccelerationStructureInputs inputs,
-		ID3D12Resource* result,
-		ID3D12Resource* scratch)
+		ulong resultAddress,
+		ulong scratchAddress,
+		ID3D12Resource* barrierResource,
+		RaytracingAccelerationStructurePostbuildInfoDesc* postbuildInfo = null,
+		ulong sourceAddress = 0,
+		bool barrierAfter = true)
 	{
 		var commandList4 = CommandList.QueryInterface<ID3D12GraphicsCommandList4>();
 		try
 		{
 			var build = new BuildRaytracingAccelerationStructureDesc
 			{
-				DestAccelerationStructureData = result->GetGPUVirtualAddress(),
-				ScratchAccelerationStructureData = scratch->GetGPUVirtualAddress(),
+				DestAccelerationStructureData = resultAddress,
+				SourceAccelerationStructureData = sourceAddress,
+				ScratchAccelerationStructureData = scratchAddress,
 				Inputs = inputs
 			};
-			commandList4.BuildRaytracingAccelerationStructure(in build, 0, null);
-			InsertUavBarrier(result);
+			commandList4.BuildRaytracingAccelerationStructure(in build, postbuildInfo is null ? 0u : 1u, postbuildInfo);
+			if (barrierAfter)
+			{
+				InsertUavBarrier(barrierResource);
+			}
 		}
 		finally
 		{
 			commandList4.Dispose();
 		}
+	}
+
+	/// <summary>
+	/// Scratch memory for a bottom-level build that writes <paramref name="resultAddress"/>. Builds since the last
+	/// barrier on every UAV access take consecutive ranges of one allocation, so none waits for another: 23 skinned
+	/// characters built one after another, a barrier after each, left the GPU idle between small builds. When the
+	/// allocation is used up, or the build writes a structure built since the barrier, a barrier comes first and the
+	/// ranges are taken again from the start. A build that needs more than the allocation holds gets a larger one, and
+	/// the smaller stays with the list for the builds recorded before.
+	/// </summary>
+	private ulong RentBuildScratch(ulong sizeInBytes, ulong resultAddress)
+	{
+		var alignedSize = AlignUp(sizeInBytes, Silk.NET.Direct3D12.D3D12.RaytracingAccelerationStructureByteAlignment);
+		if (_unorderedBuildResults.Contains(resultAddress))
+		{
+			// Building or refitting a structure again reads or writes what the earlier build is still writing.
+			InsertUavBarrier(null);
+		}
+
+		if (_buildScratch is null || _buildScratch.Size < alignedSize)
+		{
+			if (_buildScratch is not null)
+			{
+				_outgrownBuildScratch.Add(_buildScratch);
+			}
+
+			_buildScratch = _owner.AllocateBuildScratch(Math.Max(alignedSize, MinimumBuildScratchBytes));
+			_buildScratchCursor = 0;
+		}
+		else if (_buildScratchCursor + alignedSize > _buildScratch.Size)
+		{
+			InsertUavBarrier(null);
+		}
+
+		var address = _buildScratch.GpuAddress + _buildScratchCursor;
+		_buildScratchCursor += alignedSize;
+		_unorderedBuildResults.Add(resultAddress);
+		_bottomLevelBuildsUnordered = true;
+		return address;
+	}
+
+	private static ulong AlignUp(ulong value, ulong alignment) => (value + alignment - 1) / alignment * alignment;
+
+	/// <summary>
+	/// A slot for a bottom-level build to write its compacted size into, in a page that is in the unordered-access
+	/// state a build's postbuild information needs. The list copies the pages to readback memory when it closes.
+	/// </summary>
+	private ulong RentPostbuildInfoSlot(D3D12BottomLevelAccelerationStructure structure, int buildGeneration)
+	{
+		var index = _postbuildInfoEntries.Count;
+		var pageIndex = index / PostbuildInfoPage.SlotCount;
+		if (pageIndex == _postbuildInfoPages.Count)
+		{
+			_postbuildInfoPages.Add(_owner.CreatePostbuildInfoPage(PostbuildInfoPage.SlotCount * PostbuildInfoPage.SlotSizeInBytes));
+		}
+
+		var page = _postbuildInfoPages[pageIndex];
+		if (index % PostbuildInfoPage.SlotCount == 0)
+		{
+			TransitionResource(page.Buffer.Handle, page.State, ResourceStates.UnorderedAccess);
+			page.State = ResourceStates.UnorderedAccess;
+		}
+
+		_postbuildInfoEntries.Add((structure, buildGeneration));
+		return page.Buffer.Handle->GetGPUVirtualAddress() +
+		       (ulong)(index % PostbuildInfoPage.SlotCount) * PostbuildInfoPage.SlotSizeInBytes;
+	}
+
+	private void CopyPostbuildInfoToReadback()
+	{
+		var count = _postbuildInfoEntries.Count;
+		for (var pageIndex = 0; pageIndex * PostbuildInfoPage.SlotCount < count; pageIndex++)
+		{
+			var page = _postbuildInfoPages[pageIndex];
+			var slots = Math.Min(count - pageIndex * PostbuildInfoPage.SlotCount, PostbuildInfoPage.SlotCount);
+			TransitionResource(page.Buffer.Handle, page.State, ResourceStates.CopySource);
+			page.State = ResourceStates.CopySource;
+			CommandList.CopyBufferRegion(
+				page.Readback,
+				0,
+				page.Buffer,
+				0,
+				(ulong)slots * PostbuildInfoPage.SlotSizeInBytes);
+		}
+	}
+
+	/// <summary>
+	/// Hands the compacted sizes the list's builds reported to their structures. Call it only once the GPU has finished
+	/// the list.
+	/// </summary>
+	internal void CompletePostbuildInfo()
+	{
+		for (var i = 0; i < _postbuildInfoEntries.Count; i++)
+		{
+			var page = _postbuildInfoPages[i / PostbuildInfoPage.SlotCount];
+			var compactedSize = page.MappedReadback[i % PostbuildInfoPage.SlotCount];
+			var (structure, buildGeneration) = _postbuildInfoEntries[i];
+			structure.SetCompactedSize(buildGeneration, compactedSize);
+		}
+
+		_postbuildInfoEntries.Clear();
+	}
+
+	/// <summary>Frees the build scratch. Call it only once the GPU has finished with what the list recorded.</summary>
+	internal void ReleaseBuildScratch()
+	{
+		_buildScratch?.Free();
+		_buildScratch = null;
+		_buildScratchCursor = 0;
+		for (var i = 0; i < _outgrownBuildScratch.Count; i++)
+		{
+			_outgrownBuildScratch[i].Free();
+		}
+
+		_outgrownBuildScratch.Clear();
 	}
 
 	private static RaytracingGeometryDesc CreateBottomLevelGeometry(
@@ -1125,37 +1456,76 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 		return geometry;
 	}
 
-	private static void WriteInstanceDescriptions(
-		D3D12TopLevelAccelerationStructure tlas,
+	/// <summary>
+	/// Writes the instances into this list's upload pages and returns their GPU address. They were written into one
+	/// buffer per TLAS, which the CPU overwrote while recording the next frame, so a build still queued from the frame
+	/// before read instances whose structures that frame had not built, and the GPU hung.
+	/// </summary>
+	/// <param name="matchesBuild">
+	/// Whether the instances are those <paramref name="tlas"/> was last built from, in the same order, each naming the
+	/// same structure at the same address with the same index, mask and flags: what an update may not change. The
+	/// instances are recorded as the TLAS's own for the next comparison.
+	/// </param>
+	private ulong WriteInstanceDescriptions(
 		ReadOnlySpan<RayTracingInstanceDescription> instances,
-		uint count)
+		uint count,
+		D3D12TopLevelAccelerationStructure tlas,
+		out bool matchesBuild)
 	{
-		void* mapped = null;
-		SilkMarshal.ThrowHResult(tlas.InstanceDescriptions.Handle->Map(0, (Silk.NET.Direct3D12.Range*)null, &mapped));
-		try
+		var (page, offset) = AllocateUpload(
+			Math.Max(count, 1u) * (ulong)sizeof(D3D12RayTracingInstanceData),
+			Silk.NET.Direct3D12.D3D12.RaytracingInstanceDescsByteAlignment);
+		var destination = new Span<D3D12RayTracingInstanceData>(page.MappedData + offset, checked((int)count));
+		var built = tlas.BuiltInstances;
+		matchesBuild = tlas.IsBuilt && tlas.BuiltInstanceCount == count;
+		if (built.Length < count)
 		{
-			var destination = new Span<D3D12RayTracingInstanceData>(mapped, checked((int)tlas.Descriptor.MaxInstanceCount));
-			destination.Clear();
-			for (var i = 0; i < count; i++)
+			Array.Resize(ref built, (int)count);
+			tlas.BuiltInstances = built;
+		}
+
+		for (var i = 0; i < count; i++)
+		{
+			if (instances[i].AccelerationStructure is not D3D12BottomLevelAccelerationStructure blas)
 			{
-				if (instances[i].AccelerationStructure is not D3D12BottomLevelAccelerationStructure blas)
-				{
-					throw new InvalidOperationException("TLAS instance references a BLAS not created by the Direct3D12 backend.");
-				}
-				destination[i] = D3D12RayTracingInstanceData.Create(instances[i], blas.Result.Handle->GetGPUVirtualAddress());
+				throw new InvalidOperationException("TLAS instance references a BLAS not created by the Direct3D12 backend.");
 			}
+
+			var result = blas.Result ?? blas.GetOrAllocateResult(_owner.AllocateAccelerationStructure);
+			// Composed here, not read back from the upload page, which is write-combined memory.
+			var instance = D3D12RayTracingInstanceData.Create(instances[i], result.GpuAddress);
+			destination[i] = instance;
+			var identity = new D3D12TopLevelAccelerationStructure.InstanceIdentity(
+				instance.AccelerationStructure,
+				instance.InstanceIdAndMask,
+				instance.InstanceContributionAndFlags);
+			if (matchesBuild && built[i] != identity)
+			{
+				matchesBuild = false;
+			}
+
+			built[i] = identity;
 		}
-		finally
-		{
-			tlas.InstanceDescriptions.Handle->Unmap(0, (Silk.NET.Direct3D12.Range*)null);
-		}
+
+		tlas.BuiltInstanceCount = count;
+		tlas.IsBuilt = true;
+		return page.GpuAddress + offset;
 	}
 
+	/// <param name="resource">The resource whose UAV accesses are ordered, or null for every resource.</param>
 	private void InsertUavBarrier(ID3D12Resource* resource)
 	{
 		var barrier = new ResourceBarrier { Type = ResourceBarrierType.Uav };
 		barrier.Anonymous.UAV = new ResourceUavBarrier { PResource = resource };
 		CommandList.ResourceBarrier(1, &barrier);
+		if (resource is null)
+		{
+			// Everything recorded before is ordered ahead of what follows, so the build scratch can be taken again.
+			_compactionCopiesUnordered = false;
+			_bottomLevelBuildsUnordered = false;
+			_unorderedBuildResults.Clear();
+			_buildScratchCursor = 0;
+		}
 	}
 
 	internal void TransitionResource(
@@ -1181,6 +1551,7 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 
 	public void Dispatch(uint groupCountX, uint groupCountY, uint groupCountZ)
 	{
+		ResumePipelineGpuScope();
 		EnsureBindlessDescriptorHeaps();
 		ApplyBindlessRootBindings();
 		CommandList.Dispatch(groupCountX, groupCountY, groupCountZ);
@@ -1688,5 +2059,43 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 			StateAfter = after
 		};
 		return true;
+	}
+	/// <summary>
+	/// Compacted sizes of a list's bottom-level builds: written by the GPU into a default-heap buffer, as postbuild
+	/// information must be, and copied into a persistently mapped readback buffer for the CPU.
+	/// </summary>
+	internal sealed class PostbuildInfoPage : IDisposable
+	{
+		// D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_COMPACTED_SIZE_DESC is one UINT64.
+		public const int SlotSizeInBytes = sizeof(ulong);
+		public const int SlotCount = 4096;
+
+		public PostbuildInfoPage(ComPtr<ID3D12Resource> buffer, ComPtr<ID3D12Resource> readback, ulong* mappedReadback)
+		{
+			Buffer = buffer;
+			Readback = readback;
+			MappedReadback = mappedReadback;
+		}
+
+		public ComPtr<ID3D12Resource> Buffer { get; private set; }
+		public ComPtr<ID3D12Resource> Readback { get; private set; }
+		public ulong* MappedReadback { get; private set; }
+
+		// Buffers are created in COMMON whatever state is asked for; see D3D12Device.CreateBuffer.
+		public ResourceStates State { get; set; } = ResourceStates.Common;
+
+		public void Dispose()
+		{
+			if (MappedReadback is not null)
+			{
+				Readback.Unmap(0, (Silk.NET.Direct3D12.Range*)null);
+				MappedReadback = null;
+			}
+
+			Readback.Dispose();
+			Buffer.Dispose();
+			Readback = default;
+			Buffer = default;
+		}
 	}
 }

@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using WolfEngine.Profiling;
 using WolfEngine.Rendering.Abstraction;
 using WolfEngine.Rendering.Shaders;
 
@@ -103,11 +104,21 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 	private readonly Dictionary<uint, InstanceRecord> _instances = new();
 	private readonly Dictionary<uint, TerrainInstanceRecord> _terrainInstances = new();
 	private readonly Dictionary<int, TerrainIndexBufferRecord> _terrainIndexBuffers = new();
+	private readonly TerrainVertexPool _terrainVertexPool = new();
+	private readonly List<IGfxBuffer> _terrainVertexPagesWritten = new();
 	private readonly List<RayTracingInstanceDescription> _instanceDescriptions = new();
 	// Indexed by TLAS instance index, and as long as the TLAS's capacity.
 	private uint[] _instanceIndexToInstanceHandle = Array.Empty<uint>();
 	private uint[] _instanceIndexToTerrainRayTracingResolution = Array.Empty<uint>();
 	private readonly List<IGfxBottomLevelAccelerationStructure> _pendingBlasBuilds = new();
+	// Updatable structures whose vertices moved since they were last built or refitted, refitted after this frame's builds.
+	private readonly List<IGfxBottomLevelAccelerationStructure> _pendingBlasRefits = new();
+	// Updatable structures with a recorded build, which is the tree a refit updates. A structure leaves when it is freed.
+	private readonly HashSet<IGfxBottomLevelAccelerationStructure> _refittableStructures = new(ReferenceEqualityComparer.Instance);
+	// Structures built to be compacted, in build order, from their build until they are compacted, built again
+	// without compaction or freed. The set says which are still wanted: a freed structure leaves it at once.
+	private readonly List<IGfxBottomLevelAccelerationStructure> _compactionQueue = new();
+	private readonly HashSet<IGfxBottomLevelAccelerationStructure> _queuedForCompaction = new(ReferenceEqualityComparer.Instance);
 	private readonly List<TerrainVertexUpdateRecord> _pendingTerrainVertexUpdates = new();
 	private readonly List<uint> _pendingTerrainRetryHandles = new();
 	private readonly List<GpuDrawEntry> _drawEntries = new();
@@ -122,6 +133,8 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 	private RayTracingSceneRebuildReason _lastTopLevelUpdateReason;
 	private int _pendingResourceRetirementCount;
 	private bool _bootstrapPending = true;
+	// The bootstrap waits until the scene these structures replace has been freed; see RayTracingScene.Reset.
+	private volatile bool _waitingForPreviousScene;
 	// The TLAS has to be built again.
 	private bool _tlasDirty;
 	// _instanceDescriptions has to be gathered again, as instances came, went or changed. Moved ones are updated in place.
@@ -131,6 +144,16 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 
 	/// <summary>TLAS instances the scene starts with room for; the TLAS doubles as the scene outgrows it.</summary>
 	public const int InitialTopLevelCapacity = 4096;
+
+	/// <summary>
+	/// The most compacted memory one frame copies structures into. A structure's full-size memory is freed only a few
+	/// frames after its copy, so compacting a whole terrain at once would hold both for a while, gigabytes on a large
+	/// scene.
+	/// </summary>
+	internal const ulong CompactionBytesPerFrame = 64UL * 1024 * 1024;
+
+	/// <summary>The most structures one frame compacts, which bounds the CPU time it takes.</summary>
+	internal const int MaxCompactionsPerFrame = 512;
 
 	public RayTracingSceneResources(ShaderSource shaderSource)
 	{
@@ -143,6 +166,11 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 	}
 
 	public IGfxTopLevelAccelerationStructure? TopLevelAccelerationStructure => _topLevelAccelerationStructure;
+
+	/// <summary>Holds back the first build until <see cref="PreviousSceneReleased"/>; the TLAS stays empty meanwhile.</summary>
+	internal void WaitForPreviousScene() => _waitingForPreviousScene = true;
+
+	internal void PreviousSceneReleased() => _waitingForPreviousScene = false;
 
 	public IGfxBuffer? InstanceIndexToInstanceHandleBuffer => _instanceIndexToInstanceHandleBuffer;
 
@@ -188,32 +216,84 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 
 		var statsBuilder = new RayTracingSceneStatsBuilder();
 		var appliedBootstrap = false;
-		if (_bootstrapPending)
+		if (_bootstrapPending && _waitingForPreviousScene == false)
 		{
+			using var bootstrapProfile = FrameProfiler.Instance.Measure("Ray tracing bootstrap");
 			RebuildFromCurrentDrawEntries(context.GpuDrawDatabase, renderer, device, ref statsBuilder);
 			statsBuilder.TopLevelRebuildReason |= RayTracingSceneRebuildReason.Bootstrap;
 			_bootstrapPending = false;
 			appliedBootstrap = true;
 		}
 
-		if (appliedBootstrap == false)
+		// The bootstrap reads the draw database as it is then, which covers the updates that came before it.
+		if (appliedBootstrap == false && _bootstrapPending == false)
 		{
+			using var updateProfile = FrameProfiler.Instance.Measure("Ray tracing draw updates");
 			for (var i = 0; i < updates.Count; i++)
 			{
 				ApplyUpdate(updates[i], renderer, device, ref statsBuilder);
 			}
 		}
 
-		RetryPendingTerrainVertexUpdates(ref statsBuilder);
 		var pendingBlasBuildCount = _pendingBlasBuilds.Count;
 		var commandList = context.CommandList;
-		DispatchPendingTerrainVertexUpdates(commandList, device);
-		for (var i = 0; i < _pendingBlasBuilds.Count; i++)
+		using (FrameProfiler.Instance.Measure("Terrain ray tracing vertices"))
 		{
-			commandList.BuildBottomLevelAccelerationStructure(_pendingBlasBuilds[i]);
+			RetryPendingTerrainVertexUpdates(ref statsBuilder);
+			DispatchPendingTerrainVertexUpdates(commandList, device);
 		}
-		_pendingBlasBuilds.Clear();
 
+		using (FrameProfiler.Instance.Measure("Record BLAS builds"))
+		{
+			for (var i = 0; i < _pendingBlasBuilds.Count; i++)
+			{
+				var structure = _pendingBlasBuilds[i];
+				commandList.BuildBottomLevelAccelerationStructure(structure);
+				if (structure.Descriptor.AllowCompaction && _queuedForCompaction.Add(structure))
+				{
+					_compactionQueue.Add(structure);
+				}
+
+				if (structure.Descriptor.AllowUpdate)
+				{
+					_refittableStructures.Add(structure);
+				}
+			}
+		}
+
+		using (FrameProfiler.Instance.Measure("Record BLAS refits"))
+		{
+			for (var i = 0; i < _pendingBlasRefits.Count; i++)
+			{
+				// A structure built this frame already has this frame's vertices.
+				var structure = _pendingBlasRefits[i];
+				if (_pendingBlasBuilds.Contains(structure) == false)
+				{
+					commandList.RefitBottomLevelAccelerationStructure(structure);
+				}
+			}
+		}
+
+		// The TLAS holds each instance's bounds and the address of its structure, and building a compacted structure
+		// again moves it back to full-size memory, so a TLAS over a rebuilt or refitted structure is built again too.
+		if (_pendingBlasBuilds.Count > 0 || _pendingBlasRefits.Count > 0)
+		{
+			_tlasDirty = true;
+		}
+
+		_pendingBlasBuilds.Clear();
+		_pendingBlasRefits.Clear();
+
+		using (FrameProfiler.Instance.Measure("Compact BLAS"))
+		{
+			if (CompactBuiltStructures(commandList))
+			{
+				// Compacted structures moved; the instance descriptions name structures, not addresses, so they stay.
+				_tlasDirty = true;
+			}
+		}
+
+		using var tlasProfile = FrameProfiler.Instance.Measure("TLAS");
 		var tlasRebuildCount = 0;
 		var terrainInstanceCount = CountValidTerrainInstances();
 		if (EnsureTopLevelCapacity(device, _instances.Count + terrainInstanceCount))
@@ -244,6 +324,68 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 			statsBuilder.SkippedTerrainCount,
 			statsBuilder.SkippedTransparentCount,
 			_instanceIndexToInstanceHandleBuffer is not null);
+	}
+
+	/// <summary>
+	/// Moves structures whose builds have finished into memory of their compacted size, oldest build first, within
+	/// <see cref="CompactionBytesPerFrame"/>. Compacted, a large terrain's chunk structures took a third of
+	/// the memory they were built in.
+	/// </summary>
+	/// <returns>True when a structure moved, so the TLAS has to be built again.</returns>
+	private bool CompactBuiltStructures(IGfxCommandList commandList)
+	{
+		if (_compactionQueue.Count == 0)
+		{
+			return false;
+		}
+
+		var moved = false;
+		var budget = CompactionBytesPerFrame;
+		var compactions = 0;
+		var write = 0;
+		for (var read = 0; read < _compactionQueue.Count; read++)
+		{
+			var structure = _compactionQueue[read];
+			var keep = false;
+			if (_queuedForCompaction.Contains(structure))
+			{
+				switch (structure.CompactionState)
+				{
+					case AccelerationStructureCompactionState.Pending:
+						keep = true;
+						break;
+					case AccelerationStructureCompactionState.Ready:
+						var size = structure.CompactedSizeInBytes;
+						if (compactions < MaxCompactionsPerFrame && (size <= budget || compactions == 0))
+						{
+							if (commandList.CompactBottomLevelAccelerationStructure(structure))
+							{
+								moved = true;
+								compactions++;
+								budget -= Math.Min(size, budget);
+							}
+						}
+						else
+						{
+							keep = true;
+						}
+
+						break;
+				}
+			}
+
+			if (keep)
+			{
+				_compactionQueue[write++] = structure;
+			}
+			else
+			{
+				_queuedForCompaction.Remove(structure);
+			}
+		}
+
+		_compactionQueue.RemoveRange(write, _compactionQueue.Count - write);
+		return moved;
 	}
 
 	/// <summary>
@@ -474,6 +616,30 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 			return;
 		}
 
+		// Frame snapshots rotate and each has its own draw database, so every Add reaches this scene twice: once
+		// from each snapshot. An instance that keeps its mesh and opacity keeps its BLAS and its place in the TLAS;
+		// rebuilding the instance descriptions for it would cost a full pass over every instance in the scene.
+		if (hasExistingRecord &&
+		    ReferenceEquals(oldRecord.Mesh, update.Mesh) &&
+		    oldRecord.AlphaTested == IsAlphaTested(material))
+		{
+			var keptRecord = oldRecord with
+			{
+				World = update.World,
+				Material = material,
+				HasMoved = oldRecord.HasMoved || oldRecord.World != update.World || update.PreviousWorld != update.World
+			};
+			_instances[update.InstanceHandle.Value] = keptRecord;
+			if (keptRecord.World != oldRecord.World || keptRecord.HasMoved != oldRecord.HasMoved)
+			{
+				UpdateInstanceDescription(keptRecord);
+				_tlasDirty = true;
+				statsBuilder.TopLevelRebuildReason |= RayTracingSceneRebuildReason.Transform;
+			}
+
+			return;
+		}
+
 		renderer.EnsureMeshResources(update.Mesh);
 		var newBlas = AcquireMesh(update.Mesh, device);
 		if (hasExistingRecord)
@@ -648,30 +814,28 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		}
 
 		var vertexCount = (uint)((resolution + 1) * (resolution + 1));
-		var vertexBuffer = device.CreateBuffer(new BufferDescriptor(
-			(ulong)vertexCount * TerrainRayTracingVertexStrideBytes,
-			BufferUsage.Vertex | BufferUsage.Structured,
-			BufferFlags.AllowUnorderedAccess | BufferFlags.AllowShaderResource));
+		var vertexSlot = _terrainVertexPool.Allocate(device, (ulong)vertexCount * TerrainRayTracingVertexStrideBytes);
 		var ownsIndexBuffer = rayTracingChunk.HoleQuads is not null &&
 		                      rayTracingChunk.HoleQuads.ResolutionInQuads == resolution;
 		var indexRecord = ownsIndexBuffer
 			? CreateTerrainIndexBuffer(device, BuildTerrainIndices(resolution, rayTracingChunk.HoleQuads))
 			: GetOrCreateTerrainIndexBuffer(device, resolution);
 		var descriptor = new BottomLevelAccelerationStructureDescriptor(
-			vertexBuffer,
-			0,
+			vertexSlot.Buffer,
+			vertexSlot.OffsetBytes,
 			TerrainRayTracingVertexStrideBytes,
 			vertexCount,
 			indexRecord.IndexBuffer,
 			0,
-			indexRecord.IndexCount);
+			indexRecord.IndexCount,
+			allowCompaction: true);
 		var accelerationStructure = device.CreateBottomLevelAccelerationStructure(descriptor);
 		record = new TerrainInstanceRecord(
 			instanceHandle,
 			world,
 			rayTracingChunk,
 			surface,
-			vertexBuffer,
+			vertexSlot,
 			indexRecord.IndexBuffer,
 			accelerationStructure,
 			false,
@@ -753,28 +917,44 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 	}
 
 	/// <summary>
-	/// Marks a skinned instance's acceleration structure as stale for this frame.
+	/// Marks a skinned instance's acceleration structure as stale for this frame: it is refitted to the vertices this
+	/// frame's skinning wrote, or built if it has never been.
 	/// </summary>
 	/// <remarks>
-	/// This is a full rebuild rather than a refit, matching what terrain already does. Refitting
-	/// would be considerably cheaper and is the obvious next step once character counts justify it,
-	/// but a rebuild is unconditionally correct regardless of how far the pose has moved from the
-	/// one the structure was built against.
+	/// A refit keeps the tree of the first build, made over the first pose drawn, and only moves its bounds. Rebuilding
+	/// every animated character each frame cost about 2 ms of GPU time for 23 structures in BCAB. Tracing a refitted
+	/// tree gets slower as the pose moves away from the built one, which an animation that keeps the character's
+	/// shape, such as walking, barely does.
 	/// </remarks>
-	public void QueueSkinnedInstanceRebuild(Mesh skinnedInstance)
+	public void QueueSkinnedInstanceUpdate(Mesh skinnedInstance, IGfxDevice device)
 	{
+		ArgumentNullException.ThrowIfNull(device);
 		if (skinnedInstance is null || _meshRecords.TryGetValue(skinnedInstance, out var record) == false)
 		{
 			// Not yet registered as a ray tracing instance; AcquireMesh queues the initial build.
 			return;
 		}
 
-		if (_pendingBlasBuilds.Contains(record.AccelerationStructure))
+		if (ReplaceIfGeometryMoved(skinnedInstance, ref record, device))
+		{
+			// The replacement is already queued for its first build.
+			return;
+		}
+
+		var structure = record.AccelerationStructure;
+		if (_pendingBlasBuilds.Contains(structure) || _pendingBlasRefits.Contains(structure))
 		{
 			return;
 		}
 
-		_pendingBlasBuilds.Add(record.AccelerationStructure);
+		if (_refittableStructures.Contains(structure))
+		{
+			_pendingBlasRefits.Add(structure);
+		}
+		else
+		{
+			_pendingBlasBuilds.Add(structure);
+		}
 
 		// The structure's contents change even though the instance transform does not, so the
 		// top-level structure has to be rebuilt against the new geometry.
@@ -814,7 +994,7 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		}
 
 		_pendingTerrainVertexUpdates.Add(new TerrainVertexUpdateRecord(
-			record.VertexBuffer,
+			record.VertexSlot,
 			heightmaps,
 			residentMips,
 			presentMask,
@@ -938,13 +1118,27 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 			writer.SetVector4("chunkOriginSize", update.RayTracingChunk.ChunkOriginSize);
 			writer.SetVector4("heightmapUvScaleOffset", update.RayTracingChunk.HeightmapUvScaleOffset);
 			commandList.SetComputeConstants(writer.RegisterIndex, writer.AsBytes());
-			commandList.SetComputeBuffer(0, update.VertexBuffer);
+			commandList.SetComputeBuffer(0, update.VertexSlot.Buffer, update.VertexSlot.OffsetBytes);
 			var vertexCount = (uint)((update.RayTracingChunk.ResolutionInQuads + 1) * (update.RayTracingChunk.ResolutionInQuads + 1));
 			var (dispatchX, dispatchY, dispatchZ) = threadGroupSize.GetDispatchGroupCount(vertexCount, 1, 1);
 			commandList.Dispatch(dispatchX, dispatchY, dispatchZ);
-			commandList.Barrier(new ResourceBarrierDescription(update.VertexBuffer, ResourceState.UnorderedAccess, ResourceState.ShaderResource));
+			if (_terrainVertexPagesWritten.Contains(update.VertexSlot.Buffer) == false)
+			{
+				_terrainVertexPagesWritten.Add(update.VertexSlot.Buffer);
+			}
 		}
 
+		// Chunks share pages but write disjoint slots, so the dispatches need no barrier between them; each page is
+		// made readable once, after all of them.
+		for (var i = 0; i < _terrainVertexPagesWritten.Count; i++)
+		{
+			commandList.Barrier(new ResourceBarrierDescription(
+				_terrainVertexPagesWritten[i],
+				ResourceState.UnorderedAccess,
+				ResourceState.ShaderResource));
+		}
+
+		_terrainVertexPagesWritten.Clear();
 		_pendingTerrainVertexUpdates.Clear();
 	}
 
@@ -969,12 +1163,86 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 			(uint)mesh.VertexCount,
 			mesh.IndexBuffer,
 			mesh.PackedIndexOffsetBytes,
-			mesh.IndexCount);
+			mesh.IndexCount,
+			allowCompaction: IsCompactable(mesh),
+			allowUpdate: IsRefittable(mesh));
 		var accelerationStructure = device.CreateBottomLevelAccelerationStructure(descriptor);
 		_meshRecords[mesh] = new MeshAccelerationStructureRecord(accelerationStructure, 1);
 		_pendingBlasBuilds.Add(accelerationStructure);
 		return accelerationStructure;
 	}
+
+	/// <summary>
+	/// Replaces a mesh's acceleration structure when the mesh's vertices or indices now live in other buffers. The
+	/// renderer moves every mesh into new packed buffers when they grow and retires the old ones, and a structure
+	/// describes its geometry by buffer, so rebuilding the old structure would read a buffer that is freed.
+	/// </summary>
+	/// <returns>True when the structure was replaced; the replacement is queued for a build.</returns>
+	private bool ReplaceIfGeometryMoved(Mesh mesh, ref MeshAccelerationStructureRecord record, IGfxDevice device)
+	{
+		var previous = record.AccelerationStructure;
+		var descriptor = previous.Descriptor;
+		if (ReferenceEquals(descriptor.VertexBuffer, mesh.VertexBuffer) &&
+		    ReferenceEquals(descriptor.IndexBuffer, mesh.IndexBuffer) &&
+		    descriptor.VertexBufferOffsetBytes == mesh.PackedVertexOffsetBytes &&
+		    descriptor.IndexBufferOffsetBytes == mesh.PackedIndexOffsetBytes)
+		{
+			return false;
+		}
+
+		if (mesh.VertexBuffer is null || mesh.IndexBuffer is null)
+		{
+			return false;
+		}
+
+		var replacement = device.CreateBottomLevelAccelerationStructure(new BottomLevelAccelerationStructureDescriptor(
+			mesh.VertexBuffer,
+			mesh.PackedVertexOffsetBytes,
+			mesh.StrideInBytes,
+			(uint)mesh.VertexCount,
+			mesh.IndexBuffer,
+			mesh.PackedIndexOffsetBytes,
+			mesh.IndexCount,
+			allowCompaction: IsCompactable(mesh),
+			allowUpdate: IsRefittable(mesh)));
+		record = new MeshAccelerationStructureRecord(replacement, record.RefCount);
+		_meshRecords[mesh] = record;
+		_pendingBlasBuilds.Remove(previous);
+		_pendingBlasRefits.Remove(previous);
+		_pendingBlasBuilds.Add(replacement);
+
+		// Instances name their structure, and the TLAS refers to it by address.
+		List<uint>? handles = null;
+		foreach (var (handle, instance) in _instances)
+		{
+			if (ReferenceEquals(instance.AccelerationStructure, previous))
+			{
+				(handles ??= new List<uint>()).Add(handle);
+			}
+		}
+
+		if (handles is not null)
+		{
+			foreach (var handle in handles)
+			{
+				_instances[handle] = _instances[handle] with { AccelerationStructure = replacement };
+			}
+		}
+
+		QueueResourceRetirement(previous, device);
+		_tlasDirty = true;
+		_instanceDescriptionsDirty = true;
+		return true;
+	}
+
+	/// <summary>
+	/// Whether a mesh's structure is compacted once built. A skinned mesh's is built again every frame, and a compacted
+	/// structure has to be given its full size back for each build.
+	/// </summary>
+	private static bool IsCompactable(Mesh mesh) => mesh.IsSkinned == false;
+
+	/// <summary>Whether a mesh's structure is refitted when its vertices move: a skinned mesh's, deformed every frame.</summary>
+	private static bool IsRefittable(Mesh mesh) => mesh.IsSkinned;
 
 	private void ReleaseMesh(Mesh mesh, IGfxDevice device)
 	{
@@ -1033,7 +1301,7 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 	private void DisposeTerrainRecord(in TerrainInstanceRecord record, IGfxDevice device)
 	{
 		QueueResourceRetirement(record.AccelerationStructure, device);
-		QueueResourceRetirement(record.VertexBuffer, device);
+		QueueResourceRetirement(record.VertexSlot, device);
 		if (record.OwnsIndexBuffer)
 		{
 			QueueResourceRetirement(record.IndexBuffer, device);
@@ -1045,6 +1313,14 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		if (resource is not IDisposable disposable)
 		{
 			return;
+		}
+
+		if (resource is IGfxBottomLevelAccelerationStructure structure)
+		{
+			// Compacting a structure on its way out would only hold more memory until it is freed.
+			_queuedForCompaction.Remove(structure);
+			_refittableStructures.Remove(structure);
+			_pendingBlasRefits.Remove(structure);
 		}
 
 		// RecordUpdate runs while building a command list that can still reference this resource.
@@ -1246,11 +1522,16 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		}
 
 		_meshRecords.Clear();
+		_compactionQueue.Clear();
+		_queuedForCompaction.Clear();
+		_refittableStructures.Clear();
+		_pendingBlasRefits.Clear();
 		foreach (var record in _terrainInstances.Values)
 		{
 			DisposeTerrainRecordImmediately(record);
 		}
 		_terrainInstances.Clear();
+		_terrainVertexPool.Dispose();
 		foreach (var record in _terrainIndexBuffers.Values)
 		{
 			if (record.IndexBuffer is IDisposable disposableIndexBuffer)
@@ -1283,7 +1564,7 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 	private static void DisposeTerrainRecordImmediately(in TerrainInstanceRecord record)
 	{
 		(record.AccelerationStructure as IDisposable)?.Dispose();
-		(record.VertexBuffer as IDisposable)?.Dispose();
+		record.VertexSlot.Dispose();
 		if (record.OwnsIndexBuffer)
 		{
 			(record.IndexBuffer as IDisposable)?.Dispose();
@@ -1311,7 +1592,7 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		Matrix4x4 World,
 		TerrainRayTracingChunkData RayTracingChunk,
 		TerrainDrawSurface TerrainSurface,
-		IGfxBuffer VertexBuffer,
+		TerrainVertexSlot VertexSlot,
 		IGfxBuffer IndexBuffer,
 		IGfxBottomLevelAccelerationStructure AccelerationStructure,
 		bool HasValidGeometry,
@@ -1322,7 +1603,7 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 
 	/// <summary>One BLAS vertex rebuild: the chunk's tile and its neighbours, indexed as in terrain_rt_vertex_update.</summary>
 	private readonly record struct TerrainVertexUpdateRecord(
-		IGfxBuffer VertexBuffer,
+		TerrainVertexSlot VertexSlot,
 		uint[] NeighborHeightmaps,
 		uint[] NeighborResidentMips,
 		uint NeighborPresentMask,
@@ -1330,6 +1611,114 @@ internal sealed class RayTracingSceneResources : IRayTracingSceneResources, IDis
 		float HeightScale,
 		int HeightmapWidth,
 		int HeightmapHeight);
+
+	/// <summary>
+	/// Terrain chunks' BLAS vertices, in slots of a few large buffers. A buffer each meant thousands of buffers for a
+	/// large terrain, each taking 0.3 ms to create and at least 64 KB of video memory for a few kilobytes of vertices.
+	/// </summary>
+	private sealed class TerrainVertexPool : IDisposable
+	{
+		private const ulong PageSizeBytes = 4UL * 1024 * 1024;
+		// Slots start on 256-byte boundaries, which both the compute shader's root UAV and BLAS vertex reads accept.
+		private const ulong SlotAlignmentBytes = 256;
+
+		private readonly Lock _sync = new();
+		private readonly Dictionary<ulong, SlotSize> _sizes = new();
+		private bool _isDisposed;
+
+		public TerrainVertexSlot Allocate(IGfxDevice device, ulong bytes)
+		{
+			var slotBytes = (bytes + SlotAlignmentBytes - 1) / SlotAlignmentBytes * SlotAlignmentBytes;
+			lock (_sync)
+			{
+				ObjectDisposedException.ThrowIf(_isDisposed, this);
+				if (_sizes.TryGetValue(slotBytes, out var size) == false)
+				{
+					size = new SlotSize();
+					_sizes.Add(slotBytes, size);
+				}
+
+				if (size.Free.Count == 0)
+				{
+					var slotsPerPage = Math.Max(PageSizeBytes / slotBytes, 1UL);
+					var page = device.CreateBuffer(new BufferDescriptor(
+						slotsPerPage * slotBytes,
+						BufferUsage.Vertex | BufferUsage.Structured,
+						BufferFlags.AllowUnorderedAccess | BufferFlags.AllowShaderResource));
+					size.Pages.Add(page);
+					for (var slot = slotsPerPage; slot > 0; slot--)
+					{
+						size.Free.Push((page, (slot - 1) * slotBytes));
+					}
+				}
+
+				var (buffer, offset) = size.Free.Pop();
+				return new TerrainVertexSlot(this, size, buffer, offset);
+			}
+		}
+
+		public void Free(SlotSize size, IGfxBuffer buffer, ulong offset)
+		{
+			lock (_sync)
+			{
+				if (_isDisposed == false)
+				{
+					size.Free.Push((buffer, offset));
+				}
+			}
+		}
+
+		/// <summary>Disposes every page at once: call it only when the GPU no longer reads any slot.</summary>
+		public void Dispose()
+		{
+			lock (_sync)
+			{
+				_isDisposed = true;
+				foreach (var size in _sizes.Values)
+				{
+					foreach (var page in size.Pages)
+					{
+						(page as IDisposable)?.Dispose();
+					}
+				}
+
+				_sizes.Clear();
+			}
+		}
+
+		public sealed class SlotSize
+		{
+			public List<IGfxBuffer> Pages { get; } = [];
+			public Stack<(IGfxBuffer Buffer, ulong Offset)> Free { get; } = new();
+		}
+	}
+
+	/// <summary>One chunk's vertices in a <see cref="TerrainVertexPool"/> page; disposing it frees the slot.</summary>
+	private sealed class TerrainVertexSlot : IDisposable
+	{
+		private readonly TerrainVertexPool _pool;
+		private readonly TerrainVertexPool.SlotSize _size;
+		private int _freed;
+
+		public TerrainVertexSlot(TerrainVertexPool pool, TerrainVertexPool.SlotSize size, IGfxBuffer buffer, ulong offsetBytes)
+		{
+			_pool = pool;
+			_size = size;
+			Buffer = buffer;
+			OffsetBytes = offsetBytes;
+		}
+
+		public IGfxBuffer Buffer { get; }
+		public ulong OffsetBytes { get; }
+
+		public void Dispose()
+		{
+			if (Interlocked.Exchange(ref _freed, 1) == 0)
+			{
+				_pool.Free(_size, Buffer, OffsetBytes);
+			}
+		}
+	}
 
 	private struct MeshAccelerationStructureRecord
 	{

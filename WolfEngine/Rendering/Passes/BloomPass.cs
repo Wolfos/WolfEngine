@@ -192,7 +192,7 @@ internal sealed class BloomPass
 			SecondaryHandle = secondary is null ? DescriptorHandle.Invalid : _bindlessRegistry.GetTextureHandle(secondary),
 			OutputHandle = _bindlessRegistry.RegisterRwTexture(output),
 			ExposureHandle = exposure,
-			ThresholdOnExposedImage = context.ViewState.FrameResources.Config.AutoExposure.Enabled,
+			ThresholdOnExposedImage = context.ViewState.FrameResources.Config.Exposure.Automatic,
 			LinearSampler = _linearSampler,
 			SourceSize = new Int2(source.Descriptor.Width, source.Descriptor.Height),
 			SecondarySize = secondary is null ? Int2.Zero : new Int2(secondary.Descriptor.Width, secondary.Descriptor.Height),

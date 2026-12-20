@@ -276,6 +276,32 @@ public sealed class ShaderArtifactTests
 		}
 	}
 
+	[Test]
+	public void Development_CachesShadersWhileNoProjectIsOpen()
+	{
+		if (OperatingSystem.IsWindows() == false)
+			Assert.Ignore("D3D12 shader compilation only runs on Windows.");
+
+		var (engineRoot, _, tempRoot) = CopyEngineShaderTree();
+		var cacheRoot = Path.Combine(tempRoot, "UserCache");
+		try
+		{
+			var options = new EngineShaderOptions { EngineContentRoot = engineRoot, NoProjectCacheRoot = cacheRoot };
+			var request = ShaderRequest.Compute(EngineShaderPrograms.CopyToFinal, "CopyToFinalCS", GraphicsBackendKind.D3D12);
+			var compiled = new DevelopmentShaderProvider(options, new EngineShaderCatalog()).GetArtifact(request);
+
+			var cached = Directory.GetFiles(Path.Combine(cacheRoot, "D3D12"), "*.wolfshader");
+			Assert.That(cached, Has.Length.EqualTo(1));
+			Assert.That(Path.GetFileNameWithoutExtension(cached[0]), Is.EqualTo(compiled.ContentKey));
+			var reread = new DevelopmentShaderProvider(options, new EngineShaderCatalog()).GetArtifact(request);
+			Assert.That(reread.ContentKey, Is.EqualTo(compiled.ContentKey));
+		}
+		finally
+		{
+			if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+		}
+	}
+
 	private static (string EngineRoot, string ProjectRoot, string TempRoot) CopyEngineShaderTree()
 	{
 		var sourceRoot = Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory,

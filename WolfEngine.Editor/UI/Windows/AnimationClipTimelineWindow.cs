@@ -5,10 +5,11 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.UI;
 
-/// <summary>Transport and dopesheet for the open clip.</summary>
-internal sealed class AnimationClipTimelineWindow : EditorWindow
+/// <summary>Shared transport, frame ruler, marker lane, dopesheet and curve editor.</summary>
+internal sealed partial class AnimationClipTimelineWindow : EditorWindow
 {
 	private const float NameColumnWidth = 200.0f;
+	private const float ValueColumnWidth = 54.0f;
 	private const float IndentWidth = 12.0f;
 	private const float KeyAreaMargin = 10.0f;
 	private const float DiamondRadius = 5.0f;
@@ -44,6 +45,8 @@ internal sealed class AnimationClipTimelineWindow : EditorWindow
 	private DopesheetView _view;
 	private bool _fitView = true;
 	private PointerGesture _gesture;
+	private AnimationClipDocument? _document;
+	private bool _showCurves;
 
 	public AnimationClipTimelineWindow(AnimationClipEditorSession session)
 	{
@@ -58,6 +61,16 @@ internal sealed class AnimationClipTimelineWindow : EditorWindow
 		_session.Tick();
 		AnimationClipEditorPanels.HandleFocusAndShortcuts(_session);
 
+		if (_document != _session.MetadataDocument)
+		{
+			EndAnnotationDrag();
+			_document = _session.MetadataDocument;
+			_fitView = true;
+			_gesture = default;
+			_curveIndex = 0;
+			_showCurves = _session.Skeleton is null;
+		}
+
 		if (_session.HasClip == false)
 		{
 			_gesture = default;
@@ -67,9 +80,12 @@ internal sealed class AnimationClipTimelineWindow : EditorWindow
 		}
 
 		DrawTransport();
-		DrawDopesheet();
+		DrawTimeline();
+		if (!ImGui.IsMouseDown(ImGuiMouseButton.Left)) EndAnnotationDrag();
 		ImGui.End();
 	}
+
+	public override void OnHidden() => EndAnnotationDrag();
 
 	private void DrawTransport()
 	{
@@ -125,16 +141,23 @@ internal sealed class AnimationClipTimelineWindow : EditorWindow
 			_session.PlaybackSpeed = speed;
 		}
 
-		ImGui.SameLine();
-		if (ImGui.Checkbox("Keyed only", ref _keyedOnly))
+		if (!_showCurves)
 		{
-			_modelKey = default;
+			ImGui.SameLine();
+			if (ImGui.Checkbox("Keyed only", ref _keyedOnly)) _modelKey = default;
 		}
 
 		ImGui.SameLine();
 		if (ImGui.Button("Fit"))
 		{
 			_fitView = true;
+		}
+
+		if (_showCurves)
+		{
+			ImGui.SameLine();
+			ImGui.TextDisabled("Double-click to add a key. Drag to edit. Alt for subframes.");
+			return;
 		}
 
 		if (_session.CanEdit == false)
@@ -169,20 +192,13 @@ internal sealed class AnimationClipTimelineWindow : EditorWindow
 		ImGui.EndDisabled();
 	}
 
-	private void DrawDopesheet()
+	private void DrawTimeline()
 	{
-		var skeleton = _session.Skeleton;
-		if (skeleton is null)
-		{
-			return;
-		}
-
-		RebuildModelIfNeeded(skeleton);
-
 		var origin = ImGui.GetCursorScreenPos();
 		var available = ImGui.GetContentRegionAvail();
 		var keyAreaLeft = origin.X + NameColumnWidth;
-		var keyAreaWidth = available.X - NameColumnWidth;
+		// Reserve the same space in both views so switching never moves the frame grid.
+		var keyAreaWidth = available.X - NameColumnWidth - ValueColumnWidth;
 		if (keyAreaWidth < 20.0f || available.Y < 20.0f)
 		{
 			return;
@@ -198,13 +214,55 @@ internal sealed class AnimationClipTimelineWindow : EditorWindow
 		}
 
 		var rowHeight = ImGui.GetFrameHeight();
-		DrawRuler(origin, available.X, keyAreaLeft, keyAreaWidth, rowHeight);
-		DrawRows(keyAreaLeft, keyAreaWidth, rowHeight);
+		DrawModeButtons(rowHeight);
+		ImGui.SameLine(0, 0);
+		ImGui.SetCursorScreenPos(new Vector2(keyAreaLeft, origin.Y));
+		DrawRuler(origin, keyAreaLeft, keyAreaWidth, rowHeight);
+		if (_document is null) return;
+		DrawMarkers(_document.Clip.Markers, keyAreaLeft, keyAreaWidth, rowHeight);
+		if (ImGui.GetContentRegionAvail().Y < 10) return;
+		if (_showCurves)
+		{
+			DrawCurves(_document.Clip.Curves, keyAreaLeft, keyAreaWidth);
+		}
+		else if (_session.Skeleton is { } skeleton)
+		{
+			RebuildModelIfNeeded(skeleton);
+			DrawRows(keyAreaLeft, keyAreaWidth, rowHeight);
+		}
+		else
+		{
+			ImGui.TextDisabled("Choose a skeleton to see bone tracks.");
+		}
 	}
 
-	private void DrawRuler(Vector2 origin, float width, float keyAreaLeft, float keyAreaWidth, float height)
+	private void DrawModeButtons(float height)
 	{
-		ImGui.InvisibleButton("##Ruler", new Vector2(width, height));
+		ImGui.PushStyleColor(ImGuiCol.Header, RowHighlightColor);
+		ImGui.PushStyleVar(ImGuiStyleVar.SelectableTextAlign, new Vector2(0.5f));
+		var size = new Vector2(NameColumnWidth * 0.5f - ImGui.GetStyle().ItemSpacing.X, height);
+		if (ImGui.Selectable("Dopesheet", !_showCurves, ImGuiSelectableFlags.None, size))
+		{
+			_showCurves = false;
+			_session.Annotations.ClearSelection();
+		}
+
+		ImGui.SameLine();
+		if (ImGui.Selectable("Curves", _showCurves, ImGuiSelectableFlags.None, size))
+		{
+			_showCurves = true;
+			_session.ClearKeySelection();
+			if (_document?.Clip.Curves.ElementAtOrDefault(_curveIndex) is { } curve)
+				_session.Annotations.Select(curve);
+		}
+
+		ImGui.PopStyleVar();
+		ImGui.PopStyleColor();
+	}
+
+	private void DrawRuler(Vector2 origin, float keyAreaLeft, float keyAreaWidth, float height)
+	{
+		ImGui.InvisibleButton("##Ruler", new Vector2(keyAreaWidth, height));
 		var drawList = ImGui.GetWindowDrawList();
 		var keyAreaRight = keyAreaLeft + keyAreaWidth;
 		var bottom = origin.Y + height;
@@ -213,14 +271,38 @@ internal sealed class AnimationClipTimelineWindow : EditorWindow
 		var step = ChooseTickStep();
 		var first = Math.Max(0, (int)MathF.Floor(_view.XToFrame(keyAreaLeft) / step) * step);
 		var last = Math.Min(_session.LengthFrames, (int)MathF.Ceiling(_view.XToFrame(keyAreaRight)));
+		if (_view.PixelsPerFrame >= 6 && step > 1)
+		{
+			for (var frame = first; frame <= last; frame++)
+			{
+				var x = _view.FrameToX(frame);
+				drawList.AddLine(new(x, bottom - 3), new(x, bottom), TickColor);
+			}
+		}
+
+		var playheadX = _view.FrameToX(_session.PlayheadFrame);
+		var current = _session.CurrentFrame.ToString();
+		var halfWidth = ImGui.CalcTextSize(current).X / 2 + 5;
+		var showCurrent = playheadX >= keyAreaLeft && playheadX <= keyAreaRight;
+		var labelCenter = Math.Max(keyAreaLeft + halfWidth, Math.Min(playheadX, keyAreaRight - halfWidth));
+		var textY = origin.Y + (height - ImGui.GetTextLineHeight()) / 2;
 		for (var frame = first; frame <= last; frame += step)
 		{
 			var x = _view.FrameToX(frame);
 			drawList.AddLine(new Vector2(x, bottom - 6.0f), new Vector2(x, bottom), TickColor);
-			drawList.AddText(new Vector2(x + 2.0f, origin.Y + 1.0f), TickColor, frame.ToString());
+			var label = frame.ToString();
+			var labelWidth = ImGui.CalcTextSize(label).X;
+			var labelX = Math.Min(x - labelWidth / 2, keyAreaRight - labelWidth);
+			if (!showCurrent || labelX > labelCenter + halfWidth + 3 || labelX + labelWidth < labelCenter - halfWidth - 3)
+				drawList.AddText(new Vector2(labelX, textY), ImGui.GetColorU32(ImGuiCol.TextDisabled), label);
 		}
 
-		DrawPlayheadLine(drawList, origin.Y, bottom);
+		if (showCurrent)
+		{
+			drawList.AddRectFilled(new(labelCenter - halfWidth, origin.Y), new(labelCenter + halfWidth, bottom - 3), PlayheadColor, 3);
+			drawList.AddTriangleFilled(new(playheadX - 4, bottom - 3), new(playheadX + 4, bottom - 3), new(playheadX, bottom), PlayheadColor);
+			drawList.AddText(new(labelCenter - halfWidth + 5, textY - 1), KeyOutlineColor, current);
+		}
 		drawList.PopClipRect();
 
 		// Clicking or dragging on the ruler scrubs.
@@ -456,6 +538,7 @@ internal sealed class AnimationClipTimelineWindow : EditorWindow
 
 	private void BeginGesture(Vector2 mouse, float rowsTop, float rowHeight, bool shift, bool primaryModifier)
 	{
+		_session.Annotations.ClearSelection();
 		var row = (int)MathF.Floor((mouse.Y - rowsTop) / rowHeight);
 		if (TryHitKey(row, mouse.X, out var frame))
 		{

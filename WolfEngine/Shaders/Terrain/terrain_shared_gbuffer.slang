@@ -136,7 +136,23 @@ VSOutput vertexShader(VSInput input)
     localPosition.x = instanceData.terrainChunkOriginSize.x + input.position.x * instanceData.terrainChunkOriginSize.z;
     localPosition.y = ResolveTerrainVertexHeight(heights, terrainUv, input.position.y, instanceData);
     localPosition.z = instanceData.terrainChunkOriginSize.y + input.position.z * instanceData.terrainChunkOriginSize.w;
-    float3 localNormal = ComputeTerrainNormalTiled(heights, terrainUv, GetTerrainWorldSize(instanceData));
+    // The vertex normal only carries the surface where the pixel shader's normal map is undersampled, far away. The map
+    // gives it in one read; the heights take four around a sample and sixty-four off one.
+    TerrainTileEntry homeEntry = LoadTerrainTileEntry(g_TerrainLayerTable, terrainData, homeTile);
+    float3 localNormal;
+    [branch]
+    if (homeEntry.hasNormalMap)
+    {
+        float2 gradient = GetTexture(homeEntry.normalMapHandle).SampleLevel(
+            GetSampler(terrainData.heightmapSamplerHandle),
+            GetTerrainNormalMapUv(terrainUv, heights.width, heights.height),
+            0.0f).rg;
+        localNormal = TerrainNormalFromGradient(gradient, terrainData.heightScale, GetTerrainTileSize(terrainData));
+    }
+    else
+    {
+        localNormal = ComputeTerrainNormalTiled(heights, terrainUv, GetTerrainWorldSize(instanceData));
+    }
     float3 localTangent = float3(1.0f, 0.0f, 0.0f);
     float4 absoluteWorldPosition = mul(float4(localPosition, 1.0f), instanceData.world);
     float4 worldPosition = absoluteWorldPosition;
@@ -364,17 +380,38 @@ PSOutput fragmentShader(VSOutput input)
     }
 #endif
 
+    // Everything that needs derivatives is computed here, before the normal map, per-layer and per-projection
+    // branches below.
+    TriplanarGradients gradients = ComputeTriplanarGradients(input.worldPosition);
+    float2 heightmapSpan = float2(max(terrainData.heightmapWidth, 2u) - 1u, max(terrainData.heightmapHeight, 2u) - 1u);
+    float2 sampleUv = input.uv * heightmapSpan;
+    float samplesPerPixel = max(length(ddx(sampleUv)), length(ddy(sampleUv)));
+
+    float3 geometryNormal = normalize(input.normal);
+    TerrainTileEntry homeEntry = LoadTerrainTileEntry(g_TerrainLayerTable, terrainData, homeTile);
+    // The normal map has no mips, so it is only taken where a heightmap sample covers about a pixel or more, which at
+    // 1080p is the first kilometre or so of a terrain with a sample a metre. Further out it would shimmer, and the
+    // normal fades to the vertex's, which there reads the same map at vertices spread wider than pixels.
+    float normalMapWeight = saturate((3.0f - samplesPerPixel) * 0.5f);
+    [branch]
+    if (homeEntry.hasNormalMap && normalMapWeight > 0.0f)
+    {
+        float2 normalGradient = GetTexture(homeEntry.normalMapHandle).SampleLevel(
+            GetSampler(terrainData.heightmapSamplerHandle),
+            GetTerrainNormalMapUv(input.uv, int(terrainData.heightmapWidth), int(terrainData.heightmapHeight)),
+            0.0f).rg;
+        float3 localNormal = TerrainNormalFromGradient(normalGradient, terrainData.heightScale, GetTerrainTileSize(terrainData));
+        float3 pixelNormal = normalize(mul(float4(localNormal, 0.0f), instanceData.world).xyz);
+        geometryNormal = normalize(lerp(geometryNormal, pixelNormal, normalMapWeight));
+    }
+
     TerrainLayerBlend blend = SampleTerrainLayerBlendTiled(
         g_TerrainLayerTable,
         terrainData,
         homeTile,
         input.uv,
-        input.normal);
+        geometryNormal);
     blend.weights = MaskInactiveTerrainLayers(blend.weights, terrainData.layerCount);
-    // Everything that needs derivatives is computed here, before the per-layer and per-projection
-    // branches below.
-    TriplanarGradients gradients = ComputeTriplanarGradients(input.worldPosition);
-    float3 geometryNormal = normalize(input.normal);
     float3 triplanarWeights = ComputeTerrainTriplanarWeights(geometryNormal);
     LayerSample layerSamples[4];
     [unroll]

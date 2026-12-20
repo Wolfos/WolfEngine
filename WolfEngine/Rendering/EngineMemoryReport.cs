@@ -1,3 +1,4 @@
+using WolfEngine.Rendering.Backend.D3D12;
 using WolfEngine.Rendering.Backend.Metal;
 
 namespace WolfEngine.Rendering;
@@ -26,6 +27,11 @@ internal static class EngineMemoryReport
 			{
 				return managed + Environment.NewLine + metalDevice.FormatMemoryReport();
 			}
+		}
+
+		if (renderer.GetGfxDevice() is D3D12Device d3d12Device)
+		{
+			return managed + Environment.NewLine + d3d12Device.FormatMemoryReport();
 		}
 
 		return managed + Environment.NewLine + "GPU memory: no census for this backend.";

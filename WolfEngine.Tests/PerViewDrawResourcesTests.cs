@@ -94,6 +94,24 @@ public sealed class PerViewDrawResourcesTests
 		});
 	}
 
+	[Test]
+	public void FogVolumeCapacity_CreepingUpDoesNotReplaceTheBuffersEveryFrame()
+	{
+		// A moving camera bins a few more fog-volume indices one frame after another. Each replacement moves the
+		// bindings and makes every draw-record set re-encode, so the buffers must grow ahead of the count.
+		var device = CreateDevice(out _);
+		var resources = new GpuDrawResources(new ShaderSource(new Mock<IShaderProvider>().Object));
+		resources.EnsureFogVolumeCapacity(device, 10, 1024, 100);
+		var versionBefore = resources.IndirectBindingVersion;
+
+		for (var indexCount = 101; indexCount <= 160; indexCount++)
+		{
+			resources.EnsureFogVolumeCapacity(device, 10 + indexCount % 3, 1024, indexCount);
+		}
+
+		Assert.That(resources.IndirectBindingVersion - versionBefore, Is.LessThanOrEqualTo(1UL));
+	}
+
 	private static IGfxDevice CreateDevice(out Mock<IGfxDevice> deviceMock)
 	{
 		deviceMock = new Mock<IGfxDevice>();

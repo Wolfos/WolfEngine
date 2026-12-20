@@ -1,4 +1,5 @@
 using System.Numerics;
+using ImGuiNET;
 using NSubstitute;
 using WolfEngine.Animation;
 using WolfEngine.AssetPipeline;
@@ -131,6 +132,152 @@ public sealed class AnimationClipEditingTests
 		Assert.That(_session.CanEditMetadata, Is.True);
 		Assert.That(_session.SetBoneLocalTransform("arm", Bent), Is.False);
 		Assert.That(_session.LengthFrames, Is.EqualTo(30));
+	}
+
+	[Test]
+	public void CurveKeyMoves_CarryTangentsAndKeepTimesUnique()
+	{
+		_session.Open(_clipAsset);
+		var document = _session.MetadataDocument!;
+		document.SetMetadata(new AnimationClipMetadata
+		{
+			Curves = [new AnimationCurve
+			{
+				Name = "Speed",
+				Interpolation = CurveInterpolation.CubicHermite,
+				Times = [0, 0.1f, 0.5f],
+				Values = [0, 1, 2],
+				InTangents = [1, 2, 3],
+				OutTangents = [4, 5, 6]
+			}]
+		});
+
+		var editor = _session.Annotations;
+		var curve = document.Clip.Curves.Single();
+		editor.Select(curve, 1);
+		editor.MoveSelected(0.5f);
+		Assert.That(curve.Times, Is.EqualTo(new[] { 0, 0.1f, 0.5f }));
+		editor.MoveSelected(0.65f, -3);
+		Assert.That(editor.Key, Is.EqualTo(2));
+		Assert.That(curve.Values, Is.EqualTo(new[] { 0f, 2, -3 }));
+		Assert.That(curve.InTangents, Is.EqualTo(new[] { 1f, 3, 2 }));
+		Assert.That(curve.OutTangents, Is.EqualTo(new[] { 4f, 6, 5 }));
+
+		editor.AddKey(curve, 0.25f, 10);
+		editor.AddKey(curve, 0.25f);
+		Assert.That(editor.Key, Is.EqualTo(1));
+		Assert.That(curve.InTangents, Is.EqualTo(new[] { 1f, 0, 3, 2 }));
+		Assert.That(_session.DeleteSelection(), Is.True);
+		Assert.That(curve.Times, Is.EqualTo(new[] { 0f, 0.5f, 0.65f }));
+		Assert.That(curve.OutTangents, Is.EqualTo(new[] { 4f, 6, 5 }));
+		document.Clip.Validate();
+	}
+
+	[Test]
+	public void MarkerSelection_RoutesDeleteAwayFromBonesAndRespectsReadOnlyAssets()
+	{
+		_session.Open(_clipAsset);
+		_session.SelectBone("arm");
+		_session.SetKeyOnSelectedBone();
+		_session.SelectKeys([new AnimationKeyRef("arm", 0)], KeySelectionMode.Replace);
+		_session.Annotations.AddMarker(0.123f);
+		Assert.That(_session.SelectedKeys, Is.Empty);
+		_project.IsAssetReadOnly(_clipAsset.Id).Returns(true);
+		_session.Annotations.MoveSelected(0.5f);
+		_session.Annotations.AddCurve();
+		Assert.That(_session.DeleteSelection(), Is.False);
+		Assert.That(_session.Annotations.Marker!.Time, Is.EqualTo(0.123f));
+		Assert.That(_session.Document!.Clip.Curves, Is.Empty);
+		_project.IsAssetReadOnly(_clipAsset.Id).Returns(false);
+		Assert.That(_session.DeleteSelection(), Is.True);
+		Assert.That(_session.Document.Clip.Markers, Is.Empty);
+		Assert.That(_session.Document.HasKey("arm", 0), Is.True);
+	}
+
+	[Test, NonParallelizable]
+	public void Timeline_ImportedMarkerAndCurveRespondToPointerDragsOnTheSameFrameGrid()
+	{
+		_session.Open(_importedClipAsset);
+		_session.Annotations.AddCurve();
+		_session.Annotations.AddMarker(0.5f);
+		var window = new AnimationClipTimelineWindow(_session);
+		var context = ImGui.CreateContext();
+		try
+		{
+			var io = ImGui.GetIO();
+			io.DisplaySize = new Vector2(1024, 600);
+			io.DeltaTime = 1f / 60;
+			io.Fonts.GetTexDataAsRGBA32(out nint _, out _, out _);
+			void Frame(float x, float y, bool down = false)
+			{
+				io.MousePos = new Vector2(x, y);
+				io.MouseDown[0] = down;
+				ImGui.NewFrame();
+				ImGui.SetNextWindowPos(Vector2.Zero);
+				ImGui.SetNextWindowSize(new Vector2(900, 400));
+				window.Draw(null!);
+				ImGui.Render();
+			}
+
+			// Default ImGui style, 900px timeline. Frame 15 is at the midpoint of the plot.
+			Frame(0, 0);
+			Frame(523, 106);
+			Frame(523, 106, true);
+			Frame(600, 106, true);
+			Frame(645, 106, true);
+			Frame(645, 106);
+			Assert.That(_session.CurrentFrame, Is.EqualTo(21));
+			Assert.That(_session.MetadataDocument!.Clip.Markers.Single().Time, Is.EqualTo(0.7f));
+			Assert.That(_session.Undo(), Is.True);
+			Assert.That(_session.MetadataDocument.Clip.Markers.Single().Time, Is.EqualTo(0.5f));
+			Assert.That(_session.Annotations.HasSelection, Is.False);
+
+			Frame(150, 82, true);
+			Frame(150, 82);
+			Assert.That(_session.Annotations.Curve, Is.Not.Null);
+			Frame(523, 256, true);
+			Frame(523, 256);
+			Frame(523, 256, true);
+			Frame(523, 256);
+			var curve = _session.MetadataDocument.Clip.Curves.Single();
+			Assert.That(curve.Times, Is.EqualTo(new[] { 0.5f }));
+			var before = curve.Values.Single();
+			Frame(523, 256, true);
+			Frame(600, 230, true);
+			Frame(645, 205, true);
+			Frame(645, 205);
+			Assert.That(curve.Times, Is.EqualTo(new[] { 0.7f }));
+			Assert.That(curve.Values.Single(), Is.GreaterThan(before));
+			Assert.That(_session.Undo(), Is.True);
+			Assert.That(_session.MetadataDocument.Clip.Curves.Single().Values.Single(), Is.EqualTo(before));
+
+			// Incoming handle sits a third of a second to the left of the selected last key.
+			_session.MetadataDocument.SetMetadata(new AnimationClipMetadata
+			{
+				Curves = [new AnimationCurve
+				{
+					Name = "Blend", Times = [0, 1], Values = [0, 1],
+					Interpolation = CurveInterpolation.CubicHermite,
+					InTangents = [0, 0], OutTangents = [0, 0]
+				}]
+			});
+			curve = _session.MetadataDocument.Clip.Curves.Single();
+			_session.Annotations.Select(curve, 1);
+			Frame(625, 129);
+			Frame(625, 129, true);
+			Frame(625, 190, true);
+			Frame(625, 190);
+			Assert.That(curve.InTangents![1], Is.GreaterThan(0));
+			Assert.That(curve.OutTangents![1], Is.Zero);
+			Assert.That(curve.Times, Is.EqualTo(new[] { 0f, 1f }));
+			Assert.That(_session.Save(), Is.True);
+			var reloaded = AnimationClipDocument.OpenImported(Path.Combine(_root, "Assets/Rig.fbx"), "animation:0", _importedClip);
+			Assert.That(reloaded.Clip.Curves.Single().InTangents, Is.EqualTo(curve.InTangents));
+		}
+		finally
+		{
+			ImGui.DestroyContext(context);
+		}
 	}
 
 	[Test]

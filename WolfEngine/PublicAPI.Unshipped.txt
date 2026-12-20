@@ -4,10 +4,12 @@ const WolfEngine.AssetPipeline.AssetPipelinePaths.AssetsFolderName = "Assets" ->
 const WolfEngine.AssetPipeline.AssetPipelinePaths.ImportedFolderName = "Imported" -> string!
 const WolfEngine.AssetPipeline.AssetPipelinePaths.LibraryFolderName = "Library" -> string!
 const WolfEngine.AssetPipeline.AssetPipelinePaths.SqliteFileName = "AssetPipeline.sqlite" -> string!
-const WolfEngine.AssetPipeline.SkeletonSerializer.CurrentVersion = 4 -> int
 const WolfEngine.AssetPipeline.TerrainAssetSerializer.CurrentTileVersion = 2 -> int
 const WolfEngine.AssetPipeline.TerrainAssetSerializer.CurrentVersion = 2 -> int
 const WolfEngine.AssetPipeline.TerrainAssetSerializer.HeaderFormat = "WolfEngine.Terrain" -> string!
+const WolfEngine.Rendering.Passes.ExposureConfig.MaxAdaptationTime = 60 -> float
+const WolfEngine.Rendering.Passes.ExposureConfig.MaxSupportedExposure = 9.75 -> float
+const WolfEngine.Rendering.Passes.ExposureConfig.MinSupportedExposure = -22 -> float
 const WolfEngine.TerrainFoliageData.DefaultCellSizeMeters = 64 -> float
 const WolfEngine.TerrainHoleMask.CellsPerTexel = 16 -> int
 override WolfEngine.FoliageInstance.GetHashCode() -> int
@@ -120,6 +122,38 @@ WolfEngine.FoliageInstance.TypeIndex.get -> int
 WolfEngine.FoliageInstance.TypeIndex.init -> void
 WolfEngine.FoliageInstance.WidthScale.get -> float
 WolfEngine.FoliageInstance.WidthScale.init -> void
+WolfEngine.Rendering.Passes.ExposureConfig
+WolfEngine.Rendering.Passes.ExposureConfig.AdaptToBrightTime.get -> float
+WolfEngine.Rendering.Passes.ExposureConfig.AdaptToBrightTime.set -> void
+WolfEngine.Rendering.Passes.ExposureConfig.AdaptToDarkTime.get -> float
+WolfEngine.Rendering.Passes.ExposureConfig.AdaptToDarkTime.set -> void
+WolfEngine.Rendering.Passes.ExposureConfig.Automatic.get -> bool
+WolfEngine.Rendering.Passes.ExposureConfig.Automatic.set -> void
+WolfEngine.Rendering.Passes.ExposureConfig.Compensation.get -> float
+WolfEngine.Rendering.Passes.ExposureConfig.Compensation.set -> void
+WolfEngine.Rendering.Passes.ExposureConfig.ExposureConfig() -> void
+WolfEngine.Rendering.Passes.ExposureConfig.IgnoreBrightest.get -> float
+WolfEngine.Rendering.Passes.ExposureConfig.IgnoreBrightest.set -> void
+WolfEngine.Rendering.Passes.ExposureConfig.IgnoreDarkest.get -> float
+WolfEngine.Rendering.Passes.ExposureConfig.IgnoreDarkest.set -> void
+WolfEngine.Rendering.Passes.ExposureConfig.MaxExposure.get -> float
+WolfEngine.Rendering.Passes.ExposureConfig.MaxExposure.set -> void
+WolfEngine.Rendering.Passes.ExposureConfig.MinExposure.get -> float
+WolfEngine.Rendering.Passes.ExposureConfig.MinExposure.set -> void
+WolfEngine.Rendering.Passes.RenderConfig.Exposure.get -> WolfEngine.Rendering.Passes.ExposureConfig
+WolfEngine.Rendering.Passes.RenderConfig.Exposure.set -> void
+WolfEngine.Rendering.RenderVolumeExposureOverrides.AdaptToBrightTime.get -> WolfEngine.Rendering.VolumeOverride<float>
+WolfEngine.Rendering.RenderVolumeExposureOverrides.AdaptToBrightTime.set -> void
+WolfEngine.Rendering.RenderVolumeExposureOverrides.AdaptToDarkTime.get -> WolfEngine.Rendering.VolumeOverride<float>
+WolfEngine.Rendering.RenderVolumeExposureOverrides.AdaptToDarkTime.set -> void
+WolfEngine.Rendering.RenderVolumeExposureOverrides.Automatic.get -> WolfEngine.Rendering.VolumeOverride<bool>
+WolfEngine.Rendering.RenderVolumeExposureOverrides.Automatic.set -> void
+WolfEngine.Rendering.RenderVolumeExposureOverrides.Compensation.get -> WolfEngine.Rendering.VolumeOverride<float>
+WolfEngine.Rendering.RenderVolumeExposureOverrides.Compensation.set -> void
+WolfEngine.Rendering.RenderVolumeExposureOverrides.MaxExposure.get -> WolfEngine.Rendering.VolumeOverride<float>
+WolfEngine.Rendering.RenderVolumeExposureOverrides.MaxExposure.set -> void
+WolfEngine.Rendering.RenderVolumeExposureOverrides.MinExposure.get -> WolfEngine.Rendering.VolumeOverride<float>
+WolfEngine.Rendering.RenderVolumeExposureOverrides.MinExposure.set -> void
 WolfEngine.TerrainAsset.AddTile(WolfEngine.TerrainTileCoordinate coordinate, WolfEngine.Texture! heightmap, WolfEngine.Texture! layerIndexMap, WolfEngine.Texture! layerWeightMap, WolfEngine.Texture? holeMask = null) -> WolfEngine.TerrainTile!
 WolfEngine.TerrainAsset.ContainsTile(WolfEngine.TerrainTileCoordinate coordinate) -> bool
 WolfEngine.TerrainAsset.Foliage.get -> WolfEngine.TerrainFoliageData!

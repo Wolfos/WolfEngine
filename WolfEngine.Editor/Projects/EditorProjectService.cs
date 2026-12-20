@@ -209,6 +209,7 @@ internal sealed class EditorProjectService : IEditorProjectService
 			var migratedAnimationAssets = AnimationSequenceMigration.UpgradeProject(fullProjectRoot) +
 				AnimationAssetRefMigration.UpgradeProject(fullProjectRoot);
 			WaterSplineMigration.UpgradeProject(fullProjectRoot);
+			ExposureSettingsMigration.UpgradeProject(fullProjectRoot);
 			_projectRootPath = fullProjectRoot;
 			_shaderProvider?.SetProjectRoot(_projectRootPath);
 			_projectManifest = manifest;

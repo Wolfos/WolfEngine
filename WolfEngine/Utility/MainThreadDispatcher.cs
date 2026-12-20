@@ -6,6 +6,19 @@ namespace WolfEngine.Utility;
 internal interface IMainThreadDispatcher
 {
 	bool IsMainThread { get; }
+
+	/// <summary>
+	/// Raised on the queueing thread after work was queued for the main thread, so a main thread that sleeps between
+	/// frames can wake and run it rather than make the caller wait for its next timer tick.
+	/// </summary>
+	event Action? WorkQueued;
+
+	/// <summary>
+	/// Makes the calling thread the main thread: the one that runs queued work, and whose own calls to
+	/// <see cref="Invoke(Action)"/> run inline. The renderer calls this from the thread it renders on.
+	/// </summary>
+	void BindToCurrentThread();
+
 	void ExecutePending();
 	void Invoke(Action action);
 	T Invoke<T>(Func<T> action);
@@ -26,7 +39,7 @@ internal sealed class MainThreadDispatcher : IMainThreadDispatcher
 		}
 	}
 
-	private readonly int _mainThreadId;
+	private int _mainThreadId;
 	private readonly ConcurrentQueue<WorkItem> _pending = new();
 
 	public MainThreadDispatcher()
@@ -34,7 +47,14 @@ internal sealed class MainThreadDispatcher : IMainThreadDispatcher
 		_mainThreadId = Environment.CurrentManagedThreadId;
 	}
 
-	public bool IsMainThread => Environment.CurrentManagedThreadId == _mainThreadId;
+	public event Action? WorkQueued;
+
+	public bool IsMainThread => Environment.CurrentManagedThreadId == Volatile.Read(ref _mainThreadId);
+
+	public void BindToCurrentThread()
+	{
+		Volatile.Write(ref _mainThreadId, Environment.CurrentManagedThreadId);
+	}
 
 	public void ExecutePending()
 	{
@@ -70,6 +90,7 @@ internal sealed class MainThreadDispatcher : IMainThreadDispatcher
 
 		var item = new WorkItem(action);
 		_pending.Enqueue(item);
+		WorkQueued?.Invoke();
 		item.Done.Wait();
 
 		Rethrow(item);
@@ -90,6 +111,7 @@ internal sealed class MainThreadDispatcher : IMainThreadDispatcher
 		T result = default!;
 		var item = new WorkItem(() => result = action());
 		_pending.Enqueue(item);
+		WorkQueued?.Invoke();
 		item.Done.Wait();
 
 		Rethrow(item);

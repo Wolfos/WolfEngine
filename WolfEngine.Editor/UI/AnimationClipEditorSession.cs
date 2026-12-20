@@ -79,6 +79,7 @@ internal sealed class AnimationClipEditorSession : IEditorReopenableDocument, IE
 		_host = host;
 		_views = views;
 		_viewUi = viewUi;
+		Annotations = new AnimationClipMetadataEditor(this);
 	}
 
 	public bool HasClip => AssetId != Guid.Empty;
@@ -95,6 +96,8 @@ internal sealed class AnimationClipEditorSession : IEditorReopenableDocument, IE
 
 	/// <summary>The clip's annotations are editable even when its imported motion is read-only.</summary>
 	public AnimationClipDocument? MetadataDocument => Document ?? _importedMetadataDocument;
+	public AnimationClipMetadataEditor Annotations { get; }
+	public float DurationSeconds => Document?.Clip.GetDurationSeconds() ?? _importedClip?.Duration ?? 0;
 	public bool CanEditMetadata => MetadataDocument is not null && _project.IsAssetReadOnly(AssetId) == false;
 
 	public Skeleton? Skeleton { get; private set; }
@@ -445,6 +448,7 @@ internal sealed class AnimationClipEditorSession : IEditorReopenableDocument, IE
 
 	public void SelectBone(string? bone)
 	{
+		Annotations.ClearSelection();
 		if (string.Equals(SelectedBone, bone, StringComparison.Ordinal))
 		{
 			return;
@@ -580,7 +584,7 @@ internal sealed class AnimationClipEditorSession : IEditorReopenableDocument, IE
 	}
 
 	/// <summary>
-	/// Groups every bone edit until the scope is disposed into one undo step, for example a whole gizmo
+	/// Groups every clip edit until the scope is disposed into one undo step, for example a whole gizmo
 	/// drag or one field interaction. Nests.
 	/// </summary>
 	public IDisposable BeginEdit(string description)
@@ -689,6 +693,7 @@ internal sealed class AnimationClipEditorSession : IEditorReopenableDocument, IE
 	public void SelectKeys(IEnumerable<AnimationKeyRef> keys, KeySelectionMode mode)
 	{
 		ArgumentNullException.ThrowIfNull(keys);
+		Annotations.ClearSelection();
 
 		var list = keys.ToList();
 		switch (mode)
@@ -800,7 +805,7 @@ internal sealed class AnimationClipEditorSession : IEditorReopenableDocument, IE
 	}
 
 	/// <inheritdoc />
-	public bool DeleteSelection() => DeleteSelectedKeys();
+	public bool DeleteSelection() => Annotations.HasSelection ? Annotations.DeleteSelection() : DeleteSelectedKeys();
 
 	/// <inheritdoc />
 	public bool DuplicateSelection() => DuplicateSelectedKeysToPlayhead();
@@ -1067,6 +1072,8 @@ internal sealed class AnimationClipEditorSession : IEditorReopenableDocument, IE
 
 	private void EndEdit()
 	{
+		// ResetState can finish a panel's interaction before its scope is disposed.
+		if (_editDepth == 0) return;
 		_editDepth--;
 		if (_editDepth > 0)
 		{

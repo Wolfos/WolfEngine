@@ -33,6 +33,14 @@
     ],
     "resource": [
       {
+        "src": "../Manual",
+        "files": [
+          "images/**",
+          "samples/**"
+        ],
+        "dest": "manual"
+      },
+      {
         "files": [
           "images/**"
         ]
