@@ -35,7 +35,8 @@
       {
         "src": "../Manual",
         "files": [
-          "images/**"
+          "images/**",
+          "samples/**"
         ],
         "dest": "manual"
       },
