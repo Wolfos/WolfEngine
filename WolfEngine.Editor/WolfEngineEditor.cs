@@ -245,9 +245,11 @@ internal class WolfEngineEditor
 		var sun = authoringWorld.CreateEntity("Sun");
 		var light = new Light
 		{
-			Color = ColorRGBA.White, Intensity = 1, Range = 25.0f, Type = LightType.Directional, HorizonFade = true
+			Color = ColorRGBA.White, Intensity = SceneAuthoringService.DefaultSunIntensity, Range = 25.0f,
+			Type = LightType.Directional, HorizonFade = true
 		};
-		authoringWorld.AddTransform(sun, Matrix4x4.Identity);
+		// Pitched down like a new directional light: an unrotated sun shines along the horizon, where it fades.
+		authoringWorld.AddTransform(sun, Matrix4x4.CreateFromQuaternion(SceneAuthoringService.DirectionalLightRotation));
 		authoringWorld.AddComponent(sun, light);
 		
 		authoringScene.EntityIcons.Add(sun, "light");
