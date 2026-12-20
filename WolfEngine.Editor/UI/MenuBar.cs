@@ -22,8 +22,6 @@ internal sealed class MenuBar : IMenuBar
 	private const float MacTitlebarButtonInset = 70.0f;
 	private const float WindowsCaptionButtonWidth = 45.0f;
 	private const float WindowsCaptionButtonSpacing = 0.0f;
-	private const float WindowsMaximizedTopInset = 8.0f;
-	private const float WindowsMaximizedContentInset = 4.0f;
 
 	private readonly IFileDialogService _fileDialogService;
 	private readonly IProjectSceneImporter _sceneImporter;
@@ -101,23 +99,9 @@ internal sealed class MenuBar : IMenuBar
 
 	public void Draw(EditorScene scene)
 	{
-		var style = ImGui.GetStyle();
-		var pushedMaximizedMenuPadding = false;
-		if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-		    && _windowChromeController.IsCustomChromeSupported
-		    && _windowChromeController.IsMaximized)
-		{
-			ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(style.FramePadding.X, style.FramePadding.Y + (WindowsMaximizedTopInset * 0.5f)));
-			pushedMaximizedMenuPadding = true;
-		}
-
 		if (ImGui.BeginMainMenuBar() == false)
 		{
 			_windowChromeController.SetTitleBarMetrics(WindowTitleBarMetrics.Empty);
-			if (pushedMaximizedMenuPadding)
-			{
-				ImGui.PopStyleVar();
-			}
 			DrawPopups();
 			return;
 		}
@@ -128,9 +112,6 @@ internal sealed class MenuBar : IMenuBar
 		WindowChromeRect maximizeButtonRect = WindowChromeRect.Empty;
 		WindowChromeRect closeButtonRect = WindowChromeRect.Empty;
 		var isWindowsChrome = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && _windowChromeController.IsCustomChromeSupported;
-		var contentInset = isWindowsChrome && _windowChromeController.IsMaximized
-			? WindowsMaximizedContentInset
-			: 0.0f;
 
 		if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
 		{
@@ -138,10 +119,6 @@ internal sealed class MenuBar : IMenuBar
 			{
 				ImGui.SetCursorPosX(MacTitlebarButtonInset);
 			}
-		}
-		else if (contentInset > 0.0f)
-		{
-			ImGui.SetCursorPosY(ImGui.GetCursorPosY() + contentInset);
 		}
 
 		AddRect(exclusionRects, DrawFileMenu());
@@ -175,10 +152,6 @@ internal sealed class MenuBar : IMenuBar
 
 		var titleBarMax = titleBarMin + ImGui.GetWindowSize();
 		ImGui.EndMainMenuBar();
-		if (pushedMaximizedMenuPadding)
-		{
-			ImGui.PopStyleVar();
-		}
 		_windowChromeController.SetTitleBarMetrics(new WindowTitleBarMetrics(
 			new WindowChromeRect(titleBarMin.X, titleBarMin.Y, titleBarMax.X, titleBarMax.Y),
 			minimizeButtonRect,
@@ -268,9 +241,7 @@ internal sealed class MenuBar : IMenuBar
 	{
 		var buttonHeight = MathF.Max(ImGui.GetWindowHeight() - 2.0f, 20.0f);
 		var buttonSize = new Vector2(WindowsCaptionButtonWidth, buttonHeight);
-		var style = ImGui.GetStyle();
-		var contentInset = _windowChromeController.IsMaximized ? WindowsMaximizedContentInset : 0.0f;
-		var topOffset = MathF.Max((ImGui.GetWindowHeight() - buttonHeight) * 0.5f, 0.0f) + contentInset;
+		var topOffset = MathF.Max((ImGui.GetWindowHeight() - buttonHeight) * 0.5f, 0.0f);
 		var rightEdge = ImGui.GetWindowWidth();
 		var closeX = rightEdge - buttonSize.X;
 		var maximizeX = closeX - WindowsCaptionButtonSpacing - buttonSize.X;

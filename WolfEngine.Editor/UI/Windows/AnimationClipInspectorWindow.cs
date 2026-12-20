@@ -7,7 +7,7 @@ using WolfEngine.Rendering;
 
 namespace WolfEngine.Editor.UI;
 
-/// <summary>Clip settings, and the selected bone's transform and keying at the playhead.</summary>
+/// <summary>Clip and bone settings, or properties of the current timeline selection.</summary>
 internal sealed class AnimationClipInspectorWindow : EditorWindow
 {
 	private const string ShortenPopupId = "Shorten Clip";
@@ -49,13 +49,19 @@ internal sealed class AnimationClipInspectorWindow : EditorWindow
 			return;
 		}
 
-		DrawClip();
-		ImGui.Spacing();
-		DrawMetadata();
-		ImGui.Spacing();
-		DrawBone();
-		ImGui.Spacing();
-		DrawKeyframe();
+		if (_session.Annotations.HasSelection)
+		{
+			DrawClipTitle();
+			DrawMetadata();
+		}
+		else
+		{
+			DrawClip();
+			ImGui.Spacing();
+			DrawBone();
+			ImGui.Spacing();
+			DrawKeyframe();
+		}
 
 		if (_fieldEdit is not null && ImGui.IsAnyItemActive() == false)
 		{
@@ -70,17 +76,21 @@ internal sealed class AnimationClipInspectorWindow : EditorWindow
 		EndFieldEdit();
 	}
 
-	private void DrawClip()
+	private void DrawClipTitle()
 	{
 		ImGui.SeparatorText("Clip");
 		ImGui.TextUnformatted(_session.ClipName + (_session.MetadataDocument?.IsDirty == true ? " *" : string.Empty));
 		AnimationClipEditorPanels.DrawDiagnostic(_session);
+		if (!_session.CanEditMetadata) ImGui.TextDisabled("Read-only clip.");
+	}
 
-		if (_session.IsReadOnly)
+	private void DrawClip()
+	{
+		DrawClipTitle();
+		if (_session.Document is null && _session.CanEditMetadata)
 		{
-			ImGui.TextDisabled(_session.Document is null
-				? "Imported motion is read-only. Curves and markers can be edited."
-				: "Read-only clip.");
+			ImGui.TextDisabled("Imported motion is read-only.");
+			ImGui.TextDisabled("Edit curves and markers in the Timeline.");
 		}
 
 		if (_session.Document is null &&
@@ -296,23 +306,107 @@ internal sealed class AnimationClipInspectorWindow : EditorWindow
 
 	private void DrawMetadata()
 	{
-		if (_session.MetadataDocument is not { } document) return;
+		var selection = _session.Annotations;
+		ImGui.SeparatorText(selection.Marker is null ? "Curve" : "Marker");
+		ImGui.BeginDisabled(!_session.CanEditMetadata);
+		if (selection.Marker is { } marker)
+		{
+			var name = marker.Name;
+			if (EditorUIUtility.InputText("Marker name", ref name, 128) && !string.IsNullOrWhiteSpace(name))
+				EditAnnotation(() => marker.Name = name);
+			DrawTime(marker.Time);
 
-		var timeline = new AnimationClipMetadata
+			var weight = marker.MinimumWeight;
+			if (EditorUIUtility.DrawLabeledField("Minimum weight", () => ImGui.SliderFloat("##weight", ref weight, 0, 1)))
+				EditAnnotation(() => marker.MinimumWeight = Math.Clamp(weight, 0, 1));
+			if (ImGui.IsItemHovered())
+				ImGui.SetTooltip("The share of the output the clip needs for the marker to fire.");
+
+			ImGui.SeparatorText("Payload");
+			var integer = marker.IntValue;
+			if (EditorUIUtility.InputInt("Integer", ref integer)) EditAnnotation(() => marker.IntValue = integer);
+			DrawNumber("Float", marker.FloatValue, value => marker.FloatValue = value);
+			var text = marker.StringValue;
+			if (EditorUIUtility.InputText("String", ref text)) EditAnnotation(() => marker.StringValue = text);
+			if (ImGui.Button("Remove marker")) selection.DeleteSelection();
+		}
+		else if (selection.Curve is { } curve)
 		{
-			Curves = document.Clip.Curves,
-			Markers = document.Clip.Markers
-		}.Clone();
-		var duration = _session.GetRuntimeClip()?.Duration ?? 0;
-		var playhead = Math.Clamp(_session.PlayheadFrame / _session.FramesPerSecond, 0, duration);
-		ImGui.BeginDisabled(_session.CanEditMetadata == false);
-		if (AnimationClipMetadataEditor.Draw(timeline, duration, playhead))
-		{
-			_fieldEdit ??= _session.BeginEdit("Edit Curves and Markers");
-			document.SetMetadata(timeline);
+			DrawCurve(curve);
 		}
 
 		ImGui.EndDisabled();
+		ImGui.SameLine();
+		if (ImGui.Button("Done")) selection.ClearSelection();
+	}
+
+	private void DrawCurve(AnimationCurve curve)
+	{
+		var document = _session.MetadataDocument!;
+		var selection = _session.Annotations;
+		var name = curve.Name;
+		EditorUIUtility.InputText("Curve name", ref name, 128);
+		if (name != curve.Name)
+		{
+			if (string.IsNullOrWhiteSpace(name) || document.Clip.Curves.Any(other => other.Name == name))
+				ImGui.TextDisabled("Choose a unique, non-empty name.");
+			else
+				EditAnnotation(() => curve.Name = name);
+		}
+
+		var mode = (int)curve.Interpolation;
+		if (EditorUIUtility.DrawLabeledField("Interpolation", () => ImGui.Combo("##mode", ref mode, "Step\0Linear\0Cubic\0")))
+		{
+			EditAnnotation(() =>
+			{
+				curve.Interpolation = (CurveInterpolation)mode;
+				if (curve.Interpolation == CurveInterpolation.CubicHermite)
+				{
+					curve.InTangents ??= new float[curve.Times.Length];
+					curve.OutTangents ??= new float[curve.Times.Length];
+				}
+			});
+		}
+
+		if (selection.Key >= 0)
+		{
+			ImGui.SeparatorText("Selected key");
+			DrawTime(curve.Times[selection.Key]);
+			var key = selection.Key;
+			DrawNumber("Value", curve.Values[key], value => curve.Values[key] = value);
+			if (curve.Interpolation == CurveInterpolation.CubicHermite)
+			{
+				DrawNumber("In tangent", curve.InTangents![key], value => curve.InTangents[key] = value);
+				DrawNumber("Out tangent", curve.OutTangents![key], value => curve.OutTangents[key] = value);
+			}
+
+			if (ImGui.Button("Remove key")) selection.DeleteSelection();
+		}
+		else if (ImGui.Button("Remove curve"))
+		{
+			using var edit = document.BeginMetadataEdit("Remove Curve");
+			document.Clip.Curves.Remove(curve);
+			selection.ClearSelection();
+		}
+	}
+
+	private void DrawTime(float time)
+	{
+		DrawNumber("Seconds", time, value => _session.Annotations.MoveSelected(value));
+		ImGui.TextDisabled($"Frame {time * _session.FramesPerSecond:0.###}");
+	}
+
+	private void DrawNumber(string label, float value, Action<float> apply)
+	{
+		if (EditorUIUtility.InputFloat(label, ref value) && float.IsFinite(value))
+			EditAnnotation(() => apply(value));
+	}
+
+	private void EditAnnotation(Action apply)
+	{
+		_fieldEdit ??= _session.BeginEdit("Edit Clip Annotation");
+		using var change = _session.MetadataDocument!.BeginMetadataEdit("Edit Clip Annotation");
+		apply();
 	}
 
 	private void DrawBone()

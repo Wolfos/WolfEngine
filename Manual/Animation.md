@@ -11,7 +11,7 @@ Every animator evaluates a graph, including ordinary single-clip playback. Gamep
 | `.data.json` (AnimationSet) | Rig reference and named clip slots, each containing a clip reference and playback-speed multiplier. |
 | `.data.json` (BoneMask) | Rig reference and weighted bones, optionally including descendants. |
 
-These files live under `Assets`. References use persistent metadata GUIDs. The asset pipeline records dependencies and produces Library artifacts. Edit curves and markers in the Clip Inspector. Authored clips store them in `.anim.json`; imported takes store them in their source `.meta` import settings under `AnimationClips`, keyed by the persistent sub-asset key (for example `animation:0`). Both compile into `AnimationClip`, so FBX reimport replaces motion keys while preserving annotations. Playback speed belongs to each set slot and multiplies the graph node speed. Skeletal keys of imported clips are read-only; author or edit skeletal keys in an `.anim.json` clip with the clip editor.
+These files live under `Assets`. References use persistent metadata GUIDs. The asset pipeline records dependencies and produces Library artifacts. Edit curves and markers in the Timeline. Authored clips store them in `.anim.json`. Imported takes store them in their source `.meta` import settings under `AnimationClips`, keyed by the persistent sub-asset key (for example `animation:0`). Both compile into `AnimationClip`, so FBX reimport replaces motion keys while preserving annotations. Playback speed belongs to each set slot and multiplies the graph node speed. Skeletal keys of imported clips are read-only. Author or edit skeletal keys in an `.anim.json` clip with the clip editor.
 
 For animation-only FBXs, set **Animation skeleton** in the model importer before reimporting. Binding validates joint names, ancestry, invariant joint offsets and units against the target. The target rig supplies the bind pose; the animation-only export's first animated frame is not treated as a new bind pose. Genuine entity-transform channels remain entity channels. Explicit ignored-channel settings handle known export defects and should be used narrowly. Imported skinned meshes preserve their full bind transform into rig coordinates. Rendering converts the shared rig palette into each mesh's bind coordinates for current and previous poses; sockets continue using rig coordinates.
 
@@ -193,7 +193,17 @@ The dopesheet lists a **Summary** row and the skeleton hierarchy. A folded bone 
 - Click a diamond to select it. **Shift** adds and **Ctrl**/**Cmd** toggles. Drag across empty space to box-select.
 - Drag the selection to move it. Hold **Ctrl**/**Cmd** while dragging to copy it instead. Keys cannot be moved past either end of the clip.
 - **Delete** removes the selected keys. **Ctrl**/**Cmd**+**D** copies them so the first lands on the playhead, or straight after the selection when the playhead is already on its first key.
-- **Ctrl**/**Cmd** + wheel zooms the dopesheet, **Shift** + wheel pans it, and **Fit** shows the whole clip.
+- **Ctrl**/**Cmd** + wheel zooms the timeline, **Shift** + wheel pans it, and **Fit** shows the whole clip.
+
+### Markers and curves
+
+The **Dopesheet** and **Curves** views share the same ruler, playhead and marker row. You can edit annotations on authored clips and imported takes, even without a skeleton.
+
+- Double-click an empty spot in the **Markers** row to add a marker there, or click **+** beside the row to add one at the playhead. Drag to retime it. Use the dropdown to select overlapping markers.
+- Switch to **Curves** and pick a track on the left or click **+ Curve**. Double-click the graph to place a key at a time and value. **+ Key** samples the curve at the playhead. Drag a diamond to edit it. Hold **Shift** to constrain the drag to one axis.
+- Horizontal drags snap to frames. Hold **Alt** for subframe timing. Select a key or marker to jump to its nearest frame. **Delete** removes the selected key or marker. Each drag is one undo step.
+- The **Clip Inspector** shows the selection's exact time in seconds and its frame position. Edit marker names, payloads and minimum weight there. For curves, choose Step, Linear or Cubic interpolation. Cubic keys have draggable tangent handles and numeric slopes in units per second. Select the track name to rename or remove the whole curve.
+- Click **Done** or select a bone to return to the clip and bone settings.
 
 ### Saving and undo
 
@@ -206,8 +216,6 @@ Open a graph from Assets to use the **Animation Graph** workspace (called **Anim
 The Animation window has draggable dividers between graph and preview and between canvas and node inspector. The graph starts with most of the space. The Animation window provides a node canvas with middle-button pan, wheel zoom, node dragging, right-click creation/deletion menus and pose connections. The graph name follows the source filename; rename it in Assets. Connect an output button to a pose-input button, or choose inputs in the selected-node inspector. State-machine inputs can be inspected as subgraphs. Undo/redo preserves node IDs and layout. Save writes authoritative JSON through the normal asset refresh path.
 
 Select a preview model or curated prefab and a clip set. The isolated preview uses the runtime evaluator with play/stop, step, speed and scrub controls, parameter editing and evaluation inspection. Scrubbing emits no markers. Invalid edits retain the last valid compiled preview and show a diagnostic. Hidden previews stop advancing and submitting render views. Closing the project/window releases the preview view and retires its private deformed geometry. Scene animators can be inspected read-only.
-
-The Clip Inspector supports named curves with constant (step), linear and cubic Hermite interpolation, tangent editing, key insertion/removal and timed named markers. Imported annotations support save, undo and redo while the motion keys remain read-only. Imported skeletal keys remain read-only.
 
 ## Frame order and scheduling
 

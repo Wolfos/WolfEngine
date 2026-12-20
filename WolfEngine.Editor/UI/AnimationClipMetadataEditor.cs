@@ -1,239 +1,161 @@
-using System.Numerics;
-using ImGuiNET;
 using WolfEngine.Animation;
 
 namespace WolfEngine.Editor.UI;
 
-/// <summary>Timeline annotations shared by authored clips and imported takes.</summary>
-internal static class AnimationClipMetadataEditor
+/// <summary>Shared selection and editing for the timeline and the clip inspector.</summary>
+internal sealed class AnimationClipMetadataEditor(AnimationClipEditorSession session)
 {
-	public static bool Draw(AnimationClipMetadata timeline, float duration, float playhead)
+	private AnimationCurve? _curve;
+	private AnimationMarker? _marker;
+	private int _key = -1;
+
+	// Undo, redo and external metadata replacement can replace the entire list.
+	public AnimationCurve? Curve => _curve is not null && session.MetadataDocument?.Clip.Curves.Contains(_curve) == true ? _curve : null;
+	public AnimationMarker? Marker => _marker is not null && session.MetadataDocument?.Clip.Markers.Contains(_marker) == true ? _marker : null;
+	public int Key => Curve is { } curve && _key < curve.Times.Length ? _key : -1;
+	public bool HasSelection => Marker is not null || Curve is not null;
+
+	public void ClearSelection()
 	{
-		var changed = false;
-		ImGui.SeparatorText("Curves and Markers");
-		for (var i = 0; i < timeline.Curves.Count; i++)
-		{
-			ImGui.PushID("curve" + i);
-			var curve = timeline.Curves[i];
-			var name = curve.Name;
-			if (ImGui.InputText("Curve name", ref name, 128))
-			{
-				curve.Name = name;
-				changed = true;
-			}
-
-			var interpolation = (int)curve.Interpolation;
-			if (ImGui.Combo("Interpolation", ref interpolation, "Step\0Linear\0Cubic\0"))
-			{
-				curve.Interpolation = (CurveInterpolation)interpolation;
-				if (curve.Interpolation == CurveInterpolation.CubicHermite)
-				{
-					curve.InTangents ??= new float[curve.Times.Length];
-					curve.OutTangents ??= new float[curve.Times.Length];
-				}
-
-				changed = true;
-			}
-
-			DrawPlot(curve, duration);
-			for (var key = 0; key < curve.Times.Length; key++)
-			{
-				ImGui.PushID(key);
-				var time = curve.Times[key];
-				var value = curve.Values[key];
-				if (ImGui.InputFloat("Time", ref time))
-				{
-					curve.Times[key] = Math.Clamp(time, 0, duration);
-					changed = true;
-				}
-
-				if (ImGui.InputFloat("Value", ref value))
-				{
-					curve.Values[key] = value;
-					changed = true;
-				}
-
-				if (curve.Interpolation == CurveInterpolation.CubicHermite)
-				{
-					var input = curve.InTangents![key];
-					var output = curve.OutTangents![key];
-					if (ImGui.InputFloat("In tangent", ref input))
-					{
-						curve.InTangents[key] = input;
-						changed = true;
-					}
-
-					if (ImGui.InputFloat("Out tangent", ref output))
-					{
-						curve.OutTangents[key] = output;
-						changed = true;
-					}
-				}
-
-				var remove = ImGui.Button("Remove key");
-				ImGui.PopID();
-				if (remove)
-				{
-					ReorderKeys(curve, Enumerable.Range(0, curve.Times.Length).Where(index => index != key).ToArray());
-					changed = true;
-					break;
-				}
-			}
-
-			if (ImGui.Button("Add key at playhead"))
-			{
-				if (curve.Times.Contains(playhead) == false)
-				{
-					curve.Times = [.. curve.Times, playhead];
-					curve.Values = [.. curve.Values, 0];
-					if (curve.InTangents is not null)
-					{
-						curve.InTangents = [.. curve.InTangents, 0];
-					}
-
-					if (curve.OutTangents is not null)
-					{
-						curve.OutTangents = [.. curve.OutTangents, 0];
-					}
-
-					changed = true;
-				}
-			}
-
-			if (changed)
-			{
-				ReorderKeys(curve, Enumerable.Range(0, curve.Times.Length).OrderBy(index => curve.Times[index]).ToArray());
-			}
-
-			var removeCurve = ImGui.Button("Remove curve");
-			ImGui.PopID();
-			if (removeCurve)
-			{
-				timeline.Curves.RemoveAt(i);
-				changed = true;
-				break;
-			}
-		}
-
-		if (ImGui.Button("Add curve"))
-		{
-			var suffix = timeline.Curves.Count;
-			while (timeline.Curves.Any(curve => curve.Name == "Curve" + suffix))
-			{
-				suffix++;
-			}
-
-			timeline.Curves.Add(new AnimationCurve { Name = "Curve" + suffix });
-			changed = true;
-		}
-
-		for (var i = 0; i < timeline.Markers.Count; i++)
-		{
-			ImGui.PushID("marker" + i);
-			var marker = timeline.Markers[i];
-			var name = marker.Name;
-			var time = marker.Time;
-			if (ImGui.InputText("Marker", ref name, 128))
-			{
-				marker.Name = name;
-				changed = true;
-			}
-
-			if (ImGui.InputFloat("At seconds", ref time))
-			{
-				marker.Time = Math.Clamp(time, 0, duration);
-				changed = true;
-			}
-
-			var intValue = marker.IntValue;
-			if (ImGui.InputInt("Int payload", ref intValue))
-			{
-				marker.IntValue = intValue;
-				changed = true;
-			}
-
-			var floatValue = marker.FloatValue;
-			if (ImGui.InputFloat("Float payload", ref floatValue) && float.IsFinite(floatValue))
-			{
-				marker.FloatValue = floatValue;
-				changed = true;
-			}
-
-			var stringValue = marker.StringValue;
-			if (ImGui.InputText("String payload", ref stringValue, 256))
-			{
-				marker.StringValue = stringValue;
-				changed = true;
-			}
-
-			var minimumWeight = marker.MinimumWeight;
-			if (ImGui.SliderFloat("Minimum weight", ref minimumWeight, 0, 1))
-			{
-				marker.MinimumWeight = Math.Clamp(minimumWeight, 0, 1);
-				changed = true;
-			}
-
-			if (ImGui.IsItemHovered())
-			{
-				ImGui.SetTooltip("The share of the output the clip needs for the marker to fire.");
-			}
-
-			var remove = ImGui.Button("Remove marker");
-			ImGui.PopID();
-			if (remove)
-			{
-				timeline.Markers.RemoveAt(i);
-				changed = true;
-				break;
-			}
-		}
-
-		if (ImGui.Button("Add marker at playhead"))
-		{
-			timeline.Markers.Add(new AnimationMarker { Name = "Marker", Time = playhead });
-			changed = true;
-		}
-
-		return changed;
+		_marker = null;
+		_curve = null;
+		_key = -1;
 	}
 
-	private static void ReorderKeys(AnimationCurve curve, int[] order)
+	public void Select(AnimationCurve curve, int key = -1)
 	{
-		curve.Times = order.Select(index => curve.Times[index]).ToArray();
-		curve.Values = order.Select(index => curve.Values[index]).ToArray();
-		curve.InTangents = curve.InTangents is null ? null : order.Select(index => curve.InTangents[index]).ToArray();
-		curve.OutTangents = curve.OutTangents is null ? null : order.Select(index => curve.OutTangents[index]).ToArray();
+		session.ClearKeySelection();
+		_marker = null;
+		_curve = curve;
+		_key = key;
+		if (key >= 0) Seek(curve.Times[key]);
 	}
 
-	private static void DrawPlot(AnimationCurve curve, float duration)
+	public void Select(AnimationMarker marker)
 	{
-		var origin = ImGui.GetCursorScreenPos();
-		var size = new Vector2(Math.Max(100, ImGui.GetContentRegionAvail().X), 80);
-		ImGui.InvisibleButton("Curve plot", size);
-		var draw = ImGui.GetWindowDrawList();
-		draw.AddRectFilled(origin, origin + size, 0xFF242424);
-		try
-		{
-			var sampler = curve.Compile();
-			var minimum = curve.Values.Length == 0 ? 0 : Math.Min(0, curve.Values.Min());
-			var maximum = curve.Values.Length == 0 ? 1 : Math.Max(1, curve.Values.Max());
-			var cursor = 0;
-			var previous = origin;
-			for (var sample = 0; sample <= 100; sample++)
-			{
-				var value = sampler.Evaluate(duration * sample / 100, ref cursor, 0);
-				var position = origin + new Vector2(size.X * sample / 100, size.Y * (1 - (value - minimum) / (maximum - minimum)));
-				if (sample > 0)
-				{
-					draw.AddLine(previous, position, 0xFF60D8F0, 2);
-				}
+		session.ClearKeySelection();
+		_curve = null;
+		_key = -1;
+		_marker = marker;
+		Seek(marker.Time);
+	}
 
-				previous = position;
+	private void Seek(float seconds) => session.SetPlayhead((int)MathF.Round(seconds * session.FramesPerSecond));
+
+	public float Time(float frame) => Math.Clamp(frame / session.FramesPerSecond, 0, session.DurationSeconds);
+
+	public void AddMarker(float time)
+	{
+		if (!session.CanEditMetadata) return;
+		var document = session.MetadataDocument!;
+		using var edit = document.BeginMetadataEdit("Add Marker");
+		var marker = new AnimationMarker { Name = "Marker", Time = Math.Clamp(time, 0, session.DurationSeconds) };
+		document.Clip.Markers.Add(marker);
+		Select(marker);
+	}
+
+	public void AddCurve()
+	{
+		if (!session.CanEditMetadata) return;
+		var document = session.MetadataDocument!;
+		using var edit = document.BeginMetadataEdit("Add Curve");
+		var curves = document.Clip.Curves;
+		var suffix = curves.Count;
+		while (curves.Any(curve => curve.Name == "Curve" + suffix)) suffix++;
+		var curve = new AnimationCurve { Name = "Curve" + suffix };
+		curves.Add(curve);
+		Select(curve);
+	}
+
+	public void AddKey(AnimationCurve curve, float time, float? value = null)
+	{
+		if (!session.CanEditMetadata) return;
+		time = Math.Clamp(time, 0, session.DurationSeconds);
+		var index = Array.BinarySearch(curve.Times, time);
+		if (index >= 0)
+		{
+			Select(curve, index);
+			return;
+		}
+
+		var cursor = 0;
+		var sample = value ?? curve.Compile().Evaluate(time, ref cursor);
+		if (!float.IsFinite(sample)) return;
+		using var edit = session.MetadataDocument!.BeginMetadataEdit("Add Curve Key");
+		index = ~index;
+		curve.Times = Insert(curve.Times, time);
+		curve.Values = Insert(curve.Values, sample);
+		if (curve.InTangents is { } input) curve.InTangents = Insert(input, 0);
+		if (curve.OutTangents is { } output) curve.OutTangents = Insert(output, 0);
+		Select(curve, index);
+
+		float[] Insert(float[] values, float item) => [.. values.AsSpan(0, index), item, .. values.AsSpan(index)];
+	}
+
+	public void MoveSelected(float time, float? value = null)
+	{
+		if (!session.CanEditMetadata || !float.IsFinite(time)) return;
+		time = Math.Clamp(time, 0, session.DurationSeconds);
+		if (Marker is { } marker)
+		{
+			using var edit = session.MetadataDocument!.BeginMetadataEdit("Move Marker");
+			marker.Time = time;
+			Seek(time);
+		}
+		else if (Curve is { } curve && Key >= 0)
+		{
+			using var edit = session.MetadataDocument!.BeginMetadataEdit("Move Curve Key");
+			if (value is { } y && float.IsFinite(y)) curve.Values[_key] = y;
+
+			// A time collision must never overwrite a neighbouring key. Carry both tangents
+			// with the selected point when crossing other keys.
+			var target = Array.BinarySearch(curve.Times, time);
+			if (target < 0)
+			{
+				target = ~target;
+				if (target > _key) target--;
+				Move(curve.Times);
+				Move(curve.Values);
+				Move(curve.InTangents);
+				Move(curve.OutTangents);
+				_key = target;
+				curve.Times[_key] = time;
+			}
+
+			Seek(curve.Times[_key]);
+
+			void Move(float[]? array)
+			{
+				if (array is null || target == _key) return;
+				var item = array[_key];
+				if (target < _key) Array.Copy(array, target, array, target + 1, _key - target);
+				else Array.Copy(array, _key + 1, array, _key, target - _key);
+				array[target] = item;
 			}
 		}
-		catch (Exception exception)
+	}
+
+	public bool DeleteSelection()
+	{
+		if (!session.CanEditMetadata || session.IsEditing) return false;
+		var document = session.MetadataDocument!;
+		if (Marker is { } marker)
 		{
-			ImGui.TextDisabled("Curve preview: " + exception.Message);
+			using var edit = document.BeginMetadataEdit("Remove Marker");
+			document.Clip.Markers.Remove(marker);
+			ClearSelection();
+			return true;
 		}
+
+		if (Curve is not { } curve || Key < 0) return false;
+		using var change = document.BeginMetadataEdit("Remove Curve Key");
+		curve.Times = Remove(curve.Times);
+		curve.Values = Remove(curve.Values);
+		if (curve.InTangents is { } input) curve.InTangents = Remove(input);
+		if (curve.OutTangents is { } output) curve.OutTangents = Remove(output);
+		_key = -1;
+		return true;
+
+		float[] Remove(float[] values) => [.. values.AsSpan(0, _key), .. values.AsSpan(_key + 1)];
 	}
 }

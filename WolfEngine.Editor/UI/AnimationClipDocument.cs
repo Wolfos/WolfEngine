@@ -362,13 +362,19 @@ internal sealed class AnimationClipDocument
 		Clip.LengthFrames = lengthFrames;
 	}
 
+	/// <summary>Capture annotations once before editing them in place, including during a drag.</summary>
+	public IDisposable BeginMetadataEdit(string description)
+	{
+		var transaction = BeginTransaction(description);
+		_pendingChange!.RecordMetadataBefore(Clip);
+		return transaction;
+	}
+
 	/// <summary>Replaces timeline annotations as one undoable edit; motion tracks are untouched.</summary>
 	public void SetMetadata(AnimationClipMetadata metadata)
 	{
 		ArgumentNullException.ThrowIfNull(metadata);
-		using var transaction = BeginTransaction("Edit Curves and Markers");
-
-		_pendingChange!.RecordMetadataBefore(Clip);
+		using var transaction = BeginMetadataEdit("Edit Curves and Markers");
 		var copy = metadata.Clone();
 		Clip.Curves = copy.Curves;
 		Clip.Markers = copy.Markers;
