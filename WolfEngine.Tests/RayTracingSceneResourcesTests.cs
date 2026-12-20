@@ -1870,7 +1870,14 @@ internal sealed class RayTracingSceneResourcesTests
 		var terrainBuild = commandList.BottomLevelBuilds.Single(build =>
 			(build.Descriptor.VertexBuffer.Descriptor.Usage & BufferUsage.Structured) != 0);
 		Assert.That(terrainBuild.Descriptor.VertexStrideBytes, Is.EqualTo(12));
-		Assert.That(terrainBuild.Descriptor.VertexBuffer.Descriptor.SizeInBytes, Is.EqualTo(17UL * 17UL * 12UL));
+		Assert.That(terrainBuild.Descriptor.VertexCount, Is.EqualTo(17 * 17));
+
+		// Terrain vertices are sub-allocated from pooled pages, so the chunk's slot only has to fit inside its page.
+		var vertexBytes = (ulong)terrainBuild.Descriptor.VertexCount * terrainBuild.Descriptor.VertexStrideBytes;
+		Assert.That(terrainBuild.Descriptor.VertexBufferOffsetBytes % 256UL, Is.EqualTo(0UL));
+		Assert.That(
+			terrainBuild.Descriptor.VertexBufferOffsetBytes + vertexBytes,
+			Is.LessThanOrEqualTo(terrainBuild.Descriptor.VertexBuffer.Descriptor.SizeInBytes));
 	}
 
 	[Test]
