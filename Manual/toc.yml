@@ -1,5 +1,10 @@
-- name: Animation graphs
+- name: Animation
   href: Animation.md
+  items:
+    - name: Animation clip editor
+      href: AnimationClipEditor.md
+    - name: Animation graphs
+      href: AnimationGraphs.md
 - name: Audio
   href: Audio.md
 - name: Graphics settings
