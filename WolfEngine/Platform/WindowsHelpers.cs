@@ -569,6 +569,15 @@ internal static class WindowsHelpers
 			case WM_NCCALCSIZE:
 				if (wParam != 0)
 				{
+					// The whole window is client area: the editor draws its own title bar and borders.
+					// A maximized window with a resize frame is placed overhanging its monitor by the frame
+					// thickness on every side, so there the client area is clipped to the work area instead,
+					// or the UI's outer edges would render off screen.
+					if (IsZoomed(hwnd) && FullscreenStates.ContainsKey(hwnd) == false)
+					{
+						ClipMaximizedClientArea(hwnd, lParam);
+					}
+
 					return 0;
 				}
 
@@ -612,9 +621,7 @@ internal static class WindowsHelpers
 
 	private static bool IsPointInClientOnlyChromeRegion(nint hwnd, WindowTitleBarMetrics metrics, nint lParam)
 	{
-		GetWindowRect(hwnd, out var windowRect);
-		var clientX = GetXLParam(lParam) - windowRect.Left;
-		var clientY = GetYLParam(lParam) - windowRect.Top;
+		var (clientX, clientY) = ScreenToClientPoint(hwnd, lParam);
 
 		if (metrics.MinimizeButtonRect.Contains(clientX, clientY)
 		    || metrics.MaximizeButtonRect.Contains(clientX, clientY)
@@ -693,8 +700,7 @@ internal static class WindowsHelpers
 			}
 		}
 
-		var clientX = screenX - windowRect.Left;
-		var clientY = screenY - windowRect.Top;
+		var (clientX, clientY) = ScreenToClientPoint(hwnd, lParam);
 
 		if (metrics.TitleBarRect.Contains(clientX, clientY))
 		{
@@ -702,6 +708,63 @@ internal static class WindowsHelpers
 		}
 
 		return HTCLIENT;
+	}
+
+	/// <summary>
+	/// Clips the proposed client rectangle of a maximized window (the first rectangle of the NCCALCSIZE_PARAMS that
+	/// <paramref name="lParam"/> points to, in screen coordinates) to the work area of the monitor it is maximized on.
+	/// </summary>
+	private static void ClipMaximizedClientArea(nint hwnd, nint lParam)
+	{
+		var proposed = Marshal.PtrToStructure<RECT>(lParam);
+
+		// Ask by the proposed rectangle, not the window: while maximizing onto another monitor the window
+		// still reports the monitor it is leaving.
+		var monitor = MonitorFromRect(ref proposed, MONITOR_DEFAULTTONEAREST);
+		if (monitor == nint.Zero)
+		{
+			return;
+		}
+
+		var monitorInfo = new MONITORINFO
+		{
+			cbSize = Marshal.SizeOf<MONITORINFO>()
+		};
+
+		if (GetMonitorInfo(monitor, ref monitorInfo) == false)
+		{
+			return;
+		}
+
+		var workArea = monitorInfo.rcWork;
+		var clipped = new RECT
+		{
+			Left = Math.Max(proposed.Left, workArea.Left),
+			Top = Math.Max(proposed.Top, workArea.Top),
+			Right = Math.Min(proposed.Right, workArea.Right),
+			Bottom = Math.Min(proposed.Bottom, workArea.Bottom)
+		};
+
+		if (clipped.Right <= clipped.Left || clipped.Bottom <= clipped.Top)
+		{
+			return;
+		}
+
+		Marshal.StructureToPtr(clipped, lParam, fDeleteOld: false);
+	}
+
+	/// <summary>Converts a screen point from a mouse message's lParam to client coordinates.</summary>
+	private static (int X, int Y) ScreenToClientPoint(nint hwnd, nint lParam)
+	{
+		var point = new POINT
+		{
+			X = GetXLParam(lParam),
+			Y = GetYLParam(lParam)
+		};
+
+		ScreenToClient(hwnd, ref point);
+
+		return (point.X, point.Y);
 	}
 
 	private static void AdjustMaximizedWindowBounds(nint hwnd, nint lParam)
@@ -817,6 +880,12 @@ internal static class WindowsHelpers
 
 	[DllImport("user32.dll")]
 	private static extern nint MonitorFromWindow(nint hwnd, uint dwFlags);
+
+	[DllImport("user32.dll")]
+	private static extern nint MonitorFromRect(ref RECT lprc, uint dwFlags);
+
+	[DllImport("user32.dll")]
+	private static extern bool ScreenToClient(nint hWnd, ref POINT lpPoint);
 
 	[DllImport("user32.dll", SetLastError = true)]
 	private static extern bool GetMonitorInfo(nint hMonitor, ref MONITORINFO lpmi);
