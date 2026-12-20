@@ -10,3 +10,5 @@ For example, game code passes the character's speed to the graph. As the charact
 
 - [Animation clip editor](AnimationClipEditor.md) covers posing bones, moving keys, and editing curves and markers in **Animate**.
 - [Animation graphs](AnimationGraphs.md) covers setting up clip sets, connecting nodes, and previewing how a character responds to gameplay.
+- [Retargeting](Retargeting.md) explains how to play the same clips on characters with different humanoid skeletons.
+- [Root motion](RootMotion.md) shows how to move and turn a character using animation curves.

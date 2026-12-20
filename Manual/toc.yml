@@ -5,6 +5,10 @@
       href: AnimationClipEditor.md
     - name: Animation graphs
       href: AnimationGraphs.md
+    - name: Retargeting
+      href: Retargeting.md
+    - name: Root motion
+      href: RootMotion.md
 - name: Audio
   href: Audio.md
 - name: Graphics settings

@@ -260,6 +260,8 @@ Use `SetTrigger` to request an action and `ResetTrigger` to cancel a pending req
 
 On the **Animator**, set `SkeletonAsset`, `GraphAsset`, and `ClipSetAsset`. Renderers that share a skeleton should use the same animator. Without a graph, the character stays in the bind pose.
 
+- **Share clips between characters.** Use [retargeting](Retargeting.md) when the clip set and character use different humanoid skeletons.
+- **Move the character with a clip.** Use [root motion](RootMotion.md) to make an action such as a lunge move the character through the scene.
 - **Change equipment.** Assign a different clip set with matching slot names. The new instance keeps the parameter values, current states, transitions, and playback progress. Get new handles from its program. Changing the graph or skeleton starts playback over.
 - **Attach an object to a bone.** Use `ExposedBone` to make an entity follow a bone. It moves on the next animation update. To place it immediately, call `IAnimationService.PlaceSocket(world, socket)` after adding it.
 - **Animate other properties.** Register a getter and setter with `AnimationPropertyBindings.Register<T>`. Bones without tracks keep their bind pose. Other transforms and properties without tracks keep their captured starting values.
@@ -275,67 +277,6 @@ Choose **Animator.Culling** based on what needs to keep working while the charac
 | **AlwaysAnimate**  | The full pose updates. Use this when game code needs bone positions, such as the tip of a moving weapon.                             |
 
 Animations that drive entity transforms or component properties keep running off screen. An animator used by a **RootMotion** component also continues to update.
-
-## Retargeting
-
-Retargeting lets two humanoid characters share animations even when their bone names and proportions differ. For other skeletons, use clips made for that skeleton.
-
-1. Select the source skeleton in **Assets**. In the **Asset Editor**, assign a bone to each required role.
-2. Map the hips, spine, and head. On each side, map the upper arm, lower arm, hand, upper leg, lower leg, and foot.
-3. Click **Apply** to reimport the model. Fix any errors listed in the editor, then repeat for the target skeleton.
-4. Keep the source skeleton on the clip set. Assign the target skeleton to the character's Animator and preview the graph.
-
-Each bone can have only one role. Keep the roles in order down the skeleton. For example, the hand must be below the lower arm. The editor saves the mapping in the model's `HumanoidRigs` import settings.
-
-**If the arms or legs are always offset**, check that both skeletons use the same reference pose. A T-pose facing +Z is a common choice. The bind pose is the default. If a model uses an A-pose, you can supply a separate T-pose with `HumanoidRigAuthoring.SetDescription`. Bones left out of `ReferencePose` keep their bind transforms.
-
-The graph blends the clips on the source skeleton first. It then transfers the rotation of each shared role relative to its reference pose. Hip movement scales with hip height, or leg length if needed. Other bones keep the target's proportions. Extra bones follow their parent. A bone between mapped roles keeps its reference rotation.
-
-A bone mask from another humanoid maps by role, then by name for bones without a role. **Include descendants** follows the clip set's skeleton. Curves, markers, property values, and other animated transforms pass through unchanged.
-
-## Root motion
-
-Use root motion when the clip should move or turn the character. For example, a lunge can move the character forward by the distance recorded in the animation.
-
-Add **RootMotion** to the entity that should move, usually the one with the character controller. It looks for an Animator on that entity first, then on its children.
-
-| Mode       | What it does                                                                                                  |
-| ---------- | ------------------------------------------------------------------------------------------------------------- |
-| **Apply**  | Turns and moves the character automatically. Uses the character controller when present. This is the default. |
-| **Manual** | Stores the movement in `RootMotion.Delta` for game code to apply.                                             |
-
-Root motion uses the character's facing direction and scale. It does not add gravity. Avoid applying the same movement in both the component and game code.
-
-### Root motion curves
-
-| Curve                  | Meaning                                                                  |
-| ---------------------- | ------------------------------------------------------------------------ |
-| `RootMotion.VelocityX` | Sideways speed in metres per second                                      |
-| `RootMotion.VelocityY` | Vertical speed in metres per second                                      |
-| `RootMotion.VelocityZ` | Forward speed in metres per second, with +Z forward                      |
-| `RootMotion.YawRate`   | Turn speed in degrees per second around +Y. Positive turns +Z toward +X. |
-
-The engine adds up the movement over the part of each clip that played. Use **Step** curves with each frame's average velocity to reproduce recorded movement. The result in `AnimationGraphInstance.RootMotion` contains translation in metres and yaw in radians. Seeking adds no movement. `AdvanceClock` clears the delta.
-
-Blends weight movement by each clip's contribution. During a transition, the old pose stays still while the new state's movement fades in. A masked blend uses the mask weight at the hips, or the first bone on a generic rig. This lets a walking character swing a weapon without changing stride. Retargeting scales translation by `Program.RootMotionScale` and leaves turning unchanged.
-
-### Mix animation with gameplay movement
-
-To use gameplay movement for walking and root motion for attacks, choose **Manual**. Add a curve called `RootMotion` that is zero while walking and one during the attack. Game code reads this optional curve to decide how much movement to take from the clip.
-
-```csharp
-var program = animator.Instance!.Program;
-var hasFlag = program.TryGetCurve(RootMotionCurves.Enabled, out var flag);
-
-var rootMotion = world.GetComponent<RootMotion>(player);
-var follow = hasFlag ? animator.Instance.GetCurve(flag) : 0.0f;
-var animated = RootMotion.ToWorld(world, player, rootMotion.Delta);
-var motion = Vector3.Lerp(ownVelocity * deltaTime, animated, follow);
-motion += Vector3.UnitY * verticalSpeed * deltaTime;
-characterControllers.Move(world, player, motion, deltaTime);
-```
-
-If the clip turns, apply `rootMotion.Delta.Yaw * follow` as well. `RootMotionSystem` runs after `AnimationSystem`, so the delta is ready for gameplay systems in the same frame.
 
 ## Files and imports
 

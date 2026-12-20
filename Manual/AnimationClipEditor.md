@@ -11,7 +11,7 @@ Use the **Animate** workspace to create or edit animation clips, animation curve
 
 You can edit bone poses in an `.anim.json` clip. For a clip imported from a model, you can edit markers and curves directly. To change the bone poses, choose **Duplicate as Editable Clip**. This creates an `.anim.json` copy beside the source file. Some imported tracks need a key on every frame to preserve the motion.
 
-The **Skeleton** field determines which bones appear in the **Bones** panel. The **Clip Viewport** normally shows the model that came with the skeleton. To preview another model or prefab, choose **Preview model** in the inspector. Use a model with the same skeleton. For a different humanoid skeleton, see [Retargeting](AnimationGraphs.md#retargeting).
+The **Skeleton** field determines which bones appear in the **Bones** panel. The **Clip Viewport** normally shows the model that came with the skeleton. To preview another model or prefab, choose **Preview model** in the inspector. Use a model with the same skeleton. For a different humanoid skeleton, see [Retargeting](Retargeting.md).
 
 ## Set a pose on the timeline
 
