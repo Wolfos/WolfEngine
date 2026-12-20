@@ -4,15 +4,16 @@
 
 Stop Play and open `Catch.sln` in your IDE. You'll make the paddle follow the keyboard and send the ball back to the top each time you catch it.
 
-If you're used to attaching a Unity `MonoBehaviour`, split the job in two. A **component** holds data on an entity. A **system** runs code over the entities that have the components it needs. You'll attach a Paddle component to the cube and a Ball component to the sphere. One system will move both.
+## Define two components
 
-## Add the components and system
+Select the **Paddle** cube in **Entities**. It already has two components you know. **Transform** stores its position, rotation and scale. **MeshRenderer** tells the engine what to draw. Neither tells the game how fast the paddle should move.
 
-In the **Catch.Gameplay** project, create `CatchSystem.cs` next to `GameplayBootstrap.cs`. Put the following code in the new file.
+If you're coming from Unity, you might put a speed field and an `Update` method in the same `MonoBehaviour`. In WolfEngine, start with the data. A **component** belongs to an entity. A **system** reads that data and performs the movement.
+
+In the **Catch.Gameplay** project, create `CatchComponents.cs` next to `GameplayBootstrap.cs`. Add these two component types.
 
 ```csharp
 using WolfEngine.ECS;
-using WolfEngine.Input;
 
 namespace Catch.Gameplay;
 
@@ -22,6 +23,37 @@ public struct Paddle : IEntityComponent
 }
 
 public struct Ball : IEntityComponent { }
+```
+
+Both types are public C# structs that implement `IEntityComponent`. This makes them available in **Add Component** after you reload the gameplay code.
+
+- **Paddle** has a public field called `Speed`. Each entity you add it to gets its own value. You can edit that value in **Components** and save it with the scene.
+- **Ball** is a *marker component*. Its presence tells the system which sphere to move. A second sphere without this component could be part of the scenery. The system never needs to check either entity's name.
+
+## Attach the components in the editor
+
+Save `CatchComponents.cs`. Return to WolfEngine and click **Build and reload gameplay**, the circular arrow immediately to the left of Play. Wait for the build to finish. If it fails, open **Log** and fix the first compiler error before trying again.
+
+![The circular arrow next to Play with the Build and reload gameplay tooltip.](images/getting-started/reload.png)
+
+1. Select the **Paddle** cube. In **Components**, click **Add Component**, search for `Paddle` and select it.
+2. Find the new **Paddle** section below **MeshRenderer**. Set **Speed** to **6**. That's six scene units per second. Leaving the field at its initial value of zero would keep the paddle still.
+3. Select the **Ball** sphere and choose **Add Component > Ball**. You should see a **Ball** heading with no fields.
+4. Save the scene with **Ctrl+S** or **Cmd+S**.
+
+![The Paddle component below MeshRenderer with Speed set to 6.](images/getting-started/component.png)
+
+Select the paddle again. **Speed** should still read **6**. If you press Play now, both objects will stay still. You've described them, but nothing reads those components yet. Stop Play before continuing.
+
+## Write the system
+
+Create `CatchSystem.cs` in the same folder. The system runs once per frame. Look for `world.View<Paddle, LocalTransform>()` below. It finds each enabled entity with both components enabled. The order inside the angle brackets determines what you get back. `player.First.Speed` reads the value you just set, and `player.Second.LocalPosition` reads the position you set in chapter 3.
+
+```csharp
+using WolfEngine.ECS;
+using WolfEngine.Input;
+
+namespace Catch.Gameplay;
 
 public sealed class CatchSystem : IUpdate
 {
@@ -80,10 +112,10 @@ public sealed class CatchSystem : IUpdate
 ### How the game works
 
 - **Input.** Each callback remembers whether its key is held. D contributes +1 and A contributes −1. Holding both cancels the movement. Multiplying speed by the elapsed seconds, `deltaTime`, keeps movement consistent across frame rates.
-- **Movement.** `WorldTag.Game` makes the system run in the playing game. Each `View` finds entities with both requested components. For the player, `First` is the paddle data and `Second` is its local transform. After changing a position, call `SetLocalPosition` to write it back. The paddle is two units wide. Keeping its center between −4 and 4 keeps its ends over the ten-unit board.
+- **Movement.** `WorldTag.Game` makes the system run in the playing game. After changing a position, call `SetLocalPosition` to write it back. The paddle is two units wide. Keeping its center between −4 and 4 keeps its ends over the ten-unit board.
 - **Catching.** When the ball's center crosses the contact height, check whether it's above the paddle's two-unit span. Checking the previous and current heights catches a crossing even if it happens between frames. A catch flips the starting X coordinate and adds half a unit per second to the speed, up to 6. A miss restarts on the right at speed 2. No physics components are needed.
 
-The example assumes one paddle. The empty `Ball` component marks the sphere to move. The system never looks at names, so renaming an entity won't break the game.
+Use one paddle for this game. The ball loop runs once for each paddle, so adding a second paddle would also move the ball twice per frame.
 
 ## Register the system
 
@@ -104,17 +136,7 @@ public IEnumerable<ISystem> CreateSystems(IServiceProvider serviceProvider)
 
 The engine supplies the input service and runs the registered system's `Update` each frame. Leave the module's own `Update` empty. For more on registration and scene changes, see [Gameplay modules and services](Gameplay.md).
 
-## Load the code and connect the objects
-
-1. Save both files. Return to WolfEngine. Click the circular arrow immediately to the left of Play, **Build and reload gameplay**. Wait for the build to finish. If it fails, look in **Log** and fix the first compiler error before trying again.
-
-![The circular arrow next to Play with the Build and reload gameplay tooltip.](images/getting-started/reload.png)
-
-2. Select the **Paddle** cube. In **Components**, click **Add Component**, search for `Paddle` and select it. Set **Speed** to **6**. Its initial value is zero, which would keep the paddle still.
-3. Select the **Ball** sphere. Choose **Add Component > Ball**. This component has no fields.
-4. Save the scene with **Ctrl+S** or **Cmd+S**.
-
-![The Paddle component below MeshRenderer with Speed set to 6.](images/getting-started/component.png)
+Save `CatchSystem.cs` and `GameplayBootstrap.cs`. Click **Build and reload gameplay** again. The components you attached earlier are already in the scene.
 
 ## Make your first catch
 
@@ -131,6 +153,8 @@ Let one fall past the paddle. The next ball should start on the right at the ori
 | Only the ball moves | Check Speed, click the viewport and try A and D again. |
 | Only the paddle moves | Check the sphere's Ball component and the enabled checkbox on its entity. |
 
-[Download the finished project](samples/Catch.zip) to compare the two C# files and scene with your own.
+Try changing **Speed** from **6** to **3** with Play stopped. Press Play again. The paddle should move half as fast without recompiling any code. Stop Play and restore **6** before saving.
+
+[Download the finished project](samples/Catch.zip) to compare the three C# files and scene with your own.
 
 **Next** · [Build and play outside the editor](FirstBuild.md)
