@@ -28,6 +28,11 @@
       href: RootMotion.md
 - name: Audio
   href: Audio.md
+  items:
+    - name: Sound effects (SFX)
+      href: SFX.md
+    - name: Music
+      href: Music.md
 - name: Graphics settings
   href: GraphicsSettings.md
 - name: Render features
