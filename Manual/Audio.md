@@ -23,6 +23,15 @@ The **Usage** import setting controls cooking:
 Set Usage explicitly whenever duration alone is not the desired behaviour, such as
 for a short streamed ambience loop or a long UI sound.
 
+## Volumes
+
+Every volume is in decibels: of a sound, an `AudioSource`, a music layer, a falloff
+curve key, a bus and the master. 0 plays a sound as it was authored, -6 is about
+half the amplitude, and `AudioVolume.Silence` (-80) or anything below it is silent.
+The loudest is `AudioVolume.Maximum` (12). `AudioVolume.FromGain` and `ToGain`
+convert from and to a linear multiplier, such as for a settings slider that runs
+from 0 to 1.
+
 ## Getting the service
 
 Request `IAudioService` from the game service provider or inject it into a system
@@ -56,18 +65,20 @@ higher-priority SFX.
 ```csharp
 var handle = _audio.PlaySfx(JumpSound, new AudioPlaybackOptions
 {
-    Volume = 0.8f,
+    Volume = -2.0f,
     Pitch = 1.05f,
     Priority = 160
 });
 
 if (_audio.IsPlaying(handle))
-    _audio.SetVolume(handle, 0.6f);
+    _audio.SetVolume(handle, -4.0f);
 ```
 
 SFX use the `Sfx` bus. WolfEngine has 128 voices by default; two are reserved for
-music. When SFX capacity is exhausted, the oldest sound among the lowest-priority
-eligible sounds is stolen. Music voices are never stolen by SFX.
+music. When SFX capacity is exhausted, a sound takes the voice of one with an equal
+or lower priority: of the lowest priority, one that is out of earshot before one
+that is heard, and then the oldest. A positional sound that starts out of earshot
+only takes the voice of another that is. Music voices are never stolen by SFX.
 
 Use `Loop = true` for looping non-music effects. Stop it when the gameplay state
 ends:
@@ -78,7 +89,7 @@ _audio.Stop(handle);
 
 `Stop`, `Pause`, `Resume`, `SetVolume`, and `SetPitch` harmlessly ignore stale or
 invalid handles. Pitch is clamped to the supported range of 0.125 to 8.0; volume is
-clamped to 0 to 4.
+clamped to -80 to 12 decibels.
 
 ## Playing music
 
@@ -89,7 +100,7 @@ one-second linear crossfade by default.
 ```csharp
 _audio.PlayMusic(BackgroundMusic, new AudioMusicOptions
 {
-    Volume = 0.7f,
+    Volume = -3.0f,
     Loop = true,
     CrossfadeDuration = TimeSpan.FromSeconds(2)
 });
@@ -124,7 +135,7 @@ public sealed class ExplorationSelector(GameClock clock, ExplorationMusic music)
 
 var exploration = new MusicLayer("Exploration", 0, new ExplorationSelector(clock, music))
 {
-    Volume = 0.35f,
+    Volume = -9.0f,
     Enter = MusicTransition.FadeOutThenPlay(TimeSpan.FromSeconds(4))
 };
 var combat = new MusicLayer("Combat", 10, new CombatSelector(music)) { Enter = MusicTransition.Cut };
@@ -152,10 +163,10 @@ such as wind, rivers and crowds. Choose a sound's bus with
 broad gameplay changes:
 
 ```csharp
-_audio.SetMasterVolume(0.9f);
-_audio.SetBusVolume(AudioBus.Sfx, 0.75f);
-_audio.SetBusVolume(AudioBus.Music, 0.5f);
-_audio.SetBusVolume(AudioBus.Ambient, 0.6f);
+_audio.SetMasterVolume(-1.0f);
+_audio.SetBusVolume(AudioBus.Sfx, -2.5f);
+_audio.SetBusVolume(AudioBus.Music, AudioVolume.FromGain(musicSlider));
+_audio.SetBusVolume(AudioBus.Ambient, AudioVolume.Silence);
 
 // Immediately releases all voices on the selected bus.
 _audio.StopBus(AudioBus.Sfx);
@@ -188,18 +199,26 @@ from the world origin. Only the first enabled listener is heard.
 How a source sounds with distance:
 
 - `MinDistance`: within this distance, in metres, it plays at full volume.
-- `MaxDistance`: where attenuation ends.
+- `MaxDistance`: from this distance on it is silent.
 - `Falloff`:
-  - `InverseDistance` (the default) halves the volume every time the distance doubles
-    beyond `MinDistance`, the way real sound falls off. Beyond `MaxDistance` it
-    stays at that level rather than going silent.
+  - `InverseDistance` (the default) halves the amplitude every time the distance
+    doubles beyond `MinDistance`, the way real sound falls off, and also fades
+    evenly towards `MaxDistance`, which matters only as it gets close.
   - `Linear` falls in a straight line to silence at `MaxDistance`.
   - `Curve` follows `FalloffCurve`, whose keys give a volume at a distance as a
-    fraction of `MaxDistance`: 0 is at the source and 1 at `MaxDistance`.
+    fraction of `MaxDistance`: 0 is at the source and 1 at `MaxDistance`. End it at
+    `AudioVolume.Silence`, or the sound cuts off at `MaxDistance`.
 - `SpatialBlend` mixes from 0, a plain 2D sound, to 1, fully positional. In between,
   part of the sound stays centred and at full volume at any distance.
 - `DopplerLevel` shifts the pitch while the source and listener close in or move
   apart. It is 0, off, by default; 1 is physically correct.
+
+A looping source holds no voice while the listener is beyond `MaxDistance`, so a
+large world can have any number of torches and waterfalls. It starts from the
+beginning when the listener comes within range. Its `Playing` stays set and its
+`Handle` is invalid meanwhile. A looping source also keeps playing when another
+sound takes its voice: it starts again once one is free. A source that doesn't loop
+keeps its voice while out of range, so it ends when it should.
 
 Panning is stereo: a source to the listener's right plays in the right channel.
 The listener's +X axis is its right and +Z its forward.
@@ -231,7 +250,7 @@ var wind = _audio.PlaySfx(Wind, new AudioPlaybackOptions
     FadeIn = TimeSpan.FromSeconds(3)
 });
 
-_audio.SetVolume(wind, 0.3f, TimeSpan.FromSeconds(2));
+_audio.SetVolume(wind, -10.0f, TimeSpan.FromSeconds(2));
 _audio.Stop(wind, TimeSpan.FromSeconds(4));
 ```
 

@@ -11,8 +11,8 @@ internal sealed record AutomationAudioListenerResult(string EntityName, float[] 
 
 /// <summary>One <see cref="AudioSource"/> in the Play-mode scene and the mix the audio thread last gave it.</summary>
 /// <param name="Pan">From -1, fully left, to 1, fully right, as heard by the listener.</param>
-/// <param name="SpatialGain">Volume multiplier from distance and spatial blend.</param>
-/// <param name="EffectiveVolume">Source volume × fade × spatial gain, before bus and master volume.</param>
+/// <param name="SpatialGain">Linear volume multiplier from distance and spatial blend.</param>
+/// <param name="EffectiveVolume">Source volume with fade and spatial gain applied, in decibels, before bus and master volume.</param>
 internal sealed record AutomationAudioSourceResult(
 	string? EntityId,
 	string EntityName,
@@ -220,7 +220,7 @@ internal sealed partial class EditorRemoteAutomationController
 			voice.Distance,
 			voice.SpatialGain,
 			voice.Fade,
-			voice.EffectiveVolume,
+			hasVoice ? voice.EffectiveVolume : AudioVolume.Silence,
 			voice.Pan,
 			voice.Pitch);
 	}

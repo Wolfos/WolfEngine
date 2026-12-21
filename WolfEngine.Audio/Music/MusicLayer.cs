@@ -84,8 +84,10 @@ public sealed class MusicLayer
 
 	public IMusicSelector Selector { get; }
 
-	/// <summary>The volume its tracks play at, before the Music bus and master volume.</summary>
-	public float Volume { get; init; } = 1.0f;
+	/// <summary>
+	/// The volume its tracks play at, in decibels, before the Music bus and master volume. See <see cref="AudioVolume"/>.
+	/// </summary>
+	public float Volume { get; init; }
 
 	/// <summary>How the layer takes over from the music that played before it: when it is added on top, or uncovered.</summary>
 	public MusicTransition Enter { get; init; } = MusicTransition.Crossfade(TimeSpan.FromSeconds(2));

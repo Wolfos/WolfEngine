@@ -1,0 +1,49 @@
+# Unreleased
+
+This page lists the breaking changes since the last release and how to update a game for each of them.
+Changes that do not affect existing game code are not listed.
+
+## Volumes are in decibels
+
+Every volume used to be a linear multiplier from 0 to 4, with 1 leaving a sound unchanged. Volumes are now in
+decibels, from `AudioVolume.Silence` (-80, silent) to `AudioVolume.Maximum` (12), with 0 leaving a sound unchanged.
+
+**The names and types did not change, so the compiler does not find these.** An old 0 now plays at full volume, and
+an old 1 is slightly louder than before. Check every use of:
+
+- `AudioSource.Volume`, including the values saved in scenes and prefabs
+- `AudioPlaybackOptions.Volume` and `AudioMusicOptions.Volume`
+- `MusicLayer.Volume`
+- `IAudioService.SetVolume`, `SetBusVolume` and `SetMasterVolume`
+- `AudioVoiceState.Volume` and `EffectiveVolume`
+- game data of your own that is passed to any of these
+
+`AudioVolume.FromGain` converts an old value:
+
+| Before | After |
+| --- | --- |
+| `Volume = 1.0f` | `Volume = 0.0f`, or leave it out |
+| `Volume = 0.5f` | `Volume = -6.0f` |
+| `SetVolume(handle, 0.0f, fade)` | `SetVolume(handle, AudioVolume.Silence, fade)` |
+| `SetBusVolume(AudioBus.Music, slider)` | `SetBusVolume(AudioBus.Music, AudioVolume.FromGain(slider))` |
+
+`SpatialGain`, `Fade`, `AudioSpatialResult.Gain` and `AudioSpatializer.EvaluateFalloff` are still linear.
+
+## Falloff curve keys
+
+`AudioFalloffKey.Gain`, from 0 to 1, is now `AudioFalloffKey.Volume`, in decibels:
+`new AudioFalloffKey(distance, AudioVolume.FromGain(gain))`. A curve saved in a scene or prefab has to be entered
+again.
+
+## Sounds are silent beyond the maximum distance
+
+`MaxDistance` is now the distance from which a positional sound is silent, for every falloff:
+
+- `InverseDistance` used to stop getting quieter at `MaxDistance` and stay at that level beyond it. It now fades to
+  silence there.
+- `Curve` used to hold its last key beyond `MaxDistance`.
+
+Raise `MaxDistance` on a sound that has to be heard from further away.
+
+A looping `AudioSource` also holds no voice while the listener is out of range: its `Handle` is invalid while
+`Playing` stays set, and it starts from the beginning when the listener returns.
