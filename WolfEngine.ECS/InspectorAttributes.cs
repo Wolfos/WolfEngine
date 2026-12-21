@@ -23,3 +23,21 @@ public sealed class SpaceAttribute : Attribute
 		Height = height;
 	}
 }
+
+/// <summary>
+/// Shows a unit, such as <c>m</c>, <c>s</c> or <c>dB</c>, dimmed after the value of a numeric field or data-asset
+/// property in the editor. On a vector or a numeric array it applies to every component or element.
+/// </summary>
+/// <remarks>Presentation only: the value is stored, edited and read as it is, without conversion.</remarks>
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property, Inherited = false)]
+public sealed class UnitAttribute : Attribute
+{
+	public string Suffix { get; }
+
+	public UnitAttribute(string suffix)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(suffix);
+
+		Suffix = suffix;
+	}
+}

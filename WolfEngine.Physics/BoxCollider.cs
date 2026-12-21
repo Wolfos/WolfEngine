@@ -5,7 +5,9 @@ namespace WolfEngine.Physics;
 
 public struct BoxCollider : IEntityComponent, IPhysicsSyncedComponent
 {
+	[Unit("m")]
 	public Vector3 HalfExtents;
+	[Unit("m")]
 	public Vector3 Center;
 	[NotSerialized]
 	[HideFromEditor]

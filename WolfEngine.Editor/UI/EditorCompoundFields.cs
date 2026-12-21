@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using ImGuiNET;
 
@@ -7,7 +8,7 @@ internal static class EditorCompoundFields
 {
 	private static readonly string[] AxisLabels = ["X", "Y", "Z", "W"];
 
-	public static bool InputVector(string label, Span<float> values)
+	public static bool InputVector(string label, Span<float> values, string? unit = null)
 	{
 		var availableWidth = MathF.Max(1.0f, ImGui.GetContentRegionAvail().X);
 		var minimumCellWidth = ImGui.GetFontSize() * 4.5f;
@@ -49,7 +50,8 @@ internal static class EditorCompoundFields
 					background,
 					hoveredBackground,
 					rounding,
-					EditorPalette.Axis(index));
+					EditorPalette.Axis(index),
+					unit);
 			}
 			finally
 			{
@@ -67,7 +69,8 @@ internal static class EditorCompoundFields
 		uint background,
 		uint hoveredBackground,
 		float rounding,
-		Vector4 accent)
+		Vector4 accent,
+		string? unit)
 	{
 		var min = ImGui.GetCursorScreenPos();
 		var max = min + new Vector2(width, ImGui.GetFrameHeight());
@@ -83,6 +86,9 @@ internal static class EditorCompoundFields
 		ImGui.SetNextItemWidth(MathF.Max(1.0f, width - prefixWidth - padding));
 		var changed = ImGui.InputFloat("##value", ref value);
 		var focused = ImGui.IsItemActive() || ImGui.IsItemFocused();
+
+		// A cell is narrow, so the unit may run into the padding between the input and the edge of the cell.
+		EditorUnitSuffix.Draw(unit, value.ToString("F3", CultureInfo.InvariantCulture), -padding);
 		var axisColor = ImGui.GetColorU32(accent);
 		var lineColor = focused
 			? ImGui.GetColorU32(ImGuiCol.CheckMark)

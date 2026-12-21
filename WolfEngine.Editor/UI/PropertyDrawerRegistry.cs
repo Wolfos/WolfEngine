@@ -115,6 +115,7 @@ internal sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		}
 		var valueType = context.ValueType;
 		var value = context.Value;
+		var unit = InspectorLayout.GetUnit(context.Member);
 
 		if (_sceneEntityRefs.TryDraw(context, out var sceneEntityRefResult))
 		{
@@ -138,7 +139,7 @@ internal sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 
 		if (valueType == typeof(float[]))
 		{
-			return DrawFloatArray(context.Label, value as float[]);
+			return DrawFloatArray(context.Label, value as float[], unit);
 		}
 
 		if (IsStructArray(valueType))
@@ -163,28 +164,28 @@ internal sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		if (valueType == typeof(int))
 		{
 			var intValue = value is int typedValue ? typedValue : 0;
-			var changed = EditorUIUtility.InputInt(context.Label, ref intValue);
+			var changed = EditorUIUtility.InputInt(context.Label, ref intValue, unit);
 			return new PropertyDrawerResult(true, changed, intValue);
 		}
 
 		if (valueType == typeof(float))
 		{
 			var floatValue = value is float typedValue ? typedValue : 0.0f;
-			var changed = EditorUIUtility.InputFloat(context.Label, ref floatValue);
+			var changed = EditorUIUtility.InputFloat(context.Label, ref floatValue, unit);
 			return new PropertyDrawerResult(true, changed, floatValue);
 		}
 
 		if (valueType == typeof(double))
 		{
 			var doubleValue = value is double typedValue ? typedValue : 0.0;
-			var changed = EditorUIUtility.InputDouble(context.Label, ref doubleValue);
+			var changed = EditorUIUtility.InputDouble(context.Label, ref doubleValue, unit);
 			return new PropertyDrawerResult(true, changed, doubleValue);
 		}
 
 		if (IsTextBackedNumericType(valueType))
 		{
 			var textValue = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "0";
-			var changed = EditorUIUtility.InputText(context.Label, ref textValue);
+			var changed = EditorUIUtility.InputText(context.Label, ref textValue, unit: unit);
 			if (changed == false)
 			{
 				return new PropertyDrawerResult(true, false, value);
@@ -201,21 +202,21 @@ internal sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		if (valueType == typeof(Vector2))
 		{
 			var vectorValue = value is Vector2 typedValue ? typedValue : Vector2.Zero;
-			var changed = EditorUIUtility.InputVector2(context.Label, ref vectorValue);
+			var changed = EditorUIUtility.InputVector2(context.Label, ref vectorValue, unit);
 			return new PropertyDrawerResult(true, changed, vectorValue);
 		}
 
 		if (valueType == typeof(Vector3))
 		{
 			var vectorValue = value is Vector3 typedValue ? typedValue : Vector3.Zero;
-			var changed = EditorUIUtility.InputVector3(context.Label, ref vectorValue);
+			var changed = EditorUIUtility.InputVector3(context.Label, ref vectorValue, unit);
 			return new PropertyDrawerResult(true, changed, vectorValue);
 		}
 
 		if (valueType == typeof(Vector4))
 		{
 			var vectorValue = value is Vector4 typedValue ? typedValue : Vector4.Zero;
-			var changed = EditorUIUtility.InputVector4(context.Label, ref vectorValue);
+			var changed = EditorUIUtility.InputVector4(context.Label, ref vectorValue, unit);
 			return new PropertyDrawerResult(true, changed, vectorValue);
 		}
 
@@ -685,7 +686,7 @@ internal sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		return false;
 	}
 
-	private static PropertyDrawerResult DrawFloatArray(string label, float[]? value)
+	private static PropertyDrawerResult DrawFloatArray(string label, float[]? value, string? unit)
 	{
 		var current = value ?? Array.Empty<float>();
 		var next = (float[])current.Clone();
@@ -712,7 +713,7 @@ internal sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 				for (var i = 0; i < next.Length; i++)
 				{
 					var item = next[i];
-					if (EditorUIUtility.InputFloat($"[{i}]", ref item))
+					if (EditorUIUtility.InputFloat($"[{i}]", ref item, unit))
 					{
 						next[i] = item;
 						changed = true;

@@ -21,6 +21,7 @@ public struct DecalProjector : IEntityComponent
 	}
 
 	public bool Enabled = true;
+	[Unit("m")]
 	public Vector3 Size = Vector3.One;
 	public Vector4 UvScaleOffset = new(1.0f, 1.0f, 0.0f, 0.0f);
 	public ColorRGBA Tint = ColorRGBA.White;

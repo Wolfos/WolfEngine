@@ -26,10 +26,13 @@ public enum RigidbodySmoothing
 public struct Rigidbody : IEntityComponent, IPhysicsSyncedComponent
 {
 	public RigidbodyBodyType BodyType;
+	[Unit("kg")]
 	public float Mass;
 	[NotSerialized]
+	[Unit("m/s")]
 	public Vector3 LinearVelocity;
 	[NotSerialized]
+	[Unit("rad/s")]
 	public Vector3 AngularVelocity;
 	public float GravityFactor;
 	public bool StartActivated;

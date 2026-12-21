@@ -7,23 +7,34 @@ namespace WolfEngine.Physics;
 public struct VehicleWheel
 {
 	public Entity VisualEntity;
+	[Unit("m")]
 	public Vector3 Position;
 	public Vector3 SuspensionDirection;
+	[Unit("m")]
 	public Vector3 SuspensionForcePoint;
 	public Vector3 SteeringAxis;
 	public Vector3 WheelUp;
 	public Vector3 WheelForward;
+	[Unit("m")]
 	public float SuspensionMinLength;
+	[Unit("m")]
 	public float SuspensionMaxLength;
+	[Unit("m")]
 	public float SuspensionPreloadLength;
 	public SpringMode SuspensionMode;
 	public float SuspensionFrequencyOrStiffness;
 	public float SuspensionDamping;
+	[Unit("m")]
 	public float Radius;
+	[Unit("m")]
 	public float Width;
+	[Unit("kg·m²")]
 	public float Inertia;
+	[Unit("rad")]
 	public float MaxSteerAngle;
+	[Unit("N·m")]
 	public float MaxBrakeTorque;
+	[Unit("N·m")]
 	public float MaxHandBrakeTorque;
 	public bool EnableSuspensionForcePoint;
 	public bool Steer;
@@ -63,23 +74,34 @@ public struct VehicleWheel
 
 public struct Vehicle : IEntityComponent
 {
+	[Unit("m")]
 	public Vector3 CenterOfMassOffset;
 	public Vector3 Up;
 	public Vector3 Forward;
+	[Unit("rad")]
 	public float MaxPitchRollAngle;
 	public float DifferentialLimitedSlipRatio;
 	public float DifferentialRatio;
 	public float DifferentialLeftRightSplit;
 	public float DifferentialEngineTorqueRatio;
+	[Unit("N·m")]
 	public float EngineMaxTorque;
+	[Unit("rpm")]
 	public float EngineMinRpm;
+	[Unit("rpm")]
 	public float EngineMaxRpm;
+	[Unit("kg·m²")]
 	public float EngineInertia;
 	public float EngineAngularDamping;
+	[Unit("rpm")]
 	public float TransmissionShiftUpRpm;
+	[Unit("rpm")]
 	public float TransmissionShiftDownRpm;
+	[Unit("s")]
 	public float TransmissionSwitchTime;
+	[Unit("s")]
 	public float TransmissionClutchReleaseTime;
+	[Unit("s")]
 	public float TransmissionSwitchLatency;
 	public float TransmissionClutchStrength;
 	public float TransmissionForwardGearRatio;

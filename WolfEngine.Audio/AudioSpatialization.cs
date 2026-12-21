@@ -1,4 +1,5 @@
 using System.Numerics;
+using WolfEngine.ECS;
 
 namespace WolfEngine.Audio;
 
@@ -37,6 +38,7 @@ public struct AudioFalloffKey
 	public float Distance;
 
 	/// <summary>Volume at that distance, in decibels, from <see cref="AudioVolume.Silence"/> to 0.</summary>
+	[Unit("dB")]
 	public float Volume;
 }
 

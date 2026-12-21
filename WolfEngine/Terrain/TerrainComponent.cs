@@ -30,12 +30,15 @@ public struct TerrainComponent : IEntityComponent
 	/// The size of the terrain's tile for a terrain asset that sets no <see cref="WolfEngine.TerrainAsset.TileSizeMeters"/>,
 	/// which is every terrain migrated from the one-heightmap format. When neither sets one, a tile is 512 m on a side.
 	/// </summary>
+	[Unit("m")]
 	public Vector2 WorldSizeMeters;
 	/// <summary>
 	/// The height scale for a terrain asset that sets no <see cref="WolfEngine.TerrainAsset.HeightScaleMeters"/>. When
 	/// neither sets one, it is 64 m.
 	/// </summary>
+	[Unit("m")]
 	public float HeightScaleMeters;
+	[Unit("m")]
 	public float ChunkSizeMeters;
 	public int LodCount;
 	public int Lod0ResolutionInQuads;
@@ -47,6 +50,7 @@ public struct TerrainComponent : IEntityComponent
 	/// missing ones. The first is at least <see cref="MinimumLodDistanceMeters"/>, and one no larger than the entry
 	/// before it counts as that entry plus 1 m.
 	/// </summary>
+	[Unit("m")]
 	public float[] LodDistancesMeters;
 	[HideFromEditor]
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

@@ -23,7 +23,7 @@ A **workspace** is a layout of windows for a particular task. Switching between 
 ## Create a light and a paddle
 
 1. Right-click the empty area of **Entities**. Choose **Create > Directional Light**. Select the new entity and type `Sun` into the name field at the top of **Components**.
-2. In **Transform**, set **Local position** to `(-4, 3, 0)` and **Rotation (deg)** to `(35, -40, 0)`. The numbers are X, Y and Z in that order. Rotation sets the light direction. Position keeps the light icon away from the action.
+2. In **Transform**, set **Local position** to `(-4, 3, 0)` and **Rotation**, which is in degrees, to `(35, -40, 0)`. The numbers are X, Y and Z in that order. Rotation sets the light direction. Position keeps the light icon away from the action.
 3. Right-click empty space in **Entities** again and choose **Create > Cube**. Name it `Paddle`.
 
 ![The Create submenu in Entities offers Entity, Point Light, Directional Light, Cube and Sphere.](images/getting-started/create.png)

@@ -29,9 +29,7 @@ internal static class InspectorLayout
 	{
 		if (ImGui.GetCurrentContext() == IntPtr.Zero) return;
 
-		var decorations = MemberDecorations.GetValue(member, static value => new Decorations(
-			value.GetCustomAttribute<HeaderAttribute>()?.Text,
-			value.GetCustomAttribute<SpaceAttribute>()?.Height ?? 0.0f));
+		var decorations = GetDecorations(member);
 		DrawSpace(decorations.Space);
 
 		if (string.IsNullOrWhiteSpace(decorations.Header) == false)
@@ -40,11 +38,25 @@ internal static class InspectorLayout
 		}
 	}
 
+	/// <summary>The suffix of a member's <see cref="UnitAttribute"/>, or null when it has none.</summary>
+	public static string? GetUnit(MemberInfo? member)
+	{
+		return member is null ? null : GetDecorations(member).Unit;
+	}
+
 	public static void DrawSpace(float height = 8.0f)
 	{
 		if (height <= 0.0f) return;
 
 		ImGui.Dummy(new Vector2(0.0f, height));
+	}
+
+	private static Decorations GetDecorations(MemberInfo member)
+	{
+		return MemberDecorations.GetValue(member, static value => new Decorations(
+			value.GetCustomAttribute<HeaderAttribute>()?.Text,
+			value.GetCustomAttribute<SpaceAttribute>()?.Height ?? 0.0f,
+			value.GetCustomAttribute<UnitAttribute>()?.Suffix));
 	}
 
 	private static int GetInheritanceDepth(Type? type)
@@ -59,5 +71,5 @@ internal static class InspectorLayout
 		return depth;
 	}
 
-	private sealed record Decorations(string? Header, float Space);
+	private sealed record Decorations(string? Header, float Space, string? Unit);
 }

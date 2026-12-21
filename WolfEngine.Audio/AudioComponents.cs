@@ -27,6 +27,7 @@ public struct AudioSource : IEntityComponent
 	public AudioBus Bus;
 
 	/// <summary>In decibels; 0 plays the clip as authored. See <see cref="AudioVolume"/>.</summary>
+	[Unit("dB")]
 	public float Volume;
 
 	/// <summary>Playback speed, from 0.125 to 8.</summary>
@@ -41,9 +42,11 @@ public struct AudioSource : IEntityComponent
 	public AudioFalloff Falloff;
 
 	/// <summary>Within this distance, in metres, the sound plays at full volume.</summary>
+	[Unit("m")]
 	public float MinDistance;
 
 	/// <summary>Distance in metres from which the positional sound is silent, whatever the falloff.</summary>
+	[Unit("m")]
 	public float MaxDistance;
 
 	/// <summary>The curve for <see cref="AudioFalloff.Curve"/>; key distances are a fraction of <see cref="MaxDistance"/>.</summary>
@@ -53,9 +56,11 @@ public struct AudioSource : IEntityComponent
 	public float DopplerLevel;
 
 	/// <summary>Seconds to fade in over when the sound starts.</summary>
+	[Unit("s")]
 	public float FadeInSeconds;
 
 	/// <summary>Seconds to fade out over when <see cref="Playing"/> is cleared or the entity is disabled.</summary>
+	[Unit("s")]
 	public float FadeOutSeconds;
 
 	/// <summary>Keeps playing while the game world is paused, as a menu's own sounds should. World sounds leave it off.</summary>

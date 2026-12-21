@@ -1,3 +1,4 @@
+using System.Globalization;
 using ImGuiNET;
 using System.Numerics;
 using WolfEngine.Rendering.UI;
@@ -20,36 +21,45 @@ internal class EditorUIUtility
 		return drawControl();
 	}
 
-	public static bool InputText(string label, ref string value, uint maxLength = 256)
+	public static bool InputText(string label, ref string value, uint maxLength = 256, string? unit = null)
 	{
 		using var field = new EditorField(label);
 		using var controlStyle = new EditorFieldControlStyle();
+		var changed = ImGui.InputText("##value", ref value, maxLength);
+		EditorUnitSuffix.Draw(unit, value);
 
-		return ImGui.InputText("##value", ref value, maxLength);
+		return changed;
 	}
 
-	public static bool InputFloat(string label, ref float value)
+	public static bool InputFloat(string label, ref float value, string? unit = null)
 	{
 		using var field = new EditorField(label);
 		using var controlStyle = new EditorFieldControlStyle();
+		var changed = ImGui.InputFloat("##value", ref value);
+		EditorUnitSuffix.Draw(unit, value.ToString("F3", CultureInfo.InvariantCulture));
 
-		return ImGui.InputFloat("##value", ref value);
+		return changed;
 	}
 
-	public static bool InputInt(string label, ref int value)
+	public static bool InputInt(string label, ref int value, string? unit = null)
 	{
 		using var field = new EditorField(label);
 		using var controlStyle = new EditorFieldControlStyle();
+		var changed = ImGui.InputInt("##value", ref value);
+		var stepButtonsWidth = (ImGui.GetFrameHeight() + ImGui.GetStyle().ItemInnerSpacing.X) * 2.0f;
+		EditorUnitSuffix.Draw(unit, value.ToString(CultureInfo.InvariantCulture), stepButtonsWidth);
 
-		return ImGui.InputInt("##value", ref value);
+		return changed;
 	}
 
-	public static bool InputDouble(string label, ref double value)
+	public static bool InputDouble(string label, ref double value, string? unit = null)
 	{
 		using var field = new EditorField(label);
 		using var controlStyle = new EditorFieldControlStyle();
+		var changed = ImGui.InputDouble("##value", ref value);
+		EditorUnitSuffix.Draw(unit, value.ToString("F6", CultureInfo.InvariantCulture));
 
-		return ImGui.InputDouble("##value", ref value);
+		return changed;
 	}
 
 	public static bool Checkbox(string label, ref bool value)
@@ -65,10 +75,10 @@ internal class EditorUIUtility
 		}
 	}
 
-	public static bool InputVector2(string label, ref Vector2 value)
+	public static bool InputVector2(string label, ref Vector2 value, string? unit = null)
 	{
 		Span<float> components = stackalloc float[] { value.X, value.Y };
-		var changed = EditorCompoundFields.InputVector(label, components);
+		var changed = EditorCompoundFields.InputVector(label, components, unit);
 		if (changed)
 		{
 			value = new Vector2(components[0], components[1]);
@@ -77,10 +87,10 @@ internal class EditorUIUtility
 		return changed;
 	}
 
-	public static bool InputVector3(string label, ref Vector3 value)
+	public static bool InputVector3(string label, ref Vector3 value, string? unit = null)
 	{
 		Span<float> components = stackalloc float[] { value.X, value.Y, value.Z };
-		var changed = EditorCompoundFields.InputVector(label, components);
+		var changed = EditorCompoundFields.InputVector(label, components, unit);
 		if (changed)
 		{
 			value = new Vector3(components[0], components[1], components[2]);
@@ -89,10 +99,10 @@ internal class EditorUIUtility
 		return changed;
 	}
 
-	public static bool InputVector4(string label, ref Vector4 value)
+	public static bool InputVector4(string label, ref Vector4 value, string? unit = null)
 	{
 		Span<float> components = stackalloc float[] { value.X, value.Y, value.Z, value.W };
-		var changed = EditorCompoundFields.InputVector(label, components);
+		var changed = EditorCompoundFields.InputVector(label, components, unit);
 		if (changed)
 		{
 			value = new Vector4(components[0], components[1], components[2], components[3]);

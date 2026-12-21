@@ -16,12 +16,14 @@ public struct NavMeshOffMeshLink : IEntityComponent
 	public Entity End;
 
 	/// <summary>The end relative to the link's entity, in world-space metres, used when <see cref="End"/> is not set.</summary>
+	[Unit("m")]
 	public Vector3 EndOffset;
 
 	/// <summary>Whether agents can cross it both ways.</summary>
 	public bool Bidirectional;
 
 	/// <summary>How far, in metres, each end may be from the navmesh.</summary>
+	[Unit("m")]
 	public float Radius;
 
 	/// <summary>The area id the link has, which sets its cost through <see cref="NavMeshSurface.AreaCosts"/>.</summary>
