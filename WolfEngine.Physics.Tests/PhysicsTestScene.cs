@@ -111,12 +111,12 @@ internal static class PhysicsTestScene
 		world.AddComponent(entity, new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = terrainId },
-			WorldSizeMeters = new Vector2(tileSize, tileSize),
-			HeightScaleMeters = heightScale,
-			ChunkSizeMeters = tileSize,
+			WorldSize = new Vector2(tileSize, tileSize),
+			HeightScale = heightScale,
+			ChunkSize = tileSize,
 			LodCount = 3,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = [120.0f, 320.0f]
+			LodDistances = [120.0f, 320.0f]
 		});
 
 		return entity;

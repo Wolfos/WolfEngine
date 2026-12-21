@@ -38,16 +38,20 @@ public struct WaterOceanSettings
 	/// The most the waves together raise the surface above sea level, and lower it below, in metres: half the
 	/// crest-to-trough height of the largest swell. Zero is a calm sea.
 	/// </summary>
+	[Unit("m")]
 	public float WaveHeight = 0.5f;
 
 	/// <summary>The length of the longest wave, crest to crest, in metres. The others are shorter.</summary>
+	[Unit("m")]
 	public float Wavelength = 24.0f;
 
 	/// <summary>Which way the waves travel, in degrees: 0 toward +Z and 90 toward +X.</summary>
-	public float DirectionDegrees;
+	[Unit("°")]
+	public float Direction;
 
-	/// <summary>How far the waves' directions fan out either side of <see cref="DirectionDegrees"/>, in degrees.</summary>
-	public float DirectionSpreadDegrees = 35.0f;
+	/// <summary>How far the waves' directions fan out either side of <see cref="Direction"/>, in degrees.</summary>
+	[Unit("°")]
+	public float DirectionSpread = 35.0f;
 
 	/// <summary>
 	/// How sharp the crests are, from 0 for round swells to 1 for crests as sharp as each wave's height allows. Steep

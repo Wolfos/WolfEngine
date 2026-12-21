@@ -1,1 +1,9 @@
 #nullable enable
+*REMOVED*WolfEngine.Physics.Vehicle.EngineMinRpm -> float
+WolfEngine.Physics.Vehicle.EngineMinSpeed -> float
+*REMOVED*WolfEngine.Physics.Vehicle.EngineMaxRpm -> float
+WolfEngine.Physics.Vehicle.EngineMaxSpeed -> float
+*REMOVED*WolfEngine.Physics.Vehicle.TransmissionShiftUpRpm -> float
+WolfEngine.Physics.Vehicle.TransmissionShiftUpEngineSpeed -> float
+*REMOVED*WolfEngine.Physics.Vehicle.TransmissionShiftDownRpm -> float
+WolfEngine.Physics.Vehicle.TransmissionShiftDownEngineSpeed -> float

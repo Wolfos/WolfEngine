@@ -18,6 +18,10 @@ internal sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 	// A jump faster than this between two frames is a teleport, not motion, and gets no Doppler shift.
 	private const float MaximumPlausibleSpeed = 200.0f;
 
+	// A loop starts within its maximum distance and stops a little beyond it, where it is silent, so that a listener on
+	// the boundary doesn't restart it over and over.
+	private const float ReleaseDistanceScale = 1.1f;
+
 	private readonly IAudioService _audio;
 	private readonly IAudioRuntime _runtime;
 	private readonly WorldTag _tag;
@@ -129,33 +133,58 @@ internal sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 			var position = TryGetWorldMatrix(world, entity, out var matrix) ? matrix.Translation : Vector3.Zero;
 			state.Sources.TryGetValue(entity, out var current);
 
-			// A sound that is not looping ends by itself; let gameplay see that and play it again.
+			// A sound that is not looping ends by itself; let gameplay see that and play it again. A loop whose voice
+			// another sound took keeps playing, and gets a voice again below.
 			if (current.Active && _audio.TryGetVoiceState(current.Handle, out _) == false)
 			{
-				current = default;
 				component.Handle = AudioPlaybackHandle.Invalid;
-				component.Playing = false;
+				if (component.Loop && current.Owner!.LostVoice)
+				{
+					current.Active = false;
+				}
+				else
+				{
+					current = default;
+					component.Playing = false;
+				}
 			}
 
 			var wanted = component.Playing && component.Clip.IsValid;
 			if (current.Active && (wanted == false || current.AssetId != component.Clip.NodeId))
 			{
-				_audio.Stop(current.Handle, TimeSpan.FromSeconds(Math.Max(component.FadeOutSeconds, 0.0f)));
+				_audio.Stop(current.Handle, TimeSpan.FromSeconds(Math.Max(component.FadeOut, 0.0f)));
 				current = default;
 				component.Handle = AudioPlaybackHandle.Invalid;
 			}
 
-			var settings = component.GetSpatialSettings();
-			if (wanted && current.Active == false)
+			if (wanted == false)
 			{
+				current = default;
+			}
+
+			var settings = component.GetSpatialSettings();
+
+			// A loop nobody can hear holds no voice. Other sounds are short, and keep theirs so they end when they should.
+			var audible = component.Loop == false || IsInEarshot(settings, position, state.ListenerPosition, current.Active);
+			if (current.Active && audible == false)
+			{
+				_audio.Stop(current.Handle);
+				current = default;
+				component.Handle = AudioPlaybackHandle.Invalid;
+			}
+
+			if (wanted && audible && current.Active == false)
+			{
+				var owner = current.Owner ?? new AudioVoiceOwner();
 				var handle = _audio.PlaySfx(component.Clip, new AudioPlaybackOptions
 				{
+					Owner = owner,
 					Volume = component.Volume,
 					Pitch = component.Pitch,
 					Loop = component.Loop,
 					Priority = component.Priority,
 					Bus = component.Bus,
-					FadeIn = TimeSpan.FromSeconds(Math.Max(component.FadeInSeconds, 0.0f)),
+					FadeIn = TimeSpan.FromSeconds(Math.Max(component.FadeIn, 0.0f)),
 					Spatial = settings,
 					Position = position,
 					PausesWithGame = component.IgnoreGamePause == false
@@ -163,7 +192,7 @@ internal sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 
 				if (handle.IsValid)
 				{
-					current = new ActiveSource(handle, component.Clip.NodeId, true, position, component.Volume, component.Pitch, settings, frame);
+					current = new ActiveSource(handle, owner, component.Clip.NodeId, true, position, component.Volume, component.Pitch, settings, frame);
 				}
 
 				component.Handle = handle;
@@ -193,7 +222,8 @@ internal sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 				current.Position = position;
 			}
 
-			if (current.Active)
+			// A loop waiting for a voice is remembered, so it doesn't take one from an equal when it asks again.
+			if (current.Active || current.Owner is { LostVoice: true })
 			{
 				current.SeenFrame = frame;
 				state.Sources[entity] = current;
@@ -225,6 +255,22 @@ internal sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 		{
 			state.Sources.Remove(_removed[i]);
 		}
+	}
+
+	private static bool IsInEarshot(in AudioSpatialSettings settings, Vector3 source, Vector3 listener, bool hasVoice)
+	{
+		// The part of a sound that is 2D is heard at any distance.
+		if (settings.SpatialBlend < 1.0f) return true;
+
+		var limit = AudioSpatializer.GetMaxDistance(settings);
+		if (hasVoice)
+		{
+			limit *= ReleaseDistanceScale;
+		}
+
+		if (Vector3.Distance(source, listener) >= limit) return false;
+
+		return true;
 	}
 
 	private static bool TryGetWorldMatrix(World world, Entity entity, out Matrix4x4 matrix)
@@ -278,6 +324,7 @@ internal sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 
 	private record struct ActiveSource(
 		AudioPlaybackHandle Handle,
+		AudioVoiceOwner? Owner,
 		Guid AssetId,
 		bool Active,
 		Vector3 Position,

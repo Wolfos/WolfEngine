@@ -479,12 +479,12 @@ internal sealed class DataAssetEditor
 	{
 		if (valueType.IsArray)
 		{
-			return DrawArray(label, valueType, value as Array);
+			return DrawArray(label, valueType, value as Array, member);
 		}
 
 		if (valueType.IsGenericType && valueType.GetGenericTypeDefinition() == typeof(List<>))
 		{
-			return DrawList(label, valueType, value as System.Collections.IList);
+			return DrawList(label, valueType, value as System.Collections.IList, member);
 		}
 
 		var drawResult = _propertyDrawerRegistry.Draw(CreatePropertyDrawerContext(label, valueType, value, member));
@@ -529,7 +529,7 @@ internal sealed class DataAssetEditor
 		return new PropertyDrawerResult(true, changed, nextValue);
 	}
 
-	private PropertyDrawerResult DrawArray(string label, Type arrayType, Array? value)
+	private PropertyDrawerResult DrawArray(string label, Type arrayType, Array? value, MemberInfo? member)
 	{
 		if (arrayType.IsSZArray == false)
 		{
@@ -554,7 +554,7 @@ internal sealed class DataAssetEditor
 				ImGui.PushID(index);
 				try
 				{
-					var elementResult = DrawValue($"[{index}]", elementType, next!.GetValue(index));
+					var elementResult = DrawValue($"[{index}]", elementType, next!.GetValue(index), member);
 					if (elementResult.Changed)
 					{
 						next.SetValue(elementResult.Value, index);
@@ -610,7 +610,7 @@ internal sealed class DataAssetEditor
 	/// Draws a <see cref="List{T}"/> like an array, editing the list in place. A null list is replaced by a new one when
 	/// an element is added.
 	/// </summary>
-	private PropertyDrawerResult DrawList(string label, Type listType, System.Collections.IList? value)
+	private PropertyDrawerResult DrawList(string label, Type listType, System.Collections.IList? value, MemberInfo? member)
 	{
 		var elementType = listType.GetGenericArguments()[0];
 		var next = value;
@@ -629,7 +629,7 @@ internal sealed class DataAssetEditor
 				ImGui.PushID(index);
 				try
 				{
-					var elementResult = DrawValue($"[{index}]", elementType, next![index]);
+					var elementResult = DrawValue($"[{index}]", elementType, next![index], member);
 					if (elementResult.Changed)
 					{
 						next[index] = elementResult.Value;

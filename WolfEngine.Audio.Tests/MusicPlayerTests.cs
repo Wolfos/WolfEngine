@@ -16,7 +16,7 @@ public sealed class MusicPlayerTests
 		var selector = new ScriptedSelector(
 			MusicCue.Track(TrackA, TimeSpan.FromSeconds(10)),
 			MusicCue.Track(TrackB));
-		player.Add(new MusicLayer("Exploration", 0, selector) { Volume = 0.35f });
+		player.Add(new MusicLayer("Exploration", 0, selector) { Volume = -9.0f });
 
 		player.Update();
 
@@ -24,7 +24,7 @@ public sealed class MusicPlayerTests
 		Assert.That(first.Clip, Is.EqualTo(TrackA));
 		Assert.That(first.Options.Bus, Is.EqualTo(AudioBus.Music));
 		Assert.That(first.Options.Priority, Is.EqualTo(int.MaxValue));
-		Assert.That(first.Options.Volume, Is.EqualTo(0.35f));
+		Assert.That(first.Options.Volume, Is.EqualTo(-9.0f));
 
 		audio.Advance(TimeSpan.FromSeconds(60));
 		audio.Finish(first.Handle);
@@ -94,7 +94,7 @@ public sealed class MusicPlayerTests
 		var exploration = new MusicLayer("Exploration", 0, selector)
 		{
 			Resume = MusicResumeMode.Continue,
-			Volume = 0.5f
+			Volume = -6.0f
 		};
 		var dungeon = MusicLayer.Silence("Dungeon", 100);
 		player.Add(exploration);
@@ -104,7 +104,7 @@ public sealed class MusicPlayerTests
 		player.Add(dungeon);
 		player.Update();
 
-		Assert.That(audio.VolumeChanges, Does.Contain((track, 0.0f, TimeSpan.FromSeconds(2))));
+		Assert.That(audio.VolumeChanges, Does.Contain((track, AudioVolume.Silence, TimeSpan.FromSeconds(2))));
 		Assert.That(audio.Paused, Does.Not.Contain(track));
 
 		audio.Advance(TimeSpan.FromSeconds(2));
@@ -117,7 +117,7 @@ public sealed class MusicPlayerTests
 		player.Update();
 
 		Assert.That(audio.Paused, Does.Not.Contain(track));
-		Assert.That(audio.VolumeChanges[^1], Is.EqualTo((track, 0.5f, TimeSpan.FromSeconds(2))));
+		Assert.That(audio.VolumeChanges[^1], Is.EqualTo((track, -6.0f, TimeSpan.FromSeconds(2))));
 		Assert.That(audio.Played, Has.Count.EqualTo(1));
 		Assert.That(selector.Selections, Has.Count.EqualTo(1));
 	}

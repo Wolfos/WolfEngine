@@ -77,27 +77,35 @@ public enum CharacterGroundState
 public struct CharacterController : IEntityComponent
 {
 	/// <summary>The capsule's full height in meters, from the bottom of its lower cap to the top of its upper cap.</summary>
+	[Unit("m")]
 	public float Height;
 
 	/// <summary>The capsule's radius in meters.</summary>
+	[Unit("m")]
 	public float Radius;
 
 	/// <summary>The capsule's center relative to the entity, in the entity's space. The default stands it on the entity's origin.</summary>
+	[Unit("m")]
 	public Vector3 Center;
 
 	/// <summary>The tallest step, in meters, the character climbs without jumping. It also keeps the character on the ground when walking down steps or slopes no taller than this.</summary>
+	[Unit("m")]
 	public float StepOffset;
 
 	/// <summary>The steepest slope, in degrees from horizontal, the character can walk up and stand on.</summary>
+	[Unit("°")]
 	public float SlopeLimit;
 
 	/// <summary>The gap, in meters, the character keeps between its capsule and other colliders.</summary>
+	[Unit("m")]
 	public float SkinWidth;
 
 	/// <summary>The character's mass in kilograms, which sets how hard it presses on dynamic bodies it stands on.</summary>
+	[Unit("kg")]
 	public float Mass;
 
 	/// <summary>The most force, in newtons, the character pushes dynamic bodies with.</summary>
+	[Unit("N")]
 	public float PushStrength;
 
 	/// <summary>

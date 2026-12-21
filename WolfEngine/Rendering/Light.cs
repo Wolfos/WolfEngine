@@ -11,6 +11,7 @@ public struct Light: IEntityComponent
 
 	public LightType Type;
 	public float Intensity;
+	[Unit("m")]
 	public float Range;
 	public ColorRGBA Color;
 	public bool HorizonFade;

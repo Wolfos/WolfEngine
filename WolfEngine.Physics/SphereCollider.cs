@@ -6,7 +6,9 @@ namespace WolfEngine.Physics;
 /// <summary>Authoring shape for a sphere collider.</summary>
 public struct SphereCollider : IEntityComponent, IPhysicsSyncedComponent
 {
+	[Unit("m")]
 	public float Radius;
+	[Unit("m")]
 	public Vector3 Center;
 	[NotSerialized]
 	[HideFromEditor]

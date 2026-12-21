@@ -12,8 +12,8 @@ public class TerrainLodDistanceNotesTests
 
 		var notes = TerrainLodDistanceNotes.Correct(ref component);
 
-		Assert.That(component.LodDistancesMeters, Is.EqualTo(new[] { 1.0f, 10.0f, 11.0f }));
-		Assert.That(component.LodDistancesMeters, Is.EqualTo(component.GetResolvedLodDistancesMeters()));
+		Assert.That(component.LodDistances, Is.EqualTo(new[] { 1.0f, 10.0f, 11.0f }));
+		Assert.That(component.LodDistances, Is.EqualTo(component.GetResolvedLodDistancesMeters()));
 		Assert.That(
 			notes,
 			Is.EqualTo(new[]
@@ -42,7 +42,7 @@ public class TerrainLodDistanceNotesTests
 		var component = CreateComponent(3, entered);
 
 		Assert.That(TerrainLodDistanceNotes.Correct(ref component), Is.Empty);
-		Assert.That(component.LodDistancesMeters, Is.SameAs(entered));
+		Assert.That(component.LodDistances, Is.SameAs(entered));
 	}
 
 	[Test]
@@ -51,7 +51,7 @@ public class TerrainLodDistanceNotesTests
 		var component = CreateComponent(3, null);
 
 		Assert.That(TerrainLodDistanceNotes.Correct(ref component), Is.Empty);
-		Assert.That(component.LodDistancesMeters, Is.Null);
+		Assert.That(component.LodDistances, Is.Null);
 	}
 
 	[Test]
@@ -89,7 +89,7 @@ public class TerrainLodDistanceNotesTests
 		return new TerrainComponent
 		{
 			LodCount = lodCount,
-			LodDistancesMeters = distances!
+			LodDistances = distances!
 		};
 	}
 }

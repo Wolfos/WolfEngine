@@ -373,12 +373,12 @@ public sealed class TerrainAuthoringServiceTests
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = terrainAssetId },
 			LayerSetAsset = new AssetRef<TerrainLayerSet> { NodeId = layerSetId },
-			WorldSizeMeters = new Vector2(64.0f, 64.0f),
-			HeightScaleMeters = 8.0f,
-			ChunkSizeMeters = 64.0f,
+			WorldSize = new Vector2(64.0f, 64.0f),
+			HeightScale = 8.0f,
+			ChunkSize = 64.0f,
 			LodCount = 2,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = [120.0f]
+			LodDistances = [120.0f]
 		});
 		return new EditorScene { World = world };
 	}

@@ -21,6 +21,7 @@ internal interface IComponentEditor
 internal class ComponentsWindow : EditorWindow, IComponentEditor
 {
     private const string AddComponentPopupId = "AddComponentPopup";
+    private static readonly string? LightRangeUnit = InspectorLayout.GetUnit(typeof(Light).GetField(nameof(Light.Range)));
     private static readonly Vector2 AddComponentPopupSize = new(420.0f, 320.0f);
     private static readonly MethodInfo DrawComponentEditorGenericMethod = typeof(ComponentsWindow).GetMethod(
         nameof(DrawComponentEditorGeneric),
@@ -381,14 +382,14 @@ internal class ComponentsWindow : EditorWindow, IComponentEditor
             var position = local.LocalPosition;
 			if (DrawWithMixedValue(
 				IsTransformMixed(scene, transform => transform.LocalPosition),
-				() => EditorUIUtility.InputVector3("Local position", ref position)))
+				() => EditorUIUtility.InputVector3("Local position", ref position, "m")))
             {
                 ApplyTransformEdit(scene, target => world.SetLocalPosition(target, position));
             }
 
             var rotation = local.LocalRotation;
             var eulerDegrees = EulerAngles.ToDegrees(rotation);
-            if (DrawWithMixedValue(IsTransformMixed(scene, transform => transform.LocalRotation), () => EditorUIUtility.InputVector3("Rotation (deg)", ref eulerDegrees)))
+            if (DrawWithMixedValue(IsTransformMixed(scene, transform => transform.LocalRotation), () => EditorUIUtility.InputVector3("Rotation", ref eulerDegrees, "°")))
             {
                 var nextRotation = EulerAngles.FromDegrees(eulerDegrees);
                 ApplyTransformEdit(scene, target => world.SetLocalRotation(target, nextRotation));
@@ -499,7 +500,7 @@ internal class ComponentsWindow : EditorWindow, IComponentEditor
 
             if (lightValue.Type == LightType.Point)
             {
-                if (DrawWithMixedValue(IsMixed(scene, typeof(Light), [nameof(Light.Range)]), () => EditorUIUtility.InputFloat(nameof(Light.Range), ref lightValue.Range)))
+                if (DrawWithMixedValue(IsMixed(scene, typeof(Light), [nameof(Light.Range)]), () => EditorUIUtility.InputFloat(nameof(Light.Range), ref lightValue.Range, LightRangeUnit)))
                 {
                     ApplyLightEdit(scene, target =>
                     {
@@ -766,9 +767,9 @@ internal class ComponentsWindow : EditorWindow, IComponentEditor
 
         return field.Name switch
         {
-            nameof(TerrainComponent.WorldSizeMeters) when terrainAsset.HasTileSize =>
+            nameof(TerrainComponent.WorldSize) when terrainAsset.HasTileSize =>
                 $"The terrain asset sets its tile size: {terrainAsset.TileSizeMeters.X:0.##} x {terrainAsset.TileSizeMeters.Y:0.##} m.",
-            nameof(TerrainComponent.HeightScaleMeters) when terrainAsset.HeightScaleMeters > 0.01f =>
+            nameof(TerrainComponent.HeightScale) when terrainAsset.HeightScaleMeters > 0.01f =>
                 $"The terrain asset sets its height scale: {terrainAsset.HeightScaleMeters:0.##} m.",
             nameof(TerrainComponent.LayerSetAsset) when terrainAsset.LayerSet.IsValid =>
                 "The terrain asset sets its layer set.",

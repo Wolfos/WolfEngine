@@ -427,8 +427,8 @@ public sealed class WaterQueryTests
 		{
 			WaveHeight = 1.5f,
 			Wavelength = 20.0f,
-			DirectionDegrees = 30.0f,
-			DirectionSpreadDegrees = 40.0f,
+			Direction = 30.0f,
+			DirectionSpread = 40.0f,
 			Choppiness = 1.0f
 		};
 	}

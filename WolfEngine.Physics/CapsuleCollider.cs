@@ -5,8 +5,11 @@ namespace WolfEngine.Physics;
 
 public struct CapsuleCollider : IEntityComponent, IPhysicsSyncedComponent
 {
+	[Unit("m")]
 	public float Radius;
+	[Unit("m")]
 	public float HalfHeight;
+	[Unit("m")]
 	public Vector3 Center;
 	[NotSerialized]
 	[HideFromEditor]

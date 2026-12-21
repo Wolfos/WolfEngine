@@ -12,6 +12,8 @@ namespace WolfEngine.Audio;
 /// Set <see cref="Playing"/> to start and stop the sound from gameplay; a sound that is not looping clears it when it
 /// ends. Volume and pitch changes take effect the next frame. For one-off sounds at a point, such as an impact, call
 /// <see cref="IAudioService.PlaySfx"/> with <see cref="AudioPlaybackOptions.Spatial"/> instead.
+/// A looping sound holds no voice while the listener is beyond <see cref="MaxDistance"/>, and starts from the beginning
+/// when the listener comes within it again. A looping sound whose voice another sound took starts again when one is free.
 /// </remarks>
 public struct AudioSource : IEntityComponent
 {
@@ -24,7 +26,8 @@ public struct AudioSource : IEntityComponent
 
 	public AudioBus Bus;
 
-	/// <summary>From 0 to 4.</summary>
+	/// <summary>In decibels; 0 plays the clip as authored. See <see cref="AudioVolume"/>.</summary>
+	[Unit("dB")]
 	public float Volume;
 
 	/// <summary>Playback speed, from 0.125 to 8.</summary>
@@ -39,9 +42,11 @@ public struct AudioSource : IEntityComponent
 	public AudioFalloff Falloff;
 
 	/// <summary>Within this distance, in metres, the sound plays at full volume.</summary>
+	[Unit("m")]
 	public float MinDistance;
 
-	/// <summary>Distance in metres at which attenuation ends: silent for Linear, constant beyond it for InverseDistance.</summary>
+	/// <summary>Distance in metres from which the positional sound is silent, whatever the falloff.</summary>
+	[Unit("m")]
 	public float MaxDistance;
 
 	/// <summary>The curve for <see cref="AudioFalloff.Curve"/>; key distances are a fraction of <see cref="MaxDistance"/>.</summary>
@@ -51,22 +56,27 @@ public struct AudioSource : IEntityComponent
 	public float DopplerLevel;
 
 	/// <summary>Seconds to fade in over when the sound starts.</summary>
-	public float FadeInSeconds;
+	[Unit("s")]
+	public float FadeIn;
 
 	/// <summary>Seconds to fade out over when <see cref="Playing"/> is cleared or the entity is disabled.</summary>
-	public float FadeOutSeconds;
+	[Unit("s")]
+	public float FadeOut;
 
 	/// <summary>Keeps playing while the game world is paused, as a menu's own sounds should. World sounds leave it off.</summary>
 	public bool IgnoreGamePause;
 
-	/// <summary>The voice playing this sound, for <see cref="IAudioService.TryGetVoiceState"/>; invalid while it isn't playing.</summary>
+	/// <summary>
+	/// The voice playing this sound, for <see cref="IAudioService.TryGetVoiceState"/>; invalid while it isn't playing and
+	/// while a looping sound holds no voice.
+	/// </summary>
 	[JsonIgnore]
 	public AudioPlaybackHandle Handle { get; internal set; }
 
 	public void ApplyDefaultValues(World world, Entity entity)
 	{
 		Bus = AudioBus.Sfx;
-		Volume = 1.0f;
+		Volume = 0.0f;
 		Pitch = 1.0f;
 		Priority = 128;
 		SpatialBlend = 1.0f;

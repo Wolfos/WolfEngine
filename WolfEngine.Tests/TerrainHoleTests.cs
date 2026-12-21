@@ -258,13 +258,13 @@ public sealed class TerrainHoleTests
 		return new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = terrainAssetId },
-			WorldSizeMeters = Vector2.One,
-			HeightScaleMeters = 1.0f,
-			ChunkSizeMeters = 32.0f,
+			WorldSize = Vector2.One,
+			HeightScale = 1.0f,
+			ChunkSize = 32.0f,
 			LodCount = 1,
 			Lod0ResolutionInQuads = 4,
 			RayTracingResolutionInQuads = 4,
-			LodDistancesMeters = []
+			LodDistances = []
 		};
 	}
 

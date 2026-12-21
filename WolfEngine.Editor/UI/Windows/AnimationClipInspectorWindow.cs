@@ -434,10 +434,10 @@ internal sealed class AnimationClipInspectorWindow : EditorWindow
 		ImGui.BeginDisabled(_session.CanEdit == false || _session.IsPlaying);
 
 		var position = local.Position;
-		ApplyField(bone, EditorUIUtility.InputVector3("Position", ref position), current => current with { Position = position });
+		ApplyField(bone, EditorUIUtility.InputVector3("Position", ref position, "m"), current => current with { Position = position });
 
 		var rotation = EulerAngles.ToDegrees(local.Rotation);
-		ApplyField(bone, EditorUIUtility.InputVector3("Rotation (deg)", ref rotation), current => current with { Rotation = EulerAngles.FromDegrees(rotation) });
+		ApplyField(bone, EditorUIUtility.InputVector3("Rotation", ref rotation, "°"), current => current with { Rotation = EulerAngles.FromDegrees(rotation) });
 
 		var scale = local.Scale;
 		ApplyField(bone, EditorUIUtility.InputVector3("Scale", ref scale), current => current with { Scale = scale });

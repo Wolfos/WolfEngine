@@ -149,9 +149,9 @@ public sealed class AudioPipelineTests
 	{
 		var backend = new FakeBackend();
 		using var service = new AudioService(new TestContentProvider(), 3, () => backend);
-		service.SetMasterVolume(0.25f);
-		service.SetBusVolume(AudioBus.Sfx, 0.5f);
-		await Eventually(() => backend.MasterVolume == 0.25f && backend.SfxVolume == 0.5f);
+		service.SetMasterVolume(-20.0f);
+		service.SetBusVolume(AudioBus.Sfx, -40.0f);
+		await Eventually(() => MathF.Abs(backend.MasterVolume - 0.1f) < 1e-4f && MathF.Abs(backend.SfxVolume - 0.01f) < 1e-4f);
 		Assert.That(backend.ThreadIds.All(id => id != Environment.CurrentManagedThreadId), Is.True);
 	}
 

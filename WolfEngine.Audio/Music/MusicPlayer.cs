@@ -426,7 +426,7 @@ internal sealed class MusicPlayer : IMusicPlayer
 			case MusicPlaybackPhase.Playing:
 				if (fade > TimeSpan.Zero)
 				{
-					_audio.SetVolume(playback.Handle, 0.0f, fade);
+					_audio.SetVolume(playback.Handle, AudioVolume.Silence, fade);
 					playback.PauseAt = Clock.StartTimer(fade);
 				}
 				else
