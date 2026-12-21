@@ -774,7 +774,8 @@ internal sealed class PropertyDrawerRegistry : IPropertyDrawerRegistry
 		ImGui.PushID(context.Label);
 		try
 		{
-			if (ImGui.TreeNode($"{context.Label} ({current.Length})") == false)
+			// Keep the ImGui ID stable when the element count changes.
+			if (ImGui.TreeNode($"{context.Label} ({current.Length})###Array") == false)
 			{
 				return new PropertyDrawerResult(true, false, current);
 			}
