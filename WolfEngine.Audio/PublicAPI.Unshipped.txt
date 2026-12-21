@@ -8,3 +8,7 @@ const WolfEngine.Audio.AudioVolume.Maximum = 12 -> float
 const WolfEngine.Audio.AudioVolume.Silence = -80 -> float
 static WolfEngine.Audio.AudioVolume.FromGain(float gain) -> float
 static WolfEngine.Audio.AudioVolume.ToGain(float volume) -> float
+*REMOVED*WolfEngine.Audio.AudioSource.FadeInSeconds -> float
+WolfEngine.Audio.AudioSource.FadeIn -> float
+*REMOVED*WolfEngine.Audio.AudioSource.FadeOutSeconds -> float
+WolfEngine.Audio.AudioSource.FadeOut -> float

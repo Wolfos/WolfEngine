@@ -25,8 +25,8 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new() { NodeId = assetId },
-			WorldSizeMeters = new(20),
-			HeightScaleMeters = 8
+			WorldSize = new(20),
+			HeightScale = 8
 		};
 		Assert.That(runtime.EnsureSampling(component), Is.True);
 		Assert.That(runtime.TrySampleHeight(Matrix4x4.CreateTranslation(0, 3, 0), Vector3.Zero, out var height), Is.True);
@@ -88,12 +88,12 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(64.0f, 64.0f),
-			HeightScaleMeters = 16.0f,
-			ChunkSizeMeters = 64.0f,
+			WorldSize = new Vector2(64.0f, 64.0f),
+			HeightScale = 16.0f,
+			ChunkSize = 64.0f,
 			LodCount = 3,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = [120.0f, 320.0f]
+			LodDistances = [120.0f, 320.0f]
 		};
 		var runtime = new TerrainRuntimeData();
 
@@ -123,12 +123,12 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(64.0f, 64.0f),
-			HeightScaleMeters = 600.0f,
-			ChunkSizeMeters = 64.0f,
+			WorldSize = new Vector2(64.0f, 64.0f),
+			HeightScale = 600.0f,
+			ChunkSize = 64.0f,
 			LodCount = 3,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = [120.0f, 320.0f]
+			LodDistances = [120.0f, 320.0f]
 		};
 		var runtime = new TerrainRuntimeData();
 
@@ -179,13 +179,13 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(128.0f, 64.0f),
-			HeightScaleMeters = 16.0f,
-			ChunkSizeMeters = 64.0f,
+			WorldSize = new Vector2(128.0f, 64.0f),
+			HeightScale = 16.0f,
+			ChunkSize = 64.0f,
 			LodCount = 2,
 			Lod0ResolutionInQuads = 4,
 			RayTracingResolutionInQuads = 12,
-			LodDistancesMeters = [120.0f]
+			LodDistances = [120.0f]
 		};
 		var runtime = new TerrainRuntimeData();
 
@@ -207,13 +207,13 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(128.0f, 64.0f),
-			HeightScaleMeters = 16.0f,
-			ChunkSizeMeters = 64.0f,
+			WorldSize = new Vector2(128.0f, 64.0f),
+			HeightScale = 16.0f,
+			ChunkSize = 64.0f,
 			LodCount = 1,
 			Lod0ResolutionInQuads = 4,
 			RayTracingResolutionInQuads = 8,
-			LodDistancesMeters = []
+			LodDistances = []
 		};
 		var runtime = new TerrainRuntimeData();
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
@@ -239,7 +239,7 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(64, 64), ChunkSizeMeters = 64,
+			WorldSize = new Vector2(64, 64), ChunkSize = 64,
 			LodCount = 3, Lod0ResolutionInQuads = 4
 		};
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
@@ -269,12 +269,12 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(64.0f, 64.0f),
-			HeightScaleMeters = 8.0f,
-			ChunkSizeMeters = 64.0f,
+			WorldSize = new Vector2(64.0f, 64.0f),
+			HeightScale = 8.0f,
+			ChunkSize = 64.0f,
 			LodCount = 3,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = [120.0f, 320.0f]
+			LodDistances = [120.0f, 320.0f]
 		};
 		var runtime = new TerrainRuntimeData();
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
@@ -323,12 +323,12 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(128.0f, 128.0f),
-			HeightScaleMeters = 16.0f,
-			ChunkSizeMeters = 32.0f,
+			WorldSize = new Vector2(128.0f, 128.0f),
+			HeightScale = 16.0f,
+			ChunkSize = 32.0f,
 			LodCount = 4,
 			Lod0ResolutionInQuads = 8,
-			LodDistancesMeters = [80.0f, 160.0f, 320.0f]
+			LodDistances = [80.0f, 160.0f, 320.0f]
 		};
 		var runtime = new TerrainRuntimeData();
 
@@ -348,12 +348,12 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(64.0f, 64.0f),
-			HeightScaleMeters = 8.0f,
-			ChunkSizeMeters = 64.0f,
+			WorldSize = new Vector2(64.0f, 64.0f),
+			HeightScale = 8.0f,
+			ChunkSize = 64.0f,
 			LodCount = 2,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = [120.0f]
+			LodDistances = [120.0f]
 		};
 		var runtime = new TerrainRuntimeData();
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
@@ -381,12 +381,12 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(64.0f, 64.0f),
-			HeightScaleMeters = 8.0f,
-			ChunkSizeMeters = 64.0f,
+			WorldSize = new Vector2(64.0f, 64.0f),
+			HeightScale = 8.0f,
+			ChunkSize = 64.0f,
 			LodCount = 2,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = [120.0f]
+			LodDistances = [120.0f]
 		};
 		var runtime = new TerrainRuntimeData();
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
@@ -419,12 +419,12 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(64.0f, 64.0f),
-			HeightScaleMeters = 8.0f,
-			ChunkSizeMeters = 64.0f,
+			WorldSize = new Vector2(64.0f, 64.0f),
+			HeightScale = 8.0f,
+			ChunkSize = 64.0f,
 			LodCount = 3,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = [120.0f, 320.0f]
+			LodDistances = [120.0f, 320.0f]
 		};
 		var runtime = new TerrainRuntimeData();
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
@@ -455,12 +455,12 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(64.0f, 64.0f),
-			HeightScaleMeters = 16.0f,
-			ChunkSizeMeters = 64.0f,
+			WorldSize = new Vector2(64.0f, 64.0f),
+			HeightScale = 16.0f,
+			ChunkSize = 64.0f,
 			LodCount = 3,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = [120.0f, 320.0f]
+			LodDistances = [120.0f, 320.0f]
 		};
 		var runtime = new TerrainRuntimeData();
 
@@ -487,18 +487,18 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(64.0f, 64.0f),
-			HeightScaleMeters = 16.0f,
-			ChunkSizeMeters = 64.0f,
+			WorldSize = new Vector2(64.0f, 64.0f),
+			HeightScale = 16.0f,
+			ChunkSize = 64.0f,
 			LodCount = 3,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = [120.0f, 320.0f]
+			LodDistances = [120.0f, 320.0f]
 		};
 		var runtime = new TerrainRuntimeData();
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
 		var initialMeshes = runtime.SharedLodMeshes.ToArray();
 
-		component.WorldSizeMeters = new Vector2(128.0f, 128.0f);
+		component.WorldSize = new Vector2(128.0f, 128.0f);
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
 
 		var resourceScheduler = new Mock<IRenderResourceScheduler>();
@@ -520,12 +520,12 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(64.0f, 64.0f),
-			HeightScaleMeters = 32.0f,
-			ChunkSizeMeters = 64.0f,
+			WorldSize = new Vector2(64.0f, 64.0f),
+			HeightScale = 32.0f,
+			ChunkSize = 64.0f,
 			LodCount = 3,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = [120.0f, 320.0f]
+			LodDistances = [120.0f, 320.0f]
 		};
 		var runtime = new TerrainRuntimeData();
 
@@ -546,12 +546,12 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(402.0f, 402.0f),
-			HeightScaleMeters = 16.0f,
-			ChunkSizeMeters = 1.0f,
+			WorldSize = new Vector2(402.0f, 402.0f),
+			HeightScale = 16.0f,
+			ChunkSize = 1.0f,
 			LodCount = 3,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = [120.0f, 320.0f]
+			LodDistances = [120.0f, 320.0f]
 		};
 		var runtime = new TerrainRuntimeData();
 
@@ -569,12 +569,12 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(2.0f, 2.0f),
-			HeightScaleMeters = 8.0f,
-			ChunkSizeMeters = 2.0f,
+			WorldSize = new Vector2(2.0f, 2.0f),
+			HeightScale = 8.0f,
+			ChunkSize = 2.0f,
 			LodCount = 3,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = [120.0f, 320.0f]
+			LodDistances = [120.0f, 320.0f]
 		};
 		var runtime = new TerrainRuntimeData();
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
@@ -598,12 +598,12 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(2.0f, 2.0f),
-			HeightScaleMeters = 4.0f,
-			ChunkSizeMeters = 2.0f,
+			WorldSize = new Vector2(2.0f, 2.0f),
+			HeightScale = 4.0f,
+			ChunkSize = 2.0f,
 			LodCount = 3,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = [120.0f, 320.0f]
+			LodDistances = [120.0f, 320.0f]
 		};
 		var runtime = new TerrainRuntimeData();
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
@@ -623,12 +623,12 @@ public sealed class TerrainTests
 		var component = new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(2.0f, 2.0f),
-			HeightScaleMeters = 2.0f,
-			ChunkSizeMeters = 2.0f,
+			WorldSize = new Vector2(2.0f, 2.0f),
+			HeightScale = 2.0f,
+			ChunkSize = 2.0f,
 			LodCount = 3,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = [120.0f, 320.0f]
+			LodDistances = [120.0f, 320.0f]
 		};
 		var runtime = new TerrainRuntimeData();
 		Assert.That(runtime.EnsureBuilt(component), Is.True);

@@ -189,7 +189,7 @@ torch.Playing = true;
 
 A source that doesn't loop clears `Playing` when the clip ends, so setting it again
 replays it. Clearing it, or disabling or destroying the entity, stops the sound,
-fading out over `FadeOutSeconds`. `FadeInSeconds` fades it in when it starts.
+fading out over `FadeOut` seconds. `FadeIn` fades it in when it starts.
 Changes to `Volume`, `Pitch` and the distance settings take effect the next frame.
 Sources play only in Play mode and the built game, not in the authoring scene.
 

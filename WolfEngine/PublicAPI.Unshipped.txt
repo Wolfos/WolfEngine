@@ -235,3 +235,15 @@ WolfEngine.WaterBodyPoint.Width -> float
 WolfEngine.WaterOceanSettings.GetSurfaceHeightVariance() -> double
 ~override WolfEngine.FoliageInstance.Equals(object obj) -> bool
 ~override WolfEngine.FoliageInstance.ToString() -> string
+*REMOVED*WolfEngine.TerrainComponent.WorldSizeMeters -> System.Numerics.Vector2
+WolfEngine.TerrainComponent.WorldSize -> System.Numerics.Vector2
+*REMOVED*WolfEngine.TerrainComponent.HeightScaleMeters -> float
+WolfEngine.TerrainComponent.HeightScale -> float
+*REMOVED*WolfEngine.TerrainComponent.ChunkSizeMeters -> float
+WolfEngine.TerrainComponent.ChunkSize -> float
+*REMOVED*WolfEngine.TerrainComponent.LodDistancesMeters -> float[]!
+WolfEngine.TerrainComponent.LodDistances -> float[]!
+*REMOVED*WolfEngine.WaterOceanSettings.DirectionDegrees -> float
+WolfEngine.WaterOceanSettings.Direction -> float
+*REMOVED*WolfEngine.WaterOceanSettings.DirectionSpreadDegrees -> float
+WolfEngine.WaterOceanSettings.DirectionSpread -> float

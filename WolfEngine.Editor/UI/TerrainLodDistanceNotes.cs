@@ -14,7 +14,7 @@ internal static class TerrainLodDistanceNotes
 	/// </summary>
 	public static IReadOnlyList<string> Correct(ref TerrainComponent component)
 	{
-		if (component.LodDistancesMeters is not { } entered)
+		if (component.LodDistances is not { } entered)
 		{
 			return [];
 		}
@@ -39,7 +39,7 @@ internal static class TerrainLodDistanceNotes
 
 		if (corrected is not null)
 		{
-			component.LodDistancesMeters = corrected;
+			component.LodDistances = corrected;
 		}
 
 		return notes;
@@ -48,7 +48,7 @@ internal static class TerrainLodDistanceNotes
 	/// <summary>Says which distances are past the terrain's last level of detail, or null when all are used.</summary>
 	public static string? DescribeUnused(in TerrainComponent component)
 	{
-		var enteredCount = component.LodDistancesMeters?.Length ?? 0;
+		var enteredCount = component.LodDistances?.Length ?? 0;
 		var lodCount = component.GetResolvedLodCount();
 		var usedCount = lodCount - 1;
 		if (enteredCount <= usedCount)

@@ -29,7 +29,7 @@ entry, so it cannot be orphaned.
 ### Settings a migrated terrain leaves unset
 
 Terrains saved before tiles existed load as one tile at (0, 0) and leave `TileSizeMeters`, `HeightScaleMeters` and
-`LayerSet` unset. The component's `WorldSizeMeters`, `HeightScaleMeters` and `LayerSetAsset` then supply them, as they
+`LayerSet` unset. The component's `WorldSize`, `HeightScale` and `LayerSetAsset` then supply them, as they
 always did, and the terrain renders, collides and samples exactly as before. A setting stored in the asset wins over
 the component's: use `TerrainComponent.GetResolvedTileSize`, `GetResolvedHeightScale`, `ResolveLayerSet` and
 `TryResolveTileLayout` rather than reading either side directly. Component-only settings stay on the component: chunk
@@ -93,11 +93,11 @@ per tile side. `EnforceNeighborLodDelta` therefore stitches across tile edges ex
 is not a multiple of the chunk size gives a narrower last chunk per tile.
 
 A chunk's level of detail follows the distance from the camera to the nearest point of the box round its ground
-(`LocalSurfaceMin` and `LocalSurfaceMax`), compared with `LodDistancesMeters`. The box is measured from the chunk's
+(`LocalSurfaceMin` and `LocalSurfaceMax`), compared with `LodDistances`. The box is measured from the chunk's
 height samples, so the height scale has no effect on it. During a sculpting stroke it keeps the heights from before the
 stroke.
 
-The first of `LodDistancesMeters` is at least 1 m, and an entry no larger than the one before it counts as that entry
+The first of `LodDistances` is at least 1 m, and an entry no larger than the one before it counts as that entry
 plus 1 m. The inspector replaces a distance that breaks these rules once its field is left, and says what it changed.
 
 Shaders reach tiles only through the terrain's **indirection table**. Each terrain's `GpuTerrainMaterialData` names the

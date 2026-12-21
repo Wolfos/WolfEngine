@@ -47,3 +47,28 @@ Raise `MaxDistance` on a sound that has to be heard from further away.
 
 A looping `AudioSource` also holds no voice while the listener is out of range: its `Handle` is invalid while
 `Playing` stays set, and it starts from the beginning when the listener returns.
+
+## Component fields no longer carry units in their names
+
+The inspector now shows a unit after a value, so the unit moved out of these field names. The values and their units
+are unchanged.
+
+| Before | After | Unit |
+| --- | --- | --- |
+| `AudioSource.FadeInSeconds` | `AudioSource.FadeIn` | seconds |
+| `AudioSource.FadeOutSeconds` | `AudioSource.FadeOut` | seconds |
+| `TerrainComponent.WorldSizeMeters` | `TerrainComponent.WorldSize` | metres |
+| `TerrainComponent.HeightScaleMeters` | `TerrainComponent.HeightScale` | metres |
+| `TerrainComponent.ChunkSizeMeters` | `TerrainComponent.ChunkSize` | metres |
+| `TerrainComponent.LodDistancesMeters` | `TerrainComponent.LodDistances` | metres |
+| `WaterOceanSettings.DirectionDegrees` | `WaterOceanSettings.Direction` | degrees |
+| `WaterOceanSettings.DirectionSpreadDegrees` | `WaterOceanSettings.DirectionSpread` | degrees |
+| `Vehicle.EngineMinRpm` | `Vehicle.EngineMinSpeed` | rpm |
+| `Vehicle.EngineMaxRpm` | `Vehicle.EngineMaxSpeed` | rpm |
+| `Vehicle.TransmissionShiftUpRpm` | `Vehicle.TransmissionShiftUpEngineSpeed` | rpm |
+| `Vehicle.TransmissionShiftDownRpm` | `Vehicle.TransmissionShiftDownEngineSpeed` | rpm |
+
+`TerrainAsset.HeightScaleMeters` keeps its name.
+
+**Saved scenes and prefabs need no work.** The editor renames these values in them when it opens the project, which
+changes those files. Only code has to be updated.

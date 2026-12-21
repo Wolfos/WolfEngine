@@ -57,11 +57,11 @@ public struct AudioSource : IEntityComponent
 
 	/// <summary>Seconds to fade in over when the sound starts.</summary>
 	[Unit("s")]
-	public float FadeInSeconds;
+	public float FadeIn;
 
 	/// <summary>Seconds to fade out over when <see cref="Playing"/> is cleared or the entity is disabled.</summary>
 	[Unit("s")]
-	public float FadeOutSeconds;
+	public float FadeOut;
 
 	/// <summary>Keeps playing while the game world is paused, as a menu's own sounds should. World sounds leave it off.</summary>
 	public bool IgnoreGamePause;

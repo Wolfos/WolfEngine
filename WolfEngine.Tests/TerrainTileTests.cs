@@ -351,7 +351,7 @@ public sealed class TerrainTileTests
 		terrain.HeightScaleMeters = 1.0f;
 		var component = CreateComponent(registry.Add(terrain), new Vector2(1.0f), 1.0f, 32.0f);
 		component.LodCount = 5;
-		component.LodDistancesMeters = [1.0f, 2.0f, 3.0f, 4.0f];
+		component.LodDistances = [1.0f, 2.0f, 3.0f, 4.0f];
 		var runtime = new TerrainRuntimeData();
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
 
@@ -389,7 +389,7 @@ public sealed class TerrainTileTests
 		terrain.HeightScaleMeters = 600.0f;
 		var component = CreateComponent(registry.Add(terrain), new Vector2(1.0f), 1.0f, 64.0f);
 		component.LodCount = 3;
-		component.LodDistancesMeters = [120.0f, 320.0f];
+		component.LodDistances = [120.0f, 320.0f];
 		var runtime = new TerrainRuntimeData();
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
 
@@ -421,7 +421,7 @@ public sealed class TerrainTileTests
 		var component = new TerrainComponent
 		{
 			LodCount = 3,
-			LodDistancesMeters = entered
+			LodDistances = entered
 		};
 
 		Assert.That(component.GetResolvedLodDistancesMeters(), Is.EqualTo(expected));
@@ -436,7 +436,7 @@ public sealed class TerrainTileTests
 		terrain.HeightScaleMeters = 600.0f;
 		var component = CreateComponent(registry.Add(terrain), new Vector2(1.0f), 1.0f, 64.0f);
 		component.LodCount = 2;
-		component.LodDistancesMeters = [10.0f];
+		component.LodDistances = [10.0f];
 		var runtime = new TerrainRuntimeData();
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
 
@@ -485,7 +485,7 @@ public sealed class TerrainTileTests
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
 		Assert.That(runtime.Chunks[0].LocalSurfaceMax.Y, Is.EqualTo(10.0f).Within(1e-3f));
 
-		component.HeightScaleMeters = 30.0f;
+		component.HeightScale = 30.0f;
 		Assert.That(runtime.EnsureBuilt(component), Is.True);
 		Assert.That(runtime.Chunks[0].LocalSurfaceMin.Y, Is.EqualTo(30.0f).Within(1e-3f));
 		Assert.That(runtime.Chunks[0].LocalSurfaceMax.Y, Is.EqualTo(30.0f).Within(1e-3f));
@@ -603,13 +603,13 @@ public sealed class TerrainTileTests
 		return new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = terrainAssetId },
-			WorldSizeMeters = worldSize,
-			HeightScaleMeters = heightScale,
-			ChunkSizeMeters = chunkSize,
+			WorldSize = worldSize,
+			HeightScale = heightScale,
+			ChunkSize = chunkSize,
 			LodCount = 1,
 			Lod0ResolutionInQuads = 4,
 			RayTracingResolutionInQuads = 4,
-			LodDistancesMeters = []
+			LodDistances = []
 		};
 	}
 

@@ -1329,7 +1329,7 @@ internal sealed class TerrainRuntimeData
 
 	private float ResolveChunkSizeMeters(TerrainComponent component)
 	{
-		if (component.ChunkSizeMeters > 0.01f)
+		if (component.ChunkSize > 0.01f)
 		{
 			return component.GetResolvedChunkSizeMeters();
 		}

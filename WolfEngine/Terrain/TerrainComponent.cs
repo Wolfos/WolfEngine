@@ -8,7 +8,7 @@ namespace WolfEngine;
 [DefaultIcon("terrain")]
 public struct TerrainComponent : IEntityComponent
 {
-	/// <summary>The smallest first entry of <see cref="LodDistancesMeters"/>.</summary>
+	/// <summary>The smallest first entry of <see cref="LodDistances"/>.</summary>
 	public const float MinimumLodDistanceMeters = 1.0f;
 
 	public AssetRef<TerrainAsset> TerrainAsset;
@@ -31,15 +31,15 @@ public struct TerrainComponent : IEntityComponent
 	/// which is every terrain migrated from the one-heightmap format. When neither sets one, a tile is 512 m on a side.
 	/// </summary>
 	[Unit("m")]
-	public Vector2 WorldSizeMeters;
+	public Vector2 WorldSize;
 	/// <summary>
 	/// The height scale for a terrain asset that sets no <see cref="WolfEngine.TerrainAsset.HeightScaleMeters"/>. When
 	/// neither sets one, it is 64 m.
 	/// </summary>
 	[Unit("m")]
-	public float HeightScaleMeters;
+	public float HeightScale;
 	[Unit("m")]
-	public float ChunkSizeMeters;
+	public float ChunkSize;
 	public int LodCount;
 	public int Lod0ResolutionInQuads;
 	public int RayTracingResolutionInQuads;
@@ -51,7 +51,7 @@ public struct TerrainComponent : IEntityComponent
 	/// before it counts as that entry plus 1 m.
 	/// </summary>
 	[Unit("m")]
-	public float[] LodDistancesMeters;
+	public float[] LodDistances;
 	[HideFromEditor]
 	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
 	public int ChunkSizeInQuads;
@@ -92,13 +92,13 @@ public struct TerrainComponent : IEntityComponent
 	{
 		_ = world;
 		_ = entity;
-		WorldSizeMeters = new Vector2(512.0f, 512.0f);
-		HeightScaleMeters = 64.0f;
-		ChunkSizeMeters = 64.0f;
+		WorldSize = new Vector2(512.0f, 512.0f);
+		HeightScale = 64.0f;
+		ChunkSize = 64.0f;
 		LodCount = 3;
 		Lod0ResolutionInQuads = 32;
 		RayTracingResolutionInQuads = 16;
-		LodDistancesMeters = [120.0f, 320.0f];
+		LodDistances = [120.0f, 320.0f];
 		ChunkSizeInQuads = 0;
 		PhysicsCacheValid = false;
 		CachedHeightfieldFailureVersion = -1;
@@ -109,7 +109,7 @@ public struct TerrainComponent : IEntityComponent
 
 	/// <summary>
 	/// The size of one terrain tile along local X and Z: the terrain asset's <see cref="WolfEngine.TerrainAsset.TileSizeMeters"/>
-	/// when it sets one, otherwise <see cref="WorldSizeMeters"/>, otherwise 512 m.
+	/// when it sets one, otherwise <see cref="WorldSize"/>, otherwise 512 m.
 	/// </summary>
 	internal Vector2 GetResolvedTileSize()
 	{
@@ -118,14 +118,14 @@ public struct TerrainComponent : IEntityComponent
 			return asset.TileSizeMeters;
 		}
 
-		var width = WorldSizeMeters.X > 1.0f ? WorldSizeMeters.X : 512.0f;
-		var height = WorldSizeMeters.Y > 1.0f ? WorldSizeMeters.Y : 512.0f;
+		var width = WorldSize.X > 1.0f ? WorldSize.X : 512.0f;
+		var height = WorldSize.Y > 1.0f ? WorldSize.Y : 512.0f;
 		return new Vector2(width, height);
 	}
 
 	/// <summary>
 	/// The height a heightmap value of 65535 stands for: the terrain asset's <see cref="WolfEngine.TerrainAsset.HeightScaleMeters"/>
-	/// when it sets one, otherwise <see cref="HeightScaleMeters"/>, otherwise 64 m.
+	/// when it sets one, otherwise <see cref="HeightScale"/>, otherwise 64 m.
 	/// </summary>
 	internal float GetResolvedHeightScale()
 	{
@@ -134,7 +134,7 @@ public struct TerrainComponent : IEntityComponent
 			return asset.HeightScaleMeters;
 		}
 
-		return HeightScaleMeters > 0.01f ? HeightScaleMeters : 64.0f;
+		return HeightScale > 0.01f ? HeightScale : 64.0f;
 	}
 
 	/// <summary>The terrain's layers: the terrain asset's <see cref="WolfEngine.TerrainAsset.LayerSet"/> when it sets one, otherwise <see cref="LayerSetAsset"/>.</summary>
@@ -163,7 +163,7 @@ public struct TerrainComponent : IEntityComponent
 
 	internal float GetResolvedChunkSizeMeters()
 	{
-		var chunkSize = ChunkSizeMeters;
+		var chunkSize = ChunkSize;
 		if (chunkSize <= 0.01f)
 		{
 			chunkSize = 64.0f;
@@ -225,7 +225,7 @@ public struct TerrainComponent : IEntityComponent
 			return Array.Empty<float>();
 		}
 
-		var source = LodDistancesMeters ?? Array.Empty<float>();
+		var source = LodDistances ?? Array.Empty<float>();
 		var result = new float[lodCount - 1];
 		for (var i = 0; i < result.Length; i++)
 		{

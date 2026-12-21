@@ -47,11 +47,11 @@ public struct WaterOceanSettings
 
 	/// <summary>Which way the waves travel, in degrees: 0 toward +Z and 90 toward +X.</summary>
 	[Unit("°")]
-	public float DirectionDegrees;
+	public float Direction;
 
-	/// <summary>How far the waves' directions fan out either side of <see cref="DirectionDegrees"/>, in degrees.</summary>
+	/// <summary>How far the waves' directions fan out either side of <see cref="Direction"/>, in degrees.</summary>
 	[Unit("°")]
-	public float DirectionSpreadDegrees = 35.0f;
+	public float DirectionSpread = 35.0f;
 
 	/// <summary>
 	/// How sharp the crests are, from 0 for round swells to 1 for crests as sharp as each wave's height allows. Steep

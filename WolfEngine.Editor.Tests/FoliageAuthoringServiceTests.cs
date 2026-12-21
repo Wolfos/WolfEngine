@@ -524,8 +524,8 @@ public sealed partial class FoliageAuthoringServiceTests
 			Scene.World.AddComponent(TerrainEntity, new TerrainComponent
 			{
 				TerrainAsset = new AssetRef<TerrainAsset> { NodeId = terrainId },
-				WorldSizeMeters = new Vector2(64.0f),
-				HeightScaleMeters = 8.0f
+				WorldSize = new Vector2(64.0f),
+				HeightScale = 8.0f
 			});
 
 			Beech = new AssetRef<FoliageType> { NodeId = CreateAsset(typeof(FoliageType), "Beech") };

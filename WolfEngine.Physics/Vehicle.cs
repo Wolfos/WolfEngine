@@ -87,16 +87,16 @@ public struct Vehicle : IEntityComponent
 	[Unit("N·m")]
 	public float EngineMaxTorque;
 	[Unit("rpm")]
-	public float EngineMinRpm;
+	public float EngineMinSpeed;
 	[Unit("rpm")]
-	public float EngineMaxRpm;
+	public float EngineMaxSpeed;
 	[Unit("kg·m²")]
 	public float EngineInertia;
 	public float EngineAngularDamping;
 	[Unit("rpm")]
-	public float TransmissionShiftUpRpm;
+	public float TransmissionShiftUpEngineSpeed;
 	[Unit("rpm")]
-	public float TransmissionShiftDownRpm;
+	public float TransmissionShiftDownEngineSpeed;
 	[Unit("s")]
 	public float TransmissionSwitchTime;
 	[Unit("s")]
@@ -124,12 +124,12 @@ public struct Vehicle : IEntityComponent
 		DifferentialLeftRightSplit = 0.5f;
 		DifferentialEngineTorqueRatio = 1.0f;
 		EngineMaxTorque = 800.0f;
-		EngineMinRpm = 900.0f;
-		EngineMaxRpm = 6000.0f;
+		EngineMinSpeed = 900.0f;
+		EngineMaxSpeed = 6000.0f;
 		EngineInertia = 0.5f;
 		EngineAngularDamping = 0.2f;
-		TransmissionShiftUpRpm = 4500.0f;
-		TransmissionShiftDownRpm = 1500.0f;
+		TransmissionShiftUpEngineSpeed = 4500.0f;
+		TransmissionShiftDownEngineSpeed = 1500.0f;
 		TransmissionSwitchTime = 0.2f;
 		TransmissionClutchReleaseTime = 0.15f;
 		TransmissionSwitchLatency = 0.0f;

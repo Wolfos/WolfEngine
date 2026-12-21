@@ -767,9 +767,9 @@ internal class ComponentsWindow : EditorWindow, IComponentEditor
 
         return field.Name switch
         {
-            nameof(TerrainComponent.WorldSizeMeters) when terrainAsset.HasTileSize =>
+            nameof(TerrainComponent.WorldSize) when terrainAsset.HasTileSize =>
                 $"The terrain asset sets its tile size: {terrainAsset.TileSizeMeters.X:0.##} x {terrainAsset.TileSizeMeters.Y:0.##} m.",
-            nameof(TerrainComponent.HeightScaleMeters) when terrainAsset.HeightScaleMeters > 0.01f =>
+            nameof(TerrainComponent.HeightScale) when terrainAsset.HeightScaleMeters > 0.01f =>
                 $"The terrain asset sets its height scale: {terrainAsset.HeightScaleMeters:0.##} m.",
             nameof(TerrainComponent.LayerSetAsset) when terrainAsset.LayerSet.IsValid =>
                 "The terrain asset sets its layer set.",

@@ -152,7 +152,7 @@ internal sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 			var wanted = component.Playing && component.Clip.IsValid;
 			if (current.Active && (wanted == false || current.AssetId != component.Clip.NodeId))
 			{
-				_audio.Stop(current.Handle, TimeSpan.FromSeconds(Math.Max(component.FadeOutSeconds, 0.0f)));
+				_audio.Stop(current.Handle, TimeSpan.FromSeconds(Math.Max(component.FadeOut, 0.0f)));
 				current = default;
 				component.Handle = AudioPlaybackHandle.Invalid;
 			}
@@ -184,7 +184,7 @@ internal sealed class SpatialAudioSystem : IPreRender, IWorldRemovedListener
 					Loop = component.Loop,
 					Priority = component.Priority,
 					Bus = component.Bus,
-					FadeIn = TimeSpan.FromSeconds(Math.Max(component.FadeInSeconds, 0.0f)),
+					FadeIn = TimeSpan.FromSeconds(Math.Max(component.FadeIn, 0.0f)),
 					Spatial = settings,
 					Position = position,
 					PausesWithGame = component.IgnoreGamePause == false

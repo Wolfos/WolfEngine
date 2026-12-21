@@ -24,8 +24,8 @@ internal sealed partial class EditorAutomationTools
 			{
 				WaveHeight = waveHeight,
 				Wavelength = wavelength,
-				DirectionDegrees = directionDegrees,
-				DirectionSpreadDegrees = directionSpreadDegrees,
+				Direction = directionDegrees,
+				DirectionSpread = directionSpreadDegrees,
 				Choppiness = choppiness
 			},
 			cancellationToken);

@@ -16,8 +16,8 @@ public sealed class TerrainBrushPreviewDecalControllerTests
 		var controller = new TerrainBrushPreviewDecalController(new TestTextureFactory());
 		var terrain = new TerrainComponent
 		{
-			WorldSizeMeters = new Vector2(64.0f, 64.0f),
-			HeightScaleMeters = 8.0f
+			WorldSize = new Vector2(64.0f, 64.0f),
+			HeightScale = 8.0f
 		};
 
 		controller.ApplyPreview(
@@ -60,8 +60,8 @@ public sealed class TerrainBrushPreviewDecalControllerTests
 		});
 		world.AddComponent(terrainEntity, new TerrainComponent
 		{
-			WorldSizeMeters = new Vector2(64.0f, 64.0f),
-			HeightScaleMeters = 8.0f,
+			WorldSize = new Vector2(64.0f, 64.0f),
+			HeightScale = 8.0f,
 			AuthoringBrushPreviewDecal = new DecalProjector
 			{
 				Enabled = true,
