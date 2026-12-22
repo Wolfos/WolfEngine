@@ -1,11 +1,7 @@
 // The foliage shading model's surface terms, shared by the G-buffer pass and ray-traced hit shading so a leaf
 // has the same albedo and normal whether it is seen directly, in a reflection or by DDGI. See docs/foliage.md.
 import "draw_data.slang";
-
-// The G-buffer normal target's alpha. Standard surfaces write 1; foliage writes this base plus its
-// translucency, so the lighting pass can tell the two apart from a single half-float channel.
-static const float GBUFFER_FOLIAGE_NORMAL_ALPHA_BASE = 2.0f;
-static const float GBUFFER_FOLIAGE_NORMAL_ALPHA_THRESHOLD = 1.5f;
+import "gbuffer_shading_model.slang";
 
 bool IsMaterialFoliage(GpuMaterialData material)
 {
@@ -112,7 +108,8 @@ float3 FaceFoliageNormalToViewer(float3 normal, float3 viewDir)
     return normalize(normal + viewDir * (minimumFacing - facing));
 }
 
-/// The normal target's alpha for a material: 1 for a standard surface, base plus translucency for foliage.
+/// The normal target's alpha for a material: 1 for a standard surface, base plus translucency for foliage. A clear coat
+/// is added afterwards, by EncodeGBufferClearCoat.
 float EncodeGBufferShadingModel(GpuMaterialData material)
 {
     if (IsMaterialFoliage(material) == false)
@@ -121,17 +118,4 @@ float EncodeGBufferShadingModel(GpuMaterialData material)
     }
 
     return GBUFFER_FOLIAGE_NORMAL_ALPHA_BASE + saturate(material.shadingParams.x);
-}
-
-/// Decodes the normal target's alpha; returns whether the pixel is foliage and, if so, its translucency.
-bool DecodeGBufferFoliage(float normalAlpha, out float translucency)
-{
-    translucency = 0.0f;
-    if (normalAlpha < GBUFFER_FOLIAGE_NORMAL_ALPHA_THRESHOLD)
-    {
-        return false;
-    }
-
-    translucency = saturate(normalAlpha - GBUFFER_FOLIAGE_NORMAL_ALPHA_BASE);
-    return true;
 }

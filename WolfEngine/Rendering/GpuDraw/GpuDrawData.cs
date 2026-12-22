@@ -144,6 +144,9 @@ internal static class GpuMaterialFlags
 	/// <summary>The material uses the impostor shading model; <see cref="GpuImpostorMaterial"/> holds its parameters.</summary>
 	public const uint Impostor = 1u << 6;
 
+	/// <summary>The material has a clear coat; <see cref="GpuClearCoatMaterial"/> holds its parameters.</summary>
+	public const uint ClearCoat = 1u << 7;
+
 	public static uint FromMaterial(Material material)
 	{
 		var flags = 0u;
@@ -168,6 +171,11 @@ internal static class GpuMaterialFlags
 			flags |= Impostor;
 		}
 
+		if (GpuClearCoatMaterial.IsUsedBy(material))
+		{
+			flags |= ClearCoat;
+		}
+
 		if (material.TracedReflections && material.AlphaMode == AlphaMode.AlphaBlend)
 		{
 			flags |= TracedReflections;
@@ -179,7 +187,8 @@ internal static class GpuMaterialFlags
 
 /// <summary>
 /// The parameters of a material's shading model, in the material table's shading words. Each model reads them its own
-/// way: <see cref="GpuFoliageMaterial"/>, <see cref="GpuWaterMaterial"/> and <see cref="GpuImpostorMaterial"/>. All zero for the standard surface model.
+/// way: <see cref="GpuFoliageMaterial"/>, <see cref="GpuWaterMaterial"/>, <see cref="GpuImpostorMaterial"/> and
+/// <see cref="GpuClearCoatMaterial"/>. All zero for the standard surface model without a coat.
 /// </summary>
 internal readonly struct GpuShadingModelBlock
 {
@@ -213,7 +222,7 @@ internal readonly struct GpuShadingModelBlock
 			return GpuImpostorMaterial.FromMaterial(material);
 		}
 
-		return default;
+		return GpuClearCoatMaterial.FromMaterial(material);
 	}
 }
 
@@ -311,6 +320,37 @@ internal static class GpuImpostorMaterial
 			(uint)impostor.FramesPerSide,
 			(uint)impostor.Projection,
 			new Vector4(impostor.AtlasCoverage, 0.0f, 0.0f, 0.0f));
+	}
+}
+
+/// <summary>
+/// A clear coat's shading block: strength and roughness followed by zeros. The coat shares the block with the shading
+/// models, so only a standard surface can have one. Mirrors clear_coat.slang.
+/// </summary>
+internal static class GpuClearCoatMaterial
+{
+	public static bool IsUsedBy(Material material)
+	{
+		return material.ClearCoat is { Strength: > 0.0f } &&
+		       material.Foliage is null &&
+		       material.Water is null &&
+		       material.Impostor is null;
+	}
+
+	public static GpuShadingModelBlock FromMaterial(Material material)
+	{
+		if (IsUsedBy(material) == false || material.ClearCoat is not { } clearCoat)
+		{
+			return default;
+		}
+
+		var parameters = new Vector4(
+			Math.Clamp(clearCoat.Strength, 0.0f, 1.0f),
+			Math.Clamp(clearCoat.Roughness, 0.0f, 1.0f),
+			0.0f,
+			0.0f);
+
+		return new GpuShadingModelBlock(0u, 0u, parameters);
 	}
 }
 

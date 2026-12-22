@@ -4,6 +4,8 @@ import "../Common/draw_data.slang";
 import "../Common/wind.slang";
 import "../Common/common_lighting.slang";
 import "../Common/normal_decode.slang";
+import "../Common/gbuffer_shading_model.slang";
+import "../Common/clear_coat.slang";
 import "../Common/volumetric_fog.slang";
 import "../Atmosphere/atmosphere_common.slang";
 import "../Common/cloud_sampling.slang";
@@ -335,7 +337,38 @@ float3 EvaluateTransparentSpecular(SurfaceLightingInput surface, float3 viewDir,
         traced.rgb,
         brdfLutHandle,
         samplerHandle);
-    return lerp(specular, tracedSpecular, saturate(traced.a));
+    float tracedWeight = saturate(traced.a);
+    if (HasClearCoat(surface))
+    {
+        // The reflection was traced for the sharper layer.
+        float tracedRoughness =
+            GetTracedRoughness(surface.roughness, surface.clearCoat, surface.clearCoatRoughness);
+        tracedWeight *= ClearCoatTraceReuse(surface.roughness, tracedRoughness);
+    }
+
+    return lerp(specular, tracedSpecular, tracedWeight);
+}
+
+// Indirect light on a transparent surface: diffuse and specular, under its clear coat if it has one.
+float3 EvaluateTransparentIndirect(SurfaceLightingInput surface, float3 viewDir, float4 traced)
+{
+    float3 indirect = EvaluateDiffuseImageBasedLighting(surface, irradianceHandle, samplerHandle, IBL_EXPOSURE) +
+        EvaluateTransparentSpecular(surface, viewDir, traced);
+    if (HasClearCoat(surface) == false)
+    {
+        return indirect;
+    }
+
+    float3 reflectionDir = reflect(-viewDir, normalize(surface.normal));
+    float3 coatRadiance =
+        SamplePrefiltered(prefilteredHandle, samplerHandle, reflectionDir, surface.clearCoatRoughness) * IBL_EXPOSURE;
+    float tracedRoughness = GetTracedRoughness(surface.roughness, surface.clearCoat, surface.clearCoatRoughness);
+    coatRadiance = lerp(
+        coatRadiance,
+        traced.rgb,
+        saturate(traced.a) * ClearCoatTraceReuse(surface.clearCoatRoughness, tracedRoughness));
+    float reflectance = EvaluateClearCoatReflectance(surface, viewDir, brdfLutHandle, samplerHandle);
+    return ApplyClearCoatToIndirect(surface, indirect, coatRadiance, reflectance);
 }
 
 // The standard model's shading normal: the normal map in the mesh's tangent frame, facing the viewer.
@@ -523,7 +556,7 @@ TransparentOutput ShadeWater(VSOutput input, bool isFrontFace, GpuMaterialData m
     }
 
     // Light reflected off the surface, alone: an albedo of zero leaves only the specular terms.
-    SurfaceLightingInput surface;
+    SurfaceLightingInput surface = (SurfaceLightingInput)0;
     surface.worldPos = input.worldPos;
     surface.normal = normal;
     surface.albedo = 0.0f.xxx;
@@ -635,8 +668,10 @@ ReflectionPrepassOutput fragmentShader(VSOutput input, bool isFrontFace : SV_IsF
     float3 normal = ComputeStandardShadingNormal(input, true, materialData);
     SamplerState sampler = GetSampler(materialData.samplerHandle);
     float2 materialUv = input.uv * materialData.uvOffsetScale.zw + materialData.uvOffsetScale.xy;
-    float ormRoughness = GetTexture(materialData.ormHandle).SampleBias(sampler, materialUv, materialMipBias).g;
-    float roughness = saturate(ormRoughness * materialData.metallicRoughness.y);
+    float4 ormSample = GetTexture(materialData.ormHandle).SampleBias(sampler, materialUv, materialMipBias);
+    float roughness = saturate(ormSample.g * materialData.metallicRoughness.y);
+    ClearCoat coat = GetMaterialClearCoat(materialData, ormSample.a);
+    roughness = GetTracedRoughness(roughness, coat.strength, coat.roughness);
 #endif
 
     output.normal = float4(normal * 0.5f + 0.5f, 1.0f);
@@ -684,7 +719,8 @@ TransparentOutput fragmentShader(VSOutput input, bool isFrontFace : SV_IsFrontFa
     float3 emissive = emissiveSample.rgb * materialData.emissiveFactorIntensity.rgb * materialData.emissiveFactorIntensity.a;
     float3 normal = ComputeStandardShadingNormal(input, isFrontFace, materialData);
 
-    SurfaceLightingInput surface;
+    ClearCoat coat = GetMaterialClearCoat(materialData, ormSample.a);
+    SurfaceLightingInput surface = (SurfaceLightingInput)0;
     surface.worldPos = input.worldPos;
     surface.normal = normal;
     surface.albedo = (materialData.baseColor * albedoSample).rgb;
@@ -692,6 +728,8 @@ TransparentOutput fragmentShader(VSOutput input, bool isFrontFace : SV_IsFrontFa
     surface.roughness = saturate(ormSample.g * materialData.metallicRoughness.y);
     surface.metallic = saturate(ormSample.b * materialData.metallicRoughness.x);
     surface.emissive = emissive;
+    surface.clearCoat = coat.strength;
+    surface.clearCoatRoughness = coat.roughness;
 
     float3 viewDir = normalize(-input.worldPos);
 
@@ -735,9 +773,11 @@ TransparentOutput fragmentShader(VSOutput input, bool isFrontFace : SV_IsFrontFa
         color += EvaluatePointLight(surface, viewDir, g_PointLights[pointLightIndex]);
     }
 
-    color += EvaluateDiffuseImageBasedLighting(surface, irradianceHandle, samplerHandle, IBL_EXPOSURE);
-    color += EvaluateTransparentSpecular(surface, viewDir, LoadTracedReflection(input.position, input.instanceId, materialData));
-    color += surface.emissive;
+    color += EvaluateTransparentIndirect(
+        surface,
+        viewDir,
+        LoadTracedReflection(input.position, input.instanceId, materialData));
+    color += EvaluateEmissive(surface, viewDir);
 
     // Atmosphere between the surface and the camera, then local fog in front of it.
     if (aerialPerspectiveEnabled != 0u)

@@ -4,6 +4,8 @@ import "../Common/draw_data.slang";
 import "../Common/wind.slang";
 import "../Common/normal_decode.slang";
 import "../Common/foliage_shading.slang";
+import "../Common/gbuffer_shading_model.slang";
+import "../Common/clear_coat.slang";
 #ifdef WOLF_GBUFFER_SKINNED
 import "../Animation/skinning_common.slang";
 #endif
@@ -308,6 +310,8 @@ PSOutput EvaluateFragment(VSOutput input, bool isFrontFace)
     output.normal = float4(normal * 0.5f + 0.5f, EncodeGBufferShadingModel(materialData));
     output.material = materialParams;
     output.emissive = float4(emissive, 1.0f);
+    ClearCoat coat = GetMaterialClearCoat(materialData, ormSample.a);
+    EncodeGBufferClearCoat(coat.strength, coat.roughness, output.albedo, output.normal, output.material);
     uint2 frameSize = uint2(max(frameSizeX, 1u), max(frameSizeY, 1u));
     float2 currentPixel = ClipToPixel(input.currentClip, frameSize);
     float2 previousPixel = ClipToPixel(input.previousClip, frameSize);

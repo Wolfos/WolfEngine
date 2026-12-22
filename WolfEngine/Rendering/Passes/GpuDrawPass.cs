@@ -301,6 +301,8 @@ internal sealed partial class GpuDrawPass
 			ForgetReleasedTerrainMaterials(drawDatabase);
 		}
 
+		_gpuDrawResources.MaterialFeatures.ForgetReleased(drawDatabase);
+
 		// Per batch, so a repaint reports its suspects plus a few healthy draws for comparison.
 		_terrainLogHealthyBudget = 4;
 
@@ -604,6 +606,7 @@ internal sealed partial class GpuDrawPass
 					shadingBlock,
 					windMode,
 					windScales));
+				_gpuDrawResources.MaterialFeatures.SetMaterial(update.MaterialHandle, materialFlags);
 
 				if (GpuDrawClassification.SupportsTerrainMaterialInterpretation(drawKind) &&
 				    update.TerrainSurface is { } terrainSurface)

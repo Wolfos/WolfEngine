@@ -6,6 +6,7 @@
 import "../Common/common_bindless.slang";
 import "../Common/draw_data.slang";
 import "../Common/foliage_shading.slang";
+import "../Common/gbuffer_shading_model.slang";
 import "../Common/impostor_common.slang";
 
 #define WOLF_MAX_INSTANCE_COUNT 1048576

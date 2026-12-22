@@ -41,7 +41,13 @@ struct SurfaceLightingInput
     float roughness;
     float occlusion;
     float3 emissive;
+    // A clear coat over the surface, sharing its normal. Zero strength for none; see clear_coat.slang.
+    float clearCoat;
+    float clearCoatRoughness;
 };
+
+// Reflectance at normal incidence of a coat with an index of refraction of 1.5, such as varnish or lacquer.
+static const float CLEAR_COAT_F0 = 0.04f;
 
 float3 DecodeNormal(float3 encoded)
 {
@@ -95,6 +101,24 @@ float3 FresnelSchlick(float cosTheta, float3 F0)
 {
     float f = pow(1.0f - cosTheta, 5.0f);
     return F0 + (1.0f - F0) * f;
+}
+
+/// Whether a surface has a clear coat. The lighting passes compile coats out with WOLF_NO_CLEAR_COAT while no material
+/// has one, because the code costs time even on pixels that skip it. See docs/clear-coat.md.
+bool HasClearCoat(SurfaceLightingInput surface)
+{
+#ifdef WOLF_NO_CLEAR_COAT
+    return false;
+#else
+    return surface.clearCoat > 0.0f;
+#endif
+}
+
+/// The share of light a surface's coat reflects at an angle; the rest reaches the surface under it.
+float ClearCoatFresnel(SurfaceLightingInput surface, float cosTheta)
+{
+    float f = pow(1.0f - cosTheta, 5.0f);
+    return surface.clearCoat * (CLEAR_COAT_F0 + (1.0f - CLEAR_COAT_F0) * f);
 }
 
 float DistributionGGX(float NdotH, float alpha)
@@ -452,7 +476,30 @@ float3 AccumulateLight(
     float3 kS = F;
     float3 kD = (1.0f - kS) * (1.0f - surface.metallic);
     float3 diffuse = kD * surface.albedo / PI * BurleyDiffuse(NdotV, NdotL, LdotH, surface.roughness);
-    return (diffuse + specular) * lightColor * attenuation * NdotL * shadowFactor;
+    float3 reflected = diffuse + specular;
+    if (HasClearCoat(surface))
+    {
+        // The layering of glTF's KHR_materials_clearcoat: the coat reflects its Fresnel share, the surface the rest.
+        float coatAlpha = max(surface.clearCoatRoughness * surface.clearCoatRoughness, 0.04f);
+        float coatD = DistributionGGX(NdotH, coatAlpha);
+        float coatG = GeometrySmith(NdotV, NdotL, coatAlpha);
+        float coatLobe = (coatD * coatG) / max(4.0f * NdotV * NdotL, 1e-5f);
+        reflected = lerp(reflected, coatLobe.xxx, ClearCoatFresnel(surface, VdotH));
+    }
+
+    return reflected * lightColor * attenuation * NdotL * shadowFactor;
+}
+
+/// The light a surface emits toward the viewer, less the share its coat reflects back.
+float3 EvaluateEmissive(SurfaceLightingInput surface, float3 viewDir)
+{
+    if (HasClearCoat(surface) == false)
+    {
+        return surface.emissive;
+    }
+
+    float NdotV = saturate(dot(normalize(surface.normal), viewDir));
+    return surface.emissive * (1.0f - ClearCoatFresnel(surface, NdotV));
 }
 
 /// The shadow factor of directional light lightIndex at worldPos: 1 unless it is the shadow-casting light
@@ -854,6 +901,43 @@ float3 EvaluateSpecularImageBasedLightingFromRadiance(
     return specular * occlusion;
 }
 
+/// The share of its surroundings a surface's coat reflects toward the viewer: the split-sum integral of the coat's lobe.
+/// Zero without a coat.
+float EvaluateClearCoatReflectance(
+    SurfaceLightingInput surface,
+    float3 viewDir,
+    uint brdfLutHandle,
+    uint samplerHandle)
+{
+    if (HasClearCoat(surface) == false)
+    {
+        return 0.0f;
+    }
+
+    float cosTheta = saturate(dot(normalize(surface.normal), viewDir));
+    float2 brdf = GetTexture(brdfLutHandle)
+        .SampleLevel(GetSampler(samplerHandle), float2(cosTheta, surface.clearCoatRoughness), 0.0f).rg;
+    return surface.clearCoat * (CLEAR_COAT_F0 * brdf.x + brdf.y);
+}
+
+/// Lays a surface's coat over its indirect light. coatRadiance is what the coat's lobe sees of the surroundings and
+/// reflectance comes from EvaluateClearCoatReflectance.
+float3 ApplyClearCoatToIndirect(
+    SurfaceLightingInput surface,
+    float3 indirect,
+    float3 coatRadiance,
+    float reflectance)
+{
+    return indirect * (1.0f - reflectance) + coatRadiance * reflectance * surface.occlusion;
+}
+
+/// How far the coat or the surface under it may use a coated surface's traced reflection, from 0 to 1. The reflection is
+/// traced for the sharper of the two layers, so it is far too sharp for a layer that is much rougher.
+float ClearCoatTraceReuse(float layerRoughness, float tracedRoughness)
+{
+    return 1.0f - smoothstep(0.05f, 0.25f, layerRoughness - tracedRoughness);
+}
+
 float3 EvaluateSpecularImageBasedLighting(
     SurfaceLightingInput surface,
     float3 viewDir,
@@ -883,6 +967,16 @@ float3 EvaluateImageBasedLighting(
     uint samplerHandle,
     float iblExposure)
 {
-    return EvaluateDiffuseImageBasedLighting(surface, irradianceHandle, samplerHandle, iblExposure) +
+    float3 indirect = EvaluateDiffuseImageBasedLighting(surface, irradianceHandle, samplerHandle, iblExposure) +
         EvaluateSpecularImageBasedLighting(surface, viewDir, prefilteredHandle, brdfLutHandle, samplerHandle, iblExposure);
+    if (HasClearCoat(surface) == false)
+    {
+        return indirect;
+    }
+
+    float3 reflectionDir = reflect(-viewDir, normalize(surface.normal));
+    float3 coatRadiance =
+        SamplePrefiltered(prefilteredHandle, samplerHandle, reflectionDir, surface.clearCoatRoughness) * iblExposure;
+    float reflectance = EvaluateClearCoatReflectance(surface, viewDir, brdfLutHandle, samplerHandle);
+    return ApplyClearCoatToIndirect(surface, indirect, coatRadiance, reflectance);
 }

@@ -1694,15 +1694,17 @@ internal sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		ImportedMaterial importedMaterial,
 		int materialIndex)
 	{
-		if (importedMaterial.MetallicRoughnessTextureIndex is not { } metallicRoughnessIndex &&
-		    importedMaterial.OcclusionTextureIndex is not { })
+		if (importedMaterial.MetallicRoughnessTextureIndex is null &&
+		    importedMaterial.OcclusionTextureIndex is null &&
+		    importedMaterial.ClearCoatTextureIndex is null)
 		{
 			return null;
 		}
 
 		var metallicRoughnessTexture = ResolveImportedTexture(importedMaterial.MetallicRoughnessTextureIndex, textures);
 		var occlusionTexture = ResolveImportedTexture(importedMaterial.OcclusionTextureIndex, textures);
-		var ormTexture = CreateOrmImportedTexture(metallicRoughnessTexture, occlusionTexture, materialIndex);
+		var clearCoatTexture = ResolveImportedTexture(importedMaterial.ClearCoatTextureIndex, textures);
+		var ormTexture = CreateOrmImportedTexture(metallicRoughnessTexture, occlusionTexture, clearCoatTexture, materialIndex);
 		var ormTextureIndex = textures.Count;
 		textures.Add(ormTexture);
 
@@ -2886,6 +2888,14 @@ internal sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 
 		materialAsset.AlphaCutoff = importedMaterial.AlphaCutoff;
 		materialAsset.DoubleSided = importedMaterial.DoubleSided;
+		if (importedMaterial.ClearCoatFactor > 0.0f)
+		{
+			materialAsset.ClearCoat = new ClearCoatMaterialSettings
+			{
+				Strength = importedMaterial.ClearCoatFactor,
+				Roughness = importedMaterial.ClearCoatRoughnessFactor
+			};
+		}
 
 		return materialAsset;
 	}
@@ -2910,12 +2920,17 @@ internal sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 		return textures[resolvedIndex];
 	}
 
+	/// <summary>
+	/// Packs a material's occlusion, roughness and metalness into one texture, with the strength of its clear coat in
+	/// alpha. What the material has no texture for is white, which leaves its factor as it is.
+	/// </summary>
 	private static ImportedTexture CreateOrmImportedTexture(
 		ImportedTexture? metallicRoughnessTexture,
 		ImportedTexture? occlusionTexture,
+		ImportedTexture? clearCoatTexture,
 		int materialIndex)
 	{
-		var sourceTexture = metallicRoughnessTexture ?? occlusionTexture
+		var sourceTexture = metallicRoughnessTexture ?? occlusionTexture ?? clearCoatTexture
 			?? throw new InvalidOperationException("ORM texture generation requires at least one source texture.");
 		var width = sourceTexture.Width;
 		var height = sourceTexture.Height;
@@ -2936,11 +2951,14 @@ internal sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 				metallicRoughnessPixels is not null && pixelOffset + 2 < metallicRoughnessPixels.Length
 					? metallicRoughnessPixels[pixelOffset + 2]
 					: (byte)255;
-			ormPixels[pixelOffset + 3] = 255;
+			ormPixels[pixelOffset + 3] = clearCoatTexture is { } clearCoat
+				? SampleRedNearest(clearCoat, pixelOffset / 4 % width, pixelOffset / 4 / width, width, height)
+				: (byte)255;
 		}
 
 		var name = metallicRoughnessTexture?.NameOrPath
 		           ?? occlusionTexture?.NameOrPath
+		           ?? clearCoatTexture?.NameOrPath
 		           ?? $"Material_{materialIndex}_ORM";
 		return new ImportedTexture(
 			$"{Path.GetFileNameWithoutExtension(name)}_ORM.png",
@@ -2949,6 +2967,18 @@ internal sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 			false,
 			TextureSemantic.MetallicRoughness,
 			[new TextureMipData(width, height, ormPixels)]);
+	}
+
+	/// <summary>
+	/// The red channel of <paramref name="texture"/> at the texel that covers (<paramref name="x"/>,
+	/// <paramref name="y"/>) of a <paramref name="width"/> by <paramref name="height"/> image, whose size may differ.
+	/// </summary>
+	private static byte SampleRedNearest(ImportedTexture texture, int x, int y, int width, int height)
+	{
+		var sourceX = (int)((long)x * texture.Width / width);
+		var sourceY = (int)((long)y * texture.Height / height);
+
+		return texture.PixelData[(sourceY * texture.Width + sourceX) * 4];
 	}
 
 	private List<AssetArtifactRecord> WriteTextureArtifacts(

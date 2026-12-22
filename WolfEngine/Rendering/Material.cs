@@ -39,6 +39,7 @@ public sealed class Material
 	private FoliageShading? _foliage;
 	private WaterShading? _water;
 	private ImpostorShading? _impostor;
+	private ClearCoatShading? _clearCoat;
 	private bool _tracedReflections;
 	private MaterialWind _wind = new();
 	private IMaterialResources? _resources;
@@ -179,6 +180,16 @@ public sealed class Material
 	{
 		get => _impostor;
 		set => SetField(ref _impostor, value);
+	}
+
+	/// <summary>
+	/// A clear layer over the standard surface model, or null for none. Ignored on a material that uses the foliage,
+	/// water or impostor shading model.
+	/// </summary>
+	public ClearCoatShading? ClearCoat
+	{
+		get => _clearCoat;
+		set => SetField(ref _clearCoat, value);
 	}
 
 	/// <summary>

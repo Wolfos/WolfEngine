@@ -11,7 +11,7 @@ namespace WolfEngine.Rendering.Passes;
 /// </summary>
 internal sealed class DeferredLightingPass
 {
-	private readonly ComputeKernel _kernel;
+	private readonly ClearCoatKernel _kernels;
 	private readonly BindlessResourceRegistry _bindlessRegistry;
 	private DescriptorHandle _linearSampler = DescriptorHandle.Invalid;
 	private DescriptorHandle _shadowSampler = DescriptorHandle.Invalid;
@@ -27,12 +27,15 @@ internal sealed class DeferredLightingPass
 	{
 		ArgumentNullException.ThrowIfNull(shaderSource);
 
-		_kernel = new ComputeKernel(shaderSource, EngineShaderPrograms.DeferredLighting, "DeferredLightingCS");
+		_kernels = new ClearCoatKernel(shaderSource, EngineShaderPrograms.DeferredLighting, "DeferredLightingCS");
 		_bindlessRegistry = bindlessRegistry ?? throw new ArgumentNullException(nameof(bindlessRegistry));
 		_gpuDrawResources = gpuDrawResources ?? throw new ArgumentNullException(nameof(gpuDrawResources));
 		_shadowMapPass = shadowMapPass ?? throw new ArgumentNullException(nameof(shadowMapPass));
 		_execute = Execute;
 	}
+
+	/// <summary>The kernel for this frame. It does not change after the draw update, which records before this pass.</summary>
+	private ComputeKernel Kernel => _kernels.Select(_gpuDrawResources.MaterialFeatures);
 
 	/// <summary>
 	/// Adds the Deferred Lighting node, which shades the GBuffer into the lighting buffer from the sun's shadow
@@ -134,7 +137,7 @@ internal sealed class DeferredLightingPass
 		ArgumentNullException.ThrowIfNull(gpuDrawResources);
 		ArgumentNullException.ThrowIfNull(sceneData);
 
-		var pipeline = _kernel.GetPipeline(device);
+		var pipeline = Kernel.GetPipeline(device);
 		_bindlessRegistry.EnsureInitialized(device);
 
 		if (_linearSampler.IsValid == false)
@@ -329,7 +332,7 @@ internal sealed class DeferredLightingPass
 		// Bind pipeline
 		commandList.BindPipeline(config.Pipeline);
 
-		var bindlessWriter = _kernel.Writer("BindlessHandles");
+		var bindlessWriter = Kernel.Writer("BindlessHandles");
 		bindlessWriter.Clear();
 		bindlessWriter.SetUInt("gbufferAlbedoHandle", config.GBufferAlbedo.Value);
 		bindlessWriter.SetUInt("gbufferNormalHandle", config.GBufferNormal.Value);
@@ -362,7 +365,7 @@ internal sealed class DeferredLightingPass
 		bindlessWriter.SetUInt("ddgiFinalGatherHandle", config.DdgiFinalGather.Value);
 		commandList.SetComputeConstants(bindlessWriter.RegisterIndex, bindlessWriter.AsBytes());
 
-		var cameraWriter = _kernel.Writer("CameraParams");
+		var cameraWriter = Kernel.Writer("CameraParams");
 		cameraWriter.Clear();
 		cameraWriter.SetMatrix4x4("camera.invProjection", sceneData.InverseProjection);
 		cameraWriter.SetMatrix4x4("camera.invViewProjection", sceneData.InverseViewProjection);
@@ -374,7 +377,7 @@ internal sealed class DeferredLightingPass
 		cameraWriter.SetUInt("camera.frameSizeY", (uint)Math.Max(sceneData.SceneFramebufferSize.Y, 1));
 		commandList.SetComputeConstants(cameraWriter.RegisterIndex, cameraWriter.AsBytes());
 
-		var lightingWriter = _kernel.Writer("LightingParams");
+		var lightingWriter = Kernel.Writer("LightingParams");
 		lightingWriter.Clear();
 		var directionalLightCount = 0;
 		for (var i = 0; i < sceneData.Lights.Count && directionalLightCount < ClusteredLightingShared.MaxDirectionalLights; i++)
@@ -482,7 +485,7 @@ internal sealed class DeferredLightingPass
 		commandList.SetComputeBuffer(5, config.ClusterLightIndexBuffer);
 
 		// Dispatch the compute shader
-		var threadGroupSize = _kernel.ThreadGroupSize;
+		var threadGroupSize = Kernel.ThreadGroupSize;
 		var (dispatchX, dispatchY, dispatchZ) = threadGroupSize.GetDispatchGroupCount(
 			(uint)Math.Max(config.DispatchSize.X, 1),
 			(uint)Math.Max(config.DispatchSize.Y, 1));

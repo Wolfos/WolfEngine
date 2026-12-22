@@ -245,6 +245,11 @@ internal sealed class MaterialAssetEditor
 			});
 		}
 
+		if (HasProperty(propertyDefinitions, MaterialPropertyKind.ClearCoat))
+		{
+			DrawClearCoatEditor(asset, materialAsset);
+		}
+
 		if (HasProperty(propertyDefinitions, MaterialPropertyKind.FoliageTranslucency))
 		{
 			DrawFoliageEditor(asset, materialAsset.Foliage);
@@ -312,6 +317,7 @@ internal sealed class MaterialAssetEditor
 		              material.Foliage != asset.GetFoliageShading() ||
 		              material.Water != asset.GetWaterShading() ||
 		              material.Impostor != asset.GetImpostorShading() ||
+		              material.ClearCoat != asset.GetClearCoatShading() ||
 		              material.TracedReflections != asset.UsesTracedReflections() ||
 		              material.Wind != asset.Wind;
 		material.Color = properties.BaseColor;
@@ -331,6 +337,7 @@ internal sealed class MaterialAssetEditor
 		material.Foliage = asset.GetFoliageShading();
 		material.Water = asset.GetWaterShading();
 		material.Impostor = asset.GetImpostorShading();
+		material.ClearCoat = asset.GetClearCoatShading();
 		material.TracedReflections = asset.UsesTracedReflections();
 		material.Wind = asset.Wind;
 		if (changed) _renderGraph.EnsureMaterialResources(material);
@@ -408,6 +415,34 @@ internal sealed class MaterialAssetEditor
 			properties.BaseColor = color;
 			_hasPendingChanges = true;
 		}
+	}
+
+	private void DrawClearCoatEditor(AssetDatabaseEntry asset, MaterialAsset materialAsset)
+	{
+		DrawBoolEditor("Clear Coat", materialAsset.ClearCoat is not null, value =>
+		{
+			BeginPendingChange(asset);
+			materialAsset.ClearCoat = value ? new ClearCoatMaterialSettings() : null;
+			_hasPendingChanges = true;
+		});
+
+		if (materialAsset.ClearCoat is not { } clearCoat)
+		{
+			return;
+		}
+
+		DrawFloatEditor("Coat Strength", clearCoat.Strength, value =>
+		{
+			BeginPendingChange(asset);
+			clearCoat.Strength = Math.Clamp(value, 0.0f, 1.0f);
+			_hasPendingChanges = true;
+		});
+		DrawFloatEditor("Coat Roughness", clearCoat.Roughness, value =>
+		{
+			BeginPendingChange(asset);
+			clearCoat.Roughness = Math.Clamp(value, 0.0f, 1.0f);
+			_hasPendingChanges = true;
+		});
 	}
 
 	private void DrawFoliageEditor(AssetDatabaseEntry asset, FoliageMaterialSettings foliage)

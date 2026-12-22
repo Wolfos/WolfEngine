@@ -263,6 +263,7 @@ internal sealed class EngineShaderCatalog
 			            define == "WOLF_REFLECTION_PREPASS" && request.ProgramId == EngineShaderPrograms.TransparentForward ||
 			            define == DdgiUtilities.GetVisibilityIntegrateDefine(DdgiUtilities.HalfVisibilityTileInteriorSize) &&
 			            request.ProgramId == EngineShaderPrograms.DdgiIntegrate ||
+			            define == ClearCoatKernel.WithoutClearCoatDefine && ClearCoatKernel.IsUsedBy(request.ProgramId) ||
 			            request.ProgramId == EngineShaderPrograms.ShadowMap &&
 			            (define == "WOLF_SHADOW_TERRAIN" || define == "WOLF_SHADOW_CASCADE_INDEX=0" ||
 			             define == "WOLF_SHADOW_CASCADE_INDEX=1" || define == "WOLF_SHADOW_CASCADE_INDEX=2") ||
@@ -369,6 +370,15 @@ internal sealed class EngineShaderCatalog
 							entryPoint,
 							backendKind,
 							"WOLF_GPU_DRAW_DIAGNOSTICS"));
+					}
+
+					if (ClearCoatKernel.IsUsedBy(descriptor.Id))
+					{
+						requests.Add(ShaderRequest.Compute(
+							descriptor.Id,
+							entryPoint,
+							backendKind,
+							ClearCoatKernel.WithoutClearCoatDefine));
 					}
 
 					if (descriptor.Id == EngineShaderPrograms.DdgiIntegrate)

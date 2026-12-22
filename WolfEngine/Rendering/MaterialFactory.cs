@@ -26,7 +26,8 @@ internal interface IMaterialFactory
 		MaterialWind? wind = null,
 		WaterShading? water = null,
 		bool tracedReflections = false,
-		ImpostorShading? impostor = null);
+		ImpostorShading? impostor = null,
+		ClearCoatShading? clearCoat = null);
 }
 
 internal class MaterialFactory : IMaterialFactory
@@ -60,7 +61,8 @@ internal class MaterialFactory : IMaterialFactory
 		MaterialWind? wind = null,
 		WaterShading? water = null,
 		bool tracedReflections = false,
-		ImpostorShading? impostor = null)
+		ImpostorShading? impostor = null,
+		ClearCoatShading? clearCoat = null)
 	{
 		if (string.IsNullOrWhiteSpace(shader))
 		{
@@ -86,6 +88,7 @@ internal class MaterialFactory : IMaterialFactory
 			Foliage = foliage,
 			Water = water,
 			Impostor = impostor,
+			ClearCoat = clearCoat,
 			TracedReflections = tracedReflections,
 			Wind = wind ?? new MaterialWind()
 		};

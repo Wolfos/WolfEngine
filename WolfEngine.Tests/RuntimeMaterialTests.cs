@@ -102,7 +102,8 @@ public sealed class RuntimeMaterialTests
 			MaterialWind? wind = null,
 			WaterShading? water = null,
 			bool tracedReflections = false,
-			ImpostorShading? impostor = null)
+			ImpostorShading? impostor = null,
+			ClearCoatShading? clearCoat = null)
 		{
 			return new Material(shader)
 			{
@@ -114,6 +115,7 @@ public sealed class RuntimeMaterialTests
 				Foliage = foliage,
 				Water = water,
 				Impostor = impostor,
+				ClearCoat = clearCoat,
 				TracedReflections = tracedReflections,
 				Wind = wind ?? new MaterialWind()
 			};
