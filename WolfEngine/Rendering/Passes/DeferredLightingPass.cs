@@ -389,12 +389,7 @@ internal sealed class DeferredLightingPass
 				continue;
 			}
 
-			var forward = Vector3.TransformNormal(Vector3.UnitZ, packet.Transform);
-			if (forward == Vector3.Zero)
-			{
-				forward = new Vector3(0, -1, 0);
-			}
-
+			var forward = SceneDrawData.GetDirectionalLightForward(packet);
 			var position = packet.Transform.Translation;
 			var colorScale = sceneData.SunLightAttenuation.GetColorScale(light, forward);
 

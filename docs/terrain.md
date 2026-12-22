@@ -141,6 +141,8 @@ the map at the vertex. A tile without a map yet falls back to normals from the h
 substituted for the tile a stroke previews. The set is reused until a texture changes, so the GPU draw database sees a
 change by reference.
 
+A layer can have glints, for sand or snow that sparkles in the sun; see [glints.md](glints.md).
+
 ## Physics and queries
 
 Each tile is one Jolt heightfield. A terrain of one tile is that heightfield's body; more tiles are combined in a

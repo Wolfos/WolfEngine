@@ -81,7 +81,8 @@ internal sealed class MaterialRuntimeAssetResolver : IMaterialRuntimeAssetResolv
 			water: materialAsset.GetWaterShading(),
 			tracedReflections: materialAsset.UsesTracedReflections(),
 			impostor: materialAsset.GetImpostorShading(),
-			clearCoat: materialAsset.GetClearCoatShading());
+			clearCoat: materialAsset.GetClearCoatShading(),
+			glints: materialAsset.GetGlintShading());
 	}
 
 	private static Texture? ResolveTexture(AssetRef<Texture> reference)

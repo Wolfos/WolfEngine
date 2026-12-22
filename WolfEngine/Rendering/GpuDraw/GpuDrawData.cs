@@ -147,6 +147,9 @@ internal static class GpuMaterialFlags
 	/// <summary>The material has a clear coat; <see cref="GpuClearCoatMaterial"/> holds its parameters.</summary>
 	public const uint ClearCoat = 1u << 7;
 
+	/// <summary>The material has glints; <see cref="GpuGlints"/> packs their parameters.</summary>
+	public const uint Glints = 1u << 8;
+
 	public static uint FromMaterial(Material material)
 	{
 		var flags = 0u;
@@ -176,6 +179,11 @@ internal static class GpuMaterialFlags
 			flags |= ClearCoat;
 		}
 
+		if (GpuGlints.IsUsedBy(material))
+		{
+			flags |= Glints;
+		}
+
 		if (material.TracedReflections && material.AlphaMode == AlphaMode.AlphaBlend)
 		{
 			flags |= TracedReflections;
@@ -187,8 +195,9 @@ internal static class GpuMaterialFlags
 
 /// <summary>
 /// The parameters of a material's shading model, in the material table's shading words. Each model reads them its own
-/// way: <see cref="GpuFoliageMaterial"/>, <see cref="GpuWaterMaterial"/>, <see cref="GpuImpostorMaterial"/> and
-/// <see cref="GpuClearCoatMaterial"/>. All zero for the standard surface model without a coat.
+/// way: <see cref="GpuFoliageMaterial"/>, <see cref="GpuWaterMaterial"/> and <see cref="GpuImpostorMaterial"/>. The
+/// standard surface model keeps its <see cref="GpuGlints"/> in the first word and its <see cref="GpuClearCoatMaterial"/>
+/// in the parameters, and is all zero without either.
 /// </summary>
 internal readonly struct GpuShadingModelBlock
 {
@@ -222,7 +231,10 @@ internal readonly struct GpuShadingModelBlock
 			return GpuImpostorMaterial.FromMaterial(material);
 		}
 
-		return GpuClearCoatMaterial.FromMaterial(material);
+		return new GpuShadingModelBlock(
+			GpuGlints.FromMaterial(material),
+			0u,
+			GpuClearCoatMaterial.FromMaterial(material));
 	}
 }
 
@@ -324,7 +336,7 @@ internal static class GpuImpostorMaterial
 }
 
 /// <summary>
-/// A clear coat's shading block: strength and roughness followed by zeros. The coat shares the block with the shading
+/// A clear coat's shading parameters: strength and roughness followed by zeros. The coat shares them with the shading
 /// models, so only a standard surface can have one. Mirrors clear_coat.slang.
 /// </summary>
 internal static class GpuClearCoatMaterial
@@ -337,20 +349,64 @@ internal static class GpuClearCoatMaterial
 		       material.Impostor is null;
 	}
 
-	public static GpuShadingModelBlock FromMaterial(Material material)
+	public static Vector4 FromMaterial(Material material)
 	{
 		if (IsUsedBy(material) == false || material.ClearCoat is not { } clearCoat)
 		{
-			return default;
+			return Vector4.Zero;
 		}
 
-		var parameters = new Vector4(
+		return new Vector4(
 			Math.Clamp(clearCoat.Strength, 0.0f, 1.0f),
 			Math.Clamp(clearCoat.Roughness, 0.0f, 1.0f),
 			0.0f,
 			0.0f);
+	}
+}
 
-		return new GpuShadingModelBlock(0u, 0u, parameters);
+/// <summary>
+/// Glints packed in one word: half floats of the flake size in millimetres and, in the high half, the brightness. Zero for
+/// none. Mirrors UnpackGlints in glints.slang.
+/// </summary>
+internal static class GpuGlints
+{
+	public const float MinFlakeSize = 0.01f;
+	public const float MaxFlakeSize = 1000.0f;
+	public const float MinBrightness = 1.0f;
+	public const float MaxBrightness = 1000.0f;
+
+	/// <summary>
+	/// Whether a material draws with glints. They are written with the G-buffer, so a transparent material has none, and
+	/// they share their word with the shading models, so only a standard surface has them.
+	/// </summary>
+	public static bool IsUsedBy(Material material)
+	{
+		return material.Glints is not null &&
+		       material.AlphaMode != AlphaMode.AlphaBlend &&
+		       material.Foliage is null &&
+		       material.Water is null &&
+		       material.Impostor is null;
+	}
+
+	public static uint FromMaterial(Material material)
+	{
+		return IsUsedBy(material)
+			? Pack(material.Glints)
+			: 0u;
+	}
+
+	public static uint Pack(GlintShading? glints)
+	{
+		if (glints is not { } value)
+		{
+			return 0u;
+		}
+
+		var flakeSize = (Half)Math.Clamp(value.FlakeSize, MinFlakeSize, MaxFlakeSize);
+		var brightness = (Half)Math.Clamp(value.Brightness, MinBrightness, MaxBrightness);
+
+		return BitConverter.HalfToUInt16Bits(flakeSize) |
+		       (uint)BitConverter.HalfToUInt16Bits(brightness) << 16;
 	}
 }
 
@@ -528,7 +584,8 @@ internal readonly struct GpuTerrainLayerData
 		uint useMinimumSlope,
 		float minimumSlopeDegrees,
 		uint hasNormal,
-		uint hasOrm)
+		uint hasOrm,
+		uint glints = 0u)
 	{
 		AlbedoHandle = albedoHandle;
 		NormalHandle = normalHandle;
@@ -541,6 +598,7 @@ internal readonly struct GpuTerrainLayerData
 		MinimumSlopeDegrees = minimumSlopeDegrees;
 		HasNormal = hasNormal;
 		HasOrm = hasOrm;
+		Glints = glints;
 	}
 
 	public readonly uint AlbedoHandle;
@@ -554,7 +612,9 @@ internal readonly struct GpuTerrainLayerData
 	public readonly float MinimumSlopeDegrees;
 	public readonly uint HasNormal;
 	public readonly uint HasOrm;
-	private readonly uint _pad2;
+
+	/// <summary>The layer's glints, packed by <see cref="GpuGlints"/>.</summary>
+	public readonly uint Glints;
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
@@ -985,7 +1045,8 @@ internal readonly struct GpuTerrainLayerUpdateData
 		uint useMinimumSlope,
 		float minimumSlopeDegrees,
 		uint hasNormal,
-		uint hasOrm)
+		uint hasOrm,
+		uint glints = 0u)
 	{
 		MaterialHandle = materialHandle;
 		LayerStart = layerStart;
@@ -1001,7 +1062,7 @@ internal readonly struct GpuTerrainLayerUpdateData
 		MinimumSlopeDegrees = minimumSlopeDegrees;
 		HasNormal = hasNormal;
 		HasOrm = hasOrm;
-		_pad2 = 0;
+		Glints = glints;
 	}
 
 	public readonly uint MaterialHandle;
@@ -1018,7 +1079,7 @@ internal readonly struct GpuTerrainLayerUpdateData
 	public readonly float MinimumSlopeDegrees;
 	public readonly uint HasNormal;
 	public readonly uint HasOrm;
-	private readonly uint _pad2;
+	public readonly uint Glints;
 	private readonly uint _pad3;
 
 	/// <summary>

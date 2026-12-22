@@ -236,7 +236,9 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     float foliageTranslucency;
     bool isFoliage = DecodeGBufferFoliage(normalSample.w, foliageTranslucency);
     float4 material = GetTexture(gbufferMaterialHandle).Load(pixel);
-    float3 emissive = GetTexture(gbufferEmissiveHandle).Load(pixel).rgb;
+    // The alpha is the sun's highlight relative to the smooth one, which glints change; see glints.slang.
+    float4 emissiveSample = GetTexture(gbufferEmissiveHandle).Load(pixel);
+    float3 emissive = emissiveSample.rgb;
 
     float materialOcclusion = material.r;
     float occlusion = materialOcclusion;
@@ -272,6 +274,7 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     surface.emissive = emissive;
     surface.clearCoat = clearCoat;
     surface.clearCoatRoughness = clearCoatRoughness;
+    surface.sunGlint = emissiveSample.a - 1.0f;
 
     // The sun is the first directional light; the clouds shadow it.
     DirectionalLightData shadedDirectionalLights[MAX_DIRECTIONAL_LIGHTS] = directionalLights;

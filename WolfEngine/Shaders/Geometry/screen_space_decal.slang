@@ -168,6 +168,8 @@ PSOutput fragmentShader(VSOutput input)
             coatRoughness);
         float3 surfaceMaterial = float3(existingMaterial.r, surfaceRoughness, existingMaterial.b);
         output.material = float4(lerp(surfaceMaterial, decalMaterial, materialBlend), existingMaterial.a);
+        // It covers the surface's glints too, whose brightness is in the emissive alpha; one is a smooth highlight.
+        output.emissive.a = lerp(existingEmissive.a, 1.0f, materialBlend);
         if (coated)
         {
             // A decal with a material of its own, such as mud, lies on top of the coat and hides it where it covers it.
@@ -185,7 +187,7 @@ PSOutput fragmentShader(VSOutput input)
     {
         float emissiveBlend = saturate(emissiveSample.a * decal.opacities.w);
         float3 decalEmissive = emissiveSample.rgb * decal.materialFactorsEmissive.w * decal.tint.rgb;
-        output.emissive = float4(lerp(existingEmissive.rgb, decalEmissive, emissiveBlend), existingEmissive.a);
+        output.emissive = float4(lerp(existingEmissive.rgb, decalEmissive, emissiveBlend), output.emissive.a);
     }
 
     return output;

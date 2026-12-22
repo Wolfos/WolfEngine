@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using ImGuiNET;
 using WolfEngine.AssetPipeline;
 using WolfEngine.ECS;
@@ -250,6 +251,11 @@ internal sealed class MaterialAssetEditor
 			DrawClearCoatEditor(asset, materialAsset);
 		}
 
+		if (HasProperty(propertyDefinitions, MaterialPropertyKind.Glints))
+		{
+			DrawGlintEditor(asset, materialAsset);
+		}
+
 		if (HasProperty(propertyDefinitions, MaterialPropertyKind.FoliageTranslucency))
 		{
 			DrawFoliageEditor(asset, materialAsset.Foliage);
@@ -318,6 +324,7 @@ internal sealed class MaterialAssetEditor
 		              material.Water != asset.GetWaterShading() ||
 		              material.Impostor != asset.GetImpostorShading() ||
 		              material.ClearCoat != asset.GetClearCoatShading() ||
+		              material.Glints != asset.GetGlintShading() ||
 		              material.TracedReflections != asset.UsesTracedReflections() ||
 		              material.Wind != asset.Wind;
 		material.Color = properties.BaseColor;
@@ -338,6 +345,7 @@ internal sealed class MaterialAssetEditor
 		material.Water = asset.GetWaterShading();
 		material.Impostor = asset.GetImpostorShading();
 		material.ClearCoat = asset.GetClearCoatShading();
+		material.Glints = asset.GetGlintShading();
 		material.TracedReflections = asset.UsesTracedReflections();
 		material.Wind = asset.Wind;
 		if (changed) _renderGraph.EnsureMaterialResources(material);
@@ -441,6 +449,34 @@ internal sealed class MaterialAssetEditor
 		{
 			BeginPendingChange(asset);
 			clearCoat.Roughness = Math.Clamp(value, 0.0f, 1.0f);
+			_hasPendingChanges = true;
+		});
+	}
+
+	private void DrawGlintEditor(AssetDatabaseEntry asset, MaterialAsset materialAsset)
+	{
+		DrawBoolEditor("Glints", materialAsset.Glints is not null, value =>
+		{
+			BeginPendingChange(asset);
+			materialAsset.Glints = value ? new GlintSettings() : null;
+			_hasPendingChanges = true;
+		});
+
+		if (materialAsset.Glints is not { } glints)
+		{
+			return;
+		}
+
+		DrawFloatEditor("Flake Size", glints.FlakeSize, value =>
+		{
+			BeginPendingChange(asset);
+			glints.FlakeSize = Math.Clamp(value, GpuGlints.MinFlakeSize, GpuGlints.MaxFlakeSize);
+			_hasPendingChanges = true;
+		}, typeof(GlintSettings).GetProperty(nameof(GlintSettings.FlakeSize)));
+		DrawFloatEditor("Glint Brightness", glints.Brightness, value =>
+		{
+			BeginPendingChange(asset);
+			glints.Brightness = Math.Clamp(value, GpuGlints.MinBrightness, GpuGlints.MaxBrightness);
 			_hasPendingChanges = true;
 		});
 	}
@@ -596,9 +632,11 @@ internal sealed class MaterialAssetEditor
 		});
 	}
 
-	private void DrawFloatEditor(string label, float currentValue, Action<float> setter)
+	/// <param name="member">The member the value comes from, for its unit, or null.</param>
+	private void DrawFloatEditor(string label, float currentValue, Action<float> setter, MemberInfo? member = null)
 	{
-		var drawResult = _propertyDrawerRegistry.Draw(CreatePropertyDrawerContext(label, typeof(float), currentValue));
+		var drawResult = _propertyDrawerRegistry.Draw(
+			CreatePropertyDrawerContext(label, typeof(float), currentValue) with { Member = member });
 		if (drawResult.Changed && drawResult.Value is float value)
 		{
 			setter(value);

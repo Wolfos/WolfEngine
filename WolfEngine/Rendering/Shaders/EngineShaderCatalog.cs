@@ -263,6 +263,7 @@ internal sealed class EngineShaderCatalog
 			            define == "WOLF_REFLECTION_PREPASS" && request.ProgramId == EngineShaderPrograms.TransparentForward ||
 			            define == DdgiUtilities.GetVisibilityIntegrateDefine(DdgiUtilities.HalfVisibilityTileInteriorSize) &&
 			            request.ProgramId == EngineShaderPrograms.DdgiIntegrate ||
+			            define == GpuDrawPass.GlintsDefine && SupportsGlints(request.ProgramId) ||
 			            define == ClearCoatKernel.WithoutClearCoatDefine && ClearCoatKernel.IsUsedBy(request.ProgramId) ||
 			            request.ProgramId == EngineShaderPrograms.ShadowMap &&
 			            (define == "WOLF_SHADOW_TERRAIN" || define == "WOLF_SHADOW_CASCADE_INDEX=0" ||
@@ -315,6 +316,11 @@ internal sealed class EngineShaderCatalog
 				}
 				if (SupportsAlphaClip(descriptor.Id))
 					requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_ALPHA_CLIP"));
+				if (SupportsGlints(descriptor.Id))
+				{
+					requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, GpuDrawPass.GlintsDefine));
+					requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_ALPHA_CLIP", GpuDrawPass.GlintsDefine));
+				}
 				if (descriptor.Id == EngineShaderPrograms.TransparentForward)
 				{
 					requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_WATER"));
@@ -331,6 +337,8 @@ internal sealed class EngineShaderCatalog
                 {
                     requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_GBUFFER_SKINNED"));
                     requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_GBUFFER_SKINNED", "WOLF_ALPHA_CLIP"));
+                    requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_GBUFFER_SKINNED", GpuDrawPass.GlintsDefine));
+                    requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_GBUFFER_SKINNED", "WOLF_ALPHA_CLIP", GpuDrawPass.GlintsDefine));
                 }
 				if (descriptor.Id == EngineShaderPrograms.ImpostorShadow)
 				{
@@ -418,6 +426,10 @@ internal sealed class EngineShaderCatalog
 	private static bool SupportsAlphaClip(ShaderProgramId id) =>
 		id == EngineShaderPrograms.GBuffer ||
 		id == EngineShaderPrograms.ShadowMap ||
+		id == EngineShaderPrograms.TerrainSharedGBuffer;
+
+	private static bool SupportsGlints(ShaderProgramId id) =>
+		id == EngineShaderPrograms.GBuffer ||
 		id == EngineShaderPrograms.TerrainSharedGBuffer;
 
 	private static string[] GetComputeEntryPoints(ShaderProgramId id)

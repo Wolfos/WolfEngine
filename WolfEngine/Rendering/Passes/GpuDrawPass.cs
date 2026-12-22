@@ -74,7 +74,13 @@ internal sealed partial class GpuDrawPass
 	private readonly uint[] _lastGpuDiagnosticCounters = new uint[GpuDrawResources.HardeningCounterCount];
 	// One per lane, built on demand. Its generation is the lanes' binding generation, so records encoded against
 	// replaced pipelines re-encode.
-	private readonly ShaderVariantSet<GpuDrawExecutionKey, GBufferLane> _gbufferLanes;
+	private readonly ShaderVariantSet<GBufferLaneVariant, GBufferLane> _gbufferLanes;
+
+	// Which lanes draw with their glint variant, and how often that changed. A lane that switches between two variants
+	// already built adds none, so draw records count the switches as well; see GBufferLaneBindings.
+	private bool _meshesDrawGlints;
+	private bool _terrainDrawsGlints;
+	private ulong _glintSwitchCount;
 	private readonly PerViewIndirectCommandSets _gbufferIndirectCommandSets;
 	private bool _gbufferCompactionActive;
 	private readonly Dictionary<uint, MaterialDrawState> _materialDrawStates = new();
@@ -94,6 +100,9 @@ internal sealed partial class GpuDrawPass
 	private bool _loggedCompactionUnavailable;
 	private bool _gpuStateBootstrapPending = true;
 	private static bool GpuDrawDiagnosticsEnabled => GraphicsConfig.GpuHardeningLogIntervalFrames > 0;
+
+	/// <summary>Compiles glints into a G-buffer shader; see glints.slang.</summary>
+	internal const string GlintsDefine = "WOLF_GLINTS";
 
 	private const uint DrawFlagActive = GpuDrawFlags.Active;
 	private const int DrawFlagBucketShift = GpuDrawFlags.BucketShift;
@@ -143,7 +152,7 @@ internal sealed partial class GpuDrawPass
 		_compact = new ComputeKernel(shaderSource, EngineShaderPrograms.GpuDrawCompact, "CSCompact");
 		_foliageCull = new ComputeKernel(shaderSource, EngineShaderPrograms.FoliageCull, "CSCullFoliage");
 		_detailGenerate = new ComputeKernel(shaderSource, EngineShaderPrograms.FoliageDetailGenerate, "CSGenerateDetail");
-		_gbufferLanes = new ShaderVariantSet<GpuDrawExecutionKey, GBufferLane>(shaderSource, BuildGBufferLane);
+		_gbufferLanes = new ShaderVariantSet<GBufferLaneVariant, GBufferLane>(shaderSource, BuildGBufferLane);
 		_bindlessRegistry = bindlessRegistry ?? throw new ArgumentNullException(nameof(bindlessRegistry));
 		_terrainNormalMaps = new TerrainNormalMapCache(shaderSource, bindlessRegistry);
 		_registerTerrainTexture = RegisterTerrainTexture;
@@ -673,6 +682,7 @@ internal sealed partial class GpuDrawPass
 						}
 					}
 					_terrainMaterialStates[update.MaterialHandle.Value] = terrainSurface;
+					_gpuDrawResources.MaterialFeatures.SetTerrain(update.MaterialHandle, HasGlints(terrainSurface));
 				}
 			}
 
@@ -1201,8 +1211,23 @@ internal sealed partial class GpuDrawPass
 				useMinimumSlope,
 				minimumSlopeDegrees,
 				hasNormal,
-				hasOrm));
+				hasOrm,
+				GpuGlints.Pack(currentLayer.Glints)));
 		}
+	}
+
+	/// <summary>Whether any of a terrain's active layers has glints.</summary>
+	private static bool HasGlints(in TerrainDrawSurface surface)
+	{
+		for (var i = 0; i < surface.LayerCount && i < surface.Layers.Count; i++)
+		{
+			if (surface.Layers[i].Glints is not null)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private static bool TerrainLayerEquals(in TerrainResolvedLayer left, in TerrainResolvedLayer right)
@@ -1218,7 +1243,8 @@ internal sealed partial class GpuDrawPass
 		       Math.Abs(left.Scale - right.Scale) <= 0.0001f &&
 		       left.AutoMaterial == right.AutoMaterial &&
 		       left.UseMinimumSlope == right.UseMinimumSlope &&
-		       Math.Abs(left.MinimumSlopeDegrees - right.MinimumSlopeDegrees) <= 0.0001f;
+		       Math.Abs(left.MinimumSlopeDegrees - right.MinimumSlopeDegrees) <= 0.0001f &&
+		       left.Glints == right.Glints;
 	}
 
 	private void DispatchInstanceUpdates(RenderGraphContext context, IGfxDevice device)
@@ -1595,18 +1621,42 @@ internal sealed partial class GpuDrawPass
 
 	private void EnsureGBufferPipelines(IGfxDevice device)
 	{
+		var features = _gpuDrawResources.MaterialFeatures;
+		if (_meshesDrawGlints != features.UsesGlints || _terrainDrawsGlints != features.UsesTerrainGlints)
+		{
+			_meshesDrawGlints = features.UsesGlints;
+			_terrainDrawsGlints = features.UsesTerrainGlints;
+			_glintSwitchCount++;
+		}
+
 		var laneDefinitions = GpuDrawExecutionLanes.GetDefinitionsForPass(DrawPassParticipation.GBuffer);
 		for (var i = 0; i < laneDefinitions.Length; i++)
 		{
-			_gbufferLanes.Get(laneDefinitions[i].Key, device);
+			_gbufferLanes.Get(GetGBufferLaneVariant(laneDefinitions[i]), device);
 		}
 	}
 
-	private GBufferLane BuildGBufferLane(GpuDrawExecutionKey key, IGfxDevice device)
+	/// <summary>
+	/// The variant a lane draws with this frame. Glints cost time on every pixel of a shader that has them, so lanes only
+	/// draw with them while a material does; meshes and terrain switch on their own. See docs/glints.md.
+	/// </summary>
+	private GBufferLaneVariant GetGBufferLaneVariant(GpuDrawExecutionLaneDefinition lane)
 	{
-		if (GpuDrawExecutionLanes.TryGetDefinition(key, out var lane) == false)
+		var glints = lane.DrawKind switch
 		{
-			throw new InvalidOperationException($"No G-buffer execution lane is defined for '{key}'.");
+			GpuDrawKind.Mesh => _meshesDrawGlints && lane.BucketId != GpuDrawBucketId.Impostor,
+			GpuDrawKind.Terrain => _terrainDrawsGlints,
+			_ => false
+		};
+
+		return new GBufferLaneVariant(lane.Key, glints);
+	}
+
+	private GBufferLane BuildGBufferLane(GBufferLaneVariant variant, IGfxDevice device)
+	{
+		if (GpuDrawExecutionLanes.TryGetDefinition(variant.Lane, out var lane) == false)
+		{
+			throw new InvalidOperationException($"No G-buffer execution lane is defined for '{variant.Lane}'.");
 		}
 
 		var renderState = new RenderStateDescriptor(
@@ -1621,14 +1671,15 @@ internal sealed partial class GpuDrawPass
 			new DepthStencilFormat(TextureFormat.D32Float),
 			renderState,
 			GraphicsLayoutKind.Material,
-			$"GBuffer:{lane.ShaderVariant}");
+			$"GBuffer:{lane.ShaderVariant}{(variant.Glints ? ":Glints" : string.Empty)}");
 		var shader = new GraphicsShader(
 			_shaderSource,
 			lane.BucketId == GpuDrawBucketId.Impostor ? EngineShaderPrograms.ImpostorGBuffer : GetGBufferShaderPath(lane.DrawKind),
 			"vertexShader",
 			"fragmentShader",
 			lane.PreprocessorDefine,
-			lane.IsSkinned ? "WOLF_GBUFFER_SKINNED" : string.Empty);
+			lane.IsSkinned ? "WOLF_GBUFFER_SKINNED" : string.Empty,
+			variant.Glints ? GlintsDefine : string.Empty);
 		var pipeline = shader.GetPipeline(device, state);
 		var reflection = shader.ReflectionLayout;
 
@@ -1657,7 +1708,7 @@ internal sealed partial class GpuDrawPass
 
 	private GraphicsPassBindingSet? CreateGBufferPassBindingSet(GpuDrawExecutionLaneDefinition lane)
 	{
-		if (_gbufferLanes.TryGet(lane.Key, out var variant) == false)
+		if (_gbufferLanes.TryGet(GetGBufferLaneVariant(lane), out var variant) == false)
 		{
 			return null;
 		}
@@ -1674,10 +1725,10 @@ internal sealed partial class GpuDrawPass
 	}
 
 	private IGfxPipeline? GetGBufferPipeline(GpuDrawExecutionLaneDefinition lane) =>
-		_gbufferLanes.TryGet(lane.Key, out var variant) ? variant.Pipeline : null;
+		_gbufferLanes.TryGet(GetGBufferLaneVariant(lane), out var variant) ? variant.Pipeline : null;
 
 	private SharedDrawGraphicsBufferBindings? GetGBufferBufferBindings(GpuDrawExecutionLaneDefinition lane) =>
-		_gbufferLanes.TryGet(lane.Key, out var variant) ? variant.BufferBindings : null;
+		_gbufferLanes.TryGet(GetGBufferLaneVariant(lane), out var variant) ? variant.BufferBindings : null;
 
 	private static void WriteBuffer<T>(IGfxBuffer buffer, ReadOnlySpan<T> data, string bufferName) where T : unmanaged
 	{
@@ -2007,7 +2058,7 @@ internal sealed partial class GpuDrawPass
 			_pass = pass;
 		}
 
-		public ulong Generation => _pass._gbufferLanes.Generation;
+		public ulong Generation => _pass._gbufferLanes.Generation + _pass._glintSwitchCount;
 
 		public bool IsLaneDrawn(GpuDrawExecutionLaneDefinition lane) => true;
 
@@ -2393,6 +2444,9 @@ internal sealed partial class GpuDrawPass
 	}
 
 	/// <summary>What a G-buffer lane's draws need from its shader variant.</summary>
+	/// <summary>A G-buffer lane's shader, compiled with or without glints.</summary>
+	private readonly record struct GBufferLaneVariant(GpuDrawExecutionKey Lane, bool Glints);
+
 	private sealed record GBufferLane(
 		IGfxPipeline Pipeline,
 		SharedDrawGraphicsBufferBindings BufferBindings,

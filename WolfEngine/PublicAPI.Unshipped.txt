@@ -14,6 +14,7 @@ const WolfEngine.TerrainFoliageData.DefaultCellSizeMeters = 64 -> float
 const WolfEngine.TerrainHoleMask.CellsPerTexel = 16 -> int
 override WolfEngine.ClearCoatShading.GetHashCode() -> int
 override WolfEngine.FoliageInstance.GetHashCode() -> int
+override WolfEngine.GlintShading.GetHashCode() -> int
 override WolfEngine.TerrainTileLayout.Equals(object? obj) -> bool
 override WolfEngine.TerrainTileLayout.GetHashCode() -> int
 static WolfEngine.AssetPipeline.AssetPipelinePaths.GetArtifactsRoot(string! projectRootPath) -> string!
@@ -34,6 +35,8 @@ static WolfEngine.ClearCoatShading.operator !=(WolfEngine.ClearCoatShading left,
 static WolfEngine.ClearCoatShading.operator ==(WolfEngine.ClearCoatShading left, WolfEngine.ClearCoatShading right) -> bool
 static WolfEngine.FoliageInstance.operator !=(WolfEngine.FoliageInstance left, WolfEngine.FoliageInstance right) -> bool
 static WolfEngine.FoliageInstance.operator ==(WolfEngine.FoliageInstance left, WolfEngine.FoliageInstance right) -> bool
+static WolfEngine.GlintShading.operator !=(WolfEngine.GlintShading left, WolfEngine.GlintShading right) -> bool
+static WolfEngine.GlintShading.operator ==(WolfEngine.GlintShading left, WolfEngine.GlintShading right) -> bool
 static WolfEngine.TerrainHoleMask.AnyHoleInRegion(WolfEngine.Rendering.TextureMipData mask, int cellX, int cellY, int width, int height) -> bool
 static WolfEngine.TerrainHoleMask.CreateTexture(string! name, WolfEngine.Rendering.TextureMipData mask) -> WolfEngine.Texture!
 static WolfEngine.TerrainHoleMask.GetCellCount(int heightSamples) -> int
@@ -115,6 +118,9 @@ WolfEngine.AssetPipeline.ClearCoatMaterialSettings.Strength.set -> void
 WolfEngine.AssetPipeline.MaterialAsset.ClearCoat.get -> WolfEngine.AssetPipeline.ClearCoatMaterialSettings?
 WolfEngine.AssetPipeline.MaterialAsset.ClearCoat.set -> void
 WolfEngine.AssetPipeline.MaterialAsset.GetClearCoatShading() -> WolfEngine.ClearCoatShading?
+WolfEngine.AssetPipeline.MaterialAsset.GetGlintShading() -> WolfEngine.GlintShading?
+WolfEngine.AssetPipeline.MaterialAsset.Glints.get -> WolfEngine.GlintSettings?
+WolfEngine.AssetPipeline.MaterialAsset.Glints.set -> void
 WolfEngine.AssetPipeline.TerrainAssetSerializer
 WolfEngine.ClearCoatShading
 WolfEngine.ClearCoatShading.ClearCoatShading() -> void
@@ -140,8 +146,22 @@ WolfEngine.FoliageInstance.TypeIndex.get -> int
 WolfEngine.FoliageInstance.TypeIndex.init -> void
 WolfEngine.FoliageInstance.WidthScale.get -> float
 WolfEngine.FoliageInstance.WidthScale.init -> void
+WolfEngine.GlintSettings
+WolfEngine.GlintSettings.Brightness.get -> float
+WolfEngine.GlintSettings.Brightness.set -> void
+WolfEngine.GlintSettings.FlakeSize.get -> float
+WolfEngine.GlintSettings.FlakeSize.set -> void
+WolfEngine.GlintSettings.GlintSettings() -> void
+WolfEngine.GlintShading
+WolfEngine.GlintShading.Brightness.get -> float
+WolfEngine.GlintShading.Equals(WolfEngine.GlintShading other) -> bool
+WolfEngine.GlintShading.FlakeSize.get -> float
+WolfEngine.GlintShading.GlintShading() -> void
+WolfEngine.GlintShading.GlintShading(float flakeSize, float brightness) -> void
 WolfEngine.Material.ClearCoat.get -> WolfEngine.ClearCoatShading?
 WolfEngine.Material.ClearCoat.set -> void
+WolfEngine.Material.Glints.get -> WolfEngine.GlintShading?
+WolfEngine.Material.Glints.set -> void
 WolfEngine.Rendering.Passes.ExposureConfig
 WolfEngine.Rendering.Passes.ExposureConfig.AdaptToBrightTime.get -> float
 WolfEngine.Rendering.Passes.ExposureConfig.AdaptToBrightTime.set -> void
@@ -202,6 +222,8 @@ WolfEngine.TerrainFoliageData.SetTypes(System.Collections.Generic.IReadOnlyList<
 WolfEngine.TerrainFoliageData.Terrain.get -> WolfEngine.TerrainAsset!
 WolfEngine.TerrainFoliageData.Types.get -> System.Collections.Generic.IReadOnlyList<WolfEngine.AssetPipeline.AssetRef<WolfEngine.FoliageType!>>!
 WolfEngine.TerrainHoleMask
+WolfEngine.TerrainLayerDefinition.Glints.get -> WolfEngine.GlintSettings?
+WolfEngine.TerrainLayerDefinition.Glints.set -> void
 WolfEngine.TerrainLayerMapUtility
 WolfEngine.TerrainTile
 WolfEngine.TerrainTile.ApplyMaps(WolfEngine.Texture! heightmap, WolfEngine.Texture! layerIndexMap, WolfEngine.Texture! layerWeightMap, WolfEngine.Texture? holeMask) -> void
@@ -269,3 +291,5 @@ WolfEngine.TerrainComponent.LodDistances -> float[]!
 WolfEngine.WaterOceanSettings.Direction -> float
 *REMOVED*WolfEngine.WaterOceanSettings.DirectionSpreadDegrees -> float
 WolfEngine.WaterOceanSettings.DirectionSpread -> float
+~override WolfEngine.GlintShading.Equals(object obj) -> bool
+~override WolfEngine.GlintShading.ToString() -> string

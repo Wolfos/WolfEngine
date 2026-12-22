@@ -44,6 +44,8 @@ struct SurfaceLightingInput
     // A clear coat over the surface, sharing its normal. Zero strength for none; see clear_coat.slang.
     float clearCoat;
     float clearCoatRoughness;
+    // How much brighter than the smooth highlight the sun's is, less one: the glints of glints.slang. Zero for none.
+    float sunGlint;
 };
 
 // Reflectance at normal incidence of a coat with an index of refraction of 1.5, such as varnish or lacquer.
@@ -450,13 +452,15 @@ float ComputeCascadedDirectionalShadow(
     return primary;
 }
 
+/// specularScale scales the surface's own highlight, but not its coat's.
 float3 AccumulateLight(
     SurfaceLightingInput surface,
     float3 viewDir,
     float3 lightColor,
     float3 lightDirection,
     float attenuation,
-    float shadowFactor)
+    float shadowFactor,
+    float specularScale = 1.0f)
 {
     float3 normal = normalize(surface.normal);
     float3 H = normalize(lightDirection + viewDir);
@@ -476,7 +480,7 @@ float3 AccumulateLight(
     float3 kS = F;
     float3 kD = (1.0f - kS) * (1.0f - surface.metallic);
     float3 diffuse = kD * surface.albedo / PI * BurleyDiffuse(NdotV, NdotL, LdotH, surface.roughness);
-    float3 reflected = diffuse + specular;
+    float3 reflected = diffuse + specular * specularScale;
     if (HasClearCoat(surface))
     {
         // The layering of glTF's KHR_materials_clearcoat: the coat reflects its Fresnel share, the surface the rest.
@@ -731,7 +735,9 @@ float3 EvaluateDirectionalLights(
                 shadowStrength,
                 shadowsEnabled,
                 shadowMaxDistance);
-        color += AccumulateLight(surface, viewDir, lightColor, L, 1.0f, shadow);
+        // The sun is the first directional light.
+        float specularScale = i == 0u ? 1.0f + surface.sunGlint : 1.0f;
+        color += AccumulateLight(surface, viewDir, lightColor, L, 1.0f, shadow, specularScale);
     }
 
     return color;
