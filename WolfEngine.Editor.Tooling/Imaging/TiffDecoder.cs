@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using WolfEngine.Importing;
 
 namespace WolfEngine.Editor.Tooling.Imaging;
 
@@ -331,7 +332,7 @@ internal static class TiffDecoder
 				break;
 
 			case CompressionPackBits:
-				UnpackBits(compressed, output);
+				PackBits.Unpack(compressed, output);
 				break;
 
 			case CompressionLzw:
@@ -344,34 +345,6 @@ internal static class TiffDecoder
 		}
 
 		return output;
-	}
-
-	private static void UnpackBits(ReadOnlySpan<byte> input, byte[] output)
-	{
-		var read = 0;
-		var written = 0;
-		while (read < input.Length && written < output.Length)
-		{
-			var header = (sbyte)input[read];
-			read++;
-
-			if (header >= 0)
-			{
-				var length = Math.Min(header + 1, Math.Min(input.Length - read, output.Length - written));
-				input.Slice(read, length).CopyTo(output.AsSpan(written));
-				read += header + 1;
-				written += length;
-			}
-			else if (header != -128)
-			{
-				if (read >= input.Length) break;
-
-				var length = Math.Min(1 - header, output.Length - written);
-				output.AsSpan(written, length).Fill(input[read]);
-				read++;
-				written += length;
-			}
-		}
 	}
 
 	/// <summary>
