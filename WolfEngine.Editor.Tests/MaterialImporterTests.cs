@@ -73,6 +73,90 @@ public sealed class MaterialImporterTests
 	}
 
 	[Test]
+	public void ImportMaterial_WithoutAMetallicMap_IsNotMetal()
+	{
+		using var tempDirectory = new TempDirectory();
+		var roughnessPath = CreateTexture(tempDirectory.Path, "roughness.png", new RgbaPixel(0, 128, 0, 255));
+
+		var (material, orm) = Import(tempDirectory.Path, new MaterialImportRequest
+		{
+			MaterialName = "Snow",
+			RoughnessPath = roughnessPath
+		});
+
+		Assert.That(orm![0, 0], Is.EqualTo(new RgbaPixel(255, 128, 0, 255)));
+		Assert.That(material.MetallicFactor, Is.EqualTo(1.0f), "the texture holds the value, so the factor leaves it alone");
+	}
+
+	[Test]
+	public void ImportMaterial_WithoutAMetallicMap_IsMetalWhenThatIsTheDefault()
+	{
+		using var tempDirectory = new TempDirectory();
+		var occlusionPath = CreateTexture(tempDirectory.Path, "occlusion.png", new RgbaPixel(200, 0, 0, 255));
+
+		var (_, orm) = Import(tempDirectory.Path, new MaterialImportRequest
+		{
+			MaterialName = "Steel",
+			OcclusionPath = occlusionPath,
+			MetallicDefault = true
+		});
+
+		Assert.That(orm![0, 0], Is.EqualTo(new RgbaPixel(200, 255, 255, 255)));
+	}
+
+	[Test]
+	public void ImportMaterial_WithAMetallicMap_IgnoresTheDefault()
+	{
+		using var tempDirectory = new TempDirectory();
+		var metallicPath = CreateTexture(tempDirectory.Path, "metallic.png", new RgbaPixel(0, 0, 64, 255));
+		var roughnessPath = CreateTexture(tempDirectory.Path, "roughness.png", new RgbaPixel(0, 128, 0, 255));
+
+		var (_, orm) = Import(tempDirectory.Path, new MaterialImportRequest
+		{
+			MaterialName = "Mapped",
+			MetallicPath = metallicPath,
+			RoughnessPath = roughnessPath,
+			MetallicDefault = true
+		});
+
+		Assert.That(orm![0, 0], Is.EqualTo(new RgbaPixel(255, 128, 64, 255)));
+	}
+
+	[TestCase(false, 0.0f)]
+	[TestCase(true, 1.0f)]
+	public void ImportMaterial_WithoutAnOrmTexture_KeepsTheDefaultInTheFactor(bool metallicDefault, float expectedFactor)
+	{
+		using var tempDirectory = new TempDirectory();
+		var albedoPath = CreateTexture(tempDirectory.Path, "albedo.png", new RgbaPixel(255, 0, 0, 255));
+
+		var (material, orm) = Import(tempDirectory.Path, new MaterialImportRequest
+		{
+			MaterialName = "Plain",
+			AlbedoPath = albedoPath,
+			MetallicDefault = metallicDefault
+		});
+
+		Assert.That(orm, Is.Null);
+		Assert.That(material.MetallicFactor, Is.EqualTo(expectedFactor));
+	}
+
+	/// <summary>Imports a material into a project and loads what was written; the ORM texture is null if there is none.</summary>
+	private static (MaterialAsset Material, RgbaImage? Orm) Import(string projectRoot, MaterialImportRequest request)
+	{
+		var store = new MaterialAssetStore();
+		var importer = new MaterialImporter(new TestProjectService(projectRoot), store, new AssetMetadataStore());
+
+		var result = importer.ImportMaterial(request);
+		Assert.That(result.Success, Is.True, result.ErrorMessage);
+
+		var folder = Path.Combine(projectRoot, "Assets", "Imported", request.MaterialName);
+		var ormPath = Path.Combine(folder, $"{request.MaterialName}_ORM.png");
+		return (
+			store.LoadAsset(Path.Combine(folder, $"{request.MaterialName}{MaterialAsset.FileExtension}")),
+			File.Exists(ormPath) ? RgbaImage.Load(ormPath) : null);
+	}
+
+	[Test]
 	public void ProjectAssetPipelineService_CreateOrmImportedTexture_PacksOcclusionRoughnessAndMetallic()
 	{
 		var metallicRoughness = new ImportedTexture(
