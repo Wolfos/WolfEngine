@@ -88,6 +88,7 @@ internal static class Program
 		services.AddSingleton<IAssetSelectionService, AssetSelectionService>();
 		services.AddSingleton<ITextureAssetStore, TextureAssetStore>();
 		services.AddSingleton<IMaterialExtractionService, MaterialExtractionService>();
+		services.AddSingleton<ITextureGenerationService, TextureGenerationService>();
 		services.AddSingleton<ITextureAssetImporter, TextureAssetImporter>();
 		services.AddSingleton<IAudioAssetImporter, AudioAssetImporter>();
 		services.AddSingleton<IFontAssetImporter, FontAssetImporter>();
