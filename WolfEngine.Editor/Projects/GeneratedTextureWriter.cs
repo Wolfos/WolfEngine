@@ -4,12 +4,12 @@ using WolfEngine.Importing;
 
 namespace WolfEngine.Editor.Projects;
 
-/// <summary>Writes an image the editor generated, such as a repacked map, as a PNG texture source with its metadata.</summary>
+/// <summary>Writes an image the editor generated, such as a repacked map, as a texture source with its metadata.</summary>
 public static class GeneratedTextureWriter
 {
 	/// <summary>
 	/// Saves <paramref name="image"/> at <paramref name="relativeTexturePath"/> with a new node id and the semantic it is
-	/// imported with. The caller refreshes the source in the asset pipeline.
+	/// imported with, as a TGA if the path ends in <c>.tga</c> and as a PNG otherwise. The caller refreshes the source in the asset pipeline.
 	/// </summary>
 	/// <param name="alphaCoverageCutoff">
 	/// When above zero, the texture's mips preserve alpha coverage at this cutoff; see
@@ -29,7 +29,15 @@ public static class GeneratedTextureWriter
 		var nodeId = Guid.NewGuid();
 		Directory.CreateDirectory(Path.GetDirectoryName(absoluteTexturePath)!);
 
-		image.SavePng(absoluteTexturePath);
+		if (string.Equals(Path.GetExtension(absoluteTexturePath), ".tga", StringComparison.OrdinalIgnoreCase))
+		{
+			image.SaveTga(absoluteTexturePath);
+		}
+		else
+		{
+			image.SavePng(absoluteTexturePath);
+		}
+
 		metadataStore.Save(
 			AssetFileExtensions.GetMetaPath(absoluteTexturePath),
 			CreateMetadata(textureName, nodeId, semantic, alphaCoverageCutoff));

@@ -11,7 +11,10 @@ internal enum GeneratedTextureKind
 	/// <summary>A normal map estimated from the texture's brightness.</summary>
 	NormalMap,
 
-	/// <summary>The texture with colour extended under its transparent pixels, and its transparency only in alpha.</summary>
+	/// <summary>
+	/// The texture with colour extended under its transparent pixels, saved as a TGA so paint tools show that colour and
+	/// keep the transparency in a separate alpha channel.
+	/// </summary>
 	Alphas
 }
 
@@ -151,11 +154,12 @@ internal sealed class TextureGenerationService(
 	{
 		var folder = ProjectPathUtility.GetFolderPath(relativeSourcePath);
 		var suffix = kind == GeneratedTextureKind.NormalMap ? "Normal" : "Padded";
+		var extension = kind == GeneratedTextureKind.NormalMap ? ".png" : ".tga";
 		var name = $"{Path.GetFileNameWithoutExtension(relativeSourcePath)}_{suffix}";
-		var path = $"{folder}/{name}.png";
+		var path = $"{folder}/{name}{extension}";
 		for (var index = 1; IsTaken(path); index++)
 		{
-			path = $"{folder}/{name} {index}.png";
+			path = $"{folder}/{name} {index}{extension}";
 		}
 
 		return path;

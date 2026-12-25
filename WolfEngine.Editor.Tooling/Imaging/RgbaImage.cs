@@ -106,6 +106,16 @@ public sealed class RgbaImage
 		new ImageWriter().WritePng(Pixels, Width, Height, WriteComponents.RedGreenBlueAlpha, stream);
 	}
 
+	/// <summary>
+	/// Saves a 32-bit TGA. Paint tools open its alpha as a separate channel over opaque colour, where they show a PNG's
+	/// alpha as transparency and hide the colour beneath it.
+	/// </summary>
+	internal void SaveTga(string path)
+	{
+		using var stream = File.Create(path);
+		new ImageWriter().WriteTga(Pixels, Width, Height, WriteComponents.RedGreenBlueAlpha, stream);
+	}
+
 	public RgbaImage Clone() => new(Width, Height, (byte[])Pixels.Clone());
 
 	/// <summary>Bilinear resample with pixel centers aligned; meant for matching map sizes, not heavy downscaling.</summary>

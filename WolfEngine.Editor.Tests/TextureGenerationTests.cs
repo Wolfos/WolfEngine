@@ -140,7 +140,7 @@ public sealed class TextureGenerationTests
 		Assert.That(normals[20, 32], Is.EqualTo(new RgbaPixel(128, 128, 255)));
 	}
 
-	[TestCase(GeneratedTextureKind.Alphas, "Assets/Foliage/Fern_Padded 1.png", TextureSemantic.BaseColorTransparent, true)]
+	[TestCase(GeneratedTextureKind.Alphas, "Assets/Foliage/Fern_Padded 1.tga", TextureSemantic.BaseColorTransparent, true)]
 	[TestCase(GeneratedTextureKind.NormalMap, "Assets/Foliage/Fern_Normal.png", TextureSemantic.Normal, false)]
 	public void GeneratesBesideTheSourceWithoutOverwriting(
 		object kind,
@@ -153,7 +153,7 @@ public sealed class TextureGenerationTests
 		var sourcePath = Path.Combine(_root, "Assets/Foliage/Fern.png");
 		image.SavePng(sourcePath);
 		var sourceBytes = File.ReadAllBytes(sourcePath);
-		File.WriteAllText(Path.Combine(_root, "Assets/Foliage/Fern_Padded.png"), "hand-made");
+		File.WriteAllText(Path.Combine(_root, "Assets/Foliage/Fern_Padded.tga"), "hand-made");
 		var store = new AssetMetadataStore();
 		var sourceMetadata = new AssetSourceMetaFile
 		{
@@ -178,7 +178,7 @@ public sealed class TextureGenerationTests
 		Assert.Multiple(() =>
 		{
 			Assert.That(File.ReadAllBytes(sourcePath), Is.EqualTo(sourceBytes));
-			Assert.That(File.ReadAllText(Path.Combine(_root, "Assets/Foliage/Fern_Padded.png")), Is.EqualTo("hand-made"));
+			Assert.That(File.ReadAllText(Path.Combine(_root, "Assets/Foliage/Fern_Padded.tga")), Is.EqualTo("hand-made"));
 			Assert.That(metadata.SubAssets.Single().NodeId, Is.EqualTo(result.AssetId));
 			Assert.That(settings.TextureSemantic, Is.EqualTo(expectedSemantic));
 			Assert.That(settings.MaxResolution, Is.EqualTo(512));
@@ -187,7 +187,7 @@ public sealed class TextureGenerationTests
 	}
 
 	[Test]
-	public void PaddedColourSurvivesTheSavedPng()
+	public void PaddedColourSurvivesTheSavedTga()
 	{
 		var image = new RgbaImage(16, 16, Matte);
 		FillColumn(image, 4, Leaf);
@@ -195,8 +195,28 @@ public sealed class TextureGenerationTests
 
 		Generate(CreateProject(), new AssetMetadataStore(), CreateTextureEntry(), GeneratedTextureKind.Alphas);
 
-		var saved = RgbaImage.Load(Path.Combine(_root, "Assets/Foliage/Fern_Padded.png"));
+		var saved = RgbaImage.Load(Path.Combine(_root, "Assets/Foliage/Fern_Padded.tga"));
 		Assert.That(saved[15, 15], Is.EqualTo(Leaf with { A = 0 }));
+	}
+
+	[Test]
+	public void TgaKeepsEveryPixelAndDeclaresItsAlpha()
+	{
+		var image = new RgbaImage(301, 47);
+		new Random(7).NextBytes(image.Pixels);
+		FillColumn(image, 20, Matte);
+		image.Pixels.AsSpan(0, 301 * 4 * 3).Fill(90);
+		var path = Path.Combine(_root, "Noise.tga");
+
+		image.SaveTga(path);
+
+		var header = File.ReadAllBytes(path).AsSpan(0, 18).ToArray();
+		Assert.Multiple(() =>
+		{
+			Assert.That(RgbaImage.Load(path).Pixels, Is.EqualTo(image.Pixels));
+			Assert.That(header[16], Is.EqualTo(32), "bits per pixel");
+			Assert.That(header[17] & 0x0F, Is.EqualTo(8), "alpha bits");
+		});
 	}
 
 	[Test]
