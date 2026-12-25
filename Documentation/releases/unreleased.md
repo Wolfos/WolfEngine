@@ -72,3 +72,20 @@ are unchanged.
 
 **Saved scenes and prefabs need no work.** The editor renames these values in them when it opens the project, which
 changes those files. Only code has to be updated.
+
+## Scene depth is reversed
+
+The scene depth buffer that a compute shader or render feature reads now holds 1 at the camera's near plane and 0 at
+its far plane, where it used to be the other way round. Distant surfaces no longer flicker or cut through each other.
+
+`WolfIsBackgroundDepth` and `WolfReconstructWorldPosition` in `wolf.slang` follow the change, so a shader that only
+uses those needs no work. **A shader that compares or writes out raw depth values still compiles but gives wrong
+results.** Check for:
+
+| Before | After |
+| --- | --- |
+| `depth >= 1.0f` for the background | `WolfIsBackgroundDepth(depth)` |
+| `a < b` when `a` is the nearer surface | `a > b` |
+| `min` over depths for the nearest surface | `max` |
+
+`Camera.GetPerspective` and `ViewProjection` are unchanged: they still put depth 0 at the near plane.

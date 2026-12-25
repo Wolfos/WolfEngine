@@ -30,10 +30,12 @@ uint2 WolfRenderSize()
     return uint2(wolfView.renderSizeX, wolfView.renderSizeY);
 }
 
+// Scene depth is reversed: 1 at the near plane and 0 at the far plane, so a larger depth is a nearer surface.
+
 // True for pixels no geometry was drawn into.
 bool WolfIsBackgroundDepth(float depth)
 {
-    return depth >= 0.999999f;
+    return depth <= 0.0f;
 }
 
 // World-space position of the surface drawn at a pixel, from its depth.

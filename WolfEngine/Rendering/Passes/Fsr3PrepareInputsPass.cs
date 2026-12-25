@@ -13,7 +13,7 @@ namespace WolfEngine.Rendering.Passes;
 /// It also writes the luma every later pass reads.
 ///
 /// The scatter target is a <see cref="TextureFormat.R32Uint"/> image written with
-/// <c>InterlockedMin</c> through the uint view of the bindless UAV heap. It must be reset to
+/// <c>InterlockedMax</c> through the uint view of the bindless UAV heap. It must be reset to
 /// <see cref="ReconstructedDepthClearValue"/> before each dispatch, because the atomic reduces
 /// towards the nearest surface and would otherwise keep last frame's result.
 ///
@@ -25,11 +25,10 @@ internal sealed class Fsr3PrepareInputsPass
 	private const int ThreadGroupWorkRegionDim = 8;
 
 	/// <summary>
-	/// Reset value for the reconstructed-depth target, as a bit-cast float. Under non-inverted
-	/// depth the scatter reduces with <c>InterlockedMin</c>, so it starts at the farthest depth;
-	/// reverse-Z would flip this to 0 and the atomic to <c>InterlockedMax</c>.
+	/// Reset value for the reconstructed-depth target, as a bit-cast float. Under reversed
+	/// depth the scatter reduces with <c>InterlockedMax</c>, so it starts at the farthest depth.
 	/// </summary>
-	public static readonly uint ReconstructedDepthClearValue = BitConverter.SingleToUInt32Bits(1.0f);
+	public static readonly uint ReconstructedDepthClearValue = BitConverter.SingleToUInt32Bits(SceneDepth.Far);
 
 	private readonly ComputeKernel _kernel;
 	private readonly BindlessResourceRegistry _bindlessRegistry;

@@ -36,7 +36,7 @@ internal static class FrustumCulling
 			var x = (corner % 2 == 0 ? -1 : 1) * (1 + marginX);
 			var y = (corner < 2 ? -1 : 1) * (1 + marginY);
 			// Use two finite depths rather than the far plane, which may be at infinity.
-			var nearH = Vector4.Transform(new Vector4(x, y, 0, 1), inverseViewProjection);
+			var nearH = Vector4.Transform(new Vector4(x, y, SceneDepth.Near, 1), inverseViewProjection);
 			var middleH = Vector4.Transform(new Vector4(x, y, 0.5f, 1), inverseViewProjection);
 			if (MathF.Abs(nearH.W) < 1e-8f || MathF.Abs(middleH.W) < 1e-8f)
 				return mapPlaneCount;

@@ -669,7 +669,7 @@ internal sealed class RenderGraphFrameBuilder
 				TextureFormat.D32Float,
 				TextureUsage.DepthStencil | TextureUsage.ShaderResource,
 				default(ColorRGBA),
-				1.0f));
+				SceneDepth.Far));
 			if (config.Decals.Enabled && hasActiveDecals)
 			{
 				decalSourceAlbedoHandle = gbufferAlbedoHandle;
@@ -2488,7 +2488,7 @@ internal sealed class RenderGraphFrameBuilder
 			NormalClearColor = new(0.5f, 0.5f, 1.0f, 1.0f),
 			MaterialClearColor = new(0.0f, 0.0f, 0.0f, 1.0f),
 			VelocityClearColor = new(0.0f, 0.0f, 0.0f, 0.0f),
-			DepthClearValue = 1.0f,
+			DepthClearValue = SceneDepth.Far,
 			InstanceBuffer = _gpuDrawResources.InstanceBuffer,
 			MaterialBuffer = _gpuDrawResources.MaterialBuffer,
 			TerrainMaterialBuffer = _gpuDrawResources.TerrainMaterialBuffer,

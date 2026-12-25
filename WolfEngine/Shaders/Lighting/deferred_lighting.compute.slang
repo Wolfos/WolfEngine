@@ -188,7 +188,7 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     float depth = GetTexture(gbufferDepthHandle).Load(pixel).r;
     if (IsBackgroundDepth(depth))
     {
-        float3 skyDir = ReconstructWorldDirection(dispatchThreadId.xy, uint2(width, height), 1.0f, camera.invViewProjection);
+        float3 skyDir = ReconstructWorldDirection(dispatchThreadId.xy, uint2(width, height), WOLF_FAR_DEPTH, camera.invViewProjection);
         float3 skyColor;
         if (atmosphereEnabled != 0u)
         {

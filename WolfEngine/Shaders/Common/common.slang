@@ -14,7 +14,10 @@ struct CameraParams
     uint frameSizeY;
 };
 
-static const float WOLF_BACKGROUND_DEPTH_THRESHOLD = 0.999999f;
+// Scene depth is reversed: 1 at the near plane, 0 at the far plane and where nothing was drawn. A larger depth is a
+// nearer surface. Shadow maps are not reversed. Mirrors SceneDepth.cs.
+static const float WOLF_NEAR_DEPTH = 1.0f;
+static const float WOLF_FAR_DEPTH = 0.0f;
 
 float3 ReconstructViewPosition(uint2 pixel, uint2 size, float depth, float4x4 invProjection)
 {
@@ -52,5 +55,5 @@ float3 ViewToWorld(float3 viewPos, float3 cameraOrigin)
 
 bool IsBackgroundDepth(float depth)
 {
-    return depth >= WOLF_BACKGROUND_DEPTH_THRESHOLD;
+    return depth <= WOLF_FAR_DEPTH;
 }

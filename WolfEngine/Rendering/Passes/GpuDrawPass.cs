@@ -1665,7 +1665,8 @@ internal sealed partial class GpuDrawPass
 			depthTestEnabled: true,
 			depthWriteEnabled: true,
 			BlendMode.Opaque,
-			reverseWinding: lane.ReverseWinding);
+			reverseWinding: lane.ReverseWinding,
+			depthCompare: SceneDepth.Compare);
 		var state = new GraphicsPipelineState(
 			GBufferRenderTargets,
 			new DepthStencilFormat(TextureFormat.D32Float),

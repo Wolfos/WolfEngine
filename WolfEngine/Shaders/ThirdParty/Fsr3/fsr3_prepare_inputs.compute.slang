@@ -12,7 +12,7 @@
 //     later pass consumes
 //
 // Compile-time permutations resolved for this engine:
-//   INVERTED_DEPTH             = 0  (non-reversed depth, far = 1)
+//   INVERTED_DEPTH             = 1  (reversed depth, far = 0)
 //   LOW_RESOLUTION_MOTION_VECTORS = 1  (velocity is a render-resolution G-buffer target)
 //   JITTERED_MOTION_VECTORS    = 0  (G-buffer MVs are built from unjittered clip)
 // Each is noted at the site it affects rather than left as a define, so the resolved
@@ -69,12 +69,11 @@ DepthExtents FindDepthExtents(FfxInt32x2 iPxPos)
         {
             FfxFloat32 fNdDepth = depth[iSampleIndex];
 
-            // Non-inverted depth: nearest is smallest, farthest is largest. Reverse-Z
-            // swaps the comparison and the ffxMax to ffxMin (upstream's
+            // Reversed depth: nearest is largest, farthest is smallest (upstream's
             // FFX_FSR3UPSCALER_OPTION_INVERTED_DEPTH arm).
-            if (fNdDepth < extents.fNearest)
+            if (fNdDepth > extents.fNearest)
             {
-                extents.fFarthest = ffxMax(extents.fFarthest, fNdDepth);
+                extents.fFarthest = ffxMin(extents.fFarthest, fNdDepth);
                 extents.fNearestCoord = iPos;
                 extents.fNearest = fNdDepth;
             }

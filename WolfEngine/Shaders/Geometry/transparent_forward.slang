@@ -654,7 +654,7 @@ ReflectionPrepassOutput fragmentShader(VSOutput input, bool isFrontFace : SV_IsF
     }
 
     float opaqueDepth = GetTexture(reflectionOpaqueDepthHandle).Load(int3(int2(input.position.xy), 0)).r;
-    if (input.position.z >= opaqueDepth)
+    if (input.position.z <= opaqueDepth)
     {
         discard;
     }
