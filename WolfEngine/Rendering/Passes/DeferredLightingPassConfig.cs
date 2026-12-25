@@ -19,6 +19,7 @@ internal struct DeferredLightingPassConfig
 	public required DescriptorHandle GBufferEmissive { get; init; }
 	public required DescriptorHandle GBufferDepth { get; init; }
 	public required DescriptorHandle AmbientOcclusion { get; init; }
+	public required DescriptorHandle ScreenSpaceShadows { get; init; }
 	public required DescriptorHandle Reflections { get; init; }
 	public required DescriptorHandle DdgiFinalGather { get; init; }
 	public required DescriptorHandle DdgiProbeSample { get; init; }
@@ -70,6 +71,10 @@ internal struct DeferredLightingPassConfig
 	public required float ShadowStrength { get; init; }
 	public required bool ShadowsEnabled { get; init; }
 	public required float ShadowMaxDistance { get; init; }
+	public required bool ScreenSpaceShadowsEnabled { get; init; }
+
+	/// <summary>Where the shadow maps start to fade out for screen-space shadows to take over.</summary>
+	public required float ShadowMapFadeStart { get; init; }
 	public required float ShadowTexelSizeX { get; init; }
 	public required float ShadowTexelSizeY { get; init; }
 	public required bool AoEnabled { get; init; }

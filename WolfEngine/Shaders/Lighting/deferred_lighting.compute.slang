@@ -41,6 +41,7 @@ cbuffer BindlessHandles : register(b0)
     uint shadowSamplerHandle;
     uint fogIntegratedHandle;
     uint ddgiFinalGatherHandle;
+    uint screenSpaceShadowsHandle;
 };
 
 cbuffer CameraParams : register(b1)
@@ -107,6 +108,9 @@ cbuffer LightingParams : register(b2)
     AtmosphereConstants atmosphere;
     /// The volumetric cloud layer and its sun shadow; disabled outside the Procedural sky.
     CloudComposite cloudComposite;
+    uint screenSpaceShadowsEnabled;
+    /// Where the shadow maps start to fade out for screen-space shadows to take over.
+    float shadowMapFadeStart;
 };
 
 RWStructuredBuffer<PointLightData> g_PointLights : register(u3);
@@ -275,6 +279,12 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     surface.clearCoat = clearCoat;
     surface.clearCoatRoughness = clearCoatRoughness;
     surface.sunGlint = emissiveSample.a - 1.0f;
+
+    if (screenSpaceShadowsEnabled != 0u)
+    {
+        surface.screenSpaceShadow = 1.0f - GetTexture(screenSpaceShadowsHandle).Load(pixel).r;
+        surface.shadowMapFade = ComputeShadowMapFade(length(cameraRelativeWorldPos), shadowMapFadeStart, shadowMaxDistance);
+    }
 
     // The sun is the first directional light; the clouds shadow it.
     DirectionalLightData shadedDirectionalLights[MAX_DIRECTIONAL_LIGHTS] = directionalLights;

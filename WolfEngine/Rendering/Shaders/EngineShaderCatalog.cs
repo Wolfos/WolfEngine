@@ -59,6 +59,7 @@ internal static class EngineShaderPrograms
 	public static readonly ShaderProgramId ImpostorShadow = Id("impostor-shadow");
 	public static readonly ShaderProgramId AmbientOcclusionVbao = Id("ao-vbao");
 	public static readonly ShaderProgramId AmbientOcclusionRayTraced = Id("ao-rtao");
+	public static readonly ShaderProgramId ScreenSpaceShadows = Id("screen-space-shadows");
 	public static readonly ShaderProgramId ReflectionsScreenSpace = Id("reflections-ssr");
 	public static readonly ShaderProgramId ReflectionsRayTraced = Id("reflections-rt");
 	public static readonly ShaderProgramId ReflectionsUpsample = Id("reflections-upsample");
@@ -160,6 +161,7 @@ internal sealed class EngineShaderCatalog
 			D(EngineShaderPrograms.ImpostorShadow, "Geometry/impostor_shadow.slang"),
 			D(EngineShaderPrograms.AmbientOcclusionVbao, "AmbientOcclusion/ao_vbao.compute.slang"),
 			D(EngineShaderPrograms.AmbientOcclusionRayTraced, "AmbientOcclusion/ao_rtao.compute.slang"),
+			D(EngineShaderPrograms.ScreenSpaceShadows, "ScreenSpaceShadows/screen_space_shadows.compute.slang"),
 			D(EngineShaderPrograms.ReflectionsScreenSpace, "Reflections/reflections_ssr.compute.slang"),
 			D(EngineShaderPrograms.ReflectionsRayTraced, "Reflections/reflections_rt.compute.slang"),
 			D(EngineShaderPrograms.ReflectionsUpsample, "Reflections/reflections_upsample.compute.slang"),
@@ -464,6 +466,7 @@ internal sealed class EngineShaderCatalog
 		if (id == EngineShaderPrograms.WaterScreen) return ["CSCopyRefraction", "CSUnderwater"];
 		if (id == EngineShaderPrograms.AmbientOcclusionVbao) return ["AmbientOcclusionVisibilityBitmaskCS"];
 		if (id == EngineShaderPrograms.AmbientOcclusionRayTraced) return ["AmbientOcclusionRayTracedCS"];
+		if (id == EngineShaderPrograms.ScreenSpaceShadows) return ["ScreenSpaceShadowsCS"];
 		if (id == EngineShaderPrograms.ReflectionsScreenSpace) return ["ReflectionsScreenSpaceCS"];
 		if (id == EngineShaderPrograms.ReflectionsRayTraced) return ["ReflectionsRayTracedCS"];
 		if (id == EngineShaderPrograms.ReflectionsUpsample) return ["ReflectionsUpsampleCS"];

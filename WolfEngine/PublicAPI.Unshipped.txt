@@ -293,3 +293,21 @@ WolfEngine.WaterOceanSettings.Direction -> float
 WolfEngine.WaterOceanSettings.DirectionSpread -> float
 ~override WolfEngine.GlintShading.Equals(object obj) -> bool
 ~override WolfEngine.GlintShading.ToString() -> string
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.ScreenSpaceShadowConfig() -> void
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.Enabled.get -> bool
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.Enabled.set -> void
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.FadeDistance.get -> float
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.FadeDistance.set -> void
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.FarStrength.get -> float
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.FarStrength.set -> void
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.Length.get -> float
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.Length.set -> void
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.NearStrength.get -> float
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.NearStrength.set -> void
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.StepCount.get -> int
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.StepCount.set -> void
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.Thickness.get -> float
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.Thickness.set -> void
+WolfEngine.Rendering.Passes.RenderConfig.ScreenSpaceShadows.get -> WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig
+WolfEngine.Rendering.Passes.RenderConfig.ScreenSpaceShadows.set -> void

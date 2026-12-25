@@ -59,6 +59,10 @@ internal sealed class DeferredLightingPass
 		{
 			builder.ReadTexture(resources.AmbientOcclusionFinal, ResourceState.ShaderResource);
 		}
+		if (resources.ScreenSpaceShadows.IsValid)
+		{
+			builder.ReadTexture(resources.ScreenSpaceShadows, ResourceState.ShaderResource);
+		}
 		if (resources.ReflectionsRadiance.IsValid)
 		{
 			builder.ReadTexture(resources.ReflectionsRadiance, ResourceState.ShaderResource);
@@ -159,6 +163,9 @@ internal sealed class DeferredLightingPass
 		var ambientOcclusion = resources.AmbientOcclusionFinal.IsValid
 			? context.GetTexture(resources.AmbientOcclusionFinal)
 			: null;
+		var screenSpaceShadows = resources.ScreenSpaceShadows.IsValid
+			? context.GetTexture(resources.ScreenSpaceShadows)
+			: null;
 		var reflections = resources.ReflectionsRadiance.IsValid
 			? context.GetTexture(resources.ReflectionsRadiance)
 			: null;
@@ -230,6 +237,7 @@ internal sealed class DeferredLightingPass
 			GBufferEmissive = _bindlessRegistry.GetTextureHandle(emissive),
 			GBufferDepth = _bindlessRegistry.GetTextureHandle(depth),
 			AmbientOcclusion = ambientOcclusionHandle,
+			ScreenSpaceShadows = _bindlessRegistry.GetTextureHandle(screenSpaceShadows),
 			Reflections = _bindlessRegistry.GetTextureHandle(reflections),
 			DdgiFinalGather = _bindlessRegistry.GetTextureHandle(ddgiFinalGather),
 			DdgiProbeSample = _bindlessRegistry.GetTextureHandle(ddgiProbeSample),
@@ -291,6 +299,10 @@ internal sealed class DeferredLightingPass
 			ShadowStrength = shadowData.Strength,
 			ShadowsEnabled = shadowData.Enabled,
 			ShadowMaxDistance = shadowData.MaxDistance,
+			ScreenSpaceShadowsEnabled = screenSpaceShadows is not null && shadowData.Enabled,
+			ShadowMapFadeStart = ScreenSpaceShadowPass.GetShadowMapFadeStart(
+				resources.Config.ScreenSpaceShadows,
+				shadowData.MaxDistance),
 			ShadowTexelSizeX = 1.0f / shadowResolution,
 			ShadowTexelSizeY = 1.0f / shadowResolution,
 			AoEnabled = resources.AmbientOcclusionFinal.IsValid,
@@ -340,6 +352,7 @@ internal sealed class DeferredLightingPass
 		bindlessWriter.SetUInt("gbufferEmissiveHandle", config.GBufferEmissive.Value);
 		bindlessWriter.SetUInt("gbufferDepthHandle", config.GBufferDepth.Value);
 		bindlessWriter.SetUInt("ambientOcclusionHandle", config.AmbientOcclusion.Value);
+		bindlessWriter.SetUInt("screenSpaceShadowsHandle", config.ScreenSpaceShadows.Value);
 		bindlessWriter.SetUInt("reflectionsHandle", config.Reflections.Value);
 		bindlessWriter.SetUInt("ddgiProbeSampleHandle", config.DdgiProbeSample.Value);
 		bindlessWriter.SetUInt("ddgiVisibilityHandle", config.DdgiVisibility.Value);
@@ -428,6 +441,8 @@ internal sealed class DeferredLightingPass
 			"shadowLightIndex",
 			config.ShadowsEnabled ? (uint)Math.Max(config.ShadowedDirectionalLightIndex, 0) : 0u);
 		lightingWriter.SetUInt("shadowsEnabled", config.ShadowsEnabled ? 1u : 0u);
+		lightingWriter.SetUInt("screenSpaceShadowsEnabled", config.ScreenSpaceShadowsEnabled ? 1u : 0u);
+		lightingWriter.SetFloat("shadowMapFadeStart", config.ShadowMapFadeStart);
 		lightingWriter.SetUInt("aoEnabled", config.AoEnabled ? 1u : 0u);
 		lightingWriter.SetUInt("reflectionsEnabled", config.ReflectionsEnabled ? 1u : 0u);
 		lightingWriter.SetFloat("diffuseIndirectMultiplier", config.DiffuseIndirectMultiplier);

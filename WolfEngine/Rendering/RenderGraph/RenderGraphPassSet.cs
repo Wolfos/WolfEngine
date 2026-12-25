@@ -33,6 +33,7 @@ internal sealed class RenderGraphPassSet
 		AmbientOcclusionPass = new(shaderSource, bindlessResourceRegistry, renderer, gpuDrawResources, RayTracingScene);
 		AmbientOcclusionBlurPass = new(shaderSource, bindlessResourceRegistry);
 		AmbientOcclusionUpsamplePass = new(shaderSource, bindlessResourceRegistry);
+		ScreenSpaceShadowPass = new(shaderSource, bindlessResourceRegistry, ShadowMapPass);
 		DdgiPass = new(shaderSource, bindlessResourceRegistry, renderer, gpuDrawResources, RayTracingScene);
 		ClusteredLightingPass = new(shaderSource, gpuDrawResources);
 		GBufferDecalSeedPass = new(shaderSource, bindlessResourceRegistry);
@@ -89,6 +90,7 @@ internal sealed class RenderGraphPassSet
 	public AmbientOcclusionPass AmbientOcclusionPass { get; }
 	public AmbientOcclusionBlurPass AmbientOcclusionBlurPass { get; }
 	public AmbientOcclusionUpsamplePass AmbientOcclusionUpsamplePass { get; }
+	public ScreenSpaceShadowPass ScreenSpaceShadowPass { get; }
 	public DdgiPass DdgiPass { get; }
 	public ClusteredLightingPass ClusteredLightingPass { get; }
 	public GBufferDecalSeedPass GBufferDecalSeedPass { get; }

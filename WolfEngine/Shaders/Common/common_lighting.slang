@@ -46,6 +46,10 @@ struct SurfaceLightingInput
     float clearCoatRoughness;
     // How much brighter than the smooth highlight the sun's is, less one: the glints of glints.slang. Zero for none.
     float sunGlint;
+    // How much screen-space shadows darken the light that casts the shadow maps. Zero for none.
+    float screenSpaceShadow;
+    // How far the shadow maps have faded out for screen-space shadows to take over, from 0 to 1. Zero for not at all.
+    float shadowMapFade;
 };
 
 // Reflectance at normal incidence of a coat with an index of refraction of 1.5, such as varnish or lacquer.
@@ -506,6 +510,19 @@ float3 EvaluateEmissive(SurfaceLightingInput surface, float3 viewDir)
     return surface.emissive * (1.0f - ClearCoatFresnel(surface, NdotV));
 }
 
+/// How far the shadow maps have faded out at a distance from the camera: 0 up to fadeStart, 1 from maxDistance on.
+float ComputeShadowMapFade(float receiverDistance, float fadeStart, float maxDistance)
+{
+    return saturate((receiverDistance - fadeStart) / max(maxDistance - fadeStart, 1e-3f));
+}
+
+/// Combines the shadow maps with the surface's screen-space shadow. The darker one counts, because both find the same
+/// occluders and multiplying them would darken those twice.
+float ApplyScreenSpaceShadow(SurfaceLightingInput surface, float shadow)
+{
+    return min(lerp(shadow, 1.0f, surface.shadowMapFade), 1.0f - surface.screenSpaceShadow);
+}
+
 /// The shadow factor of directional light lightIndex at worldPos: 1 unless it is the shadow-casting light
 /// and the receiver is within the shadow distance. shadowNormal sets the side of the surface the shadow map
 /// is looked up from.
@@ -735,6 +752,11 @@ float3 EvaluateDirectionalLights(
                 shadowStrength,
                 shadowsEnabled,
                 shadowMaxDistance);
+        if (i == shadowLightIndex)
+        {
+            shadow = ApplyScreenSpaceShadow(surface, shadow);
+        }
+
         // The sun is the first directional light.
         float specularScale = i == 0u ? 1.0f + surface.sunGlint : 1.0f;
         color += AccumulateLight(surface, viewDir, lightColor, L, 1.0f, shadow, specularScale);
@@ -816,6 +838,11 @@ float3 EvaluateDirectionalLightsWithTransmission(
                 shadowStrength,
                 shadowsEnabled,
                 shadowMaxDistance);
+        if (i == shadowLightIndex)
+        {
+            shadow = ApplyScreenSpaceShadow(surface, shadow);
+        }
+
         float3 lightColor = light.colorIntensity.rgb * light.colorIntensity.a;
         if (NdotL > 0.0f)
         {
