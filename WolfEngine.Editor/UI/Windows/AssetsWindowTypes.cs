@@ -57,11 +57,14 @@ internal sealed record PendingDeleteTarget(
 	public static PendingDeleteTarget ForSource(string relativeSourcePath)
 	{
 		var displayName = Path.GetFileName(relativeSourcePath);
+		var removedFiles = relativeSourcePath.EndsWith(TerrainAsset.FileExtension, StringComparison.OrdinalIgnoreCase)
+			? "the source file, its .meta file and its folder of tiles and placed foliage"
+			: "the source file and its .meta file";
 		return new PendingDeleteTarget(
 			DeleteTargetKind.Source,
 			relativeSourcePath,
 			displayName,
-			$"Delete '{displayName}' and all derived assets? This permanently removes the source file and its .meta file.");
+			$"Delete '{displayName}' and all derived assets? This permanently removes {removedFiles}.");
 	}
 
 	public static PendingDeleteTarget ForFolder(string relativeFolderPath)
