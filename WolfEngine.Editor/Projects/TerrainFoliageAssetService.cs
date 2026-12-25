@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using WolfEngine.AssetPipeline;
 
 namespace WolfEngine.Editor.Projects;
@@ -7,10 +8,10 @@ namespace WolfEngine.Editor.Projects;
 /// that changed, and the terrain header when the foliage type list changed. Also saves foliage migrated from the
 /// <see cref="TerrainFoliage"/> data assets terrains referenced before foliage moved onto tiles. See docs/foliage.md.
 /// </summary>
-internal sealed class TerrainFoliageAssetService
+internal sealed class TerrainFoliageAssetService : IUnsavedAssetEdits
 {
 	private readonly IEditorProjectService _projectService;
-	private readonly Dictionary<(string ProjectRoot, Guid AssetId), DirtyFoliage> _dirty = new();
+	private readonly ConcurrentDictionary<(string ProjectRoot, Guid AssetId), DirtyFoliage> _dirty = new();
 
 	public TerrainFoliageAssetService(IEditorProjectService projectService)
 	{
@@ -43,7 +44,7 @@ internal sealed class TerrainFoliageAssetService
 		if (_dirty.TryGetValue(key, out var dirty) == false)
 		{
 			dirty = new DirtyFoliage();
-			_dirty.Add(key, dirty);
+			_dirty[key] = dirty;
 		}
 
 		dirty.Tiles.UnionWith(tiles);
@@ -60,6 +61,8 @@ internal sealed class TerrainFoliageAssetService
 
 	/// <summary>Whether a terrain has foliage edits that are not saved yet.</summary>
 	internal bool IsDirty(Guid terrainAssetId) => _dirty.ContainsKey(GetKey(terrainAssetId));
+
+	bool IUnsavedAssetEdits.HasUnsavedEdits(Guid assetId) => IsDirty(assetId);
 
 	/// <summary>
 	/// Migrates the foliage of every terrain in the scene that still references a <see cref="TerrainFoliage"/> data
@@ -102,7 +105,7 @@ internal sealed class TerrainFoliageAssetService
 		foreach (var (key, dirty) in _dirty.Where(pair => pair.Key.ProjectRoot == projectRoot).ToArray())
 		{
 			Save(key.AssetId, dirty);
-			_dirty.Remove(key);
+			_dirty.TryRemove(key, out _);
 		}
 	}
 

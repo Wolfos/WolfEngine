@@ -56,6 +56,28 @@ public sealed class TerrainTilePersistenceTests
 	}
 
 	[Test]
+	public void Save_AfterTheTerrainWasLoadedAgain_WritesAHeaderThatMatchesTheTiles()
+	{
+		var assetId = Guid.NewGuid();
+		var path = Path.Combine(_directory, "Grid.terrain");
+		var terrain = new TerrainAsset("Grid", 5, 5, 4, 4);
+		terrain.AddTile(TerrainTileCoordinate.Origin);
+		TerrainAssetSerializer.Write(path, terrain);
+		using var registry = new SingleAssetRegistry(assetId, TerrainAssetSerializer.Read(path, "Grid"));
+		var persistence = CreatePersistence(assetId, path);
+
+		terrain.ResizeMaps(9, 8);
+		terrain.AddTile(new TerrainTileCoordinate(1, 0));
+		persistence.RecordPendingTerrainTileStates(terrain.CaptureTileSnapshots(assetId));
+		persistence.SaveDirtyTerrainAssets();
+
+		var loaded = TerrainAssetSerializer.Read(path, "Grid");
+		Assert.That(loaded.HeightmapWidth, Is.EqualTo(9));
+		Assert.That(loaded.LayerMapWidth, Is.EqualTo(8));
+		Assert.That(loaded.TileCount, Is.EqualTo(2));
+	}
+
+	[Test]
 	public void Save_ConvertsAOneHeightmapTerrainAndUndoOfAnAddedTileDeletesItsFile()
 	{
 		var assetId = Guid.NewGuid();

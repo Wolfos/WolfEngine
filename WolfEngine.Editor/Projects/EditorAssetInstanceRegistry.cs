@@ -82,6 +82,7 @@ internal sealed class EditorAssetInstanceRegistry : IAssetInstanceRegistry
 	{
 		ArgumentNullException.ThrowIfNull(catalog);
 
+		var unsavedEdits = GetUnsavedEdits();
 		lock (_lock)
 		{
 			var previousAssets = _assetsById;
@@ -92,8 +93,10 @@ internal sealed class EditorAssetInstanceRegistry : IAssetInstanceRegistry
 			var staleKeys = _instances.Keys.Where(key =>
 				!_assetsById.TryGetValue(key.NodeId, out var current) ||
 				!previousAssets.TryGetValue(key.NodeId, out var previous) ||
-				!MountedAssetIdentityEquivalent(previous, current) ||
-				(key.NodeId != preservedRuntimeAssetId && !MountedAssetsEquivalent(previous, current))).ToList();
+				previous.Asset.Type != current.Asset.Type ||
+				(HasUnsavedEdits(unsavedEdits, key.NodeId) == false &&
+				 (!MountedAssetIdentityEquivalent(previous, current) ||
+				  (key.NodeId != preservedRuntimeAssetId && !MountedAssetsEquivalent(previous, current))))).ToList();
 			for (var i = 0; i < staleKeys.Count; i++)
 			{
 				_instances.Remove(staleKeys[i]);
@@ -129,10 +132,12 @@ internal sealed class EditorAssetInstanceRegistry : IAssetInstanceRegistry
 	{
 		ArgumentNullException.ThrowIfNull(assetIds);
 
+		var unsavedEdits = GetUnsavedEdits();
 		lock (_lock)
 		{
 			var nodeIds = assetIds
-				.Where(assetId => assetId != Guid.Empty)
+				.Where(assetId => assetId != Guid.Empty &&
+				                  HasUnsavedEdits(unsavedEdits, assetId) == false)
 				.ToHashSet();
 			if (nodeIds.Count == 0)
 			{
@@ -166,11 +171,41 @@ internal sealed class EditorAssetInstanceRegistry : IAssetInstanceRegistry
 
 	public void ClearCachedInstances()
 	{
+		var unsavedEdits = GetUnsavedEdits();
 		lock (_lock)
 		{
-			_instances.Clear();
+			var staleKeys = _instances.Keys
+				.Where(key => HasUnsavedEdits(unsavedEdits, key.NodeId) == false)
+				.ToList();
+			for (var i = 0; i < staleKeys.Count; i++)
+			{
+				_instances.Remove(staleKeys[i]);
+			}
+
 			_inProgress.Clear();
 		}
+	}
+
+	/// <summary>
+	/// Looked up when needed instead of injected, because the services that track edits depend on the project service,
+	/// which depends on this registry. Called outside the lock, so resolving them cannot deadlock with it.
+	/// </summary>
+	private IUnsavedAssetEdits[] GetUnsavedEdits()
+	{
+		return _serviceProvider.GetService<IEnumerable<IUnsavedAssetEdits>>()?.ToArray() ?? [];
+	}
+
+	private static bool HasUnsavedEdits(IUnsavedAssetEdits[] unsavedEdits, Guid assetId)
+	{
+		for (var i = 0; i < unsavedEdits.Length; i++)
+		{
+			if (unsavedEdits[i].HasUnsavedEdits(assetId))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private object? LoadInstance(MountedAsset mountedAsset, Type expectedType)

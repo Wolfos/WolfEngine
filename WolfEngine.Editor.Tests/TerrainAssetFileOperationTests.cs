@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using WolfEngine.AssetPipeline;
 using WolfEngine.Editor.Projects;
@@ -13,6 +14,7 @@ public sealed class TerrainAssetFileOperationTests
 {
 	private string _parentDirectory = string.Empty;
 	private IAssetInstanceRegistry _registry = null!;
+	private ProjectAssetPipelineService _pipeline = null!;
 	private EditorProjectService _projectService = null!;
 	private string _terrainPath = string.Empty;
 	private Guid _terrainId;
@@ -25,7 +27,7 @@ public sealed class TerrainAssetFileOperationTests
 		_registry = Substitute.For<IAssetInstanceRegistry>();
 		AssetDatabase.SetInstanceRegistry(_registry);
 
-		var pipeline = new ProjectAssetPipelineService(
+		_pipeline = new ProjectAssetPipelineService(
 			new AssetPipelineIndex(),
 			new AssetMetadataStore(),
 			Substitute.For<Importing.IImageLoader>(),
@@ -33,10 +35,10 @@ public sealed class TerrainAssetFileOperationTests
 			new MaterialAssetStore(),
 			Substitute.For<IThreeDFileImporter>(),
 			Substitute.For<ITextureGpuCompressionService>());
-		_projectService = new EditorProjectService(pipeline, _registry);
+		_projectService = new EditorProjectService(_pipeline, _registry);
 		Assert.That(_projectService.CreateProject(_parentDirectory, "Project", out var error), Is.True, error);
 
-		var creator = new TerrainAssetCreator(_projectService, new AssetMetadataStore(), pipeline);
+		var creator = new TerrainAssetCreator(_projectService, new AssetMetadataStore(), _pipeline);
 		var result = creator.CreateTerrainAsset("Assets/Terrain");
 		Assert.That(result.Success, Is.True, result.ErrorMessage);
 		_terrainId = result.AssetId!.Value;
@@ -114,6 +116,53 @@ public sealed class TerrainAssetFileOperationTests
 
 		// The second frame does not read the files again.
 		_registry.Received(1).GetInstance(_terrainId, typeof(TerrainAsset));
+	}
+
+	[TestCase(true)]
+	[TestCase(false)]
+	public void Move_KeepsUnsavedEdits(bool gameplayReload)
+	{
+		var services = new ServiceCollection();
+		services.AddSingleton<ITerrainAssetRuntimeResolver, TerrainAssetRuntimeResolver>();
+		services.AddSingleton<IUnsavedAssetEdits>(_ => new TerrainAssetPersistenceService(_projectService));
+		using var provider = services.BuildServiceProvider();
+		var registry = new EditorAssetInstanceRegistry(provider);
+		UseRegistry(registry);
+		var persistence = (TerrainAssetPersistenceService)provider.GetRequiredService<IUnsavedAssetEdits>();
+		var terrain = AssetDatabase.GetInstance<TerrainAsset>(_terrainId)!;
+		terrain.HeightScaleMeters = 123.0f;
+		terrain.ResizeMaps(129, 128);
+		persistence.RecordPendingTerrainTileStates(terrain.CaptureTileSnapshots(_terrainId));
+		_projectService.CreateFolder("Assets", "Target");
+
+		var movedPath = _projectService.MoveAssetSourceToFolder(_terrainPath, "Assets/Target");
+		registry.InvalidateAssets([_terrainId]);
+		if (gameplayReload)
+		{
+			registry.ClearCachedInstances();
+		}
+
+		Assert.That(AssetDatabase.GetInstance<TerrainAsset>(_terrainId), Is.SameAs(terrain));
+
+		persistence.SaveDirtyTerrainAssets();
+		var saved = TerrainAssetSerializer.Read(_projectService.GetAbsolutePath(movedPath), "Terrain");
+		Assert.That(saved.HeightmapWidth, Is.EqualTo(129));
+		Assert.That(saved.LayerMapWidth, Is.EqualTo(128));
+		Assert.That(saved.HeightScaleMeters, Is.EqualTo(123.0f));
+
+		// Once saved, a refresh loads it from disk again.
+		registry.InvalidateAssets([_terrainId]);
+		Assert.That(AssetDatabase.GetInstance<TerrainAsset>(_terrainId), Is.Not.SameAs(terrain));
+	}
+
+	/// <summary>Reopens the project with a registry that loads real terrains.</summary>
+	private void UseRegistry(IAssetInstanceRegistry registry)
+	{
+		var projectRoot = _projectService.ProjectRootPath!;
+		_projectService.CloseProject();
+		AssetDatabase.SetInstanceRegistry(registry);
+		_projectService = new EditorProjectService(_pipeline, registry);
+		Assert.That(_projectService.OpenProject(projectRoot, out var error), Is.True, error);
 	}
 
 	private void AssertTerrainMovedTo(string relativePath)
