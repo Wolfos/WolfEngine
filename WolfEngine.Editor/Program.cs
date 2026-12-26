@@ -41,7 +41,7 @@ internal static class Program
 		using var application = EditorApplication.Create(launchOptions!.EngineContentRoot);
 		if (launchOptions.ProjectPath is not null)
 		{
-			application.Run(projectPath: launchOptions.ProjectPath);
+			application.Run(projectPath: launchOptions.ProjectPath, createProject: launchOptions.CreateProject);
 			return;
 		}
 

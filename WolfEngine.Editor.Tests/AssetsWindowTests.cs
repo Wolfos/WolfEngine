@@ -456,6 +456,29 @@ public sealed class AssetsWindowTests
 		Assert.That(File.Exists(environment.ProjectService.GetAbsolutePath(asset.RelativeSourcePath)), Is.True);
 	}
 
+	[TestCase(true)]
+	[TestCase(false)]
+	public void CreateProject_CreatesMissingParentsOrUsesEmptyDirectoryAndOpensOnce(bool emptyDirectory)
+	{
+		var root = Directory.CreateTempSubdirectory("wolf-create-");
+		var parent = Path.Combine(root.FullName, "Nested");
+		var path = Path.Combine(parent, "My Game");
+		var service = new EditorProjectService(new TrackingProjectAssetPipelineService(), new TestAssetInstanceRegistry());
+		try
+		{
+			if (emptyDirectory) Directory.CreateDirectory(path);
+			Assert.That(service.CreateProject(parent, "My Game", out var error), Is.True, error);
+			Assert.That(service.ProjectRootPath, Is.EqualTo(path));
+			Assert.That(File.Exists(service.GameplayProjectPath), Is.True);
+			Assert.That(service.CreateProject(parent, "My Game", out _), Is.False);
+		}
+		finally
+		{
+			service.CloseProject();
+			root.Delete(true);
+		}
+	}
+
 	[Test]
 	public void CreateProject_CreatesGameplayScaffoldingAndManifest()
 	{

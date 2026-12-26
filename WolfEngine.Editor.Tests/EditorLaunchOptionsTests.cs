@@ -22,6 +22,7 @@ public sealed class EditorLaunchOptionsTests
 	{
 		Assert.That(EditorLaunchOptions.TryParse([], out var options, out _), Is.True);
 		Assert.That(options!.ProjectPath, Is.Null);
+		Assert.That(options.CreateProject, Is.False);
 		Assert.That(options.EngineContentRoot, Is.Null);
 		Assert.That(options.RemainingArguments, Is.Empty);
 	}
@@ -56,6 +57,29 @@ public sealed class EditorLaunchOptionsTests
 		Assert.That(EditorLaunchOptions.TryParse([.. capture, "--content-root", _install], out var options, out _), Is.True);
 		Assert.That(options!.ProjectPath, Is.Null);
 		Assert.That(options.RemainingArguments, Is.EqualTo(capture));
+	}
+
+	[Test]
+	public void CreateAcceptsContentRootAndMissingParentsWithoutWriting()
+	{
+		var path = Path.Combine(_install, "New", "Mon jeu 雪");
+		Assert.That(EditorLaunchOptions.TryParse(["--content-root", _install, "--create-project", path], out var options, out var error), Is.True, error);
+		Assert.That(options!.CreateProject, Is.True);
+		Assert.That(options.ProjectPath, Is.EqualTo(path));
+		Assert.That(options.EngineContentRoot, Is.EqualTo(Path.Combine(_install, "WolfEngine")));
+		Assert.That(Directory.Exists(path), Is.False);
+	}
+
+	[Test]
+	public void CreateRejectsInvalidOrConflictingDestinations()
+	{
+		var file = Path.Combine(_install, "file");
+		File.WriteAllText(file, "keep");
+		foreach (var invalid in new[] { file, _install, "..", "Bad|Name", "NUL", "" })
+			Assert.That(EditorLaunchOptions.TryParse(["--create-project", invalid], out _, out _), Is.False);
+		Assert.That(EditorLaunchOptions.TryParse(["--create-project"], out _, out _), Is.False);
+		Assert.That(EditorLaunchOptions.TryParse(["--project", "A", "--create-project", "B"], out _, out _), Is.False);
+		Assert.That(File.ReadAllText(file), Is.EqualTo("keep"));
 	}
 
 	[Test]

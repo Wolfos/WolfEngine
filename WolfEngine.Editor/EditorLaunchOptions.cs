@@ -7,6 +7,8 @@ namespace WolfEngine.Editor;
 internal sealed class EditorLaunchOptions
 {
 	public const string ProjectOption = "--project";
+	public const string CreateOption = "--create-project";
+	public bool CreateProject { get; private init; }
 	public const string ContentRootOption = "--content-root";
 
 	/// <summary>The project to open, or null when the arguments do not just ask for a project.</summary>
@@ -42,6 +44,24 @@ internal sealed class EditorLaunchOptions
 			}
 
 			remaining.RemoveRange(index, 2);
+		}
+
+		if (remaining.Contains(CreateOption))
+		{
+			if (remaining.Count != 2 || remaining[0] != CreateOption || remaining[1].StartsWith("--", StringComparison.Ordinal))
+			{
+				error = "--create-project needs one directory and cannot be combined with --project or automation commands.";
+				return false;
+			}
+
+			if (!Projects.EditorProjectService.TryGetNewProjectPath(remaining[1], out var destination, out error))
+				return false;
+
+			options = new EditorLaunchOptions
+			{
+				CreateProject = true, ProjectPath = destination, EngineContentRoot = contentRoot, RemainingArguments = []
+			};
+			return true;
 		}
 
 		// With more arguments than the project, --project belongs to a capture command.
