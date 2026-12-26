@@ -57,7 +57,7 @@ internal sealed class EditorApplication : IDisposable
 		ActivatorUtilities.CreateInstance<EditorRemoteAutomationController>(_services, Path.GetFullPath(projectPath));
 
 	public void Run(EditorAutomationController? captureController = null, EditorRemoteAutomationController? automationController = null,
-		global::WolfEngine.Mathematics.Int2? windowSize = null)
+		global::WolfEngine.Mathematics.Int2? windowSize = null, string? projectPath = null, bool createProject = false)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
 		// The editor thread and the render thread, which also handles the window's messages, should never be busy
@@ -85,7 +85,9 @@ internal sealed class EditorApplication : IDisposable
 		}
 		if (automationController is not null) editor.SetRemoteAutomationController(automationController);
 
-		var lastProjectPath = captureController is null && automationController is null ? EditorPreferences.GetLastProjectPath() : null;
+		var lastProjectPath = captureController is null && automationController is null
+			? projectPath ?? EditorPreferences.GetLastProjectPath()
+			: null;
 		// Arm the loading state before the editor thread starts so its very first
 		// submitted frame is the loading screen. The worker waits until the renderer
 		// has created its graphics device because asset import may dispatch GPU work.
@@ -101,16 +103,36 @@ internal sealed class EditorApplication : IDisposable
 				{
 					rendererReady.Wait();
 					progress.Report("Loading project assets...");
-					if (projects.OpenProject(lastProjectPath, out var error) == false) throw new InvalidOperationException(error);
+					var opened = createProject
+						? projects.CreateProject(Path.GetDirectoryName(lastProjectPath)!, Path.GetFileName(lastProjectPath), out var error)
+						: projects.OpenProject(lastProjectPath, out error);
+					if (!opened) throw new InvalidOperationException(error);
 					progress.Report("Loading gameplay assembly...");
 					var gameplayLoad = gameplay.EnsureLoaded();
 					if (gameplayLoad.BuildFailureOutput is { } buildFailureOutput)
 					{
+						if (createProject) throw new InvalidOperationException($"Failed to build the new gameplay project. {buildFailureOutput}");
 						notifications.ReportError(GameplayStaleBuildMessage.Create(buildFailureOutput));
 					}
 				},
-				completed: () => _services.GetRequiredService<IEditorCommandService>().RestoreLastDocuments(),
-				failed: exception => notifications.ReportError($"Failed to open project: {exception.Message}"));
+				completed: () =>
+				{
+					_services.GetRequiredService<IEditorCommandService>().RestoreLastDocuments();
+					if (projectPath != null) ReportStartup("OK");
+				},
+				failed: exception =>
+				{
+					var message = $"Failed to open project: {exception.Message}";
+					if (projectPath != null) ReportStartup(message);
+					if (!createProject)
+					{
+						notifications.ReportError(message);
+						return;
+					}
+					Console.Error.WriteLine(message);
+					Environment.ExitCode = 1;
+					_services.GetRequiredService<IRenderer>().RequestShutdown();
+				});
 		}
 		var editorThread = new Thread(editor.Run) { IsBackground = true, Name = "EditorThread" };
 		editorThread.Start();
@@ -142,6 +164,20 @@ internal sealed class EditorApplication : IDisposable
 		new NSApplicationInstance().SetActivationPolicy(shown
 			? NSApplicationActivationPolicy.Regular
 			: NSApplicationActivationPolicy.Prohibited);
+	}
+
+	// Optional one-shot acknowledgement for a parent process. The editor owns its lifetime and standard streams.
+	private static void ReportStartup(string result)
+	{
+		if (Environment.GetEnvironmentVariable("WOLF_EDITOR_STARTUP_PIPE") is not { } name) return;
+		try
+		{
+			using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", name, System.IO.Pipes.PipeDirection.Out);
+			pipe.Connect(500);
+			using var writer = new StreamWriter(pipe);
+			writer.WriteLine(result);
+		}
+		catch (Exception ex) { Console.Error.WriteLine($"Could not report startup: {ex.Message}"); }
 	}
 
 	public void Dispose()

@@ -75,6 +75,7 @@ internal interface IGameplayAssemblyHost
 internal sealed class GameplayAssemblyHost : IGameplayAssemblyHost
 {
 	private readonly Func<IEditorProjectService> _projectServiceAccessor;
+	private readonly string? _engineRootPath;
 	private readonly object _sync = new();
 	private GameplayLoadedAssembly? _current;
 	private GameplayBuildResult? _pendingBuildResult;
@@ -107,9 +108,11 @@ internal sealed class GameplayAssemblyHost : IGameplayAssemblyHost
 		public required string ShadowDirectoryPath { get; init; }
 	}
 
-	public GameplayAssemblyHost(Func<IEditorProjectService> projectServiceAccessor)
+	/// <param name="engineRootPath">The engine checkout to build gameplay against, or null to leave that to the project.</param>
+	public GameplayAssemblyHost(Func<IEditorProjectService> projectServiceAccessor, string? engineRootPath = null)
 	{
 		_projectServiceAccessor = projectServiceAccessor ?? throw new ArgumentNullException(nameof(projectServiceAccessor));
+		_engineRootPath = engineRootPath;
 	}
 
 	public long CurrentGeneration
@@ -324,7 +327,7 @@ internal sealed class GameplayAssemblyHost : IGameplayAssemblyHost
 		var fullProjectRootPath = Path.GetFullPath(projectRootPath);
 		var fullGameplayProjectPath = Path.GetFullPath(gameplayProjectPath);
 		var checkStopwatch = Stopwatch.StartNew();
-		var source = GameplaySourceFreshness.Scan(fullGameplayProjectPath, fullProjectRootPath);
+		var source = GameplaySourceFreshness.Scan(fullGameplayProjectPath, fullProjectRootPath, _engineRootPath);
 		var stamp = GameplaySourceFreshness.TryReadStamp(fullProjectRootPath);
 		var isStale = GameplaySourceFreshness.IsStale(source, gameplayAssemblyPath, stamp);
 		checkStopwatch.Stop();
@@ -420,7 +423,7 @@ internal sealed class GameplayAssemblyHost : IGameplayAssemblyHost
 		GameplaySourceSnapshot? source = null;
 		try
 		{
-			source = GameplaySourceFreshness.Scan(gameplayProjectPath, projectRootPath);
+			source = GameplaySourceFreshness.Scan(gameplayProjectPath, projectRootPath, _engineRootPath);
 		}
 		catch (Exception exception)
 		{
@@ -447,6 +450,10 @@ internal sealed class GameplayAssemblyHost : IGameplayAssemblyHost
 				RedirectStandardError = true,
 				UseShellExecute = false
 			};
+			if (_engineRootPath is not null)
+			{
+				startInfo.Environment[EngineContentLocator.EngineRootProperty] = _engineRootPath;
+			}
 
 			using var process = Process.Start(startInfo);
 			if (process is null)
@@ -582,7 +589,7 @@ internal sealed class GameplayAssemblyHost : IGameplayAssemblyHost
 		try
 		{
 			var fullProjectRootPath = Path.GetFullPath(projectRootPath);
-			var source = GameplaySourceFreshness.Scan(gameplayProjectPath, fullProjectRootPath);
+			var source = GameplaySourceFreshness.Scan(gameplayProjectPath, fullProjectRootPath, _engineRootPath);
 			var stamp = GameplaySourceFreshness.TryReadStamp(fullProjectRootPath);
 			var isStale = GameplaySourceFreshness.IsStale(source, loadedAssemblyPath, stamp);
 			lock (_sync)

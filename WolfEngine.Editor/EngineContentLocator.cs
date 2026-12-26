@@ -6,6 +6,12 @@ namespace WolfEngine.Editor;
 /// </summary>
 internal static class EngineContentLocator
 {
+	/// <summary>
+	/// The MSBuild property game projects find the engine checkout by. Builds the editor starts get it as an environment
+	/// variable, so they compile against the engine that is running them.
+	/// </summary>
+	public const string EngineRootProperty = "WolfEngineRoot";
+
 	private const string EngineProjectFolder = "WolfEngine";
 	private const string EngineProjectFile = "WolfEngine.csproj";
 
@@ -34,6 +40,33 @@ internal static class EngineContentLocator
 		}
 
 		return engineProject;
+	}
+
+	/// <summary>
+	/// The engine content folder for a root that was passed in: <paramref name="contentRoot"/> itself, or the engine
+	/// project folder in it when it is an engine checkout. Null when neither holds the engine's content.
+	/// </summary>
+	public static string? Resolve(string contentRoot)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(contentRoot);
+
+		var root = Path.GetFullPath(contentRoot);
+		if (HasEngineContent(root)) return root;
+
+		var engineProject = Path.Combine(root, EngineProjectFolder);
+		return HasEngineContent(engineProject) ? engineProject : null;
+	}
+
+	/// <summary>
+	/// The engine checkout whose engine project folder is <paramref name="engineContentRoot"/>, or null when that is not
+	/// in a checkout, as for a packaged editor.
+	/// </summary>
+	public static string? FindCheckout(string engineContentRoot)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(engineContentRoot);
+
+		var contentRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(engineContentRoot));
+		return File.Exists(Path.Combine(contentRoot, EngineProjectFile)) ? Path.GetDirectoryName(contentRoot) : null;
 	}
 
 	private static string? FindAbove(string directory)

@@ -2,6 +2,45 @@
 
 WolfEngine follows [semantic versioning](https://semver.org). While the version is 0.x, any release may change the public API; a breaking change bumps the minor version.
 
+## 0.3.0
+
+This release adds clear coats, glints and screen-space shadows, stops distant surfaces from flickering, and puts audio volumes in decibels. The editor can now be started on a given project by a launcher.
+
+**Upgrading:** this release breaks the public API, and the compiler does not find every change: audio volumes and raw scene depth keep their names and types but mean something else. Read the [0.3.0 migration guide](0.3.0.md) before upgrading a game.
+
+### Audio
+
+- Volumes are in decibels, from -80 (silent) to 12, with 0 leaving a sound unchanged. `AudioVolume` converts from and to a linear multiplier.
+- Positional sounds are silent beyond their `MaxDistance`, for every falloff. A looping `AudioSource` out of range no longer holds a voice, and when all voices are in use, inaudible ones are taken first.
+
+### Rendering and materials
+
+- Clear coat for opaque, alpha-tested and alpha-blended materials, such as lacquer on car paint, with its own strength and roughness. The glTF importer reads it from `KHR_materials_clearcoat`.
+- Glints for opaque and alpha-tested materials and for terrain layers: flakes that sparkle in the sun, as in metallic paint or sand.
+- Screen-space shadows, which shade dense grass down to its roots and give distant trees shadows beyond the range of the shadow maps. They are off by default; `RenderConfig.ScreenSpaceShadows` holds the settings.
+- Scene depth is reversed, so distant water and terrain no longer flicker or cut through each other.
+
+### Editor and tooling
+
+- Numeric values in the inspector show their unit. Games can add one to their own fields with `[Unit("m")]`. Engine component fields no longer carry units in their names; the editor updates saved scenes and prefabs when it opens a project.
+- Right-click a texture in the Assets window to generate a normal map from it, or a copy with colour extended under its transparent pixels, which prevents white or black edges on foliage.
+- The material importer has a setting for whether a material without a metallic map is metal. It is not by default; such materials used to import as metal.
+- `--project` and `--create-project` open or create a project from the command line, and `--content-root` selects the engine folder, so a launcher can manage both.
+- The editor builds gameplay against its own engine folder, so a game no longer has to sit beside the engine. To open such a game's solution in an IDE, set the `WolfEngineRoot` environment variable to the engine folder.
+
+### Fixes
+
+- Looping sounds never coming back after another sound took their voice.
+- Terrain layers with a normal map being lit as if the ground were flat, with a hard line in the sun's highlight at the horizon.
+- The editor crashing after a new terrain was renamed. A terrain's tile folder now follows it when it is renamed, moved or deleted.
+- Unsaved terrain edits being lost when assets were refreshed or moved, which could leave a scene that no longer loaded.
+- Wrong colours along soft edges in imported PSDs with an alpha channel. Import existing PSDs again to correct them.
+- Array groups in the inspector closing when their items changed.
+
+### Documentation
+
+- The Manual's audio page is split up, with new pages on [sound effects](../../Manual/SFX.md) and [music](../../Manual/Music.md).
+
 ## 0.2.0
 
 This release is about streamed worlds on Direct3D 12: far fewer stalls, much less video memory and several GPU hangs fixed. It also simplifies exposure settings, reworks the animation clip editor, and removes the By Coin and Blade importer from engine code.
