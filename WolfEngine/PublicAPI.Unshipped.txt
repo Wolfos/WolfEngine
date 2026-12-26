@@ -311,3 +311,11 @@ WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.Thickness.get -> float
 WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.Thickness.set -> void
 WolfEngine.Rendering.Passes.RenderConfig.ScreenSpaceShadows.get -> WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig
 WolfEngine.Rendering.Passes.RenderConfig.ScreenSpaceShadows.set -> void
+WolfEngine.FoliageBiomeEntry.PatchCoverage.get -> float
+WolfEngine.FoliageBiomeEntry.PatchCoverage.set -> void
+WolfEngine.FoliageBiomeEntry.PatchFeather.get -> float
+WolfEngine.FoliageBiomeEntry.PatchFeather.set -> void
+WolfEngine.FoliageBiomeEntry.PatchSeed.get -> int
+WolfEngine.FoliageBiomeEntry.PatchSeed.set -> void
+WolfEngine.FoliageType.DetailDensityLevels.get -> int
+WolfEngine.FoliageType.DetailDensityLevels.set -> void

@@ -349,6 +349,77 @@ internal sealed class TerrainTileEditingTests
 		Assert.That(undone.Point.Y, Is.EqualTo(before.Point.Y).Within(0.001f));
 	}
 
+	[TestCase(TerrainBrushOperation.RaiseLower)]
+	[TestCase(TerrainBrushOperation.Flatten)]
+	[TestCase(TerrainBrushOperation.Smooth)]
+	public void HeightStroke_WithBrushFarLargerThanTheTerrain_BuffersOnlyTheTerrain(TerrainBrushOperation operation)
+	{
+		using var registry = new TestAssetRegistry();
+		var assetId = Guid.NewGuid();
+
+		// 1 cm between samples: a buffer for the whole 2000 m brush would hold 160 billion of them.
+		var terrainAsset = CreateTiledTerrain("fine", [new(0, 0), new(1, 0)], NoiseHeight);
+		terrainAsset.TileSizeMeters = new Vector2(0.08f, 0.08f);
+		registry.Register(assetId, terrainAsset);
+		var scene = CreateScene(assetId);
+		var service = CreateService(new RecordingTerrainPersistence(), out _);
+		var before = CaptureHeights(terrainAsset);
+
+		Stroke(service, scene, operation, Vector2.Zero, Vector2.Zero, radiusMeters: 2000.0f);
+
+		AssertSharedEdgesIdentical(terrainAsset);
+		foreach (var tile in terrainAsset.Tiles)
+		{
+			Assert.That(ReadAllHeights(tile), Is.Not.EqualTo(before[tile.Coordinate]), $"The stroke reaches tile {tile.Coordinate}.");
+		}
+	}
+
+	[Test]
+	public void LayerStroke_WithBrushFarLargerThanTheTerrain_PaintsEveryTexel()
+	{
+		using var registry = new TestAssetRegistry();
+		var assetId = Guid.NewGuid();
+
+		// Large enough layer maps for the stamp to run on several threads.
+		var terrainAsset = new TerrainAsset("layers", Samples, Samples, 256, 256)
+		{
+			TileSizeMeters = new Vector2(TileSize, TileSize),
+			HeightScaleMeters = 8.0f
+		};
+		terrainAsset.AddTile(new TerrainTileCoordinate(0, 0));
+		terrainAsset.AddTile(new TerrainTileCoordinate(1, 0));
+		registry.Register(assetId, terrainAsset);
+		var scene = CreateScene(assetId);
+		var service = CreateService(new RecordingTerrainPersistence(), out _);
+
+		Assert.That(service.BeginStroke(
+			scene,
+			GetTerrainEntity(scene),
+			new TerrainBrushStrokeRequest(
+				TerrainAuthoringSurfaceTarget.LayerMaps,
+				TerrainBrushOperation.PaintLayer,
+				new TerrainBrushSettings(2000.0f, 1.0f, 1.0f, 2, null))), Is.True);
+		service.AppendStamp(Vector3.Zero, 1.0f, new TerrainBrushModifierState(false));
+		Assert.That(service.EndStroke(), Is.True);
+
+		foreach (var tile in terrainAsset.Tiles)
+		{
+			var unpainted = 0;
+			for (var y = 0; y < tile.LayerMapHeight; y++)
+			{
+				for (var x = 0; x < tile.LayerMapWidth; x++)
+				{
+					if (TexelHasLayer(tile, x, y, 2) == false)
+					{
+						unpainted++;
+					}
+				}
+			}
+
+			Assert.That(unpainted, Is.Zero, $"Tile {tile.Coordinate}.");
+		}
+	}
+
 	private static bool TryRaycastDown(RigidbodySystem physics, EditorScene scene, Vector2 localPosition, out PhysicsRaycastHit hit)
 	{
 		return physics.TryRaycast(

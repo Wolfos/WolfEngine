@@ -44,6 +44,15 @@ public sealed class FoliageBiomeEntry
 	/// <summary>How strongly clumping noise changes density: 0 leaves it even, 1 empties the gaps between patches.</summary>
 	public float ClumpStrength { get; set; }
 
+	/// <summary>Approximate area fraction of patch interiors. Negative keeps continuous clumping.</summary>
+	public float PatchCoverage { get; set; } = -1.0f;
+
+	/// <summary>Half-width of the transition in noise units. Zero gives a hard edge.</summary>
+	public float PatchFeather { get; set; } = 0.04f;
+
+	/// <summary>Use the same value (1–255) for variants growing together. Zero uses the type seed.</summary>
+	public int PatchSeed { get; set; }
+
 	/// <summary>Steepest terrain, in degrees, the entry grows on.</summary>
 	public float MaxSlopeDegrees { get; set; } = 90.0f;
 

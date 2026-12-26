@@ -891,6 +891,8 @@ internal sealed partial class GpuDrawPass
 					writer.SetUInt("typeCount", (uint)runtime.Types.Length);
 					writer.SetUInt("layerCount", (uint)runtime.LayerCount);
 					writer.SetUInt("seed", detailType.Seed);
+					writer.SetUInt("densityLevel", (uint)detailType.Level);
+					writer.SetUInt("lastDensityLevel", (uint)detailType.LastLevel);
 					writer.SetUInt("terrainMaterialHandle", detail.TerrainMaterialHandle);
 					WriteOccupancyConstants(writer, set.Occupancy);
 					commandList.SetComputeConstants(writer.RegisterIndex, writer.AsBytes());
@@ -996,7 +998,7 @@ internal sealed partial class GpuDrawPass
 			if (prepared.Detail is { } detail)
 			{
 				detailSets++;
-				detailTypes += detail.Set.Runtime.DetailTypes.Length;
+				detailTypes += detail.Set.Runtime.DetailTypes.Count(grid => grid.Level == 0);
 				detailCandidates += detail.Set.Runtime.CandidateCount;
 				detailDistanceScale = MathF.Min(detailDistanceScale, detail.Set.Runtime.DistanceScale);
 				continue;

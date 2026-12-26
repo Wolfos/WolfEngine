@@ -8,7 +8,10 @@ internal sealed record CreatedEntity(Guid EntityId, string Name);
 /// </summary>
 internal sealed partial class EditorProcessController : IAsyncDisposable
 {
-	private sealed record StartRequest(string ProjectPath, TaskCompletionSource Ready, global::WolfEngine.Mathematics.Int2? WindowSize);
+	private sealed record StartRequest(
+		string ProjectPath,
+		TaskCompletionSource<EditorRemoteAutomationController> Ready,
+		global::WolfEngine.Mathematics.Int2? WindowSize);
 
 	private readonly object _sync = new();
 	private readonly SemaphoreSlim _startSignal = new(0);
@@ -16,7 +19,11 @@ internal sealed partial class EditorProcessController : IAsyncDisposable
 	private EditorApplication? _application;
 	private EditorRemoteAutomationController? _editor;
 
-	public async Task StartAsync(string projectPath, CancellationToken cancellationToken, int width = 0, int height = 0)
+	public async Task<EditorRemoteAutomationController> StartAsync(
+		string projectPath,
+		CancellationToken cancellationToken,
+		int width = 0,
+		int height = 0)
 	{
 		if (string.IsNullOrWhiteSpace(projectPath)) throw new InvalidOperationException("project_path is required.");
 		if (width < 0 || height < 0 || (width == 0) != (height == 0))
@@ -24,7 +31,11 @@ internal sealed partial class EditorProcessController : IAsyncDisposable
 		var fullProjectPath = Path.GetFullPath(projectPath);
 		if (Directory.Exists(fullProjectPath) == false) throw new InvalidOperationException($"Project directory '{fullProjectPath}' does not exist.");
 
-		var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		cancellationToken.ThrowIfCancellationRequested();
+
+		var ready = new TaskCompletionSource<EditorRemoteAutomationController>(
+			TaskCreationOptions.RunContinuationsAsynchronously);
+
 		lock (_sync)
 		{
 			if (_application is not null || _pendingStart is not null) throw new InvalidOperationException("WolfEngine Editor is already running.");
@@ -32,7 +43,20 @@ internal sealed partial class EditorProcessController : IAsyncDisposable
 			_startSignal.Release();
 		}
 
-		await ready.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
+		try
+		{
+			return await ready.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
+		{
+			// A late startup must not leave an editor running without its caller.
+			if (ready.TrySetCanceled() == false && ready.Task.IsCompletedSuccessfully)
+			{
+				_ = ready.Task.Result.ShutdownAsync(CancellationToken.None);
+			}
+
+			throw;
+		}
 	}
 
 	/// <summary>Called by Automation.Program on the process main thread.</summary>
@@ -47,8 +71,8 @@ internal sealed partial class EditorProcessController : IAsyncDisposable
 			StartRequest? request;
 			lock (_sync)
 			{
+				// Keep the start reserved while the native window is being created.
 				request = _pendingStart;
-				_pendingStart = null;
 			}
 			if (request is null) continue;
 
@@ -61,6 +85,7 @@ internal sealed partial class EditorProcessController : IAsyncDisposable
 				editor = application.CreateAutomationController(request.ProjectPath);
 				lock (_sync)
 				{
+					_pendingStart = null;
 					_application = application;
 					_editor = editor;
 				}
@@ -68,7 +93,10 @@ internal sealed partial class EditorProcessController : IAsyncDisposable
 				{
 					if (task.IsFaulted) request.Ready.TrySetException(task.Exception!.InnerException ?? task.Exception);
 					else if (task.IsCanceled) request.Ready.TrySetCanceled();
-					else request.Ready.TrySetResult();
+					else if (request.Ready.TrySetResult(editor) == false)
+					{
+						_ = editor.ShutdownAsync(CancellationToken.None);
+					}
 				}, TaskScheduler.Default);
 				application.Run(automationController: editor, windowSize: request.WindowSize);
 				if (editor.Ready.IsCompleted == false) request.Ready.TrySetException(new InvalidOperationException("Editor stopped before it became ready."));
@@ -84,6 +112,7 @@ internal sealed partial class EditorProcessController : IAsyncDisposable
 				application?.Dispose();
 				lock (_sync)
 				{
+					_pendingStart = null;
 					_application = null;
 					_editor = null;
 				}
@@ -632,16 +661,20 @@ internal sealed partial class EditorProcessController : IAsyncDisposable
 		CancellationToken cancellationToken) =>
 		GetRunningEditor().CaptureGameplayFrameAsync(outputPath, settleFrameCount, cancellationToken);
 
-	public async Task ShutdownAsync(CancellationToken cancellationToken)
+	public Task ShutdownAsync(CancellationToken cancellationToken) =>
+		ShutdownAsync(GetRunningEditor(), cancellationToken);
+
+	public async Task ShutdownAsync(EditorRemoteAutomationController editor, CancellationToken cancellationToken)
 	{
-		var editor = GetRunningEditor();
+		if (editor.Stopped.IsCompleted) return;
+
 		await editor.ShutdownAsync(cancellationToken).ConfigureAwait(false);
 		await editor.Stopped.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
 		while (true)
 		{
 			lock (_sync)
 			{
-				if (_editor is null) return;
+				if (ReferenceEquals(_editor, editor) == false) return;
 			}
 			await Task.Delay(10, cancellationToken).ConfigureAwait(false);
 		}

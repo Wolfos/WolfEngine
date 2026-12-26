@@ -322,8 +322,27 @@ internal sealed class TerrainAuthoringService : ITerrainAuthoringService
 			MathF.Max(radiusMeters / spacing.Y, 0.001f));
 		var minX = (int)MathF.Floor(center.X - radius.X);
 		var minY = (int)MathF.Floor(center.Y - radius.Y);
-		var width = (int)MathF.Ceiling(center.X + radius.X) - minX + 1;
-		var height = (int)MathF.Ceiling(center.Y + radius.Y) - minY + 1;
+		var maxX = (int)MathF.Ceiling(center.X + radius.X);
+		var maxY = (int)MathF.Ceiling(center.Y + radius.Y);
+		if (stroke.TerrainAsset.TryGetTileBounds(out var minTile, out var maxTile) == false)
+		{
+			return false;
+		}
+
+		// A brush can be far larger than the terrain, so only the part over the tile grid is buffered.
+		var (gridMinX, gridMinY) = layout.GetGlobalSample(minTile, 0, 0);
+		var (gridMaxX, gridMaxY) = layout.GetGlobalSample(maxTile, layout.HeightmapWidth - 1, layout.HeightmapHeight - 1);
+		minX = Math.Max(minX, gridMinX);
+		minY = Math.Max(minY, gridMinY);
+		maxX = Math.Min(maxX, gridMaxX);
+		maxY = Math.Min(maxY, gridMaxY);
+		if (minX > maxX || minY > maxY)
+		{
+			return false;
+		}
+
+		var width = maxX - minX + 1;
+		var height = maxY - minY + 1;
 		var operation = stroke.Request.Operation;
 		if (operation == TerrainBrushOperation.Flatten &&
 		    stroke.FlattenHeightNormalized.HasValue == false)
@@ -457,37 +476,63 @@ internal sealed class TerrainAuthoringService : ITerrainAuthoringService
 
 				var tileMinX = tileX * layout.LayerMapWidth;
 				var tileMinY = tileY * layout.LayerMapHeight;
-				var painted = false;
-				for (var y = Math.Max(minY, tileMinY); y <= Math.Min(maxY, tileMinY + layout.LayerMapHeight - 1); y++)
+				var firstX = Math.Max(minX, tileMinX);
+				var firstY = Math.Max(minY, tileMinY);
+				var lastX = Math.Min(maxX, tileMinX + layout.LayerMapWidth - 1);
+				var lastY = Math.Min(maxY, tileMinY + layout.LayerMapHeight - 1);
+
+				// The weight only falls with distance, so if the tile's nearest texel is unchanged, all of them are.
+				var nearest = new Vector2(
+					Math.Clamp((int)MathF.Round(center.X), firstX, lastX),
+					Math.Clamp((int)MathF.Round(center.Y), firstY, lastY));
+				if (ComputeLayerDelta(nearest) == 0)
 				{
-					for (var x = Math.Max(minX, tileMinX); x <= Math.Min(maxX, tileMinX + layout.LayerMapWidth - 1); x++)
+					continue;
+				}
+
+				stroke.CaptureLayerBefore(tile);
+				var indexMap = tile.LayerIndexMap;
+				var weightMap = tile.LayerWeightMap;
+				var indices = indexMap.MipLevels[0].Data;
+				var weights = weightMap.MipLevels[0].Data;
+
+				void PaintRow(int y)
+				{
+					for (var x = firstX; x <= lastX; x++)
 					{
-						var brushWeight = ComputeBrushWeight(new Vector2(x, y), center, radius, falloff);
-						var delta = (int)MathF.Round(strength * brushWeight * 255.0f) * (modifiers.Invert ? -1 : 1);
+						var delta = ComputeLayerDelta(new Vector2(x, y));
 						if (delta == 0)
 						{
 							continue;
 						}
 
-						if (painted == false)
-						{
-							stroke.CaptureLayerBefore(tile);
-							painted = true;
-						}
-
 						var pixelIndex = ((y - tileMinY) * layout.LayerMapWidth) + (x - tileMinX);
-						ApplyLayerDelta(tile.LayerIndexMap.MipLevels[0].Data, tile.LayerWeightMap.MipLevels[0].Data, pixelIndex, targetLayer, delta);
+						ApplyLayerDelta(indices, weights, pixelIndex, targetLayer, delta);
 					}
 				}
 
-				if (painted)
+				if ((lastX - firstX + 1) * (lastY - firstY + 1) >= ParallelSampleThreshold)
 				{
-					var indexMap = tile.LayerIndexMap;
-					var weightMap = tile.LayerWeightMap;
-					indexMap.ApplyTextureData(indexMap.Width, indexMap.Height, indexMap.IsSrgb, indexMap.Format, indexMap.MipLevels);
-					weightMap.ApplyTextureData(weightMap.Width, weightMap.Height, weightMap.IsSrgb, weightMap.Format, weightMap.MipLevels);
+					Parallel.For(firstY, lastY + 1, PaintRow);
 				}
+				else
+				{
+					for (var y = firstY; y <= lastY; y++)
+					{
+						PaintRow(y);
+					}
+				}
+
+				indexMap.ApplyTextureData(indexMap.Width, indexMap.Height, indexMap.IsSrgb, indexMap.Format, indexMap.MipLevels);
+				weightMap.ApplyTextureData(weightMap.Width, weightMap.Height, weightMap.IsSrgb, weightMap.Format, weightMap.MipLevels);
 			}
+		}
+
+		int ComputeLayerDelta(Vector2 texel)
+		{
+			var brushWeight = ComputeBrushWeight(texel, center, radius, falloff);
+
+			return (int)MathF.Round(strength * brushWeight * 255.0f) * (modifiers.Invert ? -1 : 1);
 		}
 	}
 

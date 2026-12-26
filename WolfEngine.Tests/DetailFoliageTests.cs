@@ -6,6 +6,58 @@ namespace WolfEngine.Tests;
 [TestFixture]
 public sealed class DetailFoliageTests
 {
+	[Test]
+	public void DensityLevels_ShareOneBudgetAndUseDisjointSlots()
+	{
+		var grass = new FoliageTypeRuntime(
+			new FoliageType { CullDistance = 160, DetailFadeDistance = 40, DetailDensityLevels = 4 },
+			prefab: null!, renderers: [], screenSizes: [],
+			bounds: new Mathematics.BoundingSphere(Vector3.Zero, 0.5f));
+		var entry = new GpuDetailEntry { DensityScale = new Vector4(16, 1, 1, 0) };
+		var content = new TerrainDetailContent(new TerrainLayerSet(), [grass], [Guid.NewGuid()], [entry], 1);
+		Assert.That(content.RequestedCandidateCount, Is.EqualTo(102400));
+		foreach (float scale in new[] { 1f, .5f })
+		{
+			var runtime = new TerrainDetailRuntime(content, scale);
+			Assert.That(runtime.DetailTypes.Length, Is.EqualTo(4));
+			int start = 0;
+			for (int i = 0; i < 4; i++)
+			{
+				var grid = runtime.DetailTypes[i];
+				Assert.That(grid.Level, Is.EqualTo(i));
+				Assert.That(grid.LastLevel, Is.EqualTo(3));
+				Assert.That(grid.Distance, Is.EqualTo((20 << i) * scale));
+				Assert.That(grid.FadeDistance, Is.EqualTo(5 << i));
+				Assert.That(grid.Spacing, Is.EqualTo(.25f * (1 << i)));
+				Assert.That(grid.Seed, Is.EqualTo(runtime.DetailTypes[0].Seed));
+				Assert.That(grid.ChunkStart, Is.EqualTo(start));
+				start += grid.ChunkCount;
+			}
+			Assert.That(runtime.ChunkCount, Is.EqualTo(start));
+			Assert.That(runtime.TypeCandidateCounts[0], Is.EqualTo(runtime.CandidateCount));
+		}
+	}
+
+	[Test]
+	public void PatchSettings_PreserveLegacyAndPackSharedMask()
+	{
+		var entry = new FoliageBiomeEntry();
+		Assert.That(TerrainDetailRuntimeCache.PackPatch(entry), Is.Zero);
+		entry.PatchCoverage = 0;
+		Assert.That(TerrainDetailRuntimeCache.PackPatch(entry), Is.EqualTo(-2));
+		entry.PatchCoverage = 1;
+		Assert.That(TerrainDetailRuntimeCache.PackPatch(entry), Is.EqualTo(-1));
+		entry.PatchCoverage = .05f;
+		entry.PatchSeed = 255;
+		entry.PatchFeather = .04f;
+		int packed = (int)TerrainDetailRuntimeCache.PackPatch(entry);
+		Assert.That(packed >> 16, Is.EqualTo(255));
+		Assert.That((packed >> 8) & 255, Is.EqualTo(10));
+		Assert.That(packed & 255, Is.EqualTo(194));
+		entry.PatchCoverage = .95f;
+		Assert.That((int)TerrainDetailRuntimeCache.PackPatch(entry) & 255, Is.EqualTo(61));
+	}
+
 	[TestCase(60.0f, 0.5f)]
 	[TestCase(60.0f, 0.7071f)]
 	[TestCase(17.0f, 1.3f)]

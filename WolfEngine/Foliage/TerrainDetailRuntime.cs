@@ -18,7 +18,7 @@ internal struct GpuDetailEntry
 	/// <summary>x: min width ratio, y: max width ratio, z: clump size in metres (zero for none), w: clump strength.</summary>
 	public Vector4 WidthClump;
 
-	/// <summary>x: steepest slope in degrees, y: lowest height, z: highest height, w: unused.</summary>
+	/// <summary>x: steepest slope in degrees, y: lowest height, z: highest height, w: packed patch settings as an exact integer float.</summary>
 	public Vector4 Limits;
 }
 
@@ -41,6 +41,9 @@ internal sealed record TerrainDetailTypeRuntime(
 	int ChunkStart,
 	uint Seed)
 {
+	public int Level { get; init; }
+	public int LastLevel { get; init; }
+
 	public float TileSize => Spacing * TerrainDetailRuntime.TileCandidatesPerAxis;
 
 	public int ChunkCount => GridDimension * GridDimension;
@@ -83,12 +86,13 @@ internal sealed class TerrainDetailContent
 			}
 		}
 
-		// Candidates a type needs grow with the square of its distance: its densest grid over a square reaching the
-		// distance on each side.
+		// Every grid doubles both spacing and radius, so all levels cost the same before tile rounding.
 		for (var typeIndex = 0; typeIndex < types.Count; typeIndex++)
 		{
 			var distance = types[typeIndex].CullDistance;
-			RequestedCandidateCount += MaxDensities[typeIndex] * 4.0 * distance * distance;
+			var levels = TerrainDetailRuntime.LevelCount(types[typeIndex].Type);
+			var radius = distance / (1 << (levels - 1));
+			RequestedCandidateCount += MaxDensities[typeIndex] * 4.0 * radius * radius * levels;
 		}
 	}
 
@@ -143,6 +147,8 @@ internal sealed class TerrainDetailRuntime : IFoliageCullSource
 	/// <summary>Highest density, in plants per square metre, an entry is generated at.</summary>
 	public const float MaxDensity = 64.0f;
 
+	internal static int LevelCount(FoliageType type) => Math.Clamp(type.DetailDensityLevels, 1, 6);
+
 	/// <param name="distanceScale">What every type's distance is multiplied by, from <see cref="GetViewDistanceScale"/>.</param>
 	public TerrainDetailRuntime(TerrainDetailContent content, float distanceScale)
 	{
@@ -164,23 +170,25 @@ internal sealed class TerrainDetailRuntime : IFoliageCullSource
 				continue;
 			}
 
-			var spacing = 1.0f / MathF.Sqrt(maxDensity);
-			var tileSize = spacing * TileCandidatesPerAxis;
-
-			var gridDimension = GetGridDimension(distance, tileSize);
+			var lastLevel = LevelCount(type.Type) - 1;
+			var seed = CreateSeed(content.TypeIds[typeIndex]);
+			var baseSpacing = 1.0f / MathF.Sqrt(maxDensity);
 			var fadeDistance = Math.Clamp(type.Type.DetailFadeDistance, 0.0f, distance);
-			var detailType = new TerrainDetailTypeRuntime(
-				type,
-				typeIndex,
-				maxDensity,
-				spacing,
-				distance,
-				fadeDistance,
-				gridDimension,
-				chunkStart,
-				CreateSeed(content.TypeIds[typeIndex]));
-			detailTypes.Add(detailType);
-			chunkStart += detailType.ChunkCount;
+			for (var level = 0; level <= lastLevel; level++)
+			{
+				var divisor = 1 << (lastLevel - level);
+				var spacing = baseSpacing * (1 << level);
+				var radius = distance / divisor;
+				var dimension = GetGridDimension(radius, spacing * TileCandidatesPerAxis);
+				var grid = new TerrainDetailTypeRuntime(type, typeIndex, maxDensity, spacing, radius,
+					fadeDistance / divisor, dimension, chunkStart, seed)
+				{
+					Level = level,
+					LastLevel = lastLevel
+				};
+				detailTypes.Add(grid);
+				chunkStart += grid.ChunkCount;
+			}
 		}
 
 		DetailTypes = detailTypes.ToArray();
@@ -190,7 +198,7 @@ internal sealed class TerrainDetailRuntime : IFoliageCullSource
 		TypeCandidateCounts = new int[types.Length];
 		foreach (var detailType in DetailTypes)
 		{
-			TypeCandidateCounts[detailType.TypeIndex] = detailType.CandidateCount;
+			TypeCandidateCounts[detailType.TypeIndex] += detailType.CandidateCount;
 			RendererInstanceCount += detailType.CandidateCount * detailType.Type.Renderers.Count;
 		}
 	}
@@ -205,7 +213,7 @@ internal sealed class TerrainDetailRuntime : IFoliageCullSource
 	/// <summary>Every foliage type any layer's biome grows, indexed like the entry table's columns.</summary>
 	public FoliageTypeRuntime[] Types => Content.Types;
 
-	/// <summary>The types that grow anywhere, each with its candidate grid.</summary>
+	/// <summary>One candidate grid per active type and density level.</summary>
 	public TerrainDetailTypeRuntime[] DetailTypes { get; }
 
 	/// <summary><see cref="LayerCount"/> rows of one entry per type.</summary>
@@ -432,11 +440,34 @@ internal sealed class TerrainDetailRuntimeCache
 					Math.Clamp(entry.MaxSlopeDegrees, 0.0f, 90.0f),
 					ToFiniteLimit(entry.MinHeight, float.MinValue),
 					ToFiniteLimit(entry.MaxHeight, float.MaxValue),
-					0.0f)
+					PackPatch(entry))
 			};
 		}
 
 		return new TerrainDetailContent(layerSet, types, typeIds, entries, layerCount);
+	}
+
+	// Keep the GPU entry stride unchanged. Zero selects legacy noise. Bytes from low to high:
+	// inverse CDF threshold, feather, seed. Full coverage skips noise, zero coverage suppresses patches.
+	internal static float PackPatch(FoliageBiomeEntry entry)
+	{
+		if (!(entry.PatchCoverage >= 0)) return 0;
+		if (entry.PatchCoverage >= 1) return -1;
+		if (entry.PatchCoverage == 0) return -2;
+
+		// Lower-tail quantiles sampled from DetailClumpNoise (65/35 smooth value noise).
+		// The upper tail is symmetric. Interpolate once at biome build time.
+		ReadOnlySpan<float> area = [0, .001f, .005f, .01f, .025f, .05f, .1f, .15f, .2f, .25f, .3f, .35f, .4f, .45f, .5f];
+		ReadOnlySpan<float> level = [0, .087f, .131f, .156f, .199f, .240f, .291f, .328f, .358f, .386f, .411f, .434f, .456f, .478f, .5f];
+		float p = MathF.Min(entry.PatchCoverage, 1 - entry.PatchCoverage);
+		int i = 1;
+		while (area[i] < p) i++;
+		float t = (p - area[i - 1]) / (area[i] - area[i - 1]);
+		float threshold = float.Lerp(level[i - 1], level[i], t);
+		if (entry.PatchCoverage < .5f) threshold = 1 - threshold;
+		int cutoff = Math.Clamp((int)MathF.Round(threshold * 255), 1, 254);
+		int feather = (int)MathF.Round(Math.Clamp(ToFiniteLimit(entry.PatchFeather, 0), 0, 1) * 255);
+		return cutoff | (feather << 8) | (Math.Clamp(entry.PatchSeed, 0, 255) << 16);
 	}
 
 	private static float ToFiniteLimit(float value, float fallback)
@@ -470,6 +501,7 @@ internal sealed class TerrainDetailRuntimeCache
 				signature.AddValue(type?.CullDistance);
 				signature.AddValue(type?.ShadowDistance);
 				signature.AddValue(type?.DetailFadeDistance);
+				signature.AddValue(type?.DetailDensityLevels);
 				signature.AddValue(entry?.Density);
 				signature.AddValue(entry?.MinHeightScale);
 				signature.AddValue(entry?.MaxHeightScale);
@@ -477,6 +509,9 @@ internal sealed class TerrainDetailRuntimeCache
 				signature.AddValue(entry?.MaxWidthRatio);
 				signature.AddValue(entry?.ClumpSizeMeters);
 				signature.AddValue(entry?.ClumpStrength);
+				signature.AddValue(entry?.PatchCoverage);
+				signature.AddValue(entry?.PatchFeather);
+				signature.AddValue(entry?.PatchSeed);
 				signature.AddValue(entry?.MaxSlopeDegrees);
 				signature.AddValue(entry?.MinHeight);
 				signature.AddValue(entry?.MaxHeight);

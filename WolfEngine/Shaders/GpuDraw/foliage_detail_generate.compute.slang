@@ -59,6 +59,8 @@ cbuffer DetailGenerateParams : register(b12)
     uint occupancyCellsZ;
     uint occupancyWordsPerMask;
     uint occupancyTableLength;
+    uint densityLevel;
+    uint lastDensityLevel;
 };
 
 // Mirrors GpuDetailEntry in TerrainDetailRuntime.cs.
@@ -68,7 +70,7 @@ struct GpuDetailEntry
     float4 densityScale;
     // x: min width ratio, y: max width ratio, z: clump size in metres (zero for none), w: clump strength.
     float4 widthClump;
-    // x: steepest slope in degrees, y: lowest height, z: highest height.
+    // x: steepest slope in degrees, y: lowest height, z: highest height, w: PackPatch from TerrainDetailRuntimeCache.
     float4 limits;
 };
 
@@ -196,6 +198,14 @@ struct DetailPlant
     float widthScale;
 };
 
+// Each parent inherits exactly one of its four children. Skip that child in the
+// finer dispatch, then descend the same choices to recover a stable base cell.
+int2 DetailChosenChild(int2 parent, uint level)
+{
+    uint choice = DetailHashCell(parent, seed ^ (level * 0x9e3779b9u));
+    return parent * 2 + int2(choice & 1u, (choice >> 1u) & 1u);
+}
+
 DetailPlant EvaluateCandidate(int2 cell)
 {
     DetailPlant plant;
@@ -205,6 +215,15 @@ DetailPlant EvaluateCandidate(int2 cell)
     plant.heightScale = 0.0f;
     plant.widthScale = 0.0f;
 
+    if (densityLevel < lastDensityLevel)
+    {
+        int2 parent = int2(floor(float2(cell) * 0.5f));
+        if (all(DetailChosenChild(parent, densityLevel) == cell))
+            return plant;
+    }
+    for (uint level = densityLevel; level > 0u; --level)
+        cell = DetailChosenChild(cell, level - 1u);
+
     uint hash0 = DetailHashCell(cell, seed);
     uint hash1 = DetailHash(hash0);
     uint hash2 = DetailHash(hash1);
@@ -212,7 +231,7 @@ DetailPlant EvaluateCandidate(int2 cell)
     uint hash4 = DetailHash(hash3);
     uint hash5 = DetailHash(hash4);
 
-    float spacing = grid.x;
+    float spacing = grid.x / float(1u << densityLevel);
     float2 local = (float2(cell) + float2(DetailHashToUnit(hash0), DetailHashToUnit(hash1))) * spacing;
     if (IsPackedHandleValid(terrainMaterialHandle) == false)
     {
@@ -247,10 +266,31 @@ DetailPlant EvaluateCandidate(int2 cell)
     // Distance thinning, measured in world metres as the cull measures its distances.
     float distance = length(position - localCamera.xyz) * terrainSize.w;
     float fadeDistance = max(grid.w, 1e-3f);
-    float remaining = saturate((grid.z - distance) / fadeDistance);
-    if (remaining <= 0.0f)
-    {
+    if (distance >= grid.z)
         return plant;
+
+    float remaining = saturate((grid.z - distance) / fadeDistance);
+    float rankFloor = 0.0f;
+    float rankSpan = 1.0f;
+    float firstRadius = grid.z / float(1u << densityLevel);
+    if (lastDensityLevel > 0u)
+    {
+        // Each grid owns a disjoint interval of the same uniform population rank.
+        // Fine to coarse: [1/4,1), [1/16,1/4), ... and [0,4^-last].
+        float top = rcp(float(1u << (2u * densityLevel)));
+        rankFloor = densityLevel == lastDensityLevel ? 0.0f : top * 0.25f;
+        rankSpan = top - rankFloor;
+
+        // Ease from full cover into inverse-square density. Match both value
+        // and derivative at the first radius. Later grid edges need no special case.
+        float x = distance / firstRadius;
+        float t = saturate(2.0f * x - 1.0f);
+        remaining = x < 1.0f ? 1.0f - t * t * (2.0f - 1.25f * t) : 0.25f / (x * x);
+        float outerRadius = firstRadius * float(1u << lastDensityLevel);
+        float outerFade = fadeDistance * float(1u << (lastDensityLevel - densityLevel));
+        remaining *= smoothstep(0.0f, outerFade, outerRadius - distance);
+        if (remaining <= rankFloor)
+            return plant;
     }
 
     float3 normal = ComputeTerrainNormalTiled(heights, uv, GetTerrainTileSize(terrainData));
@@ -301,13 +341,39 @@ DetailPlant EvaluateCandidate(int2 cell)
 
     if (growth.widthClump.z > 0.0f && growth.widthClump.w > 0.0f)
     {
-        float noise = DetailClumpNoise(local / growth.widthClump.z, seed ^ 0x27d4eb2du);
-        density *= saturate(1.0f - growth.widthClump.w + growth.widthClump.w * 2.0f * noise);
+        float patchSettings = growth.limits.w;
+        float strength = growth.widthClump.w;
+        if (patchSettings == -2.0f)
+            density *= 1.0f - strength;
+        else if (patchSettings >= 0.0f)
+        {
+            uint settings = uint(patchSettings);
+            uint sharedSeed = settings >> 16;
+            uint salt = sharedSeed == 0u ? seed : sharedSeed;
+            float noise = DetailClumpNoise(local / growth.widthClump.z, salt ^ 0x27d4eb2du);
+            if (settings == 0u)
+                density *= saturate(1.0f - strength + strength * 2.0f * noise);
+            else
+            {
+                float cutoff = float(settings & 255u) / 255.0f;
+                float feather = float((settings >> 8) & 255u) / 255.0f;
+                float mask = feather > 0.0f ? smoothstep(cutoff - feather, cutoff + feather, noise) : step(cutoff, noise);
+                density *= lerp(1.0f, mask, strength);
+            }
+        }
     }
 
     float probability = saturate((density / max(maxDensity, 1e-6f)) * densityScale);
     float threshold = probability * remaining;
     float randomValue = DetailHashToUnit(hash2);
+    if (lastDensityLevel > 0u)
+    {
+        // Reject by habitat independently so patch coverage survives thinning.
+        if (randomValue >= probability)
+            return plant;
+        randomValue = rankFloor + rankSpan * DetailHashToUnit(DetailHash(hash5));
+        threshold = remaining;
+    }
     if (randomValue >= threshold)
     {
         return plant;
@@ -316,6 +382,8 @@ DetailPlant EvaluateCandidate(int2 cell)
     // Within the fade, a plant shrinks as the threshold closes in on its random value and is gone when it passes it.
     float shrink = 1.0f;
     float band = DETAIL_FADE_SHRINK_BAND * probability * (1.0f - remaining);
+    if (lastDensityLevel > 0u)
+        band = min(0.16f * remaining, 1.0f - remaining);
     if (band > 0.0f)
     {
         shrink = saturate((threshold - randomValue) / band);
@@ -323,6 +391,11 @@ DetailPlant EvaluateCandidate(int2 cell)
 
     float heightScale = lerp(growth.densityScale.y, growth.densityScale.z, DetailHashToUnit(hash3)) * shrink;
     float widthScale = heightScale * lerp(growth.widthClump.x, growth.widthClump.y, DetailHashToUnit(hash4));
+    // Compensate gradually for lost coverage, identically across all grids.
+    if (lastDensityLevel > 0u)
+    {
+        widthScale *= 1.0f + 0.35f * smoothstep(firstRadius * 0.5f, firstRadius * 2.0f, distance);
+    }
     if (heightScale <= 1e-3f)
     {
         return plant;

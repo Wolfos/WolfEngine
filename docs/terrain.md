@@ -237,8 +237,10 @@ importers; there is no hole brush yet.
 
 ## Editing
 
-Select a terrain and the scene view's second toolbar shows its tools: raise/lower, flatten, smooth, paint, eyedropper,
-pen, Foliage and, rightmost, **Tiles**. Every tool works on the whole terrain; tile edges are invisible to brushes.
+Turn on the scene view's Terrain mode and its second toolbar shows the tools: raise/lower, flatten, smooth, paint,
+eyedropper, pen, Foliage and, rightmost, **Tiles**. They work on the selected terrain, or on the scene's first terrain
+when none is selected. Every tool works on the whole terrain; tile edges are invisible to brushes. Each tool keeps its
+own brush settings.
 
 ### Tiles
 

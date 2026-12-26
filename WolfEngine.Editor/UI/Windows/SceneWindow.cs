@@ -242,18 +242,16 @@ internal class SceneWindow: EditorWindow
 
         if (_sceneToolMode == SceneToolMode.Terrain)
         {
-            // The terrain tools work on the selected terrain, so picking a tree must not leave them without one.
+            // The terrain tools prefer the selected terrain, so picking a tree must not move them to another one.
             if (EditorGui.TryGetSelectedFoliage(scene, out var foliageOnTerrain))
             {
                 EditorGui.SelectEntity(foliageOnTerrain.Terrain, world, requestFocus: false);
             }
 
             TerrainLayerSet? layerSet = null;
-            if (EditorGui.HasSelectedEntity &&
-                world.IsAlive(EditorGui.SelectedEntity) &&
-                world.HasComponent<TerrainComponent>(EditorGui.SelectedEntity))
+            if (TerrainToolTarget.TryResolve(world, EditorGui.SelectedEntities, out var terrainEntity))
             {
-                layerSet = world.GetComponent<TerrainComponent>(EditorGui.SelectedEntity).ResolveLayerSet().Asset;
+                layerSet = world.GetComponent<TerrainComponent>(terrainEntity).ResolveLayerSet().Asset;
             }
 
 			_terrainToolSettingsOverlay.Draw(scene, _terrainTool, _terrainToolController, layerSet, imageMin, imageMax);

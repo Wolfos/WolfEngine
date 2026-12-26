@@ -39,4 +39,8 @@ public sealed class FoliageType : IDataAsset
 	/// shrink away, so the edge of the generated area does not show. Detail is never ray traced.
 	/// </summary>
 	public float DetailFadeDistance { get; set; } = 15.0f;
+
+	/// <summary>One to six detail grids. Each additional grid doubles spacing and range,
+	/// ending at CullDistance. One keeps uniform density.</summary>
+	public int DetailDensityLevels { get; set; } = 1;
 }

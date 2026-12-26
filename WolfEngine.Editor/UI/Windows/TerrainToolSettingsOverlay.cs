@@ -13,6 +13,9 @@ internal sealed class TerrainToolSettingsOverlay
 	private static readonly Vector2 OverlayOffset = new(16.0f, 16.0f);
 	private static readonly Vector2 LayerThumbnailSize = new(24.0f, 24.0f);
 	private const float LayerSelectorWidth = 180.0f;
+	private const float MinimumBrushRadiusMeters = 1.0f;
+	private const float MinimumFoliageRadiusMeters = 0.1f;
+	private const float MaximumRadiusMeters = 500.0f;
 	private readonly IEditorProjectService _projectService;
 	private readonly IAssetThumbnailLoader _assetThumbnailLoader;
 	private readonly IPropertyDrawerRegistry _propertyDrawers;
@@ -79,12 +82,12 @@ internal sealed class TerrainToolSettingsOverlay
 			}
 			else
 			{
-				var settings = controller.Settings;
+				var settings = controller.Settings.Get(terrainTool);
 				ImGui.TextUnformatted("Terrain Tool");
 				ImGui.Separator();
 				ImGui.TextUnformatted(terrainTool.ToString());
-				ImGui.SliderFloat("Radius", ref settings.RadiusMeters, 1.0f, 64.0f, "%.1fm");
-				ImGui.SliderFloat("Strength", ref settings.Strength, 0.01f, 1.0f, "%.2f");
+				DrawRadiusSlider(ref settings.RadiusMeters, MinimumBrushRadiusMeters);
+				DrawStrengthSlider(ref settings.Strength, terrainTool);
 				ImGui.SliderFloat("Falloff", ref settings.Falloff, 0.2f, 4.0f, "%.1f");
 				if (terrainTool == TerrainTool.Brush)
 				{
@@ -98,15 +101,41 @@ internal sealed class TerrainToolSettingsOverlay
 		ImGui.PopStyleVar();
 	}
 
+	/// <summary>A logarithmic slider, so small brushes stay easy to set although the range reaches kilometres.</summary>
+	private static void DrawRadiusSlider(ref float radiusMeters, float minimumMeters)
+	{
+		ImGui.SliderFloat(
+			"Radius",
+			ref radiusMeters,
+			minimumMeters,
+			MaximumRadiusMeters,
+			"%.1f m",
+			ImGuiSliderFlags.Logarithmic | ImGuiSliderFlags.AlwaysClamp);
+	}
+
+	/// <summary>
+	/// Raise/lower is logarithmic because its strength is a height added every frame, where small values matter most. The
+	/// other tools blend towards a target.
+	/// </summary>
+	private static void DrawStrengthSlider(ref float strength, TerrainTool terrainTool)
+	{
+		var logarithmic = terrainTool == TerrainTool.RaiseLower;
+		ImGui.SliderFloat(
+			"Strength",
+			ref strength,
+			0.01f,
+			1.0f,
+			logarithmic ? "%.3f" : "%.2f",
+			logarithmic ? ImGuiSliderFlags.Logarithmic : ImGuiSliderFlags.None);
+	}
+
 	private static void DrawTileSettings(EditorScene scene, TerrainTileToolController tileTool)
 	{
 		ImGui.TextUnformatted("Terrain Tiles");
 		ImGui.Separator();
 		ImGui.TextWrapped("Click an empty square to add a tile. Shift-click a tile to remove it.");
-		if (EditorGui.HasSelectedEntity &&
-		    scene.World.IsAlive(EditorGui.SelectedEntity) &&
-		    scene.World.HasComponent<TerrainComponent>(EditorGui.SelectedEntity) &&
-		    scene.World.GetComponent<TerrainComponent>(EditorGui.SelectedEntity).TerrainAsset.Asset is { } terrainAsset)
+		if (TerrainToolTarget.TryResolve(scene.World, EditorGui.SelectedEntities, out var terrainEntity) &&
+		    scene.World.GetComponent<TerrainComponent>(terrainEntity).TerrainAsset.Asset is { } terrainAsset)
 		{
 			ImGui.TextDisabled($"{terrainAsset.TileCount} {(terrainAsset.TileCount == 1 ? "tile" : "tiles")}");
 		}
@@ -128,7 +157,7 @@ internal sealed class TerrainToolSettingsOverlay
 		ImGui.SeparatorText("Foliage");
 		ImGui.TextDisabled("Click or drag to paint. Hold Shift to erase.");
 		ImGui.PushItemWidth(108.0f);
-		ImGui.DragFloat("Radius", ref settings.RadiusMeters, 0.25f, 0.1f, 256.0f, "%.1f m", ImGuiSliderFlags.AlwaysClamp);
+		DrawRadiusSlider(ref settings.RadiusMeters, MinimumFoliageRadiusMeters);
 		ImGui.DragFloat("Density (per 100 m²)", ref settings.Density, 0.1f, 0.0f, 1000.0f, "%.1f", ImGuiSliderFlags.AlwaysClamp);
 		ImGui.DragFloat("Minimum spacing", ref settings.MinimumSpacingMeters, 0.05f, 0.0f, 256.0f, "%.2f m", ImGuiSliderFlags.AlwaysClamp);
 		ImGui.DragFloatRange2("Scale range", ref settings.MinScale, ref settings.MaxScale, 0.01f, 0.01f, 100.0f, "%.2f", "%.2f", ImGuiSliderFlags.AlwaysClamp);

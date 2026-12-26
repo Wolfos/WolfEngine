@@ -94,7 +94,7 @@ internal sealed class TerrainTileToolController
 			TerrainTileEditStatus.TileExists => $"Tile {target} exists. Shift-click it to remove it.",
 			TerrainTileEditStatus.TileMissing => $"There is no tile at {target} to remove.",
 			TerrainTileEditStatus.LastTile => "A terrain keeps at least one tile.",
-			_ => "The selected entity has no terrain asset."
+			_ => "The terrain has no terrain asset."
 		};
 	}
 

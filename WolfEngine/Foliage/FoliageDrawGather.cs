@@ -136,6 +136,7 @@ internal sealed class FoliageDrawGather
 
 		foreach (var detailType in detail.DetailTypes)
 		{
+			if (detailType.Level != 0) continue; // All grids share the same renderers.
 			var type = detailType.Type;
 			for (var rendererIndex = 0; rendererIndex < type.Renderers.Count; rendererIndex++)
 			{

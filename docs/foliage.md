@@ -89,7 +89,8 @@ A `FoliageBiome` is a data asset holding a list of detail entries. Each entry ha
 - a `FoliageType`;
 - a density, in plants per square metre;
 - scale and tint ranges;
-- clumping noise: scale and strength of a low-frequency noise that raises and lowers density, so grass grows in patches and flowers in drifts;
+- Set a positive `ClumpSizeMeters` and `ClumpStrength` to enable clumping. Negative `PatchCoverage` keeps the original continuous modulation. Values from 0 to 1 select an approximate area fraction before terrain filtering. Strength 1 leaves the gaps empty. Density controls plants per square metre inside patches.
+- Give variants matching size, coverage, feather and `PatchSeed` (1–255) to share patches while retaining independent placement. Zero uses the type seed. `PatchFeather` sets the transition half-width in noise units, with zero for hard edges. Smaller coverage still incurs candidate generation across the full window.
 - slope and height limits;
 - how far it aligns to the terrain normal.
 
@@ -209,7 +210,11 @@ As built (`TerrainFoliageOccupancy`):
 
 ### Stable generation
 
-Detail candidates sit on a jittered grid in world space, one grid per type. Each candidate has a fixed random value derived from its position, and is kept while that value is below the density there. As a result:
+`DetailDensityLevels` on a foliage type selects 1–6 grids. The default of 1 preserves uniform density. Multi-level types use one continuous density curve. At four levels and 200 m range, density stays full to 12.5 m, eases to 25% at 25 m, then follows an inverse square curve. The final DetailFadeDistance smoothly reduces the remaining coverage to zero. Distances are before budget scaling. Width increases smoothly by up to 35% for multi-level types.
+
+Each coarser grid inherits one deterministic child per 2×2 block. The finer grid skips that child, so each plant belongs to exactly one dispatch and keeps its placement as the camera moves. Each grid has the same tile count. Before tile rounding, L levels use L / 4^(L−1) of the candidate slots of a single grid at the same outer radius.
+
+Detail candidates sit on a jittered grid in terrain space. Each candidate has a fixed random value derived from its position, and is kept while that value is below the density there. As a result:
 
 - raising density only adds plants, and lowering it only removes them; existing plants never move;
 - distance thinning and the quality setting lower the same cutoff, so the same plants disappear each time and nothing shuffles;
@@ -383,7 +388,7 @@ Detail is regenerated every frame, so palette changes, brush strokes and layer r
    As built:
    - **Assets.** `FoliageBiome` holds entries with a type, density, height scale range, width as a ratio of height, clumping size and strength, steepest slope, height limits and normal alignment. Tint ranges wait for a grass material. `TerrainLayerDefinition.Biome` assigns one per layer. `FoliageType.DetailFadeDistance` is how far before its cull distance a detail type thins out.
    - **Runtime.** `TerrainDetailRuntime` flattens a layer set's biomes into the types they grow and an entry table indexed by layer and type, and is rebuilt when a layer's biome, an entry or a type changes. Each type gets a candidate grid at the spacing of its densest entry, in tiles of 8 by 8 candidates, and a square window of tiles around the camera that reaches its cull distance. Past a million candidates per view, across every terrain the view draws (a foreground and a background terrain share it), every type's distance on every terrain shrinks by one factor, reported by `get_foliage_state`. The render pipeline resolves each terrain's `TerrainDetailContent` first, adds up what they request, and then builds each `TerrainDetailRuntime` at that view's `TerrainDetailRuntime.GetViewDistanceScale`; a content keeps a runtime for each of a few scales, so views with different terrains do not rebuild each other's.
-   - **Generation.** `foliage_detail_generate.compute.slang` runs once per frame after the table updates, one dispatch per type and one thread group per tile. Candidates are jittered in their grid cell and take their random values from the cell, so density changes add or remove plants without moving any. Density blends by the layer weights from `SampleTerrainLayerBlend`, the terrain shader's own resolution of automatic layers. The rest of the entry comes from the strongest contributing layer. Heights use the terrain's bicubic sampling, so plants sit on the rendered surface.
+   - **Generation.** `foliage_detail_generate.compute.slang` runs once per frame after the table updates, one dispatch per density level per type and one thread group per tile. Candidates are jittered in their grid cell and take their random values from the cell, so density changes add or remove plants without moving any. Density blends by the layer weights from `SampleTerrainLayerBlend`, the terrain shader's own resolution of automatic layers. The rest of the entry comes from the strongest contributing layer. Heights use the terrain's bicubic sampling, so plants sit on the rendered surface.
    - **Generated chunks are culled like placed ones.** Generation writes the same 16-byte instances and chunk records placed foliage uploads, so the foliage cull, LOD selection, batch reservations and expansion run unchanged over both, through `IFoliageCullSource`. Tiles map to chunks modulo the window, so a tile keeps its chunk, and its plants their level state, while it stays in the window. Empty slots name type `0xFFFF`, which the cull skips. Each type reserves batch slots for all of its candidates.
    - **Distance.** Over the fade distance, the cutoff falls to zero, and a plant shrinks to nothing as the cutoff reaches its random value, so the edge fades instead of popping.
    - **Resources.** Detail types' renderers are kept in the draw tables by resource anchors, like placed types', with their own range of sub-draw ids.
