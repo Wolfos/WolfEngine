@@ -22,18 +22,23 @@ public struct NavMeshObstacle : IEntityComponent
 	public NavMeshObstacleShape Shape;
 
 	/// <summary>The centre relative to the entity, in the entity's space.</summary>
+	[Unit("m")]
 	public Vector3 Center;
 
 	/// <summary>For a box, its full size along the entity's axes, scaled with the entity.</summary>
+	[Unit("m")]
 	public Vector3 Size;
 
 	/// <summary>For a cylinder, its radius in metres.</summary>
+	[Unit("m")]
 	public float Radius;
 
 	/// <summary>For a cylinder, its height in metres.</summary>
+	[Unit("m")]
 	public float Height;
 
 	/// <summary>How far, in metres, it moves (or how far a box's corner swings) before the navmesh is cut again.</summary>
+	[Unit("m")]
 	public float MoveThreshold;
 
 	public void ApplyDefaultValues(World world, Entity entity)

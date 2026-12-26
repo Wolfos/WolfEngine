@@ -221,7 +221,7 @@ public sealed class TerrainFoliageTileTests
 			{
 				TerrainAsset = new AssetRef<TerrainAsset> { NodeId = terrainId },
 				Foliage = new AssetRef<TerrainFoliage> { NodeId = legacyId },
-				WorldSizeMeters = new Vector2(512.0f)
+				WorldSize = new Vector2(512.0f)
 			};
 
 			Assert.That(TerrainFoliageMigration.TryMigrate(component), Is.True);

@@ -79,7 +79,7 @@ void CSUnderwater(uint3 id : SV_DispatchThreadID)
         return;
     }
 
-    float3 nearPoint = ReconstructCameraRelative(id.xy, 0.0f);
+    float3 nearPoint = ReconstructCameraRelative(id.xy, WOLF_NEAR_DEPTH);
     float3 absoluteNear = nearPoint + cameraPosition.xyz;
     WaterMapSample map = SampleWaterSurface(waterMap, waterOcean, absoluteNear);
     if (map.valid == false)
@@ -88,7 +88,7 @@ void CSUnderwater(uint3 id : SV_DispatchThreadID)
     }
 
     // How far the near plane moves per pixel row, so the waterline keeps a steady width on screen.
-    float3 nextRowNear = ReconstructCameraRelative(uint2(id.x, min(id.y + 1u, height - 1u)), 0.0f);
+    float3 nextRowNear = ReconstructCameraRelative(uint2(id.x, min(id.y + 1u, height - 1u)), WOLF_NEAR_DEPTH);
     float rowStep = max(abs(nextRowNear.y - nearPoint.y), 1e-6f);
     float belowSurface = map.height - absoluteNear.y;
     float waterline = 1.0f - saturate(abs(belowSurface) / (rowStep * 1.5f));
@@ -104,7 +104,7 @@ void CSUnderwater(uint3 id : SV_DispatchThreadID)
     if (belowSurface > 0.0f)
     {
         float deviceDepth = depth.Load(int3(id.xy, 0)).r;
-        float3 farPoint = ReconstructCameraRelative(id.xy, IsBackgroundDepth(deviceDepth) ? 1.0f : deviceDepth);
+        float3 farPoint = ReconstructCameraRelative(id.xy, IsBackgroundDepth(deviceDepth) ? WOLF_FAR_DEPTH : deviceDepth);
         float3 ray = farPoint - nearPoint;
         float sceneDistance = length(ray);
         float3 direction = ray / max(sceneDistance, 1e-4f);

@@ -8,6 +8,7 @@ import "../Common/packed_vertex.slang";
 import "../Common/raytracing_common.slang";
 import "../Common/rt_alpha_test.slang";
 import "../Common/rt_hit_surface.slang";
+import "../Common/clear_coat.slang";
 import "../Ddgi/ddgi_sample.slang";
 import "../Common/rt_shadow_cascades.slang";
 import "reflections_common.slang";
@@ -329,14 +330,21 @@ float3 EvaluateHitIndirectLighting(SurfaceLightingInput surface, float3 hitViewD
     float3 probeDiffuse =
         EvaluateDdgiDiffuse(probeSample, surface.normal) * diffuseEnergy * surface.albedo * surface.occlusion;
     float3 hitReflectionDirection = reflect(-hitViewDirection, surface.normal);
+    float3 probeRadiance = EvaluateDdgiRadiance(probeSample, hitReflectionDirection);
     float3 probeSpecular = EvaluateSpecularImageBasedLightingFromRadiance(
         surface,
         hitViewDirection,
-        EvaluateDdgiRadiance(probeSample, hitReflectionDirection),
+        probeRadiance,
         brdfLutHandle,
         samplerHandle);
+    float3 probeLighting = probeDiffuse + probeSpecular;
+    if (HasClearCoat(surface))
+    {
+        float reflectance = EvaluateClearCoatReflectance(surface, hitViewDirection, brdfLutHandle, samplerHandle);
+        probeLighting = ApplyClearCoatToIndirect(surface, probeLighting, probeRadiance, reflectance);
+    }
 
-    return lerp(skyLighting, probeDiffuse + probeSpecular, gridInfluence);
+    return lerp(skyLighting, probeLighting, gridInfluence);
 }
 
 /// Lights a reflected hit: indirect light from the probes or the sky, plus each directional light shadowed by the sun's
@@ -388,7 +396,7 @@ float3 ShadeHitSurface(
             visibility);
     }
 
-    return max(radiance + surface.emissive, 0.0f.xxx);
+    return max(radiance + EvaluateEmissive(surface, hitViewDirection), 0.0f.xxx);
 }
 
 /// Terrain has no mesh material: its surface comes from its layer maps. Terrain reflections are rough, so it is lit
@@ -553,6 +561,9 @@ bool TryShadeHitMaterial(
     surface.roughness = saturate(ormSample.g * material.metallicRoughness.y);
     surface.occlusion = saturate(ormSample.r);
     surface.emissive = emissive;
+    ClearCoat coat = GetMaterialClearCoat(material, ormSample.a);
+    surface.clearCoat = coat.strength;
+    surface.clearCoatRoughness = coat.roughness;
     radiance = ShadeHitSurface(surface, hitPosition, worldGeometricNormal, incomingRayDirection);
     return true;
 }

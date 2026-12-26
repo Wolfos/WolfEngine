@@ -1,4 +1,5 @@
 using System.Numerics;
+using WolfEngine.ECS;
 
 namespace WolfEngine.Audio;
 
@@ -7,8 +8,9 @@ public enum AudioFalloff
 {
 	/// <summary>
 	/// Inverse distance, the way real sound falls off: full volume up to the minimum distance, then
-	/// <c>MinDistance / distance</c>, so it halves every time the distance doubles. It stops getting quieter at the
-	/// maximum distance and stays at that level beyond it.
+	/// <c>MinDistance / distance</c>, so it halves every time the distance doubles. A second factor, falling in a straight
+	/// line from 1 at the minimum distance to 0 at the maximum distance, takes it to silence there. Far within the maximum
+	/// distance that factor is close to 1.
 	/// </summary>
 	InverseDistance,
 
@@ -17,8 +19,8 @@ public enum AudioFalloff
 
 	/// <summary>
 	/// Follows <see cref="AudioSpatialSettings.FalloffCurve"/>, whose key distances are a fraction of the maximum
-	/// distance: 0 at the source and 1 at <see cref="AudioSpatialSettings.MaxDistance"/>. Beyond the maximum distance
-	/// the last key holds.
+	/// distance: 0 at the source and 1 at <see cref="AudioSpatialSettings.MaxDistance"/>. From the maximum distance on
+	/// it is silent, so end the curve at <see cref="AudioVolume.Silence"/> to avoid a step there.
 	/// </summary>
 	Curve
 }
@@ -26,17 +28,18 @@ public enum AudioFalloff
 /// <summary>One point of a falloff curve. The curve is piecewise linear between keys.</summary>
 public struct AudioFalloffKey
 {
-	public AudioFalloffKey(float distance, float gain)
+	public AudioFalloffKey(float distance, float volume)
 	{
 		Distance = distance;
-		Gain = gain;
+		Volume = volume;
 	}
 
 	/// <summary>Distance as a fraction of the maximum distance, from 0 at the source to 1 at the maximum distance.</summary>
 	public float Distance;
 
-	/// <summary>Volume at that distance, from 0 to 1.</summary>
-	public float Gain;
+	/// <summary>Volume at that distance, in decibels, from <see cref="AudioVolume.Silence"/> to 0.</summary>
+	[Unit("dB")]
+	public float Volume;
 }
 
 /// <summary>How a sound is placed in the world: how it fades with distance, how much of it is positional, and its Doppler shift.</summary>
@@ -54,7 +57,7 @@ public struct AudioSpatialSettings
 	/// <summary>Within this distance, in metres, the sound plays at full volume.</summary>
 	public float MinDistance;
 
-	/// <summary>Distance in metres at which attenuation ends: silent for Linear, constant beyond it for InverseDistance.</summary>
+	/// <summary>Distance in metres from which the positional sound is silent, whatever the falloff.</summary>
 	public float MaxDistance;
 
 	public AudioFalloff Falloff;
@@ -83,7 +86,7 @@ public readonly record struct AudioListenerState(Vector3 Position, Quaternion Ro
 }
 
 /// <param name="Distance">From the listener to the source, in metres.</param>
-/// <param name="Gain">Volume multiplier from distance, with the spatial blend applied.</param>
+/// <param name="Gain">Linear volume multiplier from distance, with the spatial blend applied.</param>
 /// <param name="Pan">From -1, fully left, through 0, centred, to 1, fully right.</param>
 /// <param name="PitchFactor">Pitch multiplier from the Doppler effect; 1 without it.</param>
 public readonly record struct AudioSpatialResult(float Distance, float Gain, float Pan, float PitchFactor)
@@ -136,11 +139,11 @@ public static class AudioSpatializer
 		return new AudioSpatialResult(distance, gain, pan * blend, pitchFactor);
 	}
 
-	/// <summary>The volume multiplier, from 0 to 1, that the falloff gives at <paramref name="distance"/> metres.</summary>
+	/// <summary>The linear volume multiplier, from 0 to 1, that the falloff gives at <paramref name="distance"/> metres.</summary>
 	public static float EvaluateFalloff(float distance, in AudioSpatialSettings settings)
 	{
-		var minDistance = MathF.Max(Sanitize(settings.MinDistance, AudioSpatialSettings.DefaultMinDistance), MinimumMinDistance);
-		var maxDistance = MathF.Max(Sanitize(settings.MaxDistance, AudioSpatialSettings.DefaultMaxDistance), minDistance);
+		var minDistance = GetMinDistance(settings);
+		var maxDistance = GetMaxDistance(settings);
 		distance = MathF.Max(Sanitize(distance, 0.0f), 0.0f);
 
 		switch (settings.Falloff)
@@ -162,16 +165,42 @@ public static class AudioSpatializer
 
 			case AudioFalloff.Curve:
 			{
+				if (distance >= maxDistance)
+				{
+					return 0.0f;
+				}
+
 				return EvaluateFalloffCurve(settings.FalloffCurve, distance / maxDistance);
 			}
 
 			default:
 			{
-				var clamped = Math.Clamp(distance, minDistance, maxDistance);
+				if (distance <= minDistance)
+				{
+					return 1.0f;
+				}
 
-				return minDistance / clamped;
+				if (distance >= maxDistance)
+				{
+					return 0.0f;
+				}
+
+				var fade = (maxDistance - distance) / (maxDistance - minDistance);
+
+				return minDistance / distance * fade;
 			}
 		}
+	}
+
+	/// <summary>The distance from which the falloff is silent: the maximum distance, never below the minimum distance.</summary>
+	internal static float GetMaxDistance(in AudioSpatialSettings settings)
+	{
+		return MathF.Max(Sanitize(settings.MaxDistance, AudioSpatialSettings.DefaultMaxDistance), GetMinDistance(settings));
+	}
+
+	private static float GetMinDistance(in AudioSpatialSettings settings)
+	{
+		return MathF.Max(Sanitize(settings.MinDistance, AudioSpatialSettings.DefaultMinDistance), MinimumMinDistance);
 	}
 
 	/// <summary>
@@ -244,7 +273,7 @@ public static class AudioSpatializer
 		for (var i = 0; i < keys.Length; i++)
 		{
 			var key = keys[i];
-			if (float.IsFinite(key.Distance) == false || float.IsFinite(key.Gain) == false)
+			if (float.IsFinite(key.Distance) == false || float.IsNaN(key.Volume))
 			{
 				continue;
 			}
@@ -264,20 +293,22 @@ public static class AudioSpatializer
 			}
 		}
 
+		// The curve is linear in amplitude between keys, so a key at silence is reached evenly.
 		float gain;
 		if (hasBelow && hasAbove)
 		{
 			var span = above.Distance - below.Distance;
 			var blend = span > 0.0f ? (normalizedDistance - below.Distance) / span : 1.0f;
-			gain = below.Gain + (above.Gain - below.Gain) * blend;
+			var belowGain = AudioVolume.ToGain(below.Volume);
+			gain = belowGain + (AudioVolume.ToGain(above.Volume) - belowGain) * blend;
 		}
 		else if (hasBelow)
 		{
-			gain = below.Gain;
+			gain = AudioVolume.ToGain(below.Volume);
 		}
 		else if (hasAbove)
 		{
-			gain = above.Gain;
+			gain = AudioVolume.ToGain(above.Volume);
 		}
 		else
 		{

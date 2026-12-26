@@ -82,14 +82,14 @@ internal sealed class FoliageInstanceInspector
 		var changed = false;
 
 		var position = instance.Position;
-		if (EditorUIUtility.InputVector3("Local position", ref position))
+		if (EditorUIUtility.InputVector3("Local position", ref position, "m"))
 		{
 			instance = instance with { Position = position };
 			changed = true;
 		}
 
 		var eulerDegrees = EulerAngles.ToDegrees(instance.Rotation);
-		if (EditorUIUtility.InputVector3("Rotation (deg)", ref eulerDegrees))
+		if (EditorUIUtility.InputVector3("Rotation", ref eulerDegrees, "°"))
 		{
 			instance = instance with { Rotation = EulerAngles.FromDegrees(eulerDegrees) };
 			changed = true;

@@ -300,7 +300,9 @@ internal sealed class RuntimeAssetStore : IRuntimeAssetStore, IAssetInstanceRegi
 			wind: asset.Wind,
 			water: asset.GetWaterShading(),
 			tracedReflections: asset.UsesTracedReflections(),
-			impostor: asset.GetImpostorShading());
+			impostor: asset.GetImpostorShading(),
+			clearCoat: asset.GetClearCoatShading(),
+			glints: asset.GetGlintShading());
 	}
 
 	public object? GetInstance(Guid assetId, Type expectedType) => Load(assetId, expectedType);

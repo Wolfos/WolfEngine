@@ -301,6 +301,7 @@ internal sealed class RenderViewSnapshot
 		Config.DiffuseGlobalIllumination = config.DiffuseGlobalIllumination;
 		Config.Lighting = config.Lighting;
 		Config.ShadowMaps = config.ShadowMaps;
+		Config.ScreenSpaceShadows = config.ScreenSpaceShadows;
 		Config.VolumetricFog = config.VolumetricFog;
 		Config.Sky = config.Sky;
 		Config.Clouds = config.Clouds;

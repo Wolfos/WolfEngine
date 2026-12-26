@@ -17,6 +17,7 @@ public struct PhysicsObserver : IEntityComponent
 	public const float DefaultRadius = 48.0f;
 
 	/// <summary>Distance in metres, measured horizontally from the entity, within which foliage gets collision.</summary>
+	[Unit("m")]
 	public float Radius;
 
 	public void ApplyDefaultValues(World world, Entity entity)

@@ -2382,13 +2382,20 @@ internal sealed unsafe class D3D12Device : IGfxDevice, ITexturePoolDevice, IGpuS
 		};
 	}
 
+	private static ComparisonFunc ToComparisonFunc(DepthCompare compare) => compare switch
+	{
+		DepthCompare.Less => ComparisonFunc.Less,
+		DepthCompare.Greater => ComparisonFunc.Greater,
+		_ => throw new ArgumentOutOfRangeException(nameof(compare), compare, null)
+	};
+
 	private static DepthStencilDesc CreateDepthStencilState(RenderStateDescriptor state)
 	{
 		return new DepthStencilDesc
 		{
 			DepthEnable = state.DepthTestEnabled ? (byte) 1 : (byte) 0,
 			DepthWriteMask = state.DepthWriteEnabled ? DepthWriteMask.All : DepthWriteMask.Zero,
-			DepthFunc = ComparisonFunc.Less,
+			DepthFunc = ToComparisonFunc(state.DepthCompare),
 			StencilEnable = 0,
 			StencilReadMask = D3D12Api.DefaultStencilReadMask,
 			StencilWriteMask = D3D12Api.DefaultStencilWriteMask,

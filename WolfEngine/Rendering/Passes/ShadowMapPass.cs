@@ -495,7 +495,7 @@ internal sealed class ShadowMapPass
 		return true;
 	}
 
-	private static bool TryGetShadowedDirectionalLight(
+	internal static bool TryGetShadowedDirectionalLight(
 		SceneDrawData sceneData,
 		out Vector3 lightDirection,
 		out int shadowedLightIndex,

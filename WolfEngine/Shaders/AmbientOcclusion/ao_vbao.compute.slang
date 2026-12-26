@@ -71,9 +71,9 @@ float2 PixelToNdc(float2 pixel, uint2 size)
 float ReconstructViewDepth(float depth)
 {
     float denom = depth - projZBias;
-    if (abs(denom) < 1e-6f)
+    if (abs(denom) < 1e-12f)
     {
-        denom = denom < 0.0f ? -1e-6f : 1e-6f;
+        denom = denom < 0.0f ? -1e-12f : 1e-12f;
     }
 
     return projZScale / denom;

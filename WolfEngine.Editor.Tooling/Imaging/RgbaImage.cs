@@ -1,5 +1,6 @@
 using StbImageSharp;
 using StbImageWriteSharp;
+using WolfEngine.Importing;
 using ReadComponents = StbImageSharp.ColorComponents;
 using WriteComponents = StbImageWriteSharp.ColorComponents;
 
@@ -61,13 +62,19 @@ public sealed class RgbaImage
 	}
 
 	/// <summary>
-	/// Decodes any format stb_image reads (png, jpg, bmp, tga, psd, gif, hdr, pic, pnm), or TIFF through
-	/// <see cref="TiffDecoder"/>, expanded to RGBA.
+	/// Decodes any format stb_image reads (png, jpg, bmp, tga, gif, hdr, pic, pnm), TIFF through
+	/// <see cref="TiffDecoder"/>, or Photoshop documents through <see cref="PsdDecoder"/>, expanded to RGBA.
 	/// </summary>
 	public static RgbaImage Load(string path)
 	{
 		var bytes = File.ReadAllBytes(path);
 		if (TiffDecoder.IsTiff(bytes)) return TiffDecoder.Decode(bytes);
+
+		if (PsdDecoder.IsPsd(bytes))
+		{
+			var document = PsdDecoder.Decode(bytes);
+			return new RgbaImage(document.Width, document.Height, document.Rgba);
+		}
 
 		var image = ImageResult.FromMemory(bytes, ReadComponents.RedGreenBlueAlpha);
 		return new RgbaImage(image.Width, image.Height, image.Data);
@@ -97,6 +104,16 @@ public sealed class RgbaImage
 	{
 		using var stream = File.Create(path);
 		new ImageWriter().WritePng(Pixels, Width, Height, WriteComponents.RedGreenBlueAlpha, stream);
+	}
+
+	/// <summary>
+	/// Saves a 32-bit TGA. Paint tools open its alpha as a separate channel over opaque colour, where they show a PNG's
+	/// alpha as transparency and hide the colour beneath it.
+	/// </summary>
+	internal void SaveTga(string path)
+	{
+		using var stream = File.Create(path);
+		new ImageWriter().WriteTga(Pixels, Width, Height, WriteComponents.RedGreenBlueAlpha, stream);
 	}
 
 	public RgbaImage Clone() => new(Width, Height, (byte[])Pixels.Clone());

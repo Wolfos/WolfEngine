@@ -12,7 +12,9 @@ const WolfEngine.Rendering.Passes.ExposureConfig.MaxSupportedExposure = 9.75 -> 
 const WolfEngine.Rendering.Passes.ExposureConfig.MinSupportedExposure = -22 -> float
 const WolfEngine.TerrainFoliageData.DefaultCellSizeMeters = 64 -> float
 const WolfEngine.TerrainHoleMask.CellsPerTexel = 16 -> int
+override WolfEngine.ClearCoatShading.GetHashCode() -> int
 override WolfEngine.FoliageInstance.GetHashCode() -> int
+override WolfEngine.GlintShading.GetHashCode() -> int
 override WolfEngine.TerrainTileLayout.Equals(object? obj) -> bool
 override WolfEngine.TerrainTileLayout.GetHashCode() -> int
 static WolfEngine.AssetPipeline.AssetPipelinePaths.GetArtifactsRoot(string! projectRootPath) -> string!
@@ -29,8 +31,12 @@ static WolfEngine.AssetPipeline.TerrainAssetSerializer.Write(string! path, WolfE
 static WolfEngine.AssetPipeline.TerrainAssetSerializer.WriteHeader(string! path, WolfEngine.TerrainAsset! terrainAsset) -> void
 static WolfEngine.AssetPipeline.TerrainAssetSerializer.WriteTile(string! terrainPath, WolfEngine.TerrainTile! tile) -> void
 static WolfEngine.AssetPipeline.TerrainAssetSerializer.WriteTile(System.IO.Stream! stream, WolfEngine.TerrainTileCoordinate coordinate, WolfEngine.Rendering.TextureMipData heights, WolfEngine.Rendering.TextureMipData layerIndices, WolfEngine.Rendering.TextureMipData layerWeights, WolfEngine.Rendering.TextureMipData? holes = null) -> void
+static WolfEngine.ClearCoatShading.operator !=(WolfEngine.ClearCoatShading left, WolfEngine.ClearCoatShading right) -> bool
+static WolfEngine.ClearCoatShading.operator ==(WolfEngine.ClearCoatShading left, WolfEngine.ClearCoatShading right) -> bool
 static WolfEngine.FoliageInstance.operator !=(WolfEngine.FoliageInstance left, WolfEngine.FoliageInstance right) -> bool
 static WolfEngine.FoliageInstance.operator ==(WolfEngine.FoliageInstance left, WolfEngine.FoliageInstance right) -> bool
+static WolfEngine.GlintShading.operator !=(WolfEngine.GlintShading left, WolfEngine.GlintShading right) -> bool
+static WolfEngine.GlintShading.operator ==(WolfEngine.GlintShading left, WolfEngine.GlintShading right) -> bool
 static WolfEngine.TerrainHoleMask.AnyHoleInRegion(WolfEngine.Rendering.TextureMipData mask, int cellX, int cellY, int width, int height) -> bool
 static WolfEngine.TerrainHoleMask.CreateTexture(string! name, WolfEngine.Rendering.TextureMipData mask) -> WolfEngine.Texture!
 static WolfEngine.TerrainHoleMask.GetCellCount(int heightSamples) -> int
@@ -103,7 +109,25 @@ WolfEngine.Animation.HumanoidBone.ToeRight = 24 -> WolfEngine.Animation.Humanoid
 WolfEngine.Animation.HumanoidBone.UpperArmLeft = 10 -> WolfEngine.Animation.HumanoidBone
 WolfEngine.Animation.HumanoidBone.UpperArmRight = 14 -> WolfEngine.Animation.HumanoidBone
 WolfEngine.AssetPipeline.AssetPipelinePaths
+WolfEngine.AssetPipeline.ClearCoatMaterialSettings
+WolfEngine.AssetPipeline.ClearCoatMaterialSettings.ClearCoatMaterialSettings() -> void
+WolfEngine.AssetPipeline.ClearCoatMaterialSettings.Roughness.get -> float
+WolfEngine.AssetPipeline.ClearCoatMaterialSettings.Roughness.set -> void
+WolfEngine.AssetPipeline.ClearCoatMaterialSettings.Strength.get -> float
+WolfEngine.AssetPipeline.ClearCoatMaterialSettings.Strength.set -> void
+WolfEngine.AssetPipeline.MaterialAsset.ClearCoat.get -> WolfEngine.AssetPipeline.ClearCoatMaterialSettings?
+WolfEngine.AssetPipeline.MaterialAsset.ClearCoat.set -> void
+WolfEngine.AssetPipeline.MaterialAsset.GetClearCoatShading() -> WolfEngine.ClearCoatShading?
+WolfEngine.AssetPipeline.MaterialAsset.GetGlintShading() -> WolfEngine.GlintShading?
+WolfEngine.AssetPipeline.MaterialAsset.Glints.get -> WolfEngine.GlintSettings?
+WolfEngine.AssetPipeline.MaterialAsset.Glints.set -> void
 WolfEngine.AssetPipeline.TerrainAssetSerializer
+WolfEngine.ClearCoatShading
+WolfEngine.ClearCoatShading.ClearCoatShading() -> void
+WolfEngine.ClearCoatShading.ClearCoatShading(float strength, float roughness) -> void
+WolfEngine.ClearCoatShading.Equals(WolfEngine.ClearCoatShading other) -> bool
+WolfEngine.ClearCoatShading.Roughness.get -> float
+WolfEngine.ClearCoatShading.Strength.get -> float
 WolfEngine.FoliageInstance
 WolfEngine.FoliageInstance.Deconstruct(out System.Numerics.Vector3 Position, out System.Numerics.Quaternion Rotation, out float HeightScale, out int TypeIndex, out float WidthScale) -> void
 WolfEngine.FoliageInstance.Equals(WolfEngine.FoliageInstance other) -> bool
@@ -122,6 +146,22 @@ WolfEngine.FoliageInstance.TypeIndex.get -> int
 WolfEngine.FoliageInstance.TypeIndex.init -> void
 WolfEngine.FoliageInstance.WidthScale.get -> float
 WolfEngine.FoliageInstance.WidthScale.init -> void
+WolfEngine.GlintSettings
+WolfEngine.GlintSettings.Brightness.get -> float
+WolfEngine.GlintSettings.Brightness.set -> void
+WolfEngine.GlintSettings.FlakeSize.get -> float
+WolfEngine.GlintSettings.FlakeSize.set -> void
+WolfEngine.GlintSettings.GlintSettings() -> void
+WolfEngine.GlintShading
+WolfEngine.GlintShading.Brightness.get -> float
+WolfEngine.GlintShading.Equals(WolfEngine.GlintShading other) -> bool
+WolfEngine.GlintShading.FlakeSize.get -> float
+WolfEngine.GlintShading.GlintShading() -> void
+WolfEngine.GlintShading.GlintShading(float flakeSize, float brightness) -> void
+WolfEngine.Material.ClearCoat.get -> WolfEngine.ClearCoatShading?
+WolfEngine.Material.ClearCoat.set -> void
+WolfEngine.Material.Glints.get -> WolfEngine.GlintShading?
+WolfEngine.Material.Glints.set -> void
 WolfEngine.Rendering.Passes.ExposureConfig
 WolfEngine.Rendering.Passes.ExposureConfig.AdaptToBrightTime.get -> float
 WolfEngine.Rendering.Passes.ExposureConfig.AdaptToBrightTime.set -> void
@@ -182,6 +222,8 @@ WolfEngine.TerrainFoliageData.SetTypes(System.Collections.Generic.IReadOnlyList<
 WolfEngine.TerrainFoliageData.Terrain.get -> WolfEngine.TerrainAsset!
 WolfEngine.TerrainFoliageData.Types.get -> System.Collections.Generic.IReadOnlyList<WolfEngine.AssetPipeline.AssetRef<WolfEngine.FoliageType!>>!
 WolfEngine.TerrainHoleMask
+WolfEngine.TerrainLayerDefinition.Glints.get -> WolfEngine.GlintSettings?
+WolfEngine.TerrainLayerDefinition.Glints.set -> void
 WolfEngine.TerrainLayerMapUtility
 WolfEngine.TerrainTile
 WolfEngine.TerrainTile.ApplyMaps(WolfEngine.Texture! heightmap, WolfEngine.Texture! layerIndexMap, WolfEngine.Texture! layerWeightMap, WolfEngine.Texture? holeMask) -> void
@@ -233,5 +275,39 @@ WolfEngine.WaterBodyPoint.Position -> System.Numerics.Vector3
 WolfEngine.WaterBodyPoint.WaterBodyPoint() -> void
 WolfEngine.WaterBodyPoint.Width -> float
 WolfEngine.WaterOceanSettings.GetSurfaceHeightVariance() -> double
+~override WolfEngine.ClearCoatShading.Equals(object obj) -> bool
+~override WolfEngine.ClearCoatShading.ToString() -> string
 ~override WolfEngine.FoliageInstance.Equals(object obj) -> bool
 ~override WolfEngine.FoliageInstance.ToString() -> string
+*REMOVED*WolfEngine.TerrainComponent.WorldSizeMeters -> System.Numerics.Vector2
+WolfEngine.TerrainComponent.WorldSize -> System.Numerics.Vector2
+*REMOVED*WolfEngine.TerrainComponent.HeightScaleMeters -> float
+WolfEngine.TerrainComponent.HeightScale -> float
+*REMOVED*WolfEngine.TerrainComponent.ChunkSizeMeters -> float
+WolfEngine.TerrainComponent.ChunkSize -> float
+*REMOVED*WolfEngine.TerrainComponent.LodDistancesMeters -> float[]!
+WolfEngine.TerrainComponent.LodDistances -> float[]!
+*REMOVED*WolfEngine.WaterOceanSettings.DirectionDegrees -> float
+WolfEngine.WaterOceanSettings.Direction -> float
+*REMOVED*WolfEngine.WaterOceanSettings.DirectionSpreadDegrees -> float
+WolfEngine.WaterOceanSettings.DirectionSpread -> float
+~override WolfEngine.GlintShading.Equals(object obj) -> bool
+~override WolfEngine.GlintShading.ToString() -> string
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.ScreenSpaceShadowConfig() -> void
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.Enabled.get -> bool
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.Enabled.set -> void
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.FadeDistance.get -> float
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.FadeDistance.set -> void
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.FarStrength.get -> float
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.FarStrength.set -> void
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.Length.get -> float
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.Length.set -> void
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.NearStrength.get -> float
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.NearStrength.set -> void
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.StepCount.get -> int
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.StepCount.set -> void
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.Thickness.get -> float
+WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig.Thickness.set -> void
+WolfEngine.Rendering.Passes.RenderConfig.ScreenSpaceShadows.get -> WolfEngine.Rendering.Passes.ScreenSpaceShadowConfig
+WolfEngine.Rendering.Passes.RenderConfig.ScreenSpaceShadows.set -> void

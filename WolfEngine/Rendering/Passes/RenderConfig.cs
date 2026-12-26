@@ -28,6 +28,9 @@ public class RenderConfig: IDataAsset
 	public DiffuseGlobalIlluminationConfig DiffuseGlobalIllumination { get; set; } = new();
 	public LightingConfig Lighting { get; set; } = new();
 	public ShadowMapConfig ShadowMaps { get; set; } = new();
+
+	/// <summary>Fine sun shadows from the depth buffer, which also continue beyond the shadow maps.</summary>
+	public ScreenSpaceShadowConfig ScreenSpaceShadows { get; set; } = new();
 	public VolumetricFogConfig VolumetricFog { get; set; } = new();
 	public SkyConfig Sky { get; set; } = new();
 	public CloudConfig Clouds { get; set; } = new();
@@ -284,6 +287,56 @@ public struct ShadowMapConfig
 	public float CascadeBlendDistance { get; set; } = ShadowMapPass.DefaultCascadeBlendDistance;
 	public float MaxDistance { get; set; } = ShadowMapPass.DefaultMaxShadowDistance;
 	public float DepthBias { get; set; } = ShadowMapPass.DefaultDepthBias;
+}
+
+/// <summary>
+/// Sun shadows traced through the depth buffer. Near the camera they add the small shadows that shadow maps leave out,
+/// such as those between blades of grass. Beyond <see cref="ShadowMapConfig.MaxDistance"/> they replace the shadow maps,
+/// so distant trees keep their shadows. Where both find a shadow the darker one counts. They need
+/// <see cref="ShadowMapConfig.Enabled"/>, and only what is on screen casts them.
+/// </summary>
+public struct ScreenSpaceShadowConfig
+{
+	internal const int MaxStepCount = 64;
+
+	public ScreenSpaceShadowConfig()
+	{
+	}
+
+	public bool Enabled { get; set; } = false;
+
+	/// <summary>
+	/// How dark the shadows are within the range of the shadow maps, from 0 to 1. Below 1 thin foliage lets some light
+	/// through.
+	/// </summary>
+	public float NearStrength { get; set; } = 0.5f;
+
+	/// <summary>
+	/// How dark the shadows are beyond the range of the shadow maps, from 0 to 1. At 1 they match the shadow maps.
+	/// </summary>
+	public float FarStrength { get; set; } = 1.0f;
+
+	/// <summary>
+	/// The distance before <see cref="ShadowMapConfig.MaxDistance"/> over which the shadow maps fade out and the
+	/// strength goes from <see cref="NearStrength"/> to <see cref="FarStrength"/>.
+	/// </summary>
+	[Unit("m")]
+	public float FadeDistance { get; set; } = 10.0f;
+
+	/// <summary>
+	/// The longest shadow, as a fraction of the height of the view. The same setting covers centimetres in nearby grass
+	/// and metres on a distant tree.
+	/// </summary>
+	public float Length { get; set; } = 0.06f;
+
+	/// <summary>
+	/// How deep objects are taken to be behind their visible surface, as a fraction of <see cref="Length"/>. Higher
+	/// values close gaps in shadows, but let thin objects shadow things far behind them.
+	/// </summary>
+	public float Thickness { get; set; } = 0.5f;
+
+	/// <summary>Depth samples along each ray, up to 64. More find thinner objects and cost more.</summary>
+	public int StepCount { get; set; } = 16;
 }
 
 public enum DiffuseGlobalIlluminationMode

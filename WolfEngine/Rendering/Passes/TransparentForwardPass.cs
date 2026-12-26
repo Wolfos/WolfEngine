@@ -481,7 +481,7 @@ internal sealed class TransparentForwardPass
 			new Viewport(0.0f, 0.0f, width, height));
 		commandList.ClearColorAttachment(0, new ColorRGBA(0.5f, 1.0f, 0.5f, 0.0f));
 		commandList.ClearColorAttachment(1, new ColorRGBA(0.0f, 1.0f, 0.0f, 0.0f));
-		commandList.ClearDepthStencil(1.0f);
+		commandList.ClearDepthStencil(SceneDepth.Far);
 		commandList.SetScissorRect(new RectInt(0, 0, width, height));
 
 		if (_gpuDrawResources.InstanceBuffer is null ||
@@ -582,7 +582,8 @@ internal sealed class TransparentForwardPass
 			depthTestEnabled: true,
 			depthWriteEnabled: true,
 			BlendMode.Opaque,
-			reverseWinding: lane.ReverseWinding);
+			reverseWinding: lane.ReverseWinding,
+			depthCompare: SceneDepth.Compare);
 		var state = new GraphicsPipelineState(
 			PrepassRenderTargets,
 			new DepthStencilFormat(TextureFormat.D32Float),
@@ -623,7 +624,8 @@ internal sealed class TransparentForwardPass
 			depthTestEnabled: true,
 			depthWriteEnabled: false,
 			BlendMode.AlphaBlend,
-			reverseWinding: lane.ReverseWinding);
+			reverseWinding: lane.ReverseWinding,
+			depthCompare: SceneDepth.Compare);
 		var state = new GraphicsPipelineState(
 			LaneRenderTargets,
 			new DepthStencilFormat(TextureFormat.D32Float),

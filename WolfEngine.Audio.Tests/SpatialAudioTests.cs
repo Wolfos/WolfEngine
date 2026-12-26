@@ -11,11 +11,12 @@ public sealed class SpatialAudioTests
 
 	[TestCase(0.5f, 1.0f)]
 	[TestCase(2.0f, 1.0f)]
-	[TestCase(4.0f, 0.5f)]
-	[TestCase(8.0f, 0.25f)]
-	[TestCase(50.0f, 0.04f)]
-	[TestCase(1000.0f, 0.04f)]
-	public void Logarithmic_IsFullWithinMinDistanceThenInverseUntilMaxDistance(float distance, float expected)
+	[TestCase(4.0f, 0.5f * 46.0f / 48.0f)]
+	[TestCase(8.0f, 0.25f * 42.0f / 48.0f)]
+	[TestCase(26.0f, 2.0f / 26.0f * 0.5f)]
+	[TestCase(50.0f, 0.0f)]
+	[TestCase(1000.0f, 0.0f)]
+	public void InverseDistance_IsFullWithinMinDistanceAndSilentFromMaxDistance(float distance, float expected)
 	{
 		var settings = Settings(AudioFalloff.InverseDistance, 2.0f, 50.0f);
 
@@ -44,9 +45,9 @@ public sealed class SpatialAudioTests
 		// Out of order on purpose: authored curves need not be sorted.
 		settings.FalloffCurve =
 		[
-			new AudioFalloffKey(1.0f, 0.0f),
-			new AudioFalloffKey(0.0f, 1.0f),
-			new AudioFalloffKey(0.5f, 0.5f)
+			new AudioFalloffKey(1.0f, AudioVolume.Silence),
+			new AudioFalloffKey(0.0f, 0.0f),
+			new AudioFalloffKey(0.5f, AudioVolume.FromGain(0.5f))
 		];
 
 		Assert.That(AudioSpatializer.EvaluateFalloff(distance, settings), Is.EqualTo(expected).Within(Tolerance));
@@ -132,7 +133,7 @@ public sealed class SpatialAudioTests
 		var settings = Settings(AudioFalloff.Linear, 1.0f, 11.0f);
 		var handle = service.PlaySfx(AudioTestDoubles.Clip(Guid.NewGuid()), new AudioPlaybackOptions
 		{
-			Volume = 0.8f,
+			Volume = AudioVolume.FromGain(0.8f),
 			Loop = true,
 			Spatial = settings,
 			Position = new Vector3(6.0f, 0.0f, 0.0f)
@@ -157,7 +158,8 @@ public sealed class SpatialAudioTests
 			Assert.That(state.IsSpatial, Is.True);
 			Assert.That(state.Distance, Is.EqualTo(1.0f).Within(Tolerance));
 			Assert.That(state.SpatialGain, Is.EqualTo(1.0f).Within(Tolerance));
-			Assert.That(state.EffectiveVolume, Is.EqualTo(0.8f).Within(Tolerance));
+			Assert.That(state.Volume, Is.EqualTo(AudioVolume.FromGain(0.8f)).Within(Tolerance));
+			Assert.That(state.EffectiveVolume, Is.EqualTo(AudioVolume.FromGain(0.8f)).Within(Tolerance));
 			Assert.That(state.Pan, Is.EqualTo(0.0f).Within(Tolerance), "straight ahead");
 		});
 	}
@@ -170,7 +172,7 @@ public sealed class SpatialAudioTests
 		var ambient = service.PlaySfx(AudioTestDoubles.Clip(Guid.NewGuid()), new AudioPlaybackOptions { Bus = AudioBus.Ambient, Loop = true });
 		var sfx = service.PlaySfx(AudioTestDoubles.Clip(Guid.NewGuid()), new AudioPlaybackOptions { Loop = true });
 		await AudioTestDoubles.Eventually(() => service.IsPlaying(ambient) && service.IsPlaying(sfx));
-		service.SetBusVolume(AudioBus.Ambient, 0.3f);
+		service.SetBusVolume(AudioBus.Ambient, AudioVolume.FromGain(0.3f));
 		service.StopBus(AudioBus.Ambient);
 		await AudioTestDoubles.Eventually(() => service.IsPlaying(ambient) == false);
 
@@ -178,7 +180,7 @@ public sealed class SpatialAudioTests
 		{
 			Assert.That(backend.Voice(0).Bus, Is.EqualTo(AudioBus.Ambient));
 			Assert.That(backend.Voice(1).Bus, Is.EqualTo(AudioBus.Sfx));
-			Assert.That(backend.GetBusVolume(AudioBus.Ambient), Is.EqualTo(0.3f));
+			Assert.That(backend.GetBusVolume(AudioBus.Ambient), Is.EqualTo(0.3f).Within(Tolerance));
 			Assert.That(backend.Voice(0).Disposed, Is.True);
 			Assert.That(service.IsPlaying(sfx), Is.True, "stopping one bus leaves the others playing");
 		});
@@ -360,9 +362,9 @@ public sealed class SpatialAudioTests
 
 		Assert.Multiple(() =>
 		{
-			Assert.That(near.SpatialGain, Is.EqualTo(0.5f).Within(Tolerance));
+			Assert.That(near.SpatialGain, Is.EqualTo(0.5f * 498.0f / 499.0f).Within(Tolerance));
 			Assert.That(near.Pan, Is.EqualTo(0.0f).Within(Tolerance));
-			Assert.That(farLeftOfSource.SpatialGain, Is.EqualTo(0.05f).Within(Tolerance), "quieter further away");
+			Assert.That(farLeftOfSource.SpatialGain, Is.EqualTo(0.05f * 480.0f / 499.0f).Within(Tolerance), "quieter further away");
 			Assert.That(farLeftOfSource.Pan, Is.EqualTo(1.0f).Within(Tolerance), "a listener left of the source hears it on the right");
 		});
 
@@ -407,6 +409,142 @@ public sealed class SpatialAudioTests
 		world.DestroyEntity(looping);
 		Step(world, transforms, system);
 		await AudioTestDoubles.Eventually(() => service.TryGetVoiceState(loopHandle, out _) == false);
+	}
+
+	[TestCase(0.0f, 1.0f)]
+	[TestCase(-6.0206f, 0.5f)]
+	[TestCase(6.0206f, 2.0f)]
+	[TestCase(AudioVolume.Silence, 0.0f)]
+	[TestCase(float.NegativeInfinity, 0.0f)]
+	public void Volume_ConvertsBetweenDecibelsAndGain(float volume, float gain)
+	{
+		Assert.Multiple(() =>
+		{
+			Assert.That(AudioVolume.ToGain(volume), Is.EqualTo(gain).Within(Tolerance));
+			Assert.That(AudioVolume.FromGain(gain), Is.EqualTo(MathF.Max(volume, AudioVolume.Silence)).Within(1e-3f));
+		});
+	}
+
+	[Test]
+	public async Task Service_TakesVoicesOutOfEarshotFirstAndNoneForASoundOutOfEarshot()
+	{
+		var backend = new FakeBackend();
+
+		// Two voices for effects, and the two reserved for music.
+		using var service = new AudioService(new TestContentProvider(), 4, () => backend);
+		var settings = Settings(AudioFalloff.InverseDistance, 1.0f, 10.0f);
+		var near = service.PlaySfx(AudioTestDoubles.Clip(Guid.NewGuid()), new AudioPlaybackOptions { Loop = true, Spatial = settings });
+		var far = service.PlaySfx(AudioTestDoubles.Clip(Guid.NewGuid()), new AudioPlaybackOptions
+		{
+			Loop = true,
+			Spatial = settings,
+			Position = new Vector3(100.0f, 0.0f, 0.0f)
+		});
+		await AudioTestDoubles.Eventually(() => service.IsPlaying(near) && service.IsPlaying(far));
+
+		var next = service.PlaySfx(AudioTestDoubles.Clip(Guid.NewGuid()), new AudioPlaybackOptions { Loop = true });
+		await AudioTestDoubles.Eventually(() => service.IsPlaying(next));
+		var distant = service.PlaySfx(AudioTestDoubles.Clip(Guid.NewGuid()), new AudioPlaybackOptions
+		{
+			Spatial = settings,
+			Position = new Vector3(100.0f, 0.0f, 0.0f)
+		});
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(service.IsPlaying(near), Is.True, "the older sound is heard, so it keeps its voice");
+			Assert.That(service.TryGetVoiceState(far, out _), Is.False);
+			Assert.That(distant.IsValid, Is.False);
+		});
+	}
+
+	[Test]
+	public async Task System_GivesALoopAVoiceOnlyWhileItIsInEarshot()
+	{
+		var backend = new FakeBackend();
+		using var service = new AudioService(new TestContentProvider(), 8, () => backend);
+		var system = new SpatialAudioSystem(service, service);
+		var transforms = new TransformSystem();
+		var world = new World(WorldTag.Game);
+		var listener = world.CreateEntity("Listener", Matrix4x4.CreateTranslation(100.0f, 0.0f, 0.0f));
+		world.AddComponent(listener, new AudioListener());
+		var emitter = world.CreateEntity("Emitter", Matrix4x4.Identity);
+		var source = AudioSource.CreateDefault();
+		source.Clip = AudioTestDoubles.Clip(Guid.NewGuid());
+		source.Loop = true;
+		source.Playing = true;
+		source.MaxDistance = 50.0f;
+		world.AddComponent(emitter, source);
+
+		Step(world, transforms, system);
+		Assert.Multiple(() =>
+		{
+			Assert.That(world.GetComponent<AudioSource>(emitter).Playing, Is.True);
+			Assert.That(world.GetComponent<AudioSource>(emitter).Handle.IsValid, Is.False);
+		});
+
+		world.SetWorldPosition(listener, new Vector3(40.0f, 0.0f, 0.0f));
+		Step(world, transforms, system);
+		await AudioTestDoubles.Eventually(() => backend.VoiceCount == 1);
+		var handle = world.GetComponent<AudioSource>(emitter).Handle;
+
+		world.SetWorldPosition(listener, new Vector3(52.0f, 0.0f, 0.0f));
+		Step(world, transforms, system);
+		Assert.That(world.GetComponent<AudioSource>(emitter).Handle, Is.EqualTo(handle), "just beyond the boundary");
+
+		world.SetWorldPosition(listener, new Vector3(100.0f, 0.0f, 0.0f));
+		Step(world, transforms, system);
+		await AudioTestDoubles.Eventually(() => backend.Voice(0).Disposed);
+		Assert.Multiple(() =>
+		{
+			Assert.That(world.GetComponent<AudioSource>(emitter).Playing, Is.True);
+			Assert.That(world.GetComponent<AudioSource>(emitter).Handle.IsValid, Is.False);
+		});
+	}
+
+	[Test]
+	public async Task System_KeepsALoopPlayingWhenAnotherSoundTakesItsVoice()
+	{
+		var backend = new FakeBackend();
+
+		// One voice for effects, and the two reserved for music.
+		using var service = new AudioService(new TestContentProvider(), 3, () => backend);
+		var system = new SpatialAudioSystem(service, service);
+		var transforms = new TransformSystem();
+		var world = new World(WorldTag.Game);
+		var emitter = world.CreateEntity("Emitter", Matrix4x4.Identity);
+		var source = AudioSource.CreateDefault();
+		source.Clip = AudioTestDoubles.Clip(Guid.NewGuid());
+		source.Loop = true;
+		source.Playing = true;
+		world.AddComponent(emitter, source);
+		Step(world, transforms, system);
+		await AudioTestDoubles.Eventually(() => backend.VoiceCount == 1);
+
+		var effect = service.PlaySfx(AudioTestDoubles.Clip(Guid.NewGuid()), new AudioPlaybackOptions { Loop = true });
+		for (var i = 0; i < 3; i++)
+		{
+			Step(world, transforms, system);
+		}
+
+		await AudioTestDoubles.Eventually(() => service.IsPlaying(effect));
+		Assert.Multiple(() =>
+		{
+			Assert.That(world.GetComponent<AudioSource>(emitter).Playing, Is.True);
+			Assert.That(world.GetComponent<AudioSource>(emitter).Handle.IsValid, Is.False, "it doesn't take the voice back");
+		});
+
+		service.Stop(effect);
+		await AudioTestDoubles.Eventually(() => service.TryGetVoiceState(effect, out _) == false);
+		Step(world, transforms, system);
+		var resumed = world.GetComponent<AudioSource>(emitter).Handle;
+		await AudioTestDoubles.Eventually(() => service.IsPlaying(resumed));
+
+		// Stopped by its handle rather than taken, it is over.
+		service.Stop(resumed);
+		await AudioTestDoubles.Eventually(() => service.TryGetVoiceState(resumed, out _) == false);
+		Step(world, transforms, system);
+		Assert.That(world.GetComponent<AudioSource>(emitter).Playing, Is.False);
 	}
 
 	private static void Step(World world, TransformSystem transforms, SpatialAudioSystem system)

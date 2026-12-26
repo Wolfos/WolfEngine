@@ -400,6 +400,7 @@ internal sealed class DataAssetEditor
 						}
 					}
 
+					changed |= DrawTerrainLayerGlints(layer);
 					changed |= DrawTerrainLayerAssetRef(layer, nameof(TerrainLayerDefinition.Albedo));
 					changed |= DrawTerrainLayerAssetRef(layer, nameof(TerrainLayerDefinition.Normal));
 					changed |= DrawTerrainLayerAssetRef(layer, nameof(TerrainLayerDefinition.Orm));
@@ -436,6 +437,38 @@ internal sealed class DataAssetEditor
 		{
 			EditorUIUtility.EndIndentedGroup();
 		}
+	}
+
+	private static bool DrawTerrainLayerGlints(TerrainLayerDefinition layer)
+	{
+		var changed = false;
+		var hasGlints = layer.Glints is not null;
+		if (EditorUIUtility.Checkbox("Glints", ref hasGlints))
+		{
+			layer.Glints = hasGlints ? new GlintSettings() : null;
+			changed = true;
+		}
+
+		if (layer.Glints is not { } glints)
+		{
+			return changed;
+		}
+
+		var flakeSize = glints.FlakeSize;
+		if (EditorUIUtility.InputFloat("Flake Size", ref flakeSize, "mm"))
+		{
+			glints.FlakeSize = Math.Clamp(flakeSize, GpuGlints.MinFlakeSize, GpuGlints.MaxFlakeSize);
+			changed = true;
+		}
+
+		var brightness = glints.Brightness;
+		if (EditorUIUtility.InputFloat("Glint Brightness", ref brightness))
+		{
+			glints.Brightness = Math.Clamp(brightness, GpuGlints.MinBrightness, GpuGlints.MaxBrightness);
+			changed = true;
+		}
+
+		return changed;
 	}
 
 	private bool DrawTerrainLayerAssetRef(TerrainLayerDefinition layer, string propertyName)
@@ -479,12 +512,12 @@ internal sealed class DataAssetEditor
 	{
 		if (valueType.IsArray)
 		{
-			return DrawArray(label, valueType, value as Array);
+			return DrawArray(label, valueType, value as Array, member);
 		}
 
 		if (valueType.IsGenericType && valueType.GetGenericTypeDefinition() == typeof(List<>))
 		{
-			return DrawList(label, valueType, value as System.Collections.IList);
+			return DrawList(label, valueType, value as System.Collections.IList, member);
 		}
 
 		var drawResult = _propertyDrawerRegistry.Draw(CreatePropertyDrawerContext(label, valueType, value, member));
@@ -529,7 +562,7 @@ internal sealed class DataAssetEditor
 		return new PropertyDrawerResult(true, changed, nextValue);
 	}
 
-	private PropertyDrawerResult DrawArray(string label, Type arrayType, Array? value)
+	private PropertyDrawerResult DrawArray(string label, Type arrayType, Array? value, MemberInfo? member)
 	{
 		if (arrayType.IsSZArray == false)
 		{
@@ -554,7 +587,7 @@ internal sealed class DataAssetEditor
 				ImGui.PushID(index);
 				try
 				{
-					var elementResult = DrawValue($"[{index}]", elementType, next!.GetValue(index));
+					var elementResult = DrawValue($"[{index}]", elementType, next!.GetValue(index), member);
 					if (elementResult.Changed)
 					{
 						next.SetValue(elementResult.Value, index);
@@ -610,7 +643,7 @@ internal sealed class DataAssetEditor
 	/// Draws a <see cref="List{T}"/> like an array, editing the list in place. A null list is replaced by a new one when
 	/// an element is added.
 	/// </summary>
-	private PropertyDrawerResult DrawList(string label, Type listType, System.Collections.IList? value)
+	private PropertyDrawerResult DrawList(string label, Type listType, System.Collections.IList? value, MemberInfo? member)
 	{
 		var elementType = listType.GetGenericArguments()[0];
 		var next = value;
@@ -629,7 +662,7 @@ internal sealed class DataAssetEditor
 				ImGui.PushID(index);
 				try
 				{
-					var elementResult = DrawValue($"[{index}]", elementType, next![index]);
+					var elementResult = DrawValue($"[{index}]", elementType, next![index], member);
 					if (elementResult.Changed)
 					{
 						next[index] = elementResult.Value;

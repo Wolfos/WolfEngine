@@ -68,7 +68,7 @@ Every part of that ray is an affine function of the card point, so perspective-c
 
 The rays must fan out from the viewer as the camera's do. A card on the near side traced along the single direction toward the viewer, as the first version did, shows the object magnified by the ratio of the sphere centre's distance to the card's: at a tree's switch distance, 6 to 26% wider and taller than its mesh, and up to 2.7 times its area at half that distance.
 
-The card is on the near side, so every baked surface lies at or behind it and depth only grows. The shaders declare `SV_DepthGreaterEqual` and clamp to the rasterised depth, which keeps early depth rejection; with a plain depth output a forest cost three times as much.
+The card is on the near side, so every baked surface lies at or behind it. The shaders declare that and clamp to the rasterised depth: `SV_DepthLessEqual` in the G-buffer, whose depth is reversed, and `SV_DepthGreaterEqual` in shadow maps. That keeps early depth rejection; with a plain depth output a forest cost three times as much.
 
 Shadows face the card toward the light, whose direction comes from the cascade's view-projection and whose rays are parallel, use the strongest frame alone, and write the baked surface's depth, so a camera-facing impostor does not shadow itself where its surface is lit. The depth goes out as a member of the output struct: a depth semantic on the fragment function's return value compiles to no depth output on Metal, and the card's own depth, a disc on the sphere's light-facing side, then shadowed everything behind it.
 

@@ -1,6 +1,49 @@
 # Changelog
 
-WolfEngine follows [semantic versioning](https://semver.org). While the version is 0.x, any release may change the public API; a breaking change bumps the minor version and comes with a migration guide.
+WolfEngine follows [semantic versioning](https://semver.org). While the version is 0.x, any release may change the public API; a breaking change bumps the minor version.
+
+## 0.2.0
+
+This release is about streamed worlds on Direct3D 12: far fewer stalls, much less video memory and several GPU hangs fixed. It also simplifies exposure settings, reworks the animation clip editor, and removes the By Coin and Blade importer from engine code.
+
+### Editor API
+
+- Public additions for game tools that generate or edit content: terrain assets, tiles, holes, layer maps and placed foliage, with `TerrainAssetSerializer`; `AssetMetadataStore`, `MaterialAssetStore` and `GeneratedTextureWriter`; `ImpostorBakeService`; image loading and saving with `RgbaImage`; water spline creation; and helpers for project paths, gameplay type names and entity references.
+- `HeadlessEditor.Create<T>` accepts constructor arguments.
+
+### Rendering and terrain
+
+- New scenes get a sun of intensity 3 instead of 1, and a new project's sun is angled down rather than lying on the horizon.
+- Terrain normals come from a normal map per tile, so lighting, slope-driven layers and triplanar projection no longer change with a chunk's level of detail.
+- Terrain is much cheaper to draw: in one large world the G-buffer pass went from 9.6 ms to 0.9 ms on an RTX 3060.
+
+### Performance
+
+- The editor window stays responsive while it works: window messages and input are handled on their own thread, apart from rendering.
+- Scenes open faster. Terrains, transforms and water are prepared while the scene loads, textures and buffers upload without waiting for the GPU, meshes are packed in parallel and compute pipelines are created ahead of use.
+- Compiled engine shaders are cached per user while no project is open, so the editor no longer compiles them again on every launch.
+- Fewer CPU spikes while moving through a streamed world, in ray tracing updates, water and fog.
+- On Direct3D 12, acceleration structures are sub-allocated and compacted and share their scratch memory. In one large terrain scene they went from 3.9 GB to 1.4 GB of video memory.
+- Cheaper ray tracing updates every frame: skinned meshes are refitted instead of rebuilt (Direct3D 12), BLAS builds overlap on the GPU and the TLAS is updated in place when only transforms changed.
+
+### Fixes
+
+- GPU hangs on Direct3D 12 when entering Play mode, and when loading a second large scene filled video memory.
+- Video memory growing with every Play session in scenes with terrain.
+- Meshes drawn from a released buffer, and skinned meshes ray traced from stale geometry, after the shared mesh buffers grew.
+- Direct3D 12 barrier validation errors after a frame was abandoned, for example while a view had no camera yet.
+- Editor content overflowing a maximized window on Windows.
+- Missing third-party licence texts for the Inter font and ACES.
+
+### Editor and tooling
+
+- The animation clip editor is reworked for markers and curves: they share a timeline with the dopesheet, curve keys and tangents can be dragged, and imported clips can be annotated without a skeleton.
+- The frame profiler reports editor frames that take longer than 200 ms, with their slowest scopes and the time spent in garbage collection and JIT compilation. More loading and rendering work has its own CPU and GPU profiler scopes.
+
+### Documentation
+
+- A [Getting started](../../Manual/GettingStarted.md) tutorial that builds a small game, with the finished project to download.
+- New Manual pages on the [animation clip editor](../../Manual/AnimationClipEditor.md), [animation graphs](../../Manual/AnimationGraphs.md), [retargeting](../../Manual/Retargeting.md) and [root motion](../../Manual/RootMotion.md).
 
 ## 0.1.2
 

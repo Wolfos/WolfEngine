@@ -244,6 +244,7 @@ internal sealed class RayTracingSceneResourcesTests
 			(Name: "AmbientOcclusion/ao_vbao.compute.slang", EntryPoint: "AmbientOcclusionVisibilityBitmaskCS", ThreadsX: 8u, ThreadsY: 8u),
 			(Name: "AmbientOcclusion/ao_blur.compute.slang", EntryPoint: "AmbientOcclusionBlurCS", ThreadsX: 8u, ThreadsY: 8u),
 			(Name: "AmbientOcclusion/ao_upsample.compute.slang", EntryPoint: "AmbientOcclusionUpsampleCS", ThreadsX: 8u, ThreadsY: 8u),
+			(Name: "ScreenSpaceShadows/screen_space_shadows.compute.slang", EntryPoint: "ScreenSpaceShadowsCS", ThreadsX: 8u, ThreadsY: 8u),
 			(Name: "ThirdParty/FfxCas/cas_sharpen.compute.slang", EntryPoint: "CasSharpenCS", ThreadsX: 8u, ThreadsY: 8u),
 			(Name: "PostProcess/bloom.compute.slang", EntryPoint: "BloomPrefilterCS", ThreadsX: 8u, ThreadsY: 8u),
 			(Name: "PostProcess/bloom.compute.slang", EntryPoint: "BloomDownsampleCS", ThreadsX: 8u, ThreadsY: 8u),
@@ -1870,7 +1871,14 @@ internal sealed class RayTracingSceneResourcesTests
 		var terrainBuild = commandList.BottomLevelBuilds.Single(build =>
 			(build.Descriptor.VertexBuffer.Descriptor.Usage & BufferUsage.Structured) != 0);
 		Assert.That(terrainBuild.Descriptor.VertexStrideBytes, Is.EqualTo(12));
-		Assert.That(terrainBuild.Descriptor.VertexBuffer.Descriptor.SizeInBytes, Is.EqualTo(17UL * 17UL * 12UL));
+		Assert.That(terrainBuild.Descriptor.VertexCount, Is.EqualTo(17 * 17));
+
+		// Terrain vertices are sub-allocated from pooled pages, so the chunk's slot only has to fit inside its page.
+		var vertexBytes = (ulong)terrainBuild.Descriptor.VertexCount * terrainBuild.Descriptor.VertexStrideBytes;
+		Assert.That(terrainBuild.Descriptor.VertexBufferOffsetBytes % 256UL, Is.EqualTo(0UL));
+		Assert.That(
+			terrainBuild.Descriptor.VertexBufferOffsetBytes + vertexBytes,
+			Is.LessThanOrEqualTo(terrainBuild.Descriptor.VertexBuffer.Descriptor.SizeInBytes));
 	}
 
 	[Test]

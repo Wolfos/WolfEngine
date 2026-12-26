@@ -38,7 +38,9 @@ public readonly record struct AudioPlaybackHandle(int Slot, uint Generation)
 
 public sealed class AudioPlaybackOptions
 {
-	public float Volume { get; set; } = 1.0f;
+	/// <summary>In decibels; 0 plays the clip as authored. See <see cref="AudioVolume"/>.</summary>
+	public float Volume { get; set; }
+
 	public float Pitch { get; set; } = 1.0f;
 	public bool Loop { get; set; }
 	public int Priority { get; set; } = 128;
@@ -69,11 +71,26 @@ public sealed class AudioPlaybackOptions
 	/// transition. Stopping Play mode and quitting still stop it.
 	/// </summary>
 	public bool PersistsAcrossScenes { get; set; }
+
+	/// <summary>Who to tell when another sound takes the voice. Set for the sources of <see cref="SpatialAudioSystem"/>.</summary>
+	internal AudioVoiceOwner? Owner { get; set; }
+}
+
+/// <summary>Lets whoever started a sound tell a voice that was taken from one that ended or was stopped.</summary>
+internal sealed class AudioVoiceOwner
+{
+	/// <summary>
+	/// Another sound took the voice. A sound started again for this owner only takes a voice from one with a lower
+	/// priority, so that sounds of equal priority don't keep taking each other's.
+	/// </summary>
+	public bool LostVoice { get; set; }
 }
 
 public sealed class AudioMusicOptions
 {
-	public float Volume { get; set; } = 1.0f;
+	/// <summary>In decibels; 0 plays the clip as authored. See <see cref="AudioVolume"/>.</summary>
+	public float Volume { get; set; }
+
 	public float Pitch { get; set; } = 1.0f;
 	public bool Loop { get; set; } = true;
 	public TimeSpan CrossfadeDuration { get; set; } = TimeSpan.FromSeconds(1);
@@ -92,16 +109,19 @@ public readonly record struct AudioVoiceState
 
 	public bool IsSpatial { get; init; }
 
-	/// <summary>The volume gameplay set, before fades and distance.</summary>
+	/// <summary>The volume gameplay set, in decibels, before fades and distance.</summary>
 	public float Volume { get; init; }
 
 	/// <summary>The fade envelope, from 0 to 1.</summary>
 	public float Fade { get; init; }
 
-	/// <summary>Volume multiplier from distance and spatial blend; 1 for 2D sounds.</summary>
+	/// <summary>Linear volume multiplier from distance and spatial blend; 1 for 2D sounds.</summary>
 	public float SpatialGain { get; init; }
 
-	/// <summary>The volume the voice is mixed at: <see cref="Volume"/> × <see cref="Fade"/> × <see cref="SpatialGain"/>, before bus and master volume.</summary>
+	/// <summary>
+	/// The volume the voice is mixed at, in decibels: <see cref="Volume"/> with <see cref="Fade"/> and
+	/// <see cref="SpatialGain"/> applied, before bus and master volume.
+	/// </summary>
 	public float EffectiveVolume { get; init; }
 
 	/// <summary>From -1, fully left, to 1, fully right.</summary>
@@ -130,12 +150,20 @@ public interface IAudioService
 	void Pause(AudioPlaybackHandle handle);
 	void Resume(AudioPlaybackHandle handle);
 	bool IsPlaying(AudioPlaybackHandle handle);
+
+	/// <summary>Sets the sound's volume, in decibels. See <see cref="AudioVolume"/>.</summary>
 	void SetVolume(AudioPlaybackHandle handle, float volume);
+
 	void SetPitch(AudioPlaybackHandle handle, float pitch);
 	void StopMusic(TimeSpan? fadeDuration = null);
 	void StopBus(AudioBus bus);
+
+	/// <summary>Sets a bus's volume, in decibels. See <see cref="AudioVolume"/>.</summary>
 	void SetBusVolume(AudioBus bus, float volume);
+
+	/// <summary>Sets the volume of everything, in decibels. See <see cref="AudioVolume"/>.</summary>
 	void SetMasterVolume(float volume);
+
 	Task PreloadAsync(AssetRef<AudioClip> clip, CancellationToken cancellationToken = default);
 	void Unload(AssetRef<AudioClip> clip);
 
@@ -148,7 +176,7 @@ public interface IAudioService
 	/// <summary>Fades the sound out over <paramref name="fadeOut"/>, then stops it.</summary>
 	void Stop(AudioPlaybackHandle handle, TimeSpan fadeOut) => Stop(handle);
 
-	/// <summary>Ramps the sound's volume to <paramref name="volume"/> over <paramref name="duration"/>.</summary>
+	/// <summary>Ramps the sound's volume to <paramref name="volume"/>, in decibels, over <paramref name="duration"/>.</summary>
 	void SetVolume(AudioPlaybackHandle handle, float volume, TimeSpan duration) => SetVolume(handle, volume);
 
 	/// <summary>Moves a positional sound. Ignored for 2D sounds and stale handles.</summary>
@@ -206,7 +234,9 @@ internal interface IAudioRuntime
 	void StopSceneAudio();
 }
 
-/// <summary>Internal boundary that keeps hardware and native calls on the audio thread.</summary>
+/// <summary>
+/// Internal boundary that keeps hardware and native calls on the audio thread. Its volumes are linear multipliers.
+/// </summary>
 internal interface IAudioBackend : IDisposable
 {
 	IAudioBackendVoice CreateVoice(AudioContentStream content, AudioBus bus, bool loop, float volume, float pitch);
@@ -311,7 +341,8 @@ internal sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 			options.Position,
 			options.Velocity,
 			options.PausesWithGame,
-			options.PersistsAcrossScenes);
+			options.PersistsAcrossScenes,
+			options.Owner);
 
 		return ReserveAndQueue(request, TimeSpan.Zero);
 	}
@@ -332,7 +363,8 @@ internal sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 			Vector3.Zero,
 			Vector3.Zero,
 			PausesWithGame: false,
-			PersistsAcrossScenes: false);
+			PersistsAcrossScenes: false,
+			Owner: null);
 
 		return ReserveAndQueue(request, options.CrossfadeDuration);
 	}
@@ -395,7 +427,7 @@ internal sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 
 	public void SetVolume(AudioPlaybackHandle handle, float volume, TimeSpan duration)
 	{
-		var target = ClampVolume(volume);
+		var target = AudioVolume.ToGain(volume);
 		var seconds = ToSeconds(duration);
 		Enqueue(() =>
 		{
@@ -503,10 +535,10 @@ internal sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 				IsPlaying = stateValue == Playing,
 				IsPaused = slot.Pause != PauseFlags.None,
 				IsSpatial = slot.Spatial is not null,
-				Volume = slot.Volume.Current,
+				Volume = AudioVolume.FromGain(slot.Volume.Current),
 				Fade = slot.Fade.Current,
 				SpatialGain = slot.SpatialGain,
-				EffectiveVolume = slot.AppliedVolume,
+				EffectiveVolume = AudioVolume.FromGain(slot.AppliedVolume),
 				Pan = slot.AppliedPan,
 				Pitch = slot.AppliedPitch,
 				Distance = slot.Distance,
@@ -539,12 +571,12 @@ internal sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 
 	public void SetBusVolume(AudioBus bus, float volume)
 	{
-		Enqueue(() => _engine?.SetBusVolume(bus, ClampVolume(volume)));
+		Enqueue(() => _engine?.SetBusVolume(bus, AudioVolume.ToGain(volume)));
 	}
 
 	public void SetMasterVolume(float volume)
 	{
-		Enqueue(() => _engine?.SetMasterVolume(ClampVolume(volume)));
+		Enqueue(() => _engine?.SetMasterVolume(AudioVolume.ToGain(volume)));
 	}
 
 	public void Update(float deltaTime)
@@ -694,18 +726,29 @@ internal sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 		AudioPlaybackHandle handle;
 		lock (_slotsLock)
 		{
-			var index = FindSlot(request.ReservedMusic, request.Priority);
+			var index = FindSlot(request);
 			if (index < 0)
 			{
 				return AudioPlaybackHandle.Invalid;
 			}
 
 			var slot = _voices[index];
+			if (Volatile.Read(ref slot.State) != Empty && slot.Owner is { } loser)
+			{
+				loser.LostVoice = true;
+			}
+
+			slot.Owner = request.Owner;
+			if (request.Owner is not null)
+			{
+				request.Owner.LostVoice = false;
+			}
+
 			slot.Generation = NextGeneration(slot.Generation);
 			slot.AssetId = request.AssetId;
 			slot.Bus = Enum.IsDefined(request.Bus) ? request.Bus : AudioBus.Sfx;
 			slot.Priority = request.Priority;
-			slot.Volume = new Ramp(ClampVolume(request.Volume));
+			slot.Volume = new Ramp(AudioVolume.ToGain(request.Volume));
 			slot.Fade = new Ramp(1.0f);
 			slot.Pitch = ClampPitch(request.Pitch);
 			slot.Loop = request.Loop;
@@ -1089,10 +1132,14 @@ internal sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 		}
 	}
 
-	private int FindSlot(bool reservedMusic, int priority)
+	/// <summary>
+	/// A free voice, or else the one to take: of the lowest priority, one out of earshot before one that is heard, and
+	/// then the oldest. -1 when there is none to take. Call it holding <see cref="_slotsLock"/>.
+	/// </summary>
+	private int FindSlot(in VoiceRequest request)
 	{
-		var start = reservedMusic ? _voices.Length - ReservedMusicVoices : 0;
-		var end = reservedMusic ? _voices.Length : _voices.Length - ReservedMusicVoices;
+		var start = request.ReservedMusic ? _voices.Length - ReservedMusicVoices : 0;
+		var end = request.ReservedMusic ? _voices.Length : _voices.Length - ReservedMusicVoices;
 		for (var i = start; i < end; i++)
 		{
 			if (Volatile.Read(ref _voices[i].State) == Empty)
@@ -1101,16 +1148,49 @@ internal sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 			}
 		}
 
-		if (reservedMusic)
+		if (request.ReservedMusic)
 		{
 			return -1;
 		}
 
-		return Enumerable.Range(start, end - start)
-			.Where(i => _voices[i].Priority <= priority)
-			.OrderBy(i => _voices[i].Priority)
-			.ThenBy(i => _voices[i].Sequence)
-			.FirstOrDefault(-1);
+		// A sound that can't be heard where it starts takes no voice from one that can.
+		var outOfEarshot = request.Spatial is { } spatial &&
+		                   AudioSpatializer.Compute(request.Position, Vector3.Zero, spatial, _listener).Gain <= 0.0f;
+		var takesFromEqualPriority = request.Owner?.LostVoice != true;
+		var victim = -1;
+		for (var i = start; i < end; i++)
+		{
+			var slot = _voices[i];
+			if (slot.Priority > request.Priority ||
+			    (slot.Priority == request.Priority && takesFromEqualPriority == false) ||
+			    (outOfEarshot && slot.SpatialGain > 0.0f))
+			{
+				continue;
+			}
+
+			if (victim < 0 || IsBetterToTake(slot, _voices[victim]))
+			{
+				victim = i;
+			}
+		}
+
+		return victim;
+	}
+
+	private static bool IsBetterToTake(VoiceSlot candidate, VoiceSlot current)
+	{
+		if (candidate.Priority != current.Priority)
+		{
+			return candidate.Priority < current.Priority;
+		}
+
+		var candidateSilent = candidate.SpatialGain <= 0.0f;
+		if (candidateSilent != current.SpatialGain <= 0.0f)
+		{
+			return candidateSilent;
+		}
+
+		return candidate.Sequence < current.Sequence;
 	}
 
 	private bool TryGet(AudioPlaybackHandle handle, out VoiceSlot slot)
@@ -1158,6 +1238,7 @@ internal sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 			}
 
 			slot.AssetId = Guid.Empty;
+			slot.Owner = null;
 			slot.StopWhenFaded = false;
 			slot.Spatial = null;
 			slot.Pause = PauseFlags.None;
@@ -1174,8 +1255,6 @@ internal sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 	}
 
 	private static uint NextGeneration(uint current) => current == uint.MaxValue ? 1 : current + 1;
-
-	private static float ClampVolume(float value) => float.IsFinite(value) ? Math.Clamp(value, 0, 4) : 1;
 
 	private static float ClampPitch(float value) => float.IsFinite(value) ? Math.Clamp(value, 0.125f, 8) : 1;
 
@@ -1208,7 +1287,8 @@ internal sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 		Vector3 Position,
 		Vector3 Velocity,
 		bool PausesWithGame,
-		bool PersistsAcrossScenes);
+		bool PersistsAcrossScenes,
+		AudioVoiceOwner? Owner);
 
 	private readonly record struct Mix(float Volume, float Pan, float Pitch);
 
@@ -1276,6 +1356,7 @@ internal sealed class AudioService : IAudioService, IAudioRuntime, IDisposable
 		public uint Generation;
 		public int State;
 		public Guid AssetId;
+		public AudioVoiceOwner? Owner;
 		public AudioBus Bus;
 		public int Priority;
 		public long Sequence;

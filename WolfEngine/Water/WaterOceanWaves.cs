@@ -231,9 +231,9 @@ internal sealed class WaterOceanWaves
 		var longest = float.IsFinite(settings.Wavelength) ? Math.Max(settings.Wavelength, MinWavelengthMeters) : 24.0f;
 		var height = float.IsFinite(settings.WaveHeight) ? Math.Max(settings.WaveHeight, 0.0f) : 0.0f;
 		var choppiness = float.IsFinite(settings.Choppiness) ? Math.Clamp(settings.Choppiness, 0.0f, 1.0f) : 0.0f;
-		var direction = float.IsFinite(settings.DirectionDegrees) ? settings.DirectionDegrees : 0.0f;
-		var spread = float.IsFinite(settings.DirectionSpreadDegrees)
-			? Math.Clamp(settings.DirectionSpreadDegrees, 0.0f, 180.0f)
+		var direction = float.IsFinite(settings.Direction) ? settings.Direction : 0.0f;
+		var spread = float.IsFinite(settings.DirectionSpread)
+			? Math.Clamp(settings.DirectionSpread, 0.0f, 180.0f)
 			: 0.0f;
 
 		var wavelengths = new float[WaveCount];

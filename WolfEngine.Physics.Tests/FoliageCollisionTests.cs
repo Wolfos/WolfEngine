@@ -272,12 +272,12 @@ public sealed class FoliageCollisionTests
 		world.AddComponent(terrain, new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = terrainId },
-			WorldSizeMeters = new Vector2(TileSize),
-			HeightScaleMeters = 10.0f,
-			ChunkSizeMeters = TileSize,
+			WorldSize = new Vector2(TileSize),
+			HeightScale = 10.0f,
+			ChunkSize = TileSize,
 			LodCount = 1,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = []
+			LodDistances = []
 		});
 		new TransformSystem().PreRender(0.0f, world);
 

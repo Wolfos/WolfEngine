@@ -11,7 +11,7 @@ namespace WolfEngine.Rendering.Passes;
 /// </summary>
 internal sealed class DeferredLightingPass
 {
-	private readonly ComputeKernel _kernel;
+	private readonly ClearCoatKernel _kernels;
 	private readonly BindlessResourceRegistry _bindlessRegistry;
 	private DescriptorHandle _linearSampler = DescriptorHandle.Invalid;
 	private DescriptorHandle _shadowSampler = DescriptorHandle.Invalid;
@@ -27,12 +27,15 @@ internal sealed class DeferredLightingPass
 	{
 		ArgumentNullException.ThrowIfNull(shaderSource);
 
-		_kernel = new ComputeKernel(shaderSource, EngineShaderPrograms.DeferredLighting, "DeferredLightingCS");
+		_kernels = new ClearCoatKernel(shaderSource, EngineShaderPrograms.DeferredLighting, "DeferredLightingCS");
 		_bindlessRegistry = bindlessRegistry ?? throw new ArgumentNullException(nameof(bindlessRegistry));
 		_gpuDrawResources = gpuDrawResources ?? throw new ArgumentNullException(nameof(gpuDrawResources));
 		_shadowMapPass = shadowMapPass ?? throw new ArgumentNullException(nameof(shadowMapPass));
 		_execute = Execute;
 	}
+
+	/// <summary>The kernel for this frame. It does not change after the draw update, which records before this pass.</summary>
+	private ComputeKernel Kernel => _kernels.Select(_gpuDrawResources.MaterialFeatures);
 
 	/// <summary>
 	/// Adds the Deferred Lighting node, which shades the GBuffer into the lighting buffer from the sun's shadow
@@ -55,6 +58,10 @@ internal sealed class DeferredLightingPass
 		if (resources.AmbientOcclusionFinal.IsValid)
 		{
 			builder.ReadTexture(resources.AmbientOcclusionFinal, ResourceState.ShaderResource);
+		}
+		if (resources.ScreenSpaceShadows.IsValid)
+		{
+			builder.ReadTexture(resources.ScreenSpaceShadows, ResourceState.ShaderResource);
 		}
 		if (resources.ReflectionsRadiance.IsValid)
 		{
@@ -134,7 +141,7 @@ internal sealed class DeferredLightingPass
 		ArgumentNullException.ThrowIfNull(gpuDrawResources);
 		ArgumentNullException.ThrowIfNull(sceneData);
 
-		var pipeline = _kernel.GetPipeline(device);
+		var pipeline = Kernel.GetPipeline(device);
 		_bindlessRegistry.EnsureInitialized(device);
 
 		if (_linearSampler.IsValid == false)
@@ -155,6 +162,9 @@ internal sealed class DeferredLightingPass
 		var depth = context.GetTexture(resources.GBufferDepth);
 		var ambientOcclusion = resources.AmbientOcclusionFinal.IsValid
 			? context.GetTexture(resources.AmbientOcclusionFinal)
+			: null;
+		var screenSpaceShadows = resources.ScreenSpaceShadows.IsValid
+			? context.GetTexture(resources.ScreenSpaceShadows)
 			: null;
 		var reflections = resources.ReflectionsRadiance.IsValid
 			? context.GetTexture(resources.ReflectionsRadiance)
@@ -227,6 +237,7 @@ internal sealed class DeferredLightingPass
 			GBufferEmissive = _bindlessRegistry.GetTextureHandle(emissive),
 			GBufferDepth = _bindlessRegistry.GetTextureHandle(depth),
 			AmbientOcclusion = ambientOcclusionHandle,
+			ScreenSpaceShadows = _bindlessRegistry.GetTextureHandle(screenSpaceShadows),
 			Reflections = _bindlessRegistry.GetTextureHandle(reflections),
 			DdgiFinalGather = _bindlessRegistry.GetTextureHandle(ddgiFinalGather),
 			DdgiProbeSample = _bindlessRegistry.GetTextureHandle(ddgiProbeSample),
@@ -288,6 +299,10 @@ internal sealed class DeferredLightingPass
 			ShadowStrength = shadowData.Strength,
 			ShadowsEnabled = shadowData.Enabled,
 			ShadowMaxDistance = shadowData.MaxDistance,
+			ScreenSpaceShadowsEnabled = screenSpaceShadows is not null && shadowData.Enabled,
+			ShadowMapFadeStart = ScreenSpaceShadowPass.GetShadowMapFadeStart(
+				resources.Config.ScreenSpaceShadows,
+				shadowData.MaxDistance),
 			ShadowTexelSizeX = 1.0f / shadowResolution,
 			ShadowTexelSizeY = 1.0f / shadowResolution,
 			AoEnabled = resources.AmbientOcclusionFinal.IsValid,
@@ -329,7 +344,7 @@ internal sealed class DeferredLightingPass
 		// Bind pipeline
 		commandList.BindPipeline(config.Pipeline);
 
-		var bindlessWriter = _kernel.Writer("BindlessHandles");
+		var bindlessWriter = Kernel.Writer("BindlessHandles");
 		bindlessWriter.Clear();
 		bindlessWriter.SetUInt("gbufferAlbedoHandle", config.GBufferAlbedo.Value);
 		bindlessWriter.SetUInt("gbufferNormalHandle", config.GBufferNormal.Value);
@@ -337,6 +352,7 @@ internal sealed class DeferredLightingPass
 		bindlessWriter.SetUInt("gbufferEmissiveHandle", config.GBufferEmissive.Value);
 		bindlessWriter.SetUInt("gbufferDepthHandle", config.GBufferDepth.Value);
 		bindlessWriter.SetUInt("ambientOcclusionHandle", config.AmbientOcclusion.Value);
+		bindlessWriter.SetUInt("screenSpaceShadowsHandle", config.ScreenSpaceShadows.Value);
 		bindlessWriter.SetUInt("reflectionsHandle", config.Reflections.Value);
 		bindlessWriter.SetUInt("ddgiProbeSampleHandle", config.DdgiProbeSample.Value);
 		bindlessWriter.SetUInt("ddgiVisibilityHandle", config.DdgiVisibility.Value);
@@ -362,7 +378,7 @@ internal sealed class DeferredLightingPass
 		bindlessWriter.SetUInt("ddgiFinalGatherHandle", config.DdgiFinalGather.Value);
 		commandList.SetComputeConstants(bindlessWriter.RegisterIndex, bindlessWriter.AsBytes());
 
-		var cameraWriter = _kernel.Writer("CameraParams");
+		var cameraWriter = Kernel.Writer("CameraParams");
 		cameraWriter.Clear();
 		cameraWriter.SetMatrix4x4("camera.invProjection", sceneData.InverseProjection);
 		cameraWriter.SetMatrix4x4("camera.invViewProjection", sceneData.InverseViewProjection);
@@ -374,7 +390,7 @@ internal sealed class DeferredLightingPass
 		cameraWriter.SetUInt("camera.frameSizeY", (uint)Math.Max(sceneData.SceneFramebufferSize.Y, 1));
 		commandList.SetComputeConstants(cameraWriter.RegisterIndex, cameraWriter.AsBytes());
 
-		var lightingWriter = _kernel.Writer("LightingParams");
+		var lightingWriter = Kernel.Writer("LightingParams");
 		lightingWriter.Clear();
 		var directionalLightCount = 0;
 		for (var i = 0; i < sceneData.Lights.Count && directionalLightCount < ClusteredLightingShared.MaxDirectionalLights; i++)
@@ -386,12 +402,7 @@ internal sealed class DeferredLightingPass
 				continue;
 			}
 
-			var forward = Vector3.TransformNormal(Vector3.UnitZ, packet.Transform);
-			if (forward == Vector3.Zero)
-			{
-				forward = new Vector3(0, -1, 0);
-			}
-
+			var forward = SceneDrawData.GetDirectionalLightForward(packet);
 			var position = packet.Transform.Translation;
 			var colorScale = sceneData.SunLightAttenuation.GetColorScale(light, forward);
 
@@ -430,6 +441,8 @@ internal sealed class DeferredLightingPass
 			"shadowLightIndex",
 			config.ShadowsEnabled ? (uint)Math.Max(config.ShadowedDirectionalLightIndex, 0) : 0u);
 		lightingWriter.SetUInt("shadowsEnabled", config.ShadowsEnabled ? 1u : 0u);
+		lightingWriter.SetUInt("screenSpaceShadowsEnabled", config.ScreenSpaceShadowsEnabled ? 1u : 0u);
+		lightingWriter.SetFloat("shadowMapFadeStart", config.ShadowMapFadeStart);
 		lightingWriter.SetUInt("aoEnabled", config.AoEnabled ? 1u : 0u);
 		lightingWriter.SetUInt("reflectionsEnabled", config.ReflectionsEnabled ? 1u : 0u);
 		lightingWriter.SetFloat("diffuseIndirectMultiplier", config.DiffuseIndirectMultiplier);
@@ -482,7 +495,7 @@ internal sealed class DeferredLightingPass
 		commandList.SetComputeBuffer(5, config.ClusterLightIndexBuffer);
 
 		// Dispatch the compute shader
-		var threadGroupSize = _kernel.ThreadGroupSize;
+		var threadGroupSize = Kernel.ThreadGroupSize;
 		var (dispatchX, dispatchY, dispatchZ) = threadGroupSize.GetDispatchGroupCount(
 			(uint)Math.Max(config.DispatchSize.X, 1),
 			(uint)Math.Max(config.DispatchSize.Y, 1));

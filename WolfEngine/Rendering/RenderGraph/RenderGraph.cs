@@ -424,8 +424,8 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 			: jitterPixels;
 		var jitterNdc = TemporalJitter.GetJitterNdc(jitterPixels, _view.SceneRenderSize);
 		var jitteredProjection = taaEnabled
-			? TemporalJitter.ApplyProjectionJitter(_view.ResolvedProjection, jitterNdc)
-			: _view.ResolvedProjection;
+			? TemporalJitter.ApplyProjectionJitter(_view.RenderProjection, jitterNdc)
+			: _view.RenderProjection;
 		if (Matrix4x4.Invert(world, out var view) &&
 		    Matrix4x4.Decompose(world, out _, out _, out var cameraPosition) &&
 		    Matrix4x4.Invert(jitteredProjection, out var invProjection))
@@ -442,7 +442,7 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 			// Remove camera translation from the view matrix since objects are camera-relative
 			view.Translation = Vector3.Zero;
 			var viewProjection = view * jitteredProjection;
-			var unjitteredViewProjection = view * _view.ResolvedProjection;
+			var unjitteredViewProjection = view * _view.RenderProjection;
 			if (Matrix4x4.Invert(viewProjection, out var invViewProjection) == false)
 			{
 				return false;
@@ -451,22 +451,22 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 			var hasPreviousCameraState = TryCreatePreviousCameraState(
 				snapshot,
 				unjitteredViewProjection,
-				_view.ResolvedProjection,
-				_view.HasPreviousResolvedProjection ? _view.PreviousResolvedProjection : _view.ResolvedProjection,
+				_view.RenderProjection,
+				_view.HasPreviousRenderProjection ? _view.PreviousRenderProjection : _view.RenderProjection,
 				cameraPosition,
 				out var previousProjection,
 				out var previousViewProjection,
 				out var previousCameraOrigin);
 			var projectionChanged = hasPreviousCameraState &&
 			                        TemporalJitter.HasProjectionChanged(
-				                        _view.ResolvedProjection,
+				                        _view.RenderProjection,
 				                        previousProjection);
 
 			var wind = WindFrameState.FromConfig(snapshot.Config.Wind, GetWindTimeSeconds());
 			sceneData = new(
 				view,
 				viewProjection,
-				_view.ResolvedProjection,
+				_view.RenderProjection,
 				unjitteredViewProjection,
 				previousProjection,
 				previousViewProjection,
@@ -475,8 +475,8 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 				cameraPosition,
 				previousCameraOrigin,
 				_view.SceneRenderSize,
-				snapshot.Camera.NearPlane > 0.0f ? snapshot.Camera.NearPlane : Camera.DefaultNearPlane,
-				snapshot.Camera.FarPlane > 0.0f ? snapshot.Camera.FarPlane : Camera.DefaultFarPlane,
+				snapshot.Camera.EffectiveNearPlane,
+				snapshot.Camera.EffectiveFarPlane,
 				jitterPixels,
 				previousJitterPixels,
 				jitterNdc,
@@ -504,8 +504,8 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 			_view.PreviousWind = wind;
 			_view.HasPreviousWind = true;
 
-			_view.PreviousResolvedProjection = _view.ResolvedProjection;
-			_view.HasPreviousResolvedProjection = true;
+			_view.PreviousRenderProjection = _view.RenderProjection;
+			_view.HasPreviousRenderProjection = true;
 			_view.SceneDataPreviousTaaEnabled = taaEnabled;
 			_view.SceneDataPreviousAntiAliasingMode = snapshot.Config.AntiAliasing.Mode;
 			_view.PreviousJitterPhaseCount = phaseCount;
@@ -626,7 +626,7 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		RenderViewSnapshot snapshot,
 		in Matrix4x4 fallbackViewProjection,
 		in Matrix4x4 fallbackProjection,
-		in Matrix4x4 previousResolvedProjection,
+		in Matrix4x4 previousRenderProjection,
 		in Vector3 fallbackCameraOrigin,
 		out Matrix4x4 previousProjection,
 		out Matrix4x4 previousViewProjection,
@@ -644,7 +644,7 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		}
 
 		previousView.Translation = Vector3.Zero;
-		previousProjection = previousResolvedProjection;
+		previousProjection = previousRenderProjection;
 		previousViewProjection = previousView * previousProjection;
 		return true;
 	}
@@ -665,6 +665,10 @@ internal sealed class RenderGraph : IRenderResourceScheduler, IRenderViewHost
 		_view.ResolvedProjection = _view.SceneRenderSize.X > 0 && _view.SceneRenderSize.Y > 0
 			? snapshot.Camera.GetPerspective(_view.SceneRenderSize)
 			: snapshot.Camera.Perspective;
+		_view.RenderProjection = snapshot.Camera.GetRenderProjection(
+			_view.SceneRenderSize.X > 0 && _view.SceneRenderSize.Y > 0
+				? _view.SceneRenderSize
+				: snapshot.Camera.ScreenResolution);
 	}
 
 	// View lifecycle runs on the render thread, between frames, because it creates and retires render-thread state

@@ -35,15 +35,18 @@ public struct RenderVolume : IEntityComponent
 	public RenderVolumeShape Shape = RenderVolumeShape.Global;
 
 	/// <summary>Full size of a <see cref="RenderVolumeShape.Box"/> in the entity's local space.</summary>
+	[Unit("m")]
 	public Vector3 Size = new(10.0f, 10.0f, 10.0f);
 
 	/// <summary>Radius of a <see cref="RenderVolumeShape.Sphere"/> in the entity's local space.</summary>
+	[Unit("m")]
 	public float Radius = 5.0f;
 
 	/// <summary>
 	/// Distance in metres outside the shape over which the volume fades in, so entering it is a transition rather
 	/// than a switch. Zero switches at the boundary. Unused by global volumes.
 	/// </summary>
+	[Unit("m")]
 	public float BlendDistance = 2.0f;
 
 	/// <summary>Volumes with a higher priority are applied later and so win where several overlap.</summary>

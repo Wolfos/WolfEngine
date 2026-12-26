@@ -352,8 +352,8 @@ internal sealed class WaterRuntimeCache
 		{
 			hash.Add(body.Ocean.WaveHeight);
 			hash.Add(body.Ocean.Wavelength);
-			hash.Add(body.Ocean.DirectionDegrees);
-			hash.Add(body.Ocean.DirectionSpreadDegrees);
+			hash.Add(body.Ocean.Direction);
+			hash.Add(body.Ocean.DirectionSpread);
 			hash.Add(body.Ocean.Choppiness);
 
 			return hash.ToHashCode();

@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Text.Json.Serialization;
 using WolfEngine.ECS;
 using WolfEngine.Mathematics;
+using WolfEngine.Rendering;
 
 namespace WolfEngine;
 
@@ -10,12 +11,16 @@ public struct Camera: IEntityComponent, IJsonOnDeserialized
 {
 	public const float DefaultNearPlane = 0.03f;
 	public const float DefaultFarPlane = 10000.0f;
+	private const float DefaultFov = 70.0f;
 
 	[JsonIgnore]
 	internal Matrix4x4 Perspective { get; private set; }
 	public Int2 ScreenResolution;
+	[Unit("°")]
 	public float Fov;
+	[Unit("m")]
 	public float NearPlane;
+	[Unit("m")]
 	public float FarPlane;
 
 	public void SetPerspective(float fov)
@@ -26,40 +31,50 @@ public struct Camera: IEntityComponent, IJsonOnDeserialized
 		}
 		
 		Fov = fov;
-		fov = float.DegreesToRadians(fov);
-		if (NearPlane <= 0.0f)
-		{
-			NearPlane = DefaultNearPlane;
-		}
-
-		if (FarPlane <= NearPlane)
-		{
-			FarPlane = DefaultFarPlane;
-		}
+		NearPlane = EffectiveNearPlane;
+		FarPlane = EffectiveFarPlane;
 
 		ScreenResolution = new Int2(
 			Math.Max(ScreenResolution.X, 1),
 			Math.Max(ScreenResolution.Y, 1));
 
-		Perspective =
-			Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(
-				fov,
-				(float)ScreenResolution.X / (float)ScreenResolution.Y,
-				NearPlane,
-				FarPlane);
+		Perspective = GetPerspective(ScreenResolution);
 	}
+
+	/// <summary>The near plane in use: <see cref="NearPlane"/>, or the default when it is not set.</summary>
+	internal readonly float EffectiveNearPlane => NearPlane > 0.0f ? NearPlane : DefaultNearPlane;
+
+	/// <summary>The far plane in use: <see cref="FarPlane"/>, or the default when it is not beyond the near plane.</summary>
+	internal readonly float EffectiveFarPlane => FarPlane > EffectiveNearPlane ? FarPlane : DefaultFarPlane;
+
+	/// <summary>The vertical field of view in use, in degrees.</summary>
+	internal readonly float EffectiveFov => Fov < 1.0f ? DefaultFov : Fov;
 
 	public Matrix4x4 GetPerspective(Int2 targetSize)
 	{
-		var width = Math.Max(targetSize.X, 1);
-		var height = Math.Max(targetSize.Y, 1);
-		var nearPlane = NearPlane > 0.0f ? NearPlane : DefaultNearPlane;
-		var farPlane = FarPlane > nearPlane ? FarPlane : DefaultFarPlane;
 		return Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(
-			float.DegreesToRadians(Fov < 1.0f ? 70.0f : Fov),
-			width / (float)height,
-			nearPlane,
-			farPlane);
+			float.DegreesToRadians(EffectiveFov),
+			GetAspect(targetSize),
+			EffectiveNearPlane,
+			EffectiveFarPlane);
+	}
+
+	/// <summary>
+	/// The projection the renderer draws this camera with, which writes <see cref="SceneDepth"/>'s reversed depth.
+	/// <see cref="GetPerspective"/> covers the same view with depth 0 at the near plane, for camera maths on the CPU.
+	/// </summary>
+	internal readonly Matrix4x4 GetRenderProjection(Int2 targetSize)
+	{
+		return SceneDepth.CreatePerspective(
+			float.DegreesToRadians(EffectiveFov),
+			GetAspect(targetSize),
+			EffectiveNearPlane,
+			EffectiveFarPlane);
+	}
+
+	private static float GetAspect(Int2 targetSize)
+	{
+		return Math.Max(targetSize.X, 1) / (float)Math.Max(targetSize.Y, 1);
 	}
 
 	/// <summary>
@@ -119,13 +134,10 @@ public struct Camera: IEntityComponent, IJsonOnDeserialized
 			return false;
 		}
 
-		var effectiveFov = Fov < 1.0f ? 70.0f : Fov;
-		var effectiveFovRadians = float.DegreesToRadians(effectiveFov);
-		var effectiveNearPlane = NearPlane > 0.0f ? NearPlane : DefaultNearPlane;
-		var effectiveFarPlane = FarPlane > effectiveNearPlane ? FarPlane : DefaultFarPlane;
-		if (effectiveFov <= 0.0f || effectiveFov >= 180.0f ||
-		    float.IsFinite(effectiveFovRadians) == false || effectiveFovRadians <= 0.0f || effectiveFovRadians >= MathF.PI ||
-		    effectiveNearPlane <= 0.0f || effectiveFarPlane <= effectiveNearPlane)
+		var fovRadians = float.DegreesToRadians(EffectiveFov);
+		if (EffectiveFov >= 180.0f ||
+		    fovRadians >= MathF.PI ||
+		    EffectiveFarPlane <= EffectiveNearPlane)
 		{
 			return false;
 		}
@@ -138,12 +150,12 @@ public struct Camera: IEntityComponent, IJsonOnDeserialized
 		ScreenResolution = new Int2(
 			Math.Max(ScreenResolution.X, 1),
 			Math.Max(ScreenResolution.Y, 1));
-		SetPerspective(Fov > 0.0f ? Fov : 70.0f);
+		SetPerspective(Fov > 0.0f ? Fov : DefaultFov);
 	}
 	
 	public void ApplyDefaultValues(World world, Entity entity)
 	{
-		Fov = 70;
+		Fov = DefaultFov;
 		NearPlane = DefaultNearPlane;
 		FarPlane = DefaultFarPlane;
 	}

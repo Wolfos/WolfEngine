@@ -7,23 +7,34 @@ namespace WolfEngine.Physics;
 public struct VehicleWheel
 {
 	public Entity VisualEntity;
+	[Unit("m")]
 	public Vector3 Position;
 	public Vector3 SuspensionDirection;
+	[Unit("m")]
 	public Vector3 SuspensionForcePoint;
 	public Vector3 SteeringAxis;
 	public Vector3 WheelUp;
 	public Vector3 WheelForward;
+	[Unit("m")]
 	public float SuspensionMinLength;
+	[Unit("m")]
 	public float SuspensionMaxLength;
+	[Unit("m")]
 	public float SuspensionPreloadLength;
 	public SpringMode SuspensionMode;
 	public float SuspensionFrequencyOrStiffness;
 	public float SuspensionDamping;
+	[Unit("m")]
 	public float Radius;
+	[Unit("m")]
 	public float Width;
+	[Unit("kg·m²")]
 	public float Inertia;
+	[Unit("rad")]
 	public float MaxSteerAngle;
+	[Unit("N·m")]
 	public float MaxBrakeTorque;
+	[Unit("N·m")]
 	public float MaxHandBrakeTorque;
 	public bool EnableSuspensionForcePoint;
 	public bool Steer;
@@ -63,23 +74,34 @@ public struct VehicleWheel
 
 public struct Vehicle : IEntityComponent
 {
+	[Unit("m")]
 	public Vector3 CenterOfMassOffset;
 	public Vector3 Up;
 	public Vector3 Forward;
+	[Unit("rad")]
 	public float MaxPitchRollAngle;
 	public float DifferentialLimitedSlipRatio;
 	public float DifferentialRatio;
 	public float DifferentialLeftRightSplit;
 	public float DifferentialEngineTorqueRatio;
+	[Unit("N·m")]
 	public float EngineMaxTorque;
-	public float EngineMinRpm;
-	public float EngineMaxRpm;
+	[Unit("rpm")]
+	public float EngineMinSpeed;
+	[Unit("rpm")]
+	public float EngineMaxSpeed;
+	[Unit("kg·m²")]
 	public float EngineInertia;
 	public float EngineAngularDamping;
-	public float TransmissionShiftUpRpm;
-	public float TransmissionShiftDownRpm;
+	[Unit("rpm")]
+	public float TransmissionShiftUpEngineSpeed;
+	[Unit("rpm")]
+	public float TransmissionShiftDownEngineSpeed;
+	[Unit("s")]
 	public float TransmissionSwitchTime;
+	[Unit("s")]
 	public float TransmissionClutchReleaseTime;
+	[Unit("s")]
 	public float TransmissionSwitchLatency;
 	public float TransmissionClutchStrength;
 	public float TransmissionForwardGearRatio;
@@ -102,12 +124,12 @@ public struct Vehicle : IEntityComponent
 		DifferentialLeftRightSplit = 0.5f;
 		DifferentialEngineTorqueRatio = 1.0f;
 		EngineMaxTorque = 800.0f;
-		EngineMinRpm = 900.0f;
-		EngineMaxRpm = 6000.0f;
+		EngineMinSpeed = 900.0f;
+		EngineMaxSpeed = 6000.0f;
 		EngineInertia = 0.5f;
 		EngineAngularDamping = 0.2f;
-		TransmissionShiftUpRpm = 4500.0f;
-		TransmissionShiftDownRpm = 1500.0f;
+		TransmissionShiftUpEngineSpeed = 4500.0f;
+		TransmissionShiftDownEngineSpeed = 1500.0f;
 		TransmissionSwitchTime = 0.2f;
 		TransmissionClutchReleaseTime = 0.15f;
 		TransmissionSwitchLatency = 0.0f;

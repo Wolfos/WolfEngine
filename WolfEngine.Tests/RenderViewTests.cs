@@ -328,7 +328,7 @@ public sealed class RenderViewTests
 		var state = new RenderViewState(RenderViewId.Primary)
 		{
 			BindingGeneration = 4,
-			HasPreviousResolvedProjection = true
+			HasPreviousRenderProjection = true
 		};
 		ViewHistoryTests.AccumulateOneFrame(state.TemporalHistory, new TemporalHistoryShape(new Int2(8, 8), AntiAliasingMode.Taa));
 		ViewHistoryTests.AccumulateOneFrame(state.FogHistory, new FogHistoryShape(new Int3(4, 4, 4), 64.0f));
@@ -340,7 +340,7 @@ public sealed class RenderViewTests
 			Assert.That(state.TemporalHistory.IsValid, Is.False);
 			Assert.That(state.TemporalHistory.IsAllocated, Is.False);
 			Assert.That(state.FogHistory.IsAllocated, Is.False);
-			Assert.That(state.HasPreviousResolvedProjection, Is.False);
+			Assert.That(state.HasPreviousRenderProjection, Is.False);
 			Assert.That(state.HistoryBindingGeneration, Is.EqualTo(4));
 		});
 	}

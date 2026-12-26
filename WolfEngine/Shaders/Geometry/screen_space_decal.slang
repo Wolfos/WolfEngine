@@ -3,6 +3,7 @@ import "../Common/common.slang";
 import "../Common/common_bindless.slang";
 import "../Common/draw_data.slang";
 import "../Common/normal_decode.slang";
+import "../Common/gbuffer_shading_model.slang";
 
 static const uint DECAL_CHANNEL_ALBEDO = 1u << 0;
 static const uint DECAL_CHANNEL_NORMAL = 1u << 1;
@@ -155,14 +156,38 @@ PSOutput fragmentShader(VSOutput input)
     {
         float materialBlend = saturate(materialSample.a * decal.opacities.z);
         float3 decalMaterial = saturate(materialSample.rgb * decal.materialFactorsEmissive.rgb);
-        output.material = float4(lerp(existingMaterial.rgb, decalMaterial, materialBlend), existingMaterial.a);
+        float surfaceRoughness;
+        float coatStrength;
+        float coatRoughness;
+        bool coated = DecodeGBufferClearCoat(
+            existingAlbedo,
+            existingNormal.w,
+            existingMaterial,
+            surfaceRoughness,
+            coatStrength,
+            coatRoughness);
+        float3 surfaceMaterial = float3(existingMaterial.r, surfaceRoughness, existingMaterial.b);
+        output.material = float4(lerp(surfaceMaterial, decalMaterial, materialBlend), existingMaterial.a);
+        // It covers the surface's glints too, whose brightness is in the emissive alpha; one is a smooth highlight.
+        output.emissive.a = lerp(existingEmissive.a, 1.0f, materialBlend);
+        if (coated)
+        {
+            // A decal with a material of its own, such as mud, lies on top of the coat and hides it where it covers it.
+            output.normal.w = 1.0f;
+            EncodeGBufferClearCoat(
+                coatStrength * (1.0f - materialBlend),
+                coatRoughness,
+                output.albedo,
+                output.normal,
+                output.material);
+        }
     }
 
     if ((decal.channelMask & DECAL_CHANNEL_EMISSIVE) != 0u)
     {
         float emissiveBlend = saturate(emissiveSample.a * decal.opacities.w);
         float3 decalEmissive = emissiveSample.rgb * decal.materialFactorsEmissive.w * decal.tint.rgb;
-        output.emissive = float4(lerp(existingEmissive.rgb, decalEmissive, emissiveBlend), existingEmissive.a);
+        output.emissive = float4(lerp(existingEmissive.rgb, decalEmissive, emissiveBlend), output.emissive.a);
     }
 
     return output;

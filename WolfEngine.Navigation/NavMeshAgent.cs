@@ -44,26 +44,33 @@ public enum NavMeshAgentStatus
 public struct NavMeshAgent : IEntityComponent
 {
 	/// <summary>Top speed in metres per second.</summary>
+	[Unit("m/s")]
 	public float Speed;
 
 	/// <summary>How fast it speeds up and slows down, in metres per second squared.</summary>
+	[Unit("m/s²")]
 	public float Acceleration;
 
 	/// <summary>How fast it turns to face where it walks, in degrees per second; 0 leaves the rotation alone.</summary>
+	[Unit("°/s")]
 	public float AngularSpeed;
 
 	/// <summary>It counts as arrived this close to its destination, in metres.</summary>
+	[Unit("m")]
 	public float StoppingDistance;
 
 	/// <summary>Its radius for avoiding other agents. The navmesh keeps walls <see cref="NavMeshBuildSettings.AgentRadius"/> away.</summary>
+	[Unit("m")]
 	public float Radius;
 
+	[Unit("m")]
 	public float Height;
 
 	/// <summary>Whether it steers around other agents. Without it agents only separate when they overlap.</summary>
 	public bool AvoidOtherAgents;
 
 	/// <summary>How far from the navmesh, in metres, a destination or the agent's own position may be and still be used.</summary>
+	[Unit("m")]
 	public float PlacementRange;
 
 	/// <summary>The destination of the last <see cref="SetDestination"/>.</summary>

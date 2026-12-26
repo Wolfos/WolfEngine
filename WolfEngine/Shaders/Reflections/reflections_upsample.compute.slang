@@ -36,9 +36,9 @@ int2 ResolveRepresentativeFullPixel(int2 tracePixel, uint2 traceSize, uint2 full
 float ReconstructViewDepth(float depth)
 {
     float denominator = depth - projZBias;
-    if (abs(denominator) < 1e-6f)
+    if (abs(denominator) < 1e-12f)
     {
-        denominator = denominator < 0.0f ? -1e-6f : 1e-6f;
+        denominator = denominator < 0.0f ? -1e-12f : 1e-12f;
     }
     return projZScale / denominator;
 }

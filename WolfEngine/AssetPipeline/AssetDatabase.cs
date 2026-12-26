@@ -301,6 +301,20 @@ public sealed class MaterialAsset : MaterialSurfaceProperties
 	public ImpostorMaterialSettings? Impostor { get; set; }
 
 	/// <summary>
+	/// The clear coat over the surface, or null for none, which leaves it out of the file. Read only for Opaque, AlphaTest
+	/// and AlphaBlend materials.
+	/// </summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public ClearCoatMaterialSettings? ClearCoat { get; set; }
+
+	/// <summary>
+	/// Flakes that sparkle in the sun, or null for none, which leaves them out of the file. Read only for Opaque and
+	/// AlphaTest materials.
+	/// </summary>
+	[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+	public GlintSettings? Glints { get; set; }
+
+	/// <summary>
 	/// Whether the material renders both faces. Foliage always does, since it lights back faces, and so does water, which
 	/// is seen from below when the camera is under it. An impostor's card faces the view however it is wound.
 	/// </summary>
@@ -343,6 +357,28 @@ public sealed class MaterialAsset : MaterialSurfaceProperties
 		}
 
 		return (Impostor ?? new ImpostorMaterialSettings()).ToShading();
+	}
+
+	/// <summary>The runtime clear coat, or null when the material has none or its type does not take one.</summary>
+	public ClearCoatShading? GetClearCoatShading()
+	{
+		if (MaterialType is not (MaterialAssetType.Opaque or MaterialAssetType.AlphaTest or MaterialAssetType.AlphaBlend))
+		{
+			return null;
+		}
+
+		return ClearCoat?.ToShading();
+	}
+
+	/// <summary>The runtime glints, or null when the material has none or its type does not take them.</summary>
+	public GlintShading? GetGlintShading()
+	{
+		if (MaterialType is not (MaterialAssetType.Opaque or MaterialAssetType.AlphaTest))
+		{
+			return null;
+		}
+
+		return Glints?.ToShading();
 	}
 
 	/// <summary>How the material moves in the scene's wind. Any material type can use it.</summary>
@@ -393,6 +429,20 @@ public sealed class WaterMaterialSettings
 			Math.Clamp(RefractionStrength, 0.0f, 0.25f),
 			Math.Max(0.001f, ShoreFadeMeters),
 			Math.Clamp(FlowNormalStrength, 0.0f, 1.0f));
+	}
+}
+
+/// <summary>A material's clear coat; see <see cref="ClearCoatShading"/> for what each setting does.</summary>
+public sealed class ClearCoatMaterialSettings
+{
+	public float Strength { get; set; } = 1.0f;
+	public float Roughness { get; set; } = 0.05f;
+
+	internal ClearCoatShading ToShading()
+	{
+		return new ClearCoatShading(
+			Math.Clamp(Strength, 0.0f, 1.0f),
+			Math.Clamp(Roughness, 0.0f, 1.0f));
 	}
 }
 

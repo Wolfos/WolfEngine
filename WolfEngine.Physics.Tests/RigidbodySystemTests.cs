@@ -1788,12 +1788,12 @@ public sealed class RigidbodySystemTests
 		return new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = heightmapId },
-			WorldSizeMeters = new Vector2(4.0f, 4.0f),
-			HeightScaleMeters = 4.0f,
-			ChunkSizeMeters = 4.0f,
+			WorldSize = new Vector2(4.0f, 4.0f),
+			HeightScale = 4.0f,
+			ChunkSize = 4.0f,
 			LodCount = 3,
 			Lod0ResolutionInQuads = 4,
-			LodDistancesMeters = [120.0f, 320.0f]
+			LodDistances = [120.0f, 320.0f]
 		};
 	}
 

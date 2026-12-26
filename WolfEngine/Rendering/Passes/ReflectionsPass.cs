@@ -16,7 +16,7 @@ internal sealed class ReflectionsPass
 	public const int MaxColorPyramidLevels = 8;
 
 	private readonly ComputeKernel _screenSpace;
-	private readonly ComputeKernel _rayTraced;
+	private readonly ClearCoatKernel _rayTracedKernels;
 	private readonly BindlessResourceRegistry _bindlessRegistry;
 	private DescriptorHandle _linearSampler = DescriptorHandle.Invalid;
 	private uint _frameIndex;
@@ -38,7 +38,7 @@ internal sealed class ReflectionsPass
 		ArgumentNullException.ThrowIfNull(shaderSource);
 
 		_screenSpace = new ComputeKernel(shaderSource, EngineShaderPrograms.ReflectionsScreenSpace, "ReflectionsScreenSpaceCS");
-		_rayTraced = new ComputeKernel(shaderSource, EngineShaderPrograms.ReflectionsRayTraced, "ReflectionsRayTracedCS");
+		_rayTracedKernels = new ClearCoatKernel(shaderSource, EngineShaderPrograms.ReflectionsRayTraced, "ReflectionsRayTracedCS");
 		_bindlessRegistry = bindlessRegistry ?? throw new ArgumentNullException(nameof(bindlessRegistry));
 		_renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
 		_gpuDrawResources = gpuDrawResources ?? throw new ArgumentNullException(nameof(gpuDrawResources));
@@ -47,6 +47,11 @@ internal sealed class ReflectionsPass
 		_execute = Execute;
 		_executeTransparent = ExecuteTransparent;
 	}
+
+	/// <summary>
+	/// The ray traced kernel for this frame. It does not change after the draw update, which records before this pass.
+	/// </summary>
+	private ComputeKernel RayTraced => _rayTracedKernels.Select(_gpuDrawResources.MaterialFeatures);
 
 	/// <summary>
 	/// Adds the reflection trace. It runs before deferred lighting so its radiance can feed the specular term
@@ -294,7 +299,7 @@ internal sealed class ReflectionsPass
 		ArgumentNullException.ThrowIfNull(sceneData);
 
 		var kernel = config.Mode == ReflectionMode.RayTraced
-			? _rayTraced
+			? RayTraced
 			: _screenSpace;
 		var resources = context.ViewState.FrameResources;
 		var shadow = config.Mode == ReflectionMode.RayTraced
@@ -451,6 +456,6 @@ internal sealed class ReflectionsPass
 			throw new NotSupportedException("Ray traced reflections require a ray-tracing capable graphics device.");
 		}
 
-		return _rayTraced.GetPipeline(device);
+		return RayTraced.GetPipeline(device);
 	}
 }

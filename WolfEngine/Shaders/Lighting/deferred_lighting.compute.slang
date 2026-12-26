@@ -8,6 +8,7 @@ import "../Common/volumetric_fog.slang";
 import "../Atmosphere/atmosphere_common.slang";
 import "../Common/cloud_sampling.slang";
 import "../Common/foliage_shading.slang";
+import "../Common/gbuffer_shading_model.slang";
 
 cbuffer BindlessHandles : register(b0)
 {
@@ -40,6 +41,7 @@ cbuffer BindlessHandles : register(b0)
     uint shadowSamplerHandle;
     uint fogIntegratedHandle;
     uint ddgiFinalGatherHandle;
+    uint screenSpaceShadowsHandle;
 };
 
 cbuffer CameraParams : register(b1)
@@ -106,6 +108,9 @@ cbuffer LightingParams : register(b2)
     AtmosphereConstants atmosphere;
     /// The volumetric cloud layer and its sun shadow; disabled outside the Procedural sky.
     CloudComposite cloudComposite;
+    uint screenSpaceShadowsEnabled;
+    /// Where the shadow maps start to fade out for screen-space shadows to take over.
+    float shadowMapFadeStart;
 };
 
 RWStructuredBuffer<PointLightData> g_PointLights : register(u3);
@@ -141,6 +146,24 @@ DdgiSampleParams MakeDdgiSampleParams()
 }
 
 
+/// The light arriving along the reflection direction, blurred for a lobe of the given roughness, from the sky and the
+/// DDGI probes. skyVisibility is how much of the sky the probes leave unoccluded there.
+float3 EvaluateEnvironmentRadiance(
+    float3 reflectionDirection,
+    float roughness,
+    float3 skyVisibility,
+    float3 probeRadiance,
+    float probeInfluence)
+{
+    float3 skyRadiance =
+        SamplePrefiltered(prefilteredHandle, samplerHandle, reflectionDirection, roughness) * IBL_EXPOSURE * skyVisibility;
+
+    // Probe radiance is too low frequency to stand in for a glossy reflection, so below this roughness the
+    // occluded sky keeps its detail and the probes only shade it.
+    float probeBlend = probeInfluence * smoothstep(0.25f, 0.6f, roughness);
+    return lerp(skyRadiance, probeRadiance, probeBlend);
+}
+
 float3 ReconstructCameraRelativeWorldPosition(uint2 pixel, uint2 size, float depth, float4x4 invViewProjection)
 {
     float2 ndc;
@@ -169,7 +192,7 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     float depth = GetTexture(gbufferDepthHandle).Load(pixel).r;
     if (IsBackgroundDepth(depth))
     {
-        float3 skyDir = ReconstructWorldDirection(dispatchThreadId.xy, uint2(width, height), 1.0f, camera.invViewProjection);
+        float3 skyDir = ReconstructWorldDirection(dispatchThreadId.xy, uint2(width, height), WOLF_FAR_DEPTH, camera.invViewProjection);
         float3 skyColor;
         if (atmosphereEnabled != 0u)
         {
@@ -210,18 +233,25 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     }
 
     // The G-buffer matches the lighting target pixel for pixel.
-    float3 albedo = GetTexture(gbufferAlbedoHandle).Load(pixel).rgb;
+    float4 albedoSample = GetTexture(gbufferAlbedoHandle).Load(pixel);
+    float3 albedo = albedoSample.rgb;
     float4 normalSample = GetTexture(gbufferNormalHandle).Load(pixel);
     float3 normal = DecodeNormal(normalSample.xyz);
     float foliageTranslucency;
     bool isFoliage = DecodeGBufferFoliage(normalSample.w, foliageTranslucency);
     float4 material = GetTexture(gbufferMaterialHandle).Load(pixel);
-    float3 emissive = GetTexture(gbufferEmissiveHandle).Load(pixel).rgb;
+    // The alpha is the sun's highlight relative to the smooth one, which glints change; see glints.slang.
+    float4 emissiveSample = GetTexture(gbufferEmissiveHandle).Load(pixel);
+    float3 emissive = emissiveSample.rgb;
 
     float materialOcclusion = material.r;
     float occlusion = materialOcclusion;
-    float roughness = material.g;
     float metallic = material.b;
+    float roughness;
+    float clearCoat;
+    float clearCoatRoughness;
+    DecodeGBufferClearCoat(albedoSample, normalSample.w, material, roughness, clearCoat, clearCoatRoughness);
+
     if (aoEnabled != 0u)
     {
         float aoFactor = GetTexture(ambientOcclusionHandle).SampleLevel(GetSampler(samplerHandle), uv, 0.0f).r;
@@ -238,7 +268,7 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         normal = FaceFoliageNormalToViewer(normal, viewDir);
     }
 
-    SurfaceLightingInput surface;
+    SurfaceLightingInput surface = (SurfaceLightingInput)0;
     surface.worldPos = cameraRelativeWorldPos;
     surface.normal = normal;
     surface.albedo = albedo;
@@ -246,6 +276,15 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     surface.roughness = roughness;
     surface.occlusion = occlusion;
     surface.emissive = emissive;
+    surface.clearCoat = clearCoat;
+    surface.clearCoatRoughness = clearCoatRoughness;
+    surface.sunGlint = emissiveSample.a - 1.0f;
+
+    if (screenSpaceShadowsEnabled != 0u)
+    {
+        surface.screenSpaceShadow = 1.0f - GetTexture(screenSpaceShadowsHandle).Load(pixel).r;
+        surface.shadowMapFade = ComputeShadowMapFade(length(cameraRelativeWorldPos), shadowMapFadeStart, shadowMaxDistance);
+    }
 
     // The sun is the first directional light; the clouds shadow it.
     DirectionalLightData shadedDirectionalLights[MAX_DIRECTIONAL_LIGHTS] = directionalLights;
@@ -330,26 +369,45 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
 
     // Each source uses the same surface BRDF, so blend the incoming radiance first.
     float3 reflectionDirection = reflect(-viewDir, normalize(normal));
-    float3 skyRadiance = SamplePrefiltered(prefilteredHandle, samplerHandle, reflectionDirection, roughness) * IBL_EXPOSURE;
     float3 probeRadiance = EvaluateDdgiRadiance(ddgiSample, reflectionDirection);
-    float ddgiSpecularBlend = 0.0f;
+    float3 skyVisibility = 1.0f.xxx;
+    float probeInfluence = 0.0f;
     if (ddgiSample.valid != 0u)
     {
         float3 skyIrradianceInReflection = GetTexture(irradianceHandle)
             .SampleLevel(GetSampler(samplerHandle), DirToEnvUV(reflectionDirection), 0.0f).rgb * IBL_EXPOSURE / PI;
         float3 skySpecularOcclusion = DdgiSkySpecularOcclusion(probeRadiance, skyIrradianceInReflection);
-        skyRadiance *= lerp(1.0f.xxx, skySpecularOcclusion, ddgiGridInfluence);
-
-        // Probe radiance is too low frequency to stand in for a glossy reflection, so below this roughness the
-        // occluded sky keeps its detail and the probes only shade it.
-        ddgiSpecularBlend = ddgiGridInfluence * smoothstep(0.25f, 0.6f, roughness);
+        skyVisibility = lerp(1.0f.xxx, skySpecularOcclusion, ddgiGridInfluence);
+        probeInfluence = ddgiGridInfluence;
     }
-    float3 specularRadiance = lerp(skyRadiance, probeRadiance, ddgiSpecularBlend);
+
+    float4 reflectionSample = 0.0f.xxxx;
     if (reflectionsEnabled != 0u)
     {
-        float4 reflectionSample = GetTexture(reflectionsHandle).Load(pixel);
-        specularRadiance = lerp(specularRadiance, reflectionSample.rgb, saturate(reflectionSample.a));
+        reflectionSample = GetTexture(reflectionsHandle).Load(pixel);
+        reflectionSample.a = saturate(reflectionSample.a);
     }
+
+    float3 specularRadiance = EvaluateEnvironmentRadiance(
+        reflectionDirection, roughness, skyVisibility, probeRadiance, probeInfluence);
+    float3 coatRadiance = 0.0f.xxx;
+    float coatReflectance = 0.0f;
+    float surfaceTraceWeight = reflectionSample.a;
+    if (HasClearCoat(surface))
+    {
+        // The reflection was traced for the sharper layer, whose roughness the material target holds.
+        float tracedRoughness = material.g;
+        coatRadiance = EvaluateEnvironmentRadiance(
+            reflectionDirection, clearCoatRoughness, skyVisibility, probeRadiance, probeInfluence);
+        coatRadiance = lerp(
+            coatRadiance,
+            reflectionSample.rgb,
+            reflectionSample.a * ClearCoatTraceReuse(clearCoatRoughness, tracedRoughness));
+        coatReflectance = EvaluateClearCoatReflectance(surface, viewDir, brdfLutHandle, samplerHandle);
+        surfaceTraceWeight *= ClearCoatTraceReuse(roughness, tracedRoughness);
+    }
+
+    specularRadiance = lerp(specularRadiance, reflectionSample.rgb, surfaceTraceWeight);
     float3 specularContribution = EvaluateSpecularImageBasedLightingFromRadiance(
         surface, viewDir, specularRadiance, brdfLutHandle, samplerHandle);
 
@@ -376,6 +434,7 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     }
     diffuseIndirectContribution *= diffuseIndirectMultiplier;
     specularContribution *= specularIndirectMultiplier;
+    coatRadiance *= specularIndirectMultiplier;
     if (indirectLightMinimum > 0.0f)
     {
         // Floor the incoming light rather than the final contribution, so albedo and occlusion
@@ -390,8 +449,16 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
             brdfLutHandle,
             samplerHandle);
         specularContribution = max(specularContribution, minimumSpecularContribution);
+        coatRadiance = max(coatRadiance, indirectLightMinimum.xxx);
     }
-    color += diffuseIndirectContribution + specularContribution;
+
+    float3 indirectContribution = diffuseIndirectContribution + specularContribution;
+    if (HasClearCoat(surface))
+    {
+        indirectContribution = ApplyClearCoatToIndirect(surface, indirectContribution, coatRadiance, coatReflectance);
+    }
+
+    color += indirectContribution;
     if (ddgiFinalContributionDebugEnabled != 0u)
     {
         RWTexture2D<float4> ddgiFinalContribution = GetRWTexture(ddgiFinalContributionHandle);
@@ -412,7 +479,7 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         GetRWTexture(ddgiProbeRelocationDecisionDebugHandle)[dispatchThreadId.xy] =
             float4(saturate(ddgiDebug.probeRelocationDecision), 1.0f);
     }
-    color += surface.emissive;
+    color += EvaluateEmissive(surface, viewDir);
 
     // Atmosphere between the surface and the camera, then local fog in front of it.
     if (atmosphereEnabled != 0u)

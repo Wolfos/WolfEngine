@@ -89,9 +89,9 @@ static const float MAX_HISTORY_LENGTH = 32.0f;
 float LinearViewDepth(float deviceDepth)
 {
     float denominator = deviceDepth - projZBias;
-    if (abs(denominator) < 1e-6f)
+    if (abs(denominator) < 1e-12f)
     {
-        denominator = denominator < 0.0f ? -1e-6f : 1e-6f;
+        denominator = denominator < 0.0f ? -1e-12f : 1e-12f;
     }
     return abs(projZScale / denominator);
 }

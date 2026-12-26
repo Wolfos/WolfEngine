@@ -88,6 +88,9 @@ internal static class Program
 		services.AddSingleton<IEditorAssetSnapshotService, EditorAssetSnapshotService>();
 		services.AddSingleton<ITerrainAssetPersistenceService, TerrainAssetPersistenceService>();
 		services.AddSingleton<TerrainFoliageAssetService>();
+		services.AddSingleton<IUnsavedAssetEdits>(provider =>
+			(TerrainAssetPersistenceService)provider.GetRequiredService<ITerrainAssetPersistenceService>());
+		services.AddSingleton<IUnsavedAssetEdits>(provider => provider.GetRequiredService<TerrainFoliageAssetService>());
 		services.AddSingleton<IEditorUndoRedoService, EditorUndoRedoService>();
 		services.AddSingleton<IEditorCommandService, EditorCommandService>();
 		services.AddEditorProjectServices();
@@ -100,6 +103,7 @@ internal static class Program
 		services.AddSingleton<IAssetSelectionService, AssetSelectionService>();
 		services.AddSingleton<ITextureAssetStore, TextureAssetStore>();
 		services.AddSingleton<IMaterialExtractionService, MaterialExtractionService>();
+		services.AddSingleton<ITextureGenerationService, TextureGenerationService>();
 		services.AddSingleton<ITextureAssetImporter, TextureAssetImporter>();
 		services.AddSingleton<IAudioAssetImporter, AudioAssetImporter>();
 		services.AddSingleton<IFontAssetImporter, FontAssetImporter>();

@@ -33,6 +33,11 @@ internal sealed class StbImageLoader : IImageLoader
 			return DecodeHdr(data, semantic, nameHint);
 		}
 
+		if (PsdDecoder.IsPsd(data))
+		{
+			return DecodePsd(data, semantic, nameHint);
+		}
+
 		var image = ImageResult.FromMemory(data, ColorComponents.RedGreenBlueAlpha);
 
 		return new ImportedTexture(
@@ -42,6 +47,23 @@ internal sealed class StbImageLoader : IImageLoader
 			IsSrgb(semantic),
 			semantic,
 			[new Rendering.TextureMipData(image.Width, image.Height, image.Data)]);
+	}
+
+	/// <summary>
+	/// Decodes a Photoshop document with <see cref="PsdDecoder"/>, because stb_image corrupts the colour under an alpha
+	/// channel saved in one.
+	/// </summary>
+	private static ImportedTexture DecodePsd(byte[] data, TextureSemantic semantic, string nameHint)
+	{
+		var image = PsdDecoder.Decode(data);
+
+		return new ImportedTexture(
+			nameHint,
+			image.Width,
+			image.Height,
+			IsSrgb(semantic),
+			semantic,
+			[new Rendering.TextureMipData(image.Width, image.Height, image.Rgba)]);
 	}
 
 	/// <summary>

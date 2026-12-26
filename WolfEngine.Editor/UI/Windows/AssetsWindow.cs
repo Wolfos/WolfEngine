@@ -26,6 +26,7 @@ internal sealed partial class AssetsWindow : EditorWindow, IEditorAssetDeletionH
 	private readonly IFileManagerService _fileManagerService;
 	private readonly ISceneAuthoringService _sceneAuthoring;
 	private readonly EditorCameraSystem? _editorCameraSystem;
+	private readonly ITextureGenerationService? _textureGeneration;
 	private readonly AssetsWindowDragDropState _dragDrop = new(DragPreviewRounding);
 	private readonly AssetsWindowSelectionState _selection = new();
 	private readonly AssetsWindowBrowserModelCache _browserModelCache = new();
@@ -52,7 +53,8 @@ internal sealed partial class AssetsWindow : EditorWindow, IEditorAssetDeletionH
 		IEditorCommandService commandService,
 		IFileManagerService fileManagerService,
 		ISceneAuthoringService sceneAuthoring,
-		EditorCameraSystem? editorCameraSystem = null)
+		EditorCameraSystem? editorCameraSystem = null,
+		ITextureGenerationService? textureGeneration = null)
 	{
 		_projectService = projectService ?? throw new ArgumentNullException(nameof(projectService));
 		_assetPipelineService = assetPipelineService ?? throw new ArgumentNullException(nameof(assetPipelineService));
@@ -66,6 +68,7 @@ internal sealed partial class AssetsWindow : EditorWindow, IEditorAssetDeletionH
 		_fileManagerService = fileManagerService ?? throw new ArgumentNullException(nameof(fileManagerService));
 		_sceneAuthoring = sceneAuthoring ?? throw new ArgumentNullException(nameof(sceneAuthoring));
 		_editorCameraSystem = editorCameraSystem;
+		_textureGeneration = textureGeneration;
 	}
 
 	internal string? PendingDeleteKindForTesting => _pendingDeleteTarget?.Kind.ToString();
@@ -468,6 +471,11 @@ internal sealed partial class AssetsWindow : EditorWindow, IEditorAssetDeletionH
 					AssetsWindowBrowserModelBuilder.ToggleExpandedSource(_selection.ExpandedSourceId,
 						sourceItem.SourceId);
 			}
+		}
+
+		if (asset is not null)
+		{
+			DrawGenerateMenu(asset);
 		}
 
 		if (sourceItem.IsReadOnly) ImGui.BeginDisabled();

@@ -23,9 +23,11 @@ public struct LodGroup : IEntityComponent
 	public float[] ScreenSizes = [];
 
 	/// <summary>Centre of the group's bounds, in this entity's local space.</summary>
+	[Unit("m")]
 	public Vector3 BoundsCenter;
 
 	/// <summary>Radius of the group's bounds, in this entity's local space. Zero leaves the group inactive.</summary>
+	[Unit("m")]
 	public float BoundsRadius;
 
 	/// <summary>Number of levels the thresholds describe, level 0 included.</summary>

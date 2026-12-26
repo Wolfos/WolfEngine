@@ -260,11 +260,11 @@ public sealed class TerrainQueriesTests
 		return new TerrainComponent
 		{
 			TerrainAsset = new AssetRef<TerrainAsset> { NodeId = assetId },
-			ChunkSizeMeters = 32.0f,
+			ChunkSize = 32.0f,
 			LodCount = 1,
 			Lod0ResolutionInQuads = 4,
 			RayTracingResolutionInQuads = 4,
-			LodDistancesMeters = []
+			LodDistances = []
 		};
 	}
 

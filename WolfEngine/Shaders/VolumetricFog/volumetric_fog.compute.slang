@@ -1,3 +1,4 @@
+import "../Common/common.slang";
 import "../Common/common_bindless.slang";
 import "../Common/common_lighting.slang";
 import "../Common/constants.slang";
@@ -64,7 +65,7 @@ float3 ReconstructRelativePosition(uint3 froxel, float viewDepth)
     // Froxel XY follows screen UV (origin top-left), so NDC Y is flipped.
     float2 uv = (float2(froxel.xy) + 0.5f.xx) / float2(gridSizeX, gridSizeY);
     float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f);
-    float4 farH = mul(float4(ndc, 1.0f, 1.0f), inverseUnjitteredViewProjection);
+    float4 farH = mul(float4(ndc, WOLF_FAR_DEPTH, 1.0f), inverseUnjitteredViewProjection);
     float3 farRelative = farH.xyz / farH.w;
     float3 farView = mul(float4(farRelative, 1.0f), viewMatrix).xyz;
     return farRelative * (viewDepth / max(farView.z, 1e-5f));
