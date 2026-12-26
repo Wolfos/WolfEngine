@@ -21,16 +21,15 @@ import "fsr3_callbacks.slang";
 
 /// Scatters a device depth into the previous frame's reconstruction target.
 ///
-/// The engine uses non-inverted depth (far = 1), so this takes upstream's
-/// FFX_FSR3UPSCALER_OPTION_INVERTED_DEPTH == 0 arm: nearest is smallest, hence
-/// InterlockedMin. Moving the engine to reverse-Z means changing this to
-/// InterlockedMax, the clear value in Fsr3PrepareInputsPass, and the two comparisons in
-/// FindDepthExtents - nothing else.
+/// The engine uses reversed depth (far = 0), so this takes upstream's
+/// FFX_FSR3UPSCALER_OPTION_INVERTED_DEPTH == 1 arm: nearest is largest, hence
+/// InterlockedMax. The clear value in Fsr3PrepareInputsPass and the two comparisons in
+/// FindDepthExtents follow the same convention.
 void StoreReconstructedDepth(FfxInt32x2 iPxSample, FfxFloat32 fDepth)
 {
     RWTexture2D<uint> reconstructedDepth = GetRWTextureUint(reconstructedPrevNearestDepthHandle);
     uint uDepth = asuint(fDepth);
-    InterlockedMin(reconstructedDepth[iPxSample], uDepth);
+    InterlockedMax(reconstructedDepth[iPxSample], uDepth);
 }
 
 /// Resets the scatter target. Written as a separate entry point rather than a clear so

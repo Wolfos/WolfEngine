@@ -244,6 +244,7 @@ internal sealed class RayTracingSceneResourcesTests
 			(Name: "AmbientOcclusion/ao_vbao.compute.slang", EntryPoint: "AmbientOcclusionVisibilityBitmaskCS", ThreadsX: 8u, ThreadsY: 8u),
 			(Name: "AmbientOcclusion/ao_blur.compute.slang", EntryPoint: "AmbientOcclusionBlurCS", ThreadsX: 8u, ThreadsY: 8u),
 			(Name: "AmbientOcclusion/ao_upsample.compute.slang", EntryPoint: "AmbientOcclusionUpsampleCS", ThreadsX: 8u, ThreadsY: 8u),
+			(Name: "ScreenSpaceShadows/screen_space_shadows.compute.slang", EntryPoint: "ScreenSpaceShadowsCS", ThreadsX: 8u, ThreadsY: 8u),
 			(Name: "ThirdParty/FfxCas/cas_sharpen.compute.slang", EntryPoint: "CasSharpenCS", ThreadsX: 8u, ThreadsY: 8u),
 			(Name: "PostProcess/bloom.compute.slang", EntryPoint: "BloomPrefilterCS", ThreadsX: 8u, ThreadsY: 8u),
 			(Name: "PostProcess/bloom.compute.slang", EntryPoint: "BloomDownsampleCS", ThreadsX: 8u, ThreadsY: 8u),

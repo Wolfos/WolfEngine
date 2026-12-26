@@ -122,6 +122,8 @@ internal sealed class ThreeDFileImporter : IThreeDFileImporter
                     : 0.0f; // or ignore for non-MASK
 
                 var doubleSided = GetMaterialInt(assimp, material, Assimp.MatkeyTwosided, 0) != 0;
+                var clearCoatFactor = GetMaterialFloat(assimp, material, Assimp.MatkeyClearcoatFactor, 0.0f);
+                var clearCoatRoughnessFactor = GetMaterialFloat(assimp, material, Assimp.MatkeyClearcoatRoughnessFactor, 0.0f);
 
                 AlphaMode alphaMode = AlphaMode.Opaque;
                 switch (aMode)
@@ -190,6 +192,20 @@ internal sealed class ThreeDFileImporter : IThreeDFileImporter
                     TextureSemantic.Emissive,
                     TextureType.Emissive);
 
+                // A coat's strength is one linear channel, red, like occlusion. Its roughness and normal textures have no
+                // place in the material and are left out.
+                var clearCoatTextureIndex = clearCoatFactor > 0.0f
+                    ? TryLoadMaterialTexture(
+                        assimp,
+                        material,
+                        scene,
+                        modelDirectory,
+                        textureLookup,
+                        textures,
+                        TextureSemantic.Occlusion,
+                        TextureType.Clearcoat)
+                    : null;
+
                 var emissiveFactor = TryGetMaterialVector3(assimp, material, Assimp.MaterialColorEmissiveBase, out var importedEmissiveFactor)
                     ? importedEmissiveFactor
                     : emissiveTextureIndex is not null
@@ -210,7 +226,10 @@ internal sealed class ThreeDFileImporter : IThreeDFileImporter
                     EmissiveTextureIndex: emissiveTextureIndex,
                     AlphaMode: alphaMode,
                     AlphaCutoff: alphaCutoff,
-                    DoubleSided: doubleSided
+                    DoubleSided: doubleSided,
+                    ClearCoatFactor: clearCoatFactor,
+                    ClearCoatRoughnessFactor: clearCoatRoughnessFactor,
+                    ClearCoatTextureIndex: clearCoatTextureIndex
                     ));
             }
 

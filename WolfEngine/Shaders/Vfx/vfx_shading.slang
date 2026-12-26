@@ -59,7 +59,7 @@ float4 VfxShade(
 {
     uint2 pixel = uint2(input.position.xy);
     float sceneDepth = GetTexture(depthHandle).Load(int3(pixel, 0)).r;
-    if (input.position.z > sceneDepth)
+    if (input.position.z < sceneDepth)
     {
         discard;
     }

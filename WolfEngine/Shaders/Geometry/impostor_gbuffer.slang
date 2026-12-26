@@ -6,6 +6,7 @@
 import "../Common/common_bindless.slang";
 import "../Common/draw_data.slang";
 import "../Common/foliage_shading.slang";
+import "../Common/gbuffer_shading_model.slang";
 import "../Common/impostor_common.slang";
 
 #define WOLF_MAX_INSTANCE_COUNT 1048576
@@ -65,7 +66,7 @@ struct VSOutput
 {
 #if defined(WOLF_TARGET_D3D12)
     // DXIL validation requires noperspective centroid on the position input of a pixel shader that writes
-    // SV_DepthGreaterEqual without running per sample. Position is already noperspective, and Slang rejects
+    // SV_DepthLessEqual without running per sample. Position is already noperspective, and Slang rejects
     // naming both modifiers.
     centroid float4 position : SV_Position;
 #else
@@ -157,8 +158,8 @@ struct PSOutput
     float4 material : SV_Target2;
     float4 emissive : SV_Target3;
     float4 velocity : SV_Target4;
-    // The baked surface lies at or behind the card, which keeps early depth rejection.
-    float depth : SV_DepthGreaterEqual;
+    // The baked surface lies at or behind the card, and depth is reversed, which keeps early depth rejection.
+    float depth : SV_DepthLessEqual;
 };
 
 float2 ClipToPixel(float4 clipPosition, uint2 frameSize)
@@ -274,6 +275,6 @@ PSOutput fragmentShader(VSOutput input)
     float2 currentPixel = ClipToPixel(currentClip, frameSize);
     float2 previousPixel = ClipToPixel(previousClip, frameSize);
     output.velocity = float4(previousPixel - currentPixel, previousClip.w, 1.0f);
-    output.depth = clamp(currentClip.z / max(currentClip.w, 1e-6f), input.position.z, 1.0f);
+    output.depth = clamp(currentClip.z / max(currentClip.w, 1e-6f), 0.0f, input.position.z);
     return output;
 }

@@ -759,7 +759,7 @@ internal sealed class MetalDevice : IGfxDevice, ITexturePoolDevice, IGpuSubmissi
 			{
 				var depthDescriptor = new MTLDepthStencilDescriptor();
 				depthDescriptor.DepthCompareFunction = key.RenderState.DepthTestEnabled
-					? MTLCompareFunction.Less
+					? ToCompareFunction(key.RenderState.DepthCompare)
 					: MTLCompareFunction.Always;
 				depthDescriptor.IsDepthWriteEnabled = key.RenderState.DepthWriteEnabled;
 				depthState = _device.NewDepthStencilState(depthDescriptor);
@@ -941,6 +941,13 @@ internal sealed class MetalDevice : IGfxDevice, ITexturePoolDevice, IGpuSubmissi
 
 		return false;
 	}
+
+	private static MTLCompareFunction ToCompareFunction(DepthCompare compare) => compare switch
+	{
+		DepthCompare.Less => MTLCompareFunction.Less,
+		DepthCompare.Greater => MTLCompareFunction.Greater,
+		_ => throw new ArgumentOutOfRangeException(nameof(compare), compare, null)
+	};
 
 	private static MTLPixelFormat ToPixelFormat(TextureFormat format, bool isSrgb = false) => format switch
 	{

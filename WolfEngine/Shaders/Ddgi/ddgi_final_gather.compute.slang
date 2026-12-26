@@ -164,9 +164,9 @@ bool FinalGatherIsFinite(float4 value)
 /// averaged away by the filter anyway, so sampling it only costs bandwidth and adds noise.
 static const float FINAL_GATHER_CONE_SPREAD_ANGLE = 0.3133f;
 
-/// Device-depth increment used to measure how far one step of depth precision moves a reconstructed
-/// position at a given depth: a few ulps of 32-bit float just below 1.
-static const float DEPTH_PRECISION_STEP = 4.0e-7f;
+/// Relative device-depth change used to measure how far one step of depth precision moves a reconstructed
+/// position: a few ulps of 32-bit float, whose precision is relative over the whole reversed depth range.
+static const float DEPTH_PRECISION_STEP = 8.0e-7f;
 
 uint FinalGatherHash(uint value)
 {
@@ -314,7 +314,7 @@ void DdgiFinalGatherCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     // by a few depth steps.
     float2 pixelStepUv = float2(1.0f / float(size.x), 0.0f);
     float pixelFootprint = length(ReconstructCameraRelativePosition(screenUv + pixelStepUv, depth) - cameraRelativePosition);
-    float depthStep = length(ReconstructCameraRelativePosition(screenUv, min(depth + DEPTH_PRECISION_STEP, 1.0f)) - cameraRelativePosition);
+    float depthStep = length(ReconstructCameraRelativePosition(screenUv, depth * (1.0f - DEPTH_PRECISION_STEP)) - cameraRelativePosition);
     float surfaceOffset = max(bias, max(pixelFootprint * 1.5f, 0.001f));
     float viewOffset = depthStep * 2.0f;
     float3 toCamera = normalize(-cameraRelativePosition);

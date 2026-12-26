@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 using ImGuiNET;
 using WolfEngine.AssetPipeline;
 using WolfEngine.Editor.Projects;
@@ -27,6 +28,8 @@ internal sealed partial class TerrainAssetEditor
 	private PendingResize? _pendingResize;
 	private Vector2 _editedTileSize;
 	private float _editedHeightScale;
+	private Guid _failedAssetId;
+	private string _loadError = string.Empty;
 
 	public TerrainAssetEditor(
 		ITerrainAssetPersistenceService terrainAssetPersistenceService,
@@ -51,7 +54,12 @@ internal sealed partial class TerrainAssetEditor
 
 	public void Draw(AssetDatabaseEntry asset)
 	{
-		var terrainAsset = AssetDatabase.GetInstance<TerrainAsset>(asset.Id);
+		if (TryLoadTerrain(asset.Id, out var terrainAsset) == false)
+		{
+			DrawLoadError();
+			return;
+		}
+
 		if (terrainAsset is null)
 		{
 			ImGui.TextUnformatted("Terrain asset is unavailable.");
@@ -79,6 +87,53 @@ internal sealed partial class TerrainAssetEditor
 
 		ImGui.SeparatorText("Foliage types");
 		DrawFoliageTypes(asset.Id, terrainAsset);
+	}
+
+	/// <summary>
+	/// Loads the terrain, or returns false when its files cannot be read, such as when a tile file is missing. A failure
+	/// is kept until Retry or another terrain is selected, because this runs every frame and a load reads every tile.
+	/// </summary>
+	internal bool TryLoadTerrain(Guid assetId, out TerrainAsset? terrainAsset)
+	{
+		terrainAsset = null;
+		if (_failedAssetId == assetId)
+		{
+			return false;
+		}
+
+		ClearLoadError();
+		try
+		{
+			terrainAsset = AssetDatabase.GetInstance<TerrainAsset>(assetId);
+			return true;
+		}
+		catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+		{
+			_failedAssetId = assetId;
+			_loadError = exception is FileNotFoundException { FileName: { } fileName }
+				? $"{exception.Message}{Environment.NewLine}{fileName}"
+				: exception.Message;
+
+			return false;
+		}
+	}
+
+	private void ClearLoadError()
+	{
+		_failedAssetId = Guid.Empty;
+		_loadError = string.Empty;
+	}
+
+	private void DrawLoadError()
+	{
+		ImGui.TextWrapped("This terrain could not be loaded.");
+		ImGui.PushTextWrapPos(0.0f);
+		ImGui.TextUnformatted(_loadError);
+		ImGui.PopTextWrapPos();
+		if (ImGui.Button("Retry"))
+		{
+			ClearLoadError();
+		}
 	}
 
 	/// <summary>The button beside an asset field that selects the asset. Icons load after construction, so made per draw.</summary>

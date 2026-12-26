@@ -45,6 +45,10 @@ internal sealed class GpuDrawResources : IDisposable
 
 	public IGfxBuffer? InstanceBuffer { get; private set; }
 	public IGfxBuffer? MaterialBuffer { get; private set; }
+
+	/// <summary>The optional shading features of the materials in <see cref="MaterialBuffer"/>.</summary>
+	public GpuMaterialFeatures MaterialFeatures { get; } = new();
+
 	public IGfxBuffer? TerrainMaterialBuffer { get; private set; }
 	public IGfxBuffer? TerrainLayerBuffer { get; private set; }
 	public int TerrainLayerCapacity { get; private set; }

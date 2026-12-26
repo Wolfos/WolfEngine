@@ -8,7 +8,7 @@ A transparent material can opt in with its **Traced Reflections** checkbox. Alph
 
 1. **Reflection prepass.** After the G-buffer, the transparent pass's mesh draws run again with the `WOLF_REFLECTION_PREPASS` variant of `transparent_forward.slang`.
    - **What is kept:** the nearest front face of a flagged material in front of the opaque scene.
-   - **Targets:** its depth, its shading normal, and its instance id with roughness, in an RG32F target. The reflection kernel reads roughness from green, as it does the G-buffer's material target.
+   - **Targets:** its depth, its shading normal, and its instance id with roughness, in an RG32F target. The reflection kernel reads roughness from green, as it does the G-buffer's material target. A surface with a clear coat writes the lower of its own roughness and the coat's; see `clear-coat.md`.
    - **Normals:** both the prepass and the final shading take their normal from the same functions, `ComputeStandardShadingNormal` and `ComputeWaterSurfaceFrame`, so reflections follow the water's ripples and the glass's normal map.
    - **Recording:** the prepass draws have their own indirect command set and pipelines, and their own environment constants buffer. The transparent pass rewrites its own buffer later in the frame, before the GPU runs either pass.
 2. **Transparent trace.** The ray traced reflection kernel runs a second time, tracing from the prepass targets.

@@ -66,5 +66,6 @@ void CSUpdateTerrainLayer(uint3 dispatchThreadId : SV_DispatchThreadID)
     layerData.minimumSlopeDegrees = update.minimumSlopeDegrees;
     layerData.hasNormal = update.hasNormal;
     layerData.hasOrm = update.hasOrm;
+    layerData.glints = update.glints;
     g_TerrainLayerTable[layerTableIndex] = layerData;
 }

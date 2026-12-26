@@ -94,10 +94,10 @@ float4 fragmentShader(VSOutput input) : SV_Target0
     int2 depthPixel = int2(clamp(depthSample, 0.0f.xx, max(depthSize - 1.0f.xx, 0.0f.xx)));
     float sceneDepth = GetTexture(depthHandle).Load(int3(depthPixel, 0)).r;
 
-    // Depth increases with distance here (background is 1.0; see IsBackgroundDepth).
+    // Depth decreases with distance (background is 0; see WOLF_FAR_DEPTH).
     // Anything at or behind the scene surface is either the hull's interior or a
     // part of the object hidden by other geometry.
-    if (input.position.z >= sceneDepth - depthBias)
+    if (input.position.z <= sceneDepth + depthBias)
     {
         discard;
     }

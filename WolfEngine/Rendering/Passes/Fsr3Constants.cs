@@ -95,7 +95,7 @@ internal static class Fsr3Constants
 	/// <param name="farPlane">Far plane distance.</param>
 	/// <param name="verticalFovRadians">Vertical field of view, in radians.</param>
 	/// <param name="aspect">Width over height of the render target.</param>
-	/// <param name="inverted">True for reverse-Z. The engine currently uses non-inverted depth.</param>
+	/// <param name="inverted">True for reverse-Z. The engine's scene depth is reversed; see <see cref="SceneDepth"/>.</param>
 	/// <param name="infinite">True for an infinite far plane.</param>
 	public static Vector4 BuildDeviceToViewDepth(
 		float nearPlane,

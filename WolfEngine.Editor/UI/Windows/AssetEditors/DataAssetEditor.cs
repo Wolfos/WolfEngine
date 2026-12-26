@@ -400,6 +400,7 @@ internal sealed class DataAssetEditor
 						}
 					}
 
+					changed |= DrawTerrainLayerGlints(layer);
 					changed |= DrawTerrainLayerAssetRef(layer, nameof(TerrainLayerDefinition.Albedo));
 					changed |= DrawTerrainLayerAssetRef(layer, nameof(TerrainLayerDefinition.Normal));
 					changed |= DrawTerrainLayerAssetRef(layer, nameof(TerrainLayerDefinition.Orm));
@@ -436,6 +437,38 @@ internal sealed class DataAssetEditor
 		{
 			EditorUIUtility.EndIndentedGroup();
 		}
+	}
+
+	private static bool DrawTerrainLayerGlints(TerrainLayerDefinition layer)
+	{
+		var changed = false;
+		var hasGlints = layer.Glints is not null;
+		if (EditorUIUtility.Checkbox("Glints", ref hasGlints))
+		{
+			layer.Glints = hasGlints ? new GlintSettings() : null;
+			changed = true;
+		}
+
+		if (layer.Glints is not { } glints)
+		{
+			return changed;
+		}
+
+		var flakeSize = glints.FlakeSize;
+		if (EditorUIUtility.InputFloat("Flake Size", ref flakeSize, "mm"))
+		{
+			glints.FlakeSize = Math.Clamp(flakeSize, GpuGlints.MinFlakeSize, GpuGlints.MaxFlakeSize);
+			changed = true;
+		}
+
+		var brightness = glints.Brightness;
+		if (EditorUIUtility.InputFloat("Glint Brightness", ref brightness))
+		{
+			glints.Brightness = Math.Clamp(brightness, GpuGlints.MinBrightness, GpuGlints.MaxBrightness);
+			changed = true;
+		}
+
+		return changed;
 	}
 
 	private bool DrawTerrainLayerAssetRef(TerrainLayerDefinition layer, string propertyName)

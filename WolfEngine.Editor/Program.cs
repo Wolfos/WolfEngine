@@ -31,9 +31,21 @@ internal static class Program
 			return;
 		}
 
-        using var application = EditorApplication.Create();
+		if (EditorLaunchOptions.TryParse(args, out var launchOptions, out var launchError) == false)
+		{
+			Console.Error.WriteLine(launchError);
+			Environment.ExitCode = HeadlessBuildCommand.UsageExitCode;
+			return;
+		}
 
-		if (EditorAutomationOptions.TryParse(args, out var automationOptions, out var parseError) == false)
+		using var application = EditorApplication.Create(launchOptions!.EngineContentRoot);
+		if (launchOptions.ProjectPath is not null)
+		{
+			application.Run(projectPath: launchOptions.ProjectPath, createProject: launchOptions.CreateProject);
+			return;
+		}
+
+		if (EditorAutomationOptions.TryParse(launchOptions.RemainingArguments, out var automationOptions, out var parseError) == false)
 		{
 			Console.Out.WriteLine($"Args not recognised {parseError}");
 			application.Run();
@@ -76,6 +88,9 @@ internal static class Program
 		services.AddSingleton<IEditorAssetSnapshotService, EditorAssetSnapshotService>();
 		services.AddSingleton<ITerrainAssetPersistenceService, TerrainAssetPersistenceService>();
 		services.AddSingleton<TerrainFoliageAssetService>();
+		services.AddSingleton<IUnsavedAssetEdits>(provider =>
+			(TerrainAssetPersistenceService)provider.GetRequiredService<ITerrainAssetPersistenceService>());
+		services.AddSingleton<IUnsavedAssetEdits>(provider => provider.GetRequiredService<TerrainFoliageAssetService>());
 		services.AddSingleton<IEditorUndoRedoService, EditorUndoRedoService>();
 		services.AddSingleton<IEditorCommandService, EditorCommandService>();
 		services.AddEditorProjectServices();
@@ -88,6 +103,7 @@ internal static class Program
 		services.AddSingleton<IAssetSelectionService, AssetSelectionService>();
 		services.AddSingleton<ITextureAssetStore, TextureAssetStore>();
 		services.AddSingleton<IMaterialExtractionService, MaterialExtractionService>();
+		services.AddSingleton<ITextureGenerationService, TextureGenerationService>();
 		services.AddSingleton<ITextureAssetImporter, TextureAssetImporter>();
 		services.AddSingleton<IAudioAssetImporter, AudioAssetImporter>();
 		services.AddSingleton<IFontAssetImporter, FontAssetImporter>();

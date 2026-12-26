@@ -416,7 +416,8 @@ internal unsafe class WolfRendererMetal : IRenderer
             CullMode.Back,
             depthTestEnabled: true,
             depthWriteEnabled: true,
-            AbstractionBlendMode.Opaque);
+            AbstractionBlendMode.Opaque,
+            depthCompare: SceneDepth.Compare);
 
         var pipelineState = new GraphicsPipelineState(
             new(new[]

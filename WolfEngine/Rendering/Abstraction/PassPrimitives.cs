@@ -442,7 +442,8 @@ internal readonly struct RenderStateDescriptor : IEquatable<RenderStateDescripto
 		bool depthTestEnabled,
 		bool depthWriteEnabled,
 		BlendMode blendMode,
-		bool reverseWinding = false)
+		bool reverseWinding = false,
+		DepthCompare depthCompare = DepthCompare.Less)
 	{
 		FillMode = fillMode;
 		CullMode = cullMode;
@@ -450,6 +451,7 @@ internal readonly struct RenderStateDescriptor : IEquatable<RenderStateDescripto
 		DepthWriteEnabled = depthWriteEnabled;
 		BlendMode = blendMode;
 		ReverseWinding = reverseWinding;
+		DepthCompare = depthCompare;
 	}
 
 	public FillMode FillMode { get; }
@@ -464,6 +466,12 @@ internal readonly struct RenderStateDescriptor : IEquatable<RenderStateDescripto
 
 	public bool ReverseWinding { get; }
 
+	/// <summary>
+	/// Which fragments pass the depth test. Passes that draw into scene depth use <see cref="SceneDepth.Compare"/>;
+	/// shadow maps use <see cref="Abstraction.DepthCompare.Less"/>.
+	/// </summary>
+	public DepthCompare DepthCompare { get; }
+
 	public bool Equals(RenderStateDescriptor other)
 	{
 		return FillMode == other.FillMode
@@ -471,18 +479,25 @@ internal readonly struct RenderStateDescriptor : IEquatable<RenderStateDescripto
 		       && DepthTestEnabled == other.DepthTestEnabled
 		       && DepthWriteEnabled == other.DepthWriteEnabled
 		       && BlendMode == other.BlendMode
-		       && ReverseWinding == other.ReverseWinding;
+		       && ReverseWinding == other.ReverseWinding
+		       && DepthCompare == other.DepthCompare;
 	}
 
 	public override bool Equals(object? obj) => obj is RenderStateDescriptor other && Equals(other);
 
-	public override int GetHashCode() => HashCode.Combine(FillMode, CullMode, DepthTestEnabled, DepthWriteEnabled, BlendMode, ReverseWinding);
+	public override int GetHashCode() => HashCode.Combine(FillMode, CullMode, DepthTestEnabled, DepthWriteEnabled, BlendMode, ReverseWinding, DepthCompare);
 }
 
 internal enum FillMode
 {
 	Solid,
 	Wireframe
+}
+
+internal enum DepthCompare
+{
+	Less,
+	Greater
 }
 
 internal enum CullMode

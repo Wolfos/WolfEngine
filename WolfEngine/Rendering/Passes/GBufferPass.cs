@@ -57,6 +57,7 @@ internal static class GBufferPass
 		cameraWriter.SetFloat("farPlane", sceneData.FarPlane);
 		cameraWriter.SetFloat("materialMipBias", sceneData.MaterialMipBias);
 		WindFrameState.Write(cameraWriter, sceneData.Wind, sceneData.PreviousWind, includePrevious: true);
+		cameraWriter.SetVector4("sunDirection", sceneData.GetSunDirection());
 		UploadCameraConstants(config, commandList, cameraWriter);
 
 		if (config.InstanceBuffer is null ||

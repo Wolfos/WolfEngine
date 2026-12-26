@@ -163,6 +163,8 @@ internal sealed class EditorAssetSnapshotService : IEditorAssetSnapshotService
 		runtimeMaterial.Foliage = materialAsset.GetFoliageShading();
 		runtimeMaterial.Water = materialAsset.GetWaterShading();
 		runtimeMaterial.Impostor = materialAsset.GetImpostorShading();
+		runtimeMaterial.ClearCoat = materialAsset.GetClearCoatShading();
+		runtimeMaterial.Glints = materialAsset.GetGlintShading();
 		runtimeMaterial.TracedReflections = materialAsset.UsesTracedReflections();
 		runtimeMaterial.Wind = materialAsset.Wind;
 		_renderGraph.RefreshMaterialResources(runtimeMaterial);

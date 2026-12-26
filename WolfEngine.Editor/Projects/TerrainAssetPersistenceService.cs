@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using WolfEngine.AssetPipeline;
 
 namespace WolfEngine.Editor.Projects;
@@ -23,12 +24,12 @@ internal interface ITerrainAssetPersistenceService
 	void SaveDirtyTerrainAssets();
 }
 
-internal sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceService
+internal sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceService, IUnsavedAssetEdits
 {
 	private readonly IEditorProjectService _projectService;
 	private readonly TerrainFoliageAssetService? _foliageAssets;
-	private readonly Dictionary<Guid, Dictionary<TerrainTileCoordinate, TerrainTileSnapshot>> _dirtyTiles = new();
-	private readonly HashSet<Guid> _dirtyHeaders = new();
+	private readonly ConcurrentDictionary<Guid, Dictionary<TerrainTileCoordinate, TerrainTileSnapshot>> _dirtyTiles = new();
+	private readonly ConcurrentDictionary<Guid, byte> _dirtyHeaders = new();
 
 	public TerrainAssetPersistenceService(
 		IEditorProjectService projectService,
@@ -84,7 +85,13 @@ internal sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceS
 			return;
 		}
 
-		_dirtyHeaders.Add(assetId);
+		_dirtyHeaders[assetId] = 0;
+	}
+
+	public bool HasUnsavedEdits(Guid assetId)
+	{
+		return _dirtyTiles.ContainsKey(assetId) ||
+		       _dirtyHeaders.ContainsKey(assetId);
 	}
 
 	private void MarkDirty(TerrainTileSnapshot snapshot)
@@ -97,7 +104,7 @@ internal sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceS
 		if (_dirtyTiles.TryGetValue(snapshot.AssetId, out var tiles) == false)
 		{
 			tiles = new Dictionary<TerrainTileCoordinate, TerrainTileSnapshot>();
-			_dirtyTiles.Add(snapshot.AssetId, tiles);
+			_dirtyTiles[snapshot.AssetId] = tiles;
 		}
 
 		tiles[snapshot.Coordinate] = snapshot;
@@ -115,10 +122,10 @@ internal sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceS
 		foreach (var (assetId, tiles) in _dirtyTiles.ToArray())
 		{
 			SaveTiles(assetId, tiles.Values.ToArray());
-			_dirtyHeaders.Remove(assetId);
+			_dirtyHeaders.TryRemove(assetId, out _);
 		}
 
-		foreach (var assetId in _dirtyHeaders.ToArray())
+		foreach (var assetId in _dirtyHeaders.Keys.ToArray())
 		{
 			SaveTiles(assetId, []);
 		}
@@ -154,6 +161,14 @@ internal sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceS
 			TerrainAssetSerializer.Write(path, terrainAsset);
 		}
 
+		// The header is written from the loaded terrain. If that was loaded again after the edits, it does not have them,
+		// and its header would not match the tile files.
+		if (terrainAsset is not null &&
+		    HasEditedTiles(terrainAsset, snapshots) == false)
+		{
+			terrainAsset.ApplyTileSnapshots(snapshots);
+		}
+
 		for (var i = 0; i < snapshots.Count; i++)
 		{
 			TerrainAssetSerializer.WriteTile(path, snapshots[i]);
@@ -163,5 +178,29 @@ internal sealed class TerrainAssetPersistenceService : ITerrainAssetPersistenceS
 		{
 			TerrainAssetSerializer.WriteHeader(path, terrainAsset);
 		}
+	}
+
+	/// <summary>Whether a terrain has the tiles and resolution that snapshots of its edited tiles recorded.</summary>
+	private static bool HasEditedTiles(TerrainAsset terrainAsset, IReadOnlyList<TerrainTileSnapshot> snapshots)
+	{
+		for (var i = 0; i < snapshots.Count; i++)
+		{
+			var snapshot = snapshots[i];
+			if (terrainAsset.ContainsTile(snapshot.Coordinate) != snapshot.Exists)
+			{
+				return false;
+			}
+
+			if (snapshot.Exists &&
+			    (snapshot.Heightmap!.Width != terrainAsset.HeightmapWidth ||
+			     snapshot.Heightmap.Height != terrainAsset.HeightmapHeight ||
+			     snapshot.LayerIndexMap!.Width != terrainAsset.LayerMapWidth ||
+			     snapshot.LayerIndexMap.Height != terrainAsset.LayerMapHeight))
+			{
+				return false;
+			}
+		}
+
+		return true;
 	}
 }

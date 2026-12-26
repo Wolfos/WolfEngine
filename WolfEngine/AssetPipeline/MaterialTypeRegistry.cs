@@ -27,7 +27,9 @@ internal enum MaterialPropertyKind
 	WaterShoreFade,
 	WaterFlowNormalStrength,
 	TracedReflections,
-	ImpostorFrames
+	ImpostorFrames,
+	ClearCoat,
+	Glints
 }
 
 internal sealed class MaterialPropertyDefinition
@@ -63,6 +65,8 @@ internal sealed class MaterialTypeRegistry : IMaterialTypeRegistry
 		new() { Kind = MaterialPropertyKind.EmissiveFactor, DisplayName = "Emissive Factor" },
 		new() { Kind = MaterialPropertyKind.EmissiveIntensity, DisplayName = "Emissive Intensity" },
 		new() { Kind = MaterialPropertyKind.DoubleSided, DisplayName = "Double Sided" },
+		new() { Kind = MaterialPropertyKind.ClearCoat, DisplayName = "Clear Coat" },
+		new() { Kind = MaterialPropertyKind.Glints, DisplayName = "Glints" },
 		new() { Kind = MaterialPropertyKind.AlbedoTexture, DisplayName = "Albedo" },
 		new() { Kind = MaterialPropertyKind.OrmTexture, DisplayName = "ORM" },
 		new() { Kind = MaterialPropertyKind.NormalTexture, DisplayName = "Normal" },
@@ -79,6 +83,8 @@ internal sealed class MaterialTypeRegistry : IMaterialTypeRegistry
 		new() { Kind = MaterialPropertyKind.EmissiveIntensity, DisplayName = "Emissive Intensity" },
 		new() { Kind = MaterialPropertyKind.AlphaCutoff, DisplayName = "Alpha Cutoff" },
 		new() { Kind = MaterialPropertyKind.DoubleSided, DisplayName = "Double Sided" },
+		new() { Kind = MaterialPropertyKind.ClearCoat, DisplayName = "Clear Coat" },
+		new() { Kind = MaterialPropertyKind.Glints, DisplayName = "Glints" },
 		new() { Kind = MaterialPropertyKind.AlbedoTexture, DisplayName = "Albedo" },
 		new() { Kind = MaterialPropertyKind.OrmTexture, DisplayName = "ORM" },
 		new() { Kind = MaterialPropertyKind.NormalTexture, DisplayName = "Normal" },
@@ -95,6 +101,7 @@ internal sealed class MaterialTypeRegistry : IMaterialTypeRegistry
 		new() { Kind = MaterialPropertyKind.EmissiveFactor, DisplayName = "Emissive Factor" },
 		new() { Kind = MaterialPropertyKind.EmissiveIntensity, DisplayName = "Emissive Intensity" },
 		new() { Kind = MaterialPropertyKind.DoubleSided, DisplayName = "Double Sided" },
+		new() { Kind = MaterialPropertyKind.ClearCoat, DisplayName = "Clear Coat" },
 		new() { Kind = MaterialPropertyKind.AlbedoTexture, DisplayName = "Albedo" },
 		new() { Kind = MaterialPropertyKind.OrmTexture, DisplayName = "ORM" },
 		new() { Kind = MaterialPropertyKind.NormalTexture, DisplayName = "Normal" },

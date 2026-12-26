@@ -1402,7 +1402,8 @@ private static readonly ulong MaxPackedIndexBufferBytes = ParsePositiveUlongEnvi
 			AbstractionCullMode.Back,
 			depthTestEnabled: true,
 			depthWriteEnabled: true,
-			BlendMode.Opaque);
+			BlendMode.Opaque,
+			depthCompare: SceneDepth.Compare);
 
 		var pipelineState = new GraphicsPipelineState(
 			new(new[]

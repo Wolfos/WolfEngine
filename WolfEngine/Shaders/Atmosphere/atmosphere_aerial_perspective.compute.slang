@@ -37,7 +37,7 @@ void AtmosphereAerialPerspectiveCSMain(uint3 id : SV_DispatchThreadID)
     AtmosphereParameters Atmosphere = GetAtmosphereParameters(atmosphere);
     AtmosphereLuts luts = MakeAtmosphereLuts(transmittanceLutHandle, multiScatteringLutHandle, samplerHandle);
 
-    float3 worldDirection = ReconstructWorldDirection(id.xy, uint2(AERIAL_PERSPECTIVE_SIZE, AERIAL_PERSPECTIVE_SIZE), 1.0f, invViewProjection);
+    float3 worldDirection = ReconstructWorldDirection(id.xy, uint2(AERIAL_PERSPECTIVE_SIZE, AERIAL_PERSPECTIVE_SIZE), WOLF_FAR_DEPTH, invViewProjection);
     float3 WorldDir = normalize(ToAtmosphereDirection(worldDirection));
 
     float3 camPos = GetAtmosphereCameraPosition(atmosphere);

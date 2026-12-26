@@ -1019,7 +1019,8 @@ internal sealed class TerrainRuntimeData
 			layer.Scale,
 			layer.AutoMaterial,
 			layer.UseMinimumSlope,
-			layer.MinimumSlopeDegrees);
+			layer.MinimumSlopeDegrees,
+			layer.Glints?.ToShading());
 	}
 
 	private Mesh[] BuildSharedLodMeshes()

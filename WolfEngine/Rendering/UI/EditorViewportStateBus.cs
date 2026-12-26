@@ -7,6 +7,7 @@ internal static class SceneDebugViewIds
 {
 	public const string FinalColor = "final-color";
 	public const string AmbientOcclusion = "ambient-occlusion";
+	public const string ScreenSpaceShadows = "screen-space-shadows";
 	public const string Reflections = "reflections";
 	public const string TransparentReflections = "transparent-reflections";
 	public const string TransparentReflectionNormal = "transparent-reflection-normal";

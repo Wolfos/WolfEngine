@@ -84,8 +84,8 @@ internal sealed class RenderViewState
 		ReleaseFinalGatherHistoryResources();
 		ReleaseReflectionHistoryResources();
 		HasPreviousFrameShape = false;
-		HasPreviousResolvedProjection = false;
-		PreviousResolvedProjection = Matrix4x4.Identity;
+		HasPreviousRenderProjection = false;
+		PreviousRenderProjection = Matrix4x4.Identity;
 		PreviousJitterPhaseCount = 0;
 		HasPreviousWind = false;
 		HistoryBindingGeneration = BindingGeneration;
@@ -188,9 +188,15 @@ internal sealed class RenderViewState
 	/// </summary>
 	public Int2 SceneDisplaySize;
 
+	/// <summary>
+	/// The view's projection with depth 0 at the near plane, published with the image for picking and gizmos.
+	/// </summary>
 	public Matrix4x4 ResolvedProjection = Matrix4x4.Identity;
-	public Matrix4x4 PreviousResolvedProjection = Matrix4x4.Identity;
-	public bool HasPreviousResolvedProjection;
+
+	/// <summary>The same view as the renderer draws it, in <see cref="SceneDepth"/>'s reversed depth.</summary>
+	public Matrix4x4 RenderProjection = Matrix4x4.Identity;
+	public Matrix4x4 PreviousRenderProjection = Matrix4x4.Identity;
+	public bool HasPreviousRenderProjection;
 
 	public int PreviousJitterPhaseCount;
 
@@ -351,8 +357,9 @@ internal sealed class RenderViewState
 		PreviousJitterPhaseCount = 0;
 		HasPreviousWind = false;
 		ResolvedProjection = Matrix4x4.Identity;
-		PreviousResolvedProjection = Matrix4x4.Identity;
-		HasPreviousResolvedProjection = false;
+		RenderProjection = Matrix4x4.Identity;
+		PreviousRenderProjection = Matrix4x4.Identity;
+		HasPreviousRenderProjection = false;
 		ResolvedSceneViewportState = SceneViewportRenderState.Empty;
 	}
 

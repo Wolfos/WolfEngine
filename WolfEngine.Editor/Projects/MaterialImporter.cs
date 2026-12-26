@@ -31,6 +31,10 @@ internal sealed class MaterialImportRequest
 	public MaterialNormalMapFormat NormalFormat { get; set; } = MaterialNormalMapFormat.RgbYPlus;
 	public string? MetallicPath { get; set; }
 	public MaterialTextureChannel MetallicChannel { get; set; } = MaterialTextureChannel.B;
+
+	/// <summary>Whether the surface is metal when there is no metallic map.</summary>
+	public bool MetallicDefault { get; set; }
+
 	public string? RoughnessPath { get; set; }
 	public MaterialTextureChannel RoughnessChannel { get; set; } = MaterialTextureChannel.G;
 	public bool InvertRoughness { get; set; }
@@ -120,6 +124,7 @@ internal sealed class MaterialImporter : IMaterialImporter
 				request.OcclusionChannel,
 				request.MetallicPath,
 				request.MetallicChannel,
+				request.MetallicDefault,
 				request.RoughnessPath,
 				request.RoughnessChannel,
 				request.InvertRoughness,
@@ -218,11 +223,17 @@ internal sealed class MaterialImporter : IMaterialImporter
 		return WriteTextureAsset(output, relativeFolderPath, $"{materialName}_Normal.png", TextureSemantic.Normal);
 	}
 
+	/// <summary>
+	/// Packs the occlusion, roughness and metallic maps into one texture. Without a metallic map it is metal or not as
+	/// <paramref name="metallicDefault"/> says, rather than white for a material's factor to scale: a terrain layer uses
+	/// the texture without one.
+	/// </summary>
 	private Guid WriteOrmTexture(
 		string? occlusionPath,
 		MaterialTextureChannel occlusionChannel,
 		string? metallicPath,
 		MaterialTextureChannel metallicChannel,
+		bool metallicDefault,
 		string? roughnessPath,
 		MaterialTextureChannel roughnessChannel,
 		bool invertRoughness,
@@ -246,13 +257,14 @@ internal sealed class MaterialImporter : IMaterialImporter
 		var metallicSource = ResizeIfNeeded(metallicImage, outputWidth, outputHeight);
 		var roughnessSource = ResizeIfNeeded(roughnessImage, outputWidth, outputHeight);
 		var output = new RgbaImage(outputWidth, outputHeight, new RgbaPixel(255, 255, 255, 255));
+		var metallicFill = metallicDefault ? (byte)255 : (byte)0;
 
 		for (var y = 0; y < outputHeight; y++)
 		{
 			for (var x = 0; x < outputWidth; x++)
 			{
 				var occlusionValue = occlusionSource is null ? (byte)255 : ReadChannel(occlusionSource[x, y], occlusionChannel);
-				var metallicValue = metallicSource is null ? (byte)255 : ReadChannel(metallicSource[x, y], metallicChannel);
+				var metallicValue = metallicSource is null ? metallicFill : ReadChannel(metallicSource[x, y], metallicChannel);
 				var roughnessValue = roughnessSource is null ? (byte)255 : ReadChannel(roughnessSource[x, y], roughnessChannel);
 				if (roughnessSource is not null && invertRoughness)
 				{
@@ -322,6 +334,12 @@ internal sealed class MaterialImporter : IMaterialImporter
 		properties.BaseColor = request.BaseColor;
 		properties.MetallicFactor = request.MetallicFactor;
 		properties.RoughnessFactor = request.RoughnessFactor;
+		if (ormTextureId == Guid.Empty && request.MetallicDefault == false)
+		{
+			// Without an ORM texture a material reads white, so the factor has to say that it is not metal.
+			properties.MetallicFactor = 0.0f;
+		}
+
 		properties.EmissiveFactor = request.EmissiveFactor;
 		properties.EmissiveIntensity = MathF.Max(0.0f, request.EmissiveIntensity);
 		properties.Textures.Albedo = new AssetRef<Texture> { NodeId = albedoTextureId };

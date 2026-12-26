@@ -150,6 +150,7 @@ public sealed class RenderGraphDeclarationSnapshotTests
 				Taa = new TemporalAntiAliasingConfig { EnableCasSharpen = true }
 			},
 			AmbientOcclusion = new AmbientOcclusionConfig { Enabled = true, Resolution = AmbientOcclusionResolution.Full },
+			ScreenSpaceShadows = new ScreenSpaceShadowConfig { Enabled = true },
 			Reflections = new ReflectionConfig { Enabled = true, Mode = ReflectionMode.ScreenSpace },
 			Bloom = new BloomConfig { Enabled = true },
 			VolumetricFog = new VolumetricFogConfig { Enabled = true },

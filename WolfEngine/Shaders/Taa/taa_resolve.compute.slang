@@ -1,3 +1,4 @@
+import "../Common/common.slang";
 import "../Common/common_bindless.slang";
 
 cbuffer BindlessHandles : register(b0)
@@ -39,7 +40,6 @@ cbuffer TaaSettings : register(b1)
 static const uint TAA_GROUP_WIDTH = 8u;
 static const uint TAA_TILE_WIDTH = 10u;
 static const uint TAA_TILE_PIXEL_COUNT = TAA_TILE_WIDTH * TAA_TILE_WIDTH;
-static const float TAA_BACKGROUND_DEPTH = 0.999999f;
 static const float TAA_MAX_HISTORY_AGE = 32.0f;
 // Frames of accumulation before a stationary pixel is trusted enough to widen its
 // neighbourhood clamp. Short enough to converge quickly, long enough that a freshly
@@ -72,17 +72,12 @@ float MaxComponent(float3 value)
     return max(value.x, max(value.y, value.z));
 }
 
-bool IsBackground(float depth)
-{
-    return depth >= TAA_BACKGROUND_DEPTH;
-}
-
 float ReconstructViewDepth(float depth, float projectionZScale, float projectionZBias)
 {
     float denominator = depth - projectionZBias;
-    if (abs(denominator) < 1e-6f)
+    if (abs(denominator) < 1e-12f)
     {
-        denominator = denominator < 0.0f ? -1e-6f : 1e-6f;
+        denominator = denominator < 0.0f ? -1e-12f : 1e-12f;
     }
 
     return projectionZScale / denominator;
@@ -106,8 +101,8 @@ bool IsNeighborhoodSampleCompatible(
     float sampleDepth,
     float3 sampleNormal)
 {
-    bool centerBackground = IsBackground(centerDepth);
-    bool sampleBackground = IsBackground(sampleDepth);
+    bool centerBackground = IsBackgroundDepth(centerDepth);
+    bool sampleBackground = IsBackgroundDepth(sampleDepth);
     if (centerBackground || sampleBackground)
     {
         return centerBackground && sampleBackground;
@@ -191,7 +186,7 @@ bool TryReprojectBackground(float2 currentUv, out float2 previousUv)
         currentUv.x * 2.0f - 1.0f,
         1.0f - currentUv.y * 2.0f);
     float4 worldPositionH = mul(
-        float4(ndc, TAA_BACKGROUND_DEPTH, 1.0f),
+        float4(ndc, WOLF_FAR_DEPTH, 1.0f),
         inverseUnjitteredViewProjection);
     if (abs(worldPositionH.w) < 1e-6f)
     {
@@ -265,7 +260,7 @@ void TaaResolveCS(
     float3 currentYCoCg = RGBToYCoCg(currentColor);
     float centerDepth = currentDepthTexture.Load(int3(pixel, 0)).r;
     float3 centerNormal = DecodeNormal(normalTexture.Load(int3(pixel, 0)).xyz);
-    bool background = IsBackground(centerDepth);
+    bool background = IsBackgroundDepth(centerDepth);
     float4 velocity = velocityTexture.Load(int3(pixel, 0));
     float motionPixels = background ? 0.0f : length(velocity.xy);
     float motionFactor = saturate(

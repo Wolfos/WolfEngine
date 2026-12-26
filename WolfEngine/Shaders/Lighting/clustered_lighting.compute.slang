@@ -1,3 +1,4 @@
+import "../Common/common.slang";
 import "../Common/common_lighting.slang";
 
 cbuffer CameraParams : register(b11)
@@ -35,7 +36,7 @@ float ComputeSliceDepth(uint sliceIndex)
 
 float3 ComputeCornerRay(float2 ndc)
 {
-    float4 corner = mul(float4(ndc, 1.0f, 1.0f), invProjection);
+    float4 corner = mul(float4(ndc, WOLF_FAR_DEPTH, 1.0f), invProjection);
     float3 ray = corner.xyz / max(corner.w, 1e-6f);
     return ray / max(ray.z, 1e-6f);
 }

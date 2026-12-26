@@ -133,6 +133,8 @@
     </ItemGroup>
 
     <ItemGroup>
+      <!-- Advertise project creation and startup acknowledgement without launching the GUI. -->
+      <RuntimeHostConfigurationOption Include="WolfEngine.Editor.CreateProject" Value="true" />
       <InternalsVisibleTo Include="WolfEngine.Editor.Automation" />
       <InternalsVisibleTo Include="WolfEngine.Editor.Tests" />
       <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />

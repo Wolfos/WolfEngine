@@ -111,7 +111,7 @@ float3 TraceDirection(uint2 tracePixel, float2 offset)
 {
     float2 uv = (float2(tracePixel) + 0.5f + offset) / float2(TraceSize());
     float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f);
-    float4 position = mul(float4(ndc, 1.0f, 1.0f), invViewProjection);
+    float4 position = mul(float4(ndc, WOLF_FAR_DEPTH, 1.0f), invViewProjection);
 
     return normalize(position.xyz / position.w);
 }

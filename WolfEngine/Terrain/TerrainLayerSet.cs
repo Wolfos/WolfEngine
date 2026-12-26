@@ -108,6 +108,13 @@ public sealed class TerrainLayerDefinition
 	public AssetRef<Texture> Orm { get; set; }
 	public AssetRef<Texture> Height { get; set; }
 
+	/// <summary>
+	/// Flakes in the layer that sparkle in the sun, such as grains of sand or ice crystals, or null for none, which leaves
+	/// them out of the file.
+	/// </summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public GlintSettings? Glints { get; set; }
+
 	/// <summary>The detail foliage that grows where this layer is painted. Without one, the layer grows none.</summary>
 	public AssetRef<FoliageBiome> Biome { get; set; }
 }

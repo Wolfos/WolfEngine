@@ -1,6 +1,6 @@
 - name: Changelog
   href: changelog.md
-- name: Unreleased
-  href: unreleased.md
+- name: 0.3.0
+  href: 0.3.0.md
 - name: 0.1.0
   href: 0.1.0.md

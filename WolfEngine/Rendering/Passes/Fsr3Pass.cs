@@ -130,7 +130,7 @@ internal sealed class Fsr3Pass
 		fsr.ClearCount = 0;
 
 		AddClear(graph, fsr, "FSR3 Clear Reconstructed Depth", fsr.ReconstructedPrevNearestDepth,
-			size, BitConverter.SingleToUInt32Bits(1.0f), true);
+			size, Fsr3PrepareInputsPass.ReconstructedDepthClearValue, true);
 		AddClear(graph, fsr, "FSR3 Clear Luma SPD Counter", fsr.LumaSpdAtomic, new Int2(1, 1), 0u, true);
 		AddClear(graph, fsr, "FSR3 Clear Shading SPD Counter", fsr.ShadingSpdAtomic, new Int2(1, 1), 0u, true);
 		for (var i = 0; i < fsr.LumaSpdMips.Length; i++)
@@ -339,7 +339,8 @@ internal sealed class Fsr3Pass
 			context.SceneData.NearPlane,
 			context.SceneData.FarPlane,
 			verticalFov,
-			(float)Math.Max(renderSize.X, 1) / Math.Max(renderSize.Y, 1));
+			(float)Math.Max(renderSize.X, 1) / Math.Max(renderSize.Y, 1),
+			inverted: true);
 		var reset = view.ResetTaaHistoryThisFrame ||
 		            context.SceneData.ResetHistory ||
 		            resources.Fsr3.HistoryValid == false;

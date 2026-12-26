@@ -55,6 +55,9 @@ internal readonly struct RenderViewResources
 	public RenderGraphResourceHandle MotionVectorDebugColor { get; init; }
 	public RenderGraphResourceHandle AmbientOcclusionRaw { get; init; }
 	public RenderGraphResourceHandle AmbientOcclusionFinal { get; init; }
+
+	/// <summary>The sun's visibility from the depth buffer; invalid when screen-space shadows are off.</summary>
+	public RenderGraphResourceHandle ScreenSpaceShadows { get; init; }
 	public RenderGraphResourceHandle RayTracingHitMask { get; init; }
 	public RenderGraphResourceHandle RayTracingHitDistance { get; init; }
 	public RenderGraphResourceHandle RayTracingAlbedo { get; init; }
@@ -232,6 +235,7 @@ internal sealed class RenderGraphFrameBuilder
 	private readonly AmbientOcclusionPass _ambientOcclusionPass;
 	private readonly AmbientOcclusionBlurPass _ambientOcclusionBlurPass;
 	private readonly AmbientOcclusionUpsamplePass _ambientOcclusionUpsamplePass;
+	private readonly ScreenSpaceShadowPass _screenSpaceShadowPass;
 	private readonly DdgiPass _ddgiPass;
 	private readonly ClusteredLightingPass _clusteredLightingPass;
 	private readonly GBufferDecalSeedPass _gBufferDecalSeedPass;
@@ -341,6 +345,7 @@ internal sealed class RenderGraphFrameBuilder
 		_ambientOcclusionPass = passSet.AmbientOcclusionPass;
 		_ambientOcclusionBlurPass = passSet.AmbientOcclusionBlurPass;
 		_ambientOcclusionUpsamplePass = passSet.AmbientOcclusionUpsamplePass;
+		_screenSpaceShadowPass = passSet.ScreenSpaceShadowPass;
 		_ddgiPass = passSet.DdgiPass;
 		_clusteredLightingPass = passSet.ClusteredLightingPass;
 		_gBufferDecalSeedPass = passSet.GBufferDecalSeedPass;
@@ -564,6 +569,7 @@ internal sealed class RenderGraphFrameBuilder
 		var shadowMapHandle2 = default(RenderGraphResourceHandle);
 		var ambientOcclusionRawHandle = default(RenderGraphResourceHandle);
 		var ambientOcclusionFinalHandle = default(RenderGraphResourceHandle);
+		var screenSpaceShadowsHandle = default(RenderGraphResourceHandle);
 		var rayTracingHitMaskHandle = default(RenderGraphResourceHandle);
 		var rayTracingHitDistanceHandle = default(RenderGraphResourceHandle);
 		var rayTracingAlbedoHandle = default(RenderGraphResourceHandle);
@@ -669,7 +675,7 @@ internal sealed class RenderGraphFrameBuilder
 				TextureFormat.D32Float,
 				TextureUsage.DepthStencil | TextureUsage.ShaderResource,
 				default(ColorRGBA),
-				1.0f));
+				SceneDepth.Far));
 			if (config.Decals.Enabled && hasActiveDecals)
 			{
 				decalSourceAlbedoHandle = gbufferAlbedoHandle;
@@ -892,6 +898,16 @@ internal sealed class RenderGraphFrameBuilder
 					historyDepthReadHandle = _view.TemporalHistory.Previous(TemporalHistorySlot.Depth);
 					historyDepthWriteHandle = _view.TemporalHistory.Current(TemporalHistorySlot.Depth);
 				}
+			}
+
+			if (ScreenSpaceShadowPass.IsEnabled(config))
+			{
+				screenSpaceShadowsHandle = _resources.CreateTransientTexture(new TextureDescriptor(
+					sceneFramebufferSize.X,
+					sceneFramebufferSize.Y,
+					TextureFormat.Rgba8Unorm,
+					TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
+					new ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f)));
 			}
 
 			if (HasAmbientOcclusion(config))
@@ -1132,6 +1148,7 @@ internal sealed class RenderGraphFrameBuilder
 			MotionVectorDebugColor = motionVectorDebugHandle,
 			AmbientOcclusionRaw = ambientOcclusionRawHandle,
 			AmbientOcclusionFinal = ambientOcclusionFinalHandle,
+			ScreenSpaceShadows = screenSpaceShadowsHandle,
 			RayTracingHitMask = rayTracingHitMaskHandle,
 			RayTracingHitDistance = rayTracingHitDistanceHandle,
 			RayTracingAlbedo = rayTracingAlbedoHandle,
@@ -1234,6 +1251,10 @@ internal sealed class RenderGraphFrameBuilder
 			{
 				RegisterSceneDebugView(SceneDebugViewIds.AmbientOcclusion, "Ambient Occlusion", ambientOcclusionFinalHandle, SceneDebugViewKind.Color);
 			}
+			if (screenSpaceShadowsHandle.IsValid)
+			{
+				RegisterSceneDebugView(SceneDebugViewIds.ScreenSpaceShadows, "Screen Space Shadows", screenSpaceShadowsHandle, SceneDebugViewKind.Color);
+			}
 			if (reflectionsRadianceHandle.IsValid)
 			{
 				RegisterSceneDebugView(SceneDebugViewIds.Reflections, "Reflection Radiance", reflectionsRadianceHandle, SceneDebugViewKind.Color);
@@ -1293,7 +1314,7 @@ internal sealed class RenderGraphFrameBuilder
 				RegisterSceneDebugView(SceneDebugViewIds.DdgiProbeRelocation, "DDGI Probe Relocation", ddgiProbeRelocationDebugHandle, SceneDebugViewKind.Color);
 				RegisterSceneDebugView(SceneDebugViewIds.DdgiProbeRelocationDecision, "DDGI Probe Relocation Decision", ddgiProbeRelocationDecisionDebugHandle, SceneDebugViewKind.Color);
 			}
-			RegisterSceneDebugView(SceneDebugViewIds.GBufferAlbedo, "GBuffer Albedo", gbufferAlbedoHandle, SceneDebugViewKind.Color);
+			RegisterSceneDebugView(SceneDebugViewIds.GBufferAlbedo, "GBuffer Albedo", gbufferAlbedoHandle, SceneDebugViewKind.ColorIgnoreAlpha);
 			RegisterSceneDebugView(SceneDebugViewIds.GBufferNormal, "GBuffer Normal", gbufferNormalHandle, SceneDebugViewKind.Color);
 			RegisterSceneDebugView(SceneDebugViewIds.GBufferMaterial, "GBuffer Material", gbufferMaterialHandle, SceneDebugViewKind.ColorIgnoreAlpha);
 			// The flow-field encoding only exists while this view is selected; the option itself
@@ -1535,6 +1556,11 @@ internal sealed class RenderGraphFrameBuilder
 		{
 			_gBufferDecalSeedPass.AddNodes(graph, _view.FrameResources);
 			_screenSpaceDecalPass.AddNodes(graph, _view.FrameResources);
+		}
+
+		if (_view.FrameResources.ScreenSpaceShadows.IsValid)
+		{
+			_screenSpaceShadowPass.AddNodes(graph, _view.FrameResources);
 		}
 
 		if (_view.FrameResources.AmbientOcclusionRaw.IsValid)
@@ -2488,7 +2514,7 @@ internal sealed class RenderGraphFrameBuilder
 			NormalClearColor = new(0.5f, 0.5f, 1.0f, 1.0f),
 			MaterialClearColor = new(0.0f, 0.0f, 0.0f, 1.0f),
 			VelocityClearColor = new(0.0f, 0.0f, 0.0f, 0.0f),
-			DepthClearValue = 1.0f,
+			DepthClearValue = SceneDepth.Far,
 			InstanceBuffer = _gpuDrawResources.InstanceBuffer,
 			MaterialBuffer = _gpuDrawResources.MaterialBuffer,
 			TerrainMaterialBuffer = _gpuDrawResources.TerrainMaterialBuffer,

@@ -388,7 +388,8 @@ internal readonly struct TerrainResolvedLayer
 		float scale,
 		bool autoMaterial = false,
 		bool useMinimumSlope = false,
-		float minimumSlopeDegrees = 45.0f)
+		float minimumSlopeDegrees = 45.0f,
+		GlintShading? glints = null)
 	{
 		Albedo = albedo;
 		AlbedoResourceRevision = albedo?.ResourceRevision ?? 0;
@@ -402,6 +403,7 @@ internal readonly struct TerrainResolvedLayer
 		AutoMaterial = autoMaterial;
 		UseMinimumSlope = useMinimumSlope;
 		MinimumSlopeDegrees = minimumSlopeDegrees;
+		Glints = glints;
 	}
 
 	public Texture? Albedo { get; }
@@ -416,6 +418,7 @@ internal readonly struct TerrainResolvedLayer
 	public bool AutoMaterial { get; }
 	public bool UseMinimumSlope { get; }
 	public float MinimumSlopeDegrees { get; }
+	public GlintShading? Glints { get; }
 
 	/// <summary>Exactly the same textures, revisions and settings.</summary>
 	public bool IsSameAs(in TerrainResolvedLayer other)
@@ -431,6 +434,7 @@ internal readonly struct TerrainResolvedLayer
 		       Scale.Equals(other.Scale) &&
 		       AutoMaterial == other.AutoMaterial &&
 		       UseMinimumSlope == other.UseMinimumSlope &&
-		       MinimumSlopeDegrees.Equals(other.MinimumSlopeDegrees);
+		       MinimumSlopeDegrees.Equals(other.MinimumSlopeDegrees) &&
+		       Glints == other.Glints;
 	}
 }

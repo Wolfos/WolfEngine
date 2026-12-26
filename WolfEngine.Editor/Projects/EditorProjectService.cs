@@ -114,18 +114,34 @@ internal sealed class EditorProjectService : IEditorProjectService
 	public IAssetCatalog CurrentAssetCatalog => _currentAssetCatalog;
 	public long AssetDatabaseRevision => _assetDatabaseRevision;
 
+	internal static bool TryGetNewProjectPath(string directory, out string destination, out string error)
+	{
+		destination = string.Empty;
+		try
+		{
+			var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(directory));
+			if (!PortableFileName.IsValid(name))
+				throw new ArgumentException("Choose a valid project directory name.");
+			destination = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+			if (File.Exists(destination) || new DirectoryInfo(destination).LinkTarget != null ||
+			    (Directory.Exists(destination) && Directory.EnumerateFileSystemEntries(destination).Any()))
+				throw new IOException($"Choose a new or empty project directory. '{destination}' is already in use.");
+			error = string.Empty;
+			return true;
+		}
+		catch (Exception ex)
+		{
+			error = ex.Message;
+			return false;
+		}
+	}
+
 	public bool CreateProject(string parentFolder, string projectName, out string errorMessage)
 	{
 		errorMessage = string.Empty;
 		if (string.IsNullOrWhiteSpace(parentFolder))
 		{
 			errorMessage = "Choose a parent folder for the new project.";
-			return false;
-		}
-
-		if (Directory.Exists(parentFolder) == false)
-		{
-			errorMessage = $"Parent folder '{parentFolder}' does not exist.";
 			return false;
 		}
 
@@ -142,12 +158,8 @@ internal sealed class EditorProjectService : IEditorProjectService
 			return false;
 		}
 
-		var projectRoot = Path.GetFullPath(Path.Combine(parentFolder, projectName));
-		if (Directory.Exists(projectRoot) || File.Exists(projectRoot))
-		{
-			errorMessage = $"Project folder '{projectRoot}' already exists.";
+		if (!TryGetNewProjectPath(Path.Combine(parentFolder, projectName), out var projectRoot, out errorMessage))
 			return false;
-		}
 
 		try
 		{
@@ -433,6 +445,12 @@ internal sealed class EditorProjectService : IEditorProjectService
 			File.Delete(absoluteMetaPath);
 		}
 
+		if (GetCompanionFolderPath(absoluteSourcePath) is { } companionFolderPath &&
+		    Directory.Exists(companionFolderPath))
+		{
+			Directory.Delete(companionFolderPath, recursive: true);
+		}
+
 		_assetPipelineService.RemoveDeletedSource(_projectRootPath!, normalizedRelativePath);
 		ReloadAssetDatabaseFromIndex();
 	}
@@ -481,7 +499,6 @@ internal sealed class EditorProjectService : IEditorProjectService
 		}
 
 		var absoluteSourcePath = GetAbsolutePath(normalizedRelativePath);
-		var absoluteMetaPath = AssetFileExtensions.GetMetaPath(absoluteSourcePath);
 		if (File.Exists(absoluteSourcePath) == false)
 		{
 			throw new FileNotFoundException($"Asset source '{normalizedRelativePath}' was not found.");
@@ -500,18 +517,7 @@ internal sealed class EditorProjectService : IEditorProjectService
 		}
 
 		var targetSourcePath = GetAbsolutePath(newRelativePath);
-		var targetMetaPath = AssetFileExtensions.GetMetaPath(targetSourcePath);
-		if (File.Exists(targetMetaPath) &&
-		    string.Equals(absoluteMetaPath, targetMetaPath, StringComparison.OrdinalIgnoreCase) == false)
-		{
-			throw new IOException($"Asset metadata '{targetMetaPath}' already exists.");
-		}
-
-		MoveFileNoOverwrite(absoluteSourcePath, targetSourcePath);
-		if (File.Exists(absoluteMetaPath))
-		{
-			MoveFileNoOverwrite(absoluteMetaPath, targetMetaPath);
-		}
+		MoveSourceFiles(absoluteSourcePath, targetSourcePath);
 
 		_assetPipelineService.RemoveDeletedSource(_projectRootPath!, normalizedRelativePath);
 		_assetPipelineService.ReimportSource(_projectRootPath!, newRelativePath);
@@ -604,7 +610,6 @@ internal sealed class EditorProjectService : IEditorProjectService
 		}
 
 		var absoluteSourcePath = GetAbsolutePath(normalizedRelativePath);
-		var absoluteMetaPath = AssetFileExtensions.GetMetaPath(absoluteSourcePath);
 		if (File.Exists(absoluteSourcePath) == false)
 		{
 			throw new FileNotFoundException($"Asset source '{normalizedRelativePath}' was not found.");
@@ -613,18 +618,7 @@ internal sealed class EditorProjectService : IEditorProjectService
 		var newRelativePath = ProjectPathUtility.NormalizeRelativePath($"{normalizedTargetFolderPath}/{sourceName}");
 		EnsureAssetsDescendantTarget(newRelativePath);
 		var targetSourcePath = GetAbsolutePath(newRelativePath);
-		var targetMetaPath = AssetFileExtensions.GetMetaPath(targetSourcePath);
-		if (File.Exists(targetMetaPath) &&
-		    string.Equals(absoluteMetaPath, targetMetaPath, StringComparison.OrdinalIgnoreCase) == false)
-		{
-			throw new IOException($"Asset metadata '{targetMetaPath}' already exists.");
-		}
-
-		MoveFileNoOverwrite(absoluteSourcePath, targetSourcePath);
-		if (File.Exists(absoluteMetaPath))
-		{
-			MoveFileNoOverwrite(absoluteMetaPath, targetMetaPath);
-		}
+		MoveSourceFiles(absoluteSourcePath, targetSourcePath);
 
 		_assetPipelineService.RemoveDeletedSource(_projectRootPath!, normalizedRelativePath);
 		_assetPipelineService.ReimportSource(_projectRootPath!, newRelativePath);
@@ -762,6 +756,58 @@ internal sealed class EditorProjectService : IEditorProjectService
 		if (ProjectPathUtility.IsAssetsPathOrDescendant(relativePath) == false)
 		{
 			throw new InvalidOperationException($"Path '{relativePath}' must be inside the Assets folder.");
+		}
+	}
+
+	/// <summary>
+	/// The folder that holds the rest of a source's data and is found by the source's file name, so it must move and be
+	/// deleted with the source: a terrain's tile folder. Null for sources that are a single file.
+	/// </summary>
+	private static string? GetCompanionFolderPath(string absoluteSourcePath)
+	{
+		if (absoluteSourcePath.EndsWith(TerrainAsset.FileExtension, StringComparison.OrdinalIgnoreCase) == false)
+		{
+			return null;
+		}
+
+		return TerrainAssetSerializer.GetTilesDirectory(absoluteSourcePath);
+	}
+
+	/// <summary>
+	/// Moves a source with its metadata and companion folder. Checks for metadata and folder conflicts before moving
+	/// anything, so a conflict does not leave the source separated from its data.
+	/// </summary>
+	private static void MoveSourceFiles(string sourcePath, string targetPath)
+	{
+		var sourceMetaPath = AssetFileExtensions.GetMetaPath(sourcePath);
+		var targetMetaPath = AssetFileExtensions.GetMetaPath(targetPath);
+		if (File.Exists(targetMetaPath) &&
+		    string.Equals(sourceMetaPath, targetMetaPath, StringComparison.OrdinalIgnoreCase) == false)
+		{
+			throw new IOException($"Asset metadata '{targetMetaPath}' already exists.");
+		}
+
+		var sourceFolderPath = GetCompanionFolderPath(sourcePath);
+		var targetFolderPath = GetCompanionFolderPath(targetPath);
+		var movesFolder = sourceFolderPath is not null &&
+		                  targetFolderPath is not null &&
+		                  Directory.Exists(sourceFolderPath);
+		if (targetFolderPath is not null &&
+		    Path.Exists(targetFolderPath) &&
+		    string.Equals(sourceFolderPath, targetFolderPath, StringComparison.OrdinalIgnoreCase) == false)
+		{
+			throw new IOException($"Asset data folder '{targetFolderPath}' already exists.");
+		}
+
+		MoveFileNoOverwrite(sourcePath, targetPath);
+		if (File.Exists(sourceMetaPath))
+		{
+			MoveFileNoOverwrite(sourceMetaPath, targetMetaPath);
+		}
+
+		if (movesFolder)
+		{
+			MoveDirectoryNoOverwrite(sourceFolderPath!, targetFolderPath!);
 		}
 	}
 

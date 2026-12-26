@@ -4,6 +4,11 @@ import "../Common/draw_data.slang";
 import "../Common/wind.slang";
 import "../Common/normal_decode.slang";
 import "../Common/foliage_shading.slang";
+import "../Common/gbuffer_shading_model.slang";
+import "../Common/clear_coat.slang";
+#ifdef WOLF_GLINTS
+import "../Common/glints.slang";
+#endif
 #ifdef WOLF_GBUFFER_SKINNED
 import "../Animation/skinning_common.slang";
 #endif
@@ -56,6 +61,8 @@ cbuffer CameraParams : register(b2)
     float4 windGustParams;
     float4 previousWindDirectionStrength;
     float4 previousWindGustParams;
+    // The direction toward the sun, and one, or zero without a sun. The sun is the first directional light.
+    float4 sunDirection;
 };
 
 struct VSInput
@@ -79,6 +86,9 @@ struct VSOutput
     float4 previousClip : TEXCOORD5;
     // World position relative to the instance's bounds centre, for the Spherical foliage normal mode.
     float3 offsetFromBoundsCentre : TEXCOORD6;
+#ifdef WOLF_GLINTS
+    float3 cameraRelativePosition : TEXCOORD7;
+#endif
 };
 
 #ifdef WOLF_GBUFFER_SKINNED
@@ -153,6 +163,9 @@ VSOutput vertexShader(VSInput input)
         output.currentClip = output.position;
         output.previousClip = output.position;
         output.offsetFromBoundsCentre = float3(0.0f, 0.0f, 0.0f);
+#ifdef WOLF_GLINTS
+        output.cameraRelativePosition = float3(0.0f, 0.0f, 0.0f);
+#endif
         return output;
     }
 
@@ -201,6 +214,9 @@ VSOutput vertexShader(VSInput input)
     float orientation = determinant((float3x3)instanceData.world) < 0.0f ? -1.0f : 1.0f;
     output.tangent = float4(normalize(worldTangent), input.tangent.w * orientation);
     output.instanceId = instanceId;
+#ifdef WOLF_GLINTS
+    output.cameraRelativePosition = worldPosition.xyz;
+#endif
     return output;
 }
 
@@ -308,6 +324,29 @@ PSOutput EvaluateFragment(VSOutput input, bool isFrontFace)
     output.normal = float4(normal * 0.5f + 0.5f, EncodeGBufferShadingModel(materialData));
     output.material = materialParams;
     output.emissive = float4(emissive, 1.0f);
+#ifdef WOLF_GLINTS
+    // Derivatives are taken outside the branch, where every pixel of a quad takes them.
+    GlintSurface glintSurface;
+    glintSurface.position = input.uv;
+    glintSurface.positionDdx = ddx(input.uv);
+    glintSurface.positionDdy = ddy(input.uv);
+    glintSurface.worldDdx = ddx(input.cameraRelativePosition);
+    glintSurface.worldDdy = ddy(input.cameraRelativePosition);
+    [branch]
+    if ((materialData.materialFlags & GPU_MATERIAL_FLAG_GLINTS) != 0u && sunDirection.w > 0.0f)
+    {
+        glintSurface.normal = normal;
+        glintSurface.tangent = normalize(T - normal * dot(T, normal));
+        glintSurface.viewDirection = -normalize(input.cameraRelativePosition);
+        glintSurface.roughness = roughness;
+        output.emissive.a = EvaluateGlints(
+            UnpackGlints(materialData.shadingWord0),
+            glintSurface,
+            sunDirection.xyz);
+    }
+#endif
+    ClearCoat coat = GetMaterialClearCoat(materialData, ormSample.a);
+    EncodeGBufferClearCoat(coat.strength, coat.roughness, output.albedo, output.normal, output.material);
     uint2 frameSize = uint2(max(frameSizeX, 1u), max(frameSizeY, 1u));
     float2 currentPixel = ClipToPixel(input.currentClip, frameSize);
     float2 previousPixel = ClipToPixel(input.previousClip, frameSize);

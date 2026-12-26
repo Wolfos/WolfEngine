@@ -4,6 +4,9 @@ import "../Common/draw_data.slang";
 import "../Common/normal_decode.slang";
 import "terrain_layer_blend.slang";
 import "terrain_height_sampling.slang";
+#ifdef WOLF_GLINTS
+import "../Common/glints.slang";
+#endif
 
 #define WOLF_MAX_INSTANCE_COUNT 1048576
 #define WOLF_MAX_MATERIAL_COUNT 1048576
@@ -42,6 +45,13 @@ cbuffer CameraParams : register(b2)
     // LOD bias for material textures; see SceneDrawData.MaterialMipBias.
     float materialMipBias;
     float _cameraPadding;
+    // Unused here: the G-buffer passes share one buffer.
+    float4 windDirectionStrength;
+    float4 windGustParams;
+    float4 previousWindDirectionStrength;
+    float4 previousWindGustParams;
+    // The direction toward the sun, and one, or zero without a sun. The sun is the first directional light.
+    float4 sunDirection;
 };
 
 struct VSInput
@@ -63,6 +73,9 @@ struct VSOutput
     float4 currentClip : TEXCOORD4;
     float4 previousClip : TEXCOORD5;
     float3 worldPosition : TEXCOORD6;
+#ifdef WOLF_GLINTS
+    float3 cameraRelativePosition : TEXCOORD7;
+#endif
 };
 
 struct PSOutput
@@ -123,6 +136,9 @@ VSOutput vertexShader(VSInput input)
         output.currentClip = output.position;
         output.previousClip = output.position;
         output.worldPosition = float3(0.0f, 0.0f, 0.0f);
+#ifdef WOLF_GLINTS
+        output.cameraRelativePosition = float3(0.0f, 0.0f, 0.0f);
+#endif
         return output;
     }
 
@@ -170,6 +186,9 @@ VSOutput vertexShader(VSInput input)
     output.tangent = float4(normalize(worldTangent), input.tangent.w);
     output.instanceId = instanceId;
     output.worldPosition = absoluteWorldPosition.xyz;
+#ifdef WOLF_GLINTS
+    output.cameraRelativePosition = worldPosition.xyz;
+#endif
     return output;
 }
 
@@ -281,36 +300,39 @@ float4 SampleTriplanarFloat4(uint textureHandle, SamplerState samplerState, floa
     return result;
 }
 
-float NonZeroSign(float value)
-{
-    return value < 0.0f ? -1.0f : 1.0f;
-}
-
+/// Blends each projection's normal map onto the ground's normal by adding their slopes (whiteout blending). The map
+/// alone would point the normal along the projection's axis whatever the slope, so hills would shade as flat ground and
+/// their specular would switch off above eye level, in a hard line at the horizon. A flat map returns geometryNormal.
 float3 DecodeTriplanarNormal(uint normalHandle, SamplerState samplerState, float3 worldPosition, float3 geometryNormal, float3 weights, TriplanarGradients gradients, float layerScale)
 {
     Texture2D<float4> texture = GetTexture(normalHandle);
-    float3 axisSign = float3(
-        NonZeroSign(geometryNormal.x),
-        NonZeroSign(geometryNormal.y),
-        NonZeroSign(geometryNormal.z));
     float3 result = 0.0f.xxx;
     [branch]
     if (weights.x > 0.0f)
     {
         float3 normalX = DecodeNormalMapSample(SampleTriplanarProjectionX(texture, samplerState, worldPosition, gradients, layerScale));
-        result += normalize(float3(normalX.z * axisSign.x, normalX.y, normalX.x)) * weights.x;
+        result += normalize(float3(
+            normalX.z * geometryNormal.x,
+            normalX.y + geometryNormal.y,
+            normalX.x + geometryNormal.z)) * weights.x;
     }
     [branch]
     if (weights.y > 0.0f)
     {
         float3 normalY = DecodeNormalMapSample(SampleTriplanarProjectionY(texture, samplerState, worldPosition, gradients, layerScale));
-        result += normalize(float3(normalY.x, normalY.z * axisSign.y, normalY.y)) * weights.y;
+        result += normalize(float3(
+            normalY.x + geometryNormal.x,
+            normalY.z * geometryNormal.y,
+            normalY.y + geometryNormal.z)) * weights.y;
     }
     [branch]
     if (weights.z > 0.0f)
     {
         float3 normalZ = DecodeNormalMapSample(SampleTriplanarProjectionZ(texture, samplerState, worldPosition, gradients, layerScale));
-        result += normalize(float3(normalZ.x, normalZ.y, normalZ.z * axisSign.z)) * weights.z;
+        result += normalize(float3(
+            normalZ.x + geometryNormal.x,
+            normalZ.y + geometryNormal.y,
+            normalZ.z * geometryNormal.z)) * weights.z;
     }
     return normalize(result);
 }
@@ -354,6 +376,88 @@ LayerSample SampleTriplanarLayer(
     sample.height = saturate(heightValue);
     return sample;
 }
+
+#ifdef WOLF_GLINTS
+/// The sun's glints on the terrain, as EvaluateGlints returns them. Of the layers with glints, the one that covers the
+/// most of the pixel sets their flakes, and what all of them cover sets how far they show.
+float EvaluateTerrainGlints(
+    VSOutput input,
+    GpuTerrainMaterialData terrainData,
+    TerrainLayerBlend blend,
+    float4 weights,
+    float3 geometryNormal,
+    float3 normal,
+    float roughness)
+{
+    // Taken before any branch, where every pixel of a quad takes them.
+    float3 worldDdx = ddx(input.cameraRelativePosition);
+    float3 worldDdy = ddy(input.cameraRelativePosition);
+
+    float coverage = 0.0f;
+    float largestWeight = 0.0f;
+    uint packed = 0u;
+    [unroll]
+    for (uint i = 0u; i < 4u; ++i)
+    {
+        if (weights[i] <= 0.0f || blend.indices[i] >= terrainData.layerCount)
+        {
+            continue;
+        }
+
+        uint layerGlints = g_TerrainLayerTable[terrainData.layerStart + blend.indices[i]].glints;
+        if (layerGlints == 0u)
+        {
+            continue;
+        }
+
+        coverage += weights[i];
+        if (weights[i] > largestWeight)
+        {
+            largestWeight = weights[i];
+            packed = layerGlints;
+        }
+    }
+
+    [branch]
+    if (coverage <= 0.0f || sunDirection.w <= 0.0f)
+    {
+        return 1.0f;
+    }
+
+    // Flakes lie on the axis plane the surface faces most. Where that plane changes the pattern does too, which does not
+    // show in noise. Positions within the tile stay precise far from the world's origin.
+    float2 tilePosition = input.uv * GetTerrainTileSize(terrainData);
+    float3 facing = abs(geometryNormal);
+    GlintSurface surface;
+    if (facing.y >= facing.x && facing.y >= facing.z)
+    {
+        surface.position = tilePosition;
+        surface.positionDdx = worldDdx.xz;
+        surface.positionDdy = worldDdy.xz;
+    }
+    else if (facing.x >= facing.z)
+    {
+        surface.position = float2(tilePosition.y, input.worldPosition.y);
+        surface.positionDdx = worldDdx.zy;
+        surface.positionDdy = worldDdy.zy;
+    }
+    else
+    {
+        surface.position = float2(tilePosition.x, input.worldPosition.y);
+        surface.positionDdx = worldDdx.xy;
+        surface.positionDdy = worldDdy.xy;
+    }
+
+    float3 tangent = abs(normal.x) < 0.9f ? float3(1.0f, 0.0f, 0.0f) : float3(0.0f, 0.0f, 1.0f);
+    surface.worldDdx = worldDdx;
+    surface.worldDdy = worldDdy;
+    surface.normal = normal;
+    surface.tangent = normalize(tangent - normal * dot(tangent, normal));
+    surface.viewDirection = -normalize(input.cameraRelativePosition);
+    surface.roughness = roughness;
+    return lerp(1.0f, EvaluateGlints(UnpackGlints(packed), surface, sunDirection.xyz), saturate(coverage));
+}
+#endif
 
 PSOutput fragmentShader(VSOutput input)
 {
@@ -476,6 +580,9 @@ PSOutput fragmentShader(VSOutput input)
     output.normal = float4(normal * 0.5f + 0.5f, 1.0f);
     output.material = float4(occlusion, roughness, metallic, 0.0f);
     output.emissive = float4(0.0f, 0.0f, 0.0f, 1.0f);
+#ifdef WOLF_GLINTS
+    output.emissive.a = EvaluateTerrainGlints(input, terrainData, blend, weights, geometryNormal, normal, roughness);
+#endif
 
     uint2 frameSize = uint2(max(frameSizeX, 1u), max(frameSizeY, 1u));
     float2 currentPixel = ClipToPixel(input.currentClip, frameSize);

@@ -233,7 +233,7 @@ internal sealed class MaterialImporterWindow : EditorWindow
 
 		var path = _request.MetallicPath ?? string.Empty;
 		var availableWidth = MathF.Max(1.0f, ImGui.GetContentRegionAvail().X);
-		ImGui.SetNextItemWidth(MathF.Max(1.0f, availableWidth - 236.0f));
+		ImGui.SetNextItemWidth(MathF.Max(1.0f, availableWidth - 316.0f));
 		ImGui.InputText("##Path", ref path, 1024, ImGuiInputTextFlags.ReadOnly);
 
 		ImGui.SameLine();
@@ -261,6 +261,14 @@ internal sealed class MaterialImporterWindow : EditorWindow
 		var metallicChannel = _request.MetallicChannel;
 		DrawTextureChannelCombo(ref metallicChannel);
 		_request.MetallicChannel = metallicChannel;
+
+		// Whether the surface is metal when no texture is selected.
+		ImGui.SameLine();
+		var metallicDefault = _request.MetallicDefault;
+		if (ImGui.Checkbox("Default", ref metallicDefault))
+		{
+			_request.MetallicDefault = metallicDefault;
+		}
 		ImGui.PopID();
 	}
 
@@ -393,6 +401,7 @@ internal sealed class MaterialImporterWindow : EditorWindow
 		_request.NormalFormat = MaterialNormalMapFormat.RgbYPlus;
 		_request.MetallicPath = null;
 		_request.MetallicChannel = MaterialTextureChannel.B;
+		_request.MetallicDefault = false;
 		_request.RoughnessPath = null;
 		_request.RoughnessChannel = MaterialTextureChannel.G;
 		_request.InvertRoughness = false;

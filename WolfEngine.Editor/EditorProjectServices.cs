@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using WolfEngine.AssetPipeline;
 using WolfEngine.Editor.Projects;
+using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Editor;
 
@@ -59,7 +60,8 @@ internal static class EditorProjectServices
 		ArgumentNullException.ThrowIfNull(services);
 
 		services.AddSingleton<IGameplayAssemblyHost>(provider => new GameplayAssemblyHost(
-			() => provider.GetRequiredService<IEditorProjectService>()));
+			() => provider.GetRequiredService<IEditorProjectService>(),
+			EngineContentLocator.FindCheckout(provider.GetRequiredService<EngineShaderOptions>().EngineContentRoot)));
 		services.AddSingleton<IProjectTypeCatalog>(provider => new ProjectTypeCatalog(
 			() => provider.GetRequiredService<IEditorProjectService>(),
 			provider.GetRequiredService<IGameplayAssemblyHost>()));

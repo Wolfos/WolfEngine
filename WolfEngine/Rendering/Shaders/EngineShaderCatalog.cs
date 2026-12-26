@@ -59,6 +59,7 @@ internal static class EngineShaderPrograms
 	public static readonly ShaderProgramId ImpostorShadow = Id("impostor-shadow");
 	public static readonly ShaderProgramId AmbientOcclusionVbao = Id("ao-vbao");
 	public static readonly ShaderProgramId AmbientOcclusionRayTraced = Id("ao-rtao");
+	public static readonly ShaderProgramId ScreenSpaceShadows = Id("screen-space-shadows");
 	public static readonly ShaderProgramId ReflectionsScreenSpace = Id("reflections-ssr");
 	public static readonly ShaderProgramId ReflectionsRayTraced = Id("reflections-rt");
 	public static readonly ShaderProgramId ReflectionsUpsample = Id("reflections-upsample");
@@ -160,6 +161,7 @@ internal sealed class EngineShaderCatalog
 			D(EngineShaderPrograms.ImpostorShadow, "Geometry/impostor_shadow.slang"),
 			D(EngineShaderPrograms.AmbientOcclusionVbao, "AmbientOcclusion/ao_vbao.compute.slang"),
 			D(EngineShaderPrograms.AmbientOcclusionRayTraced, "AmbientOcclusion/ao_rtao.compute.slang"),
+			D(EngineShaderPrograms.ScreenSpaceShadows, "ScreenSpaceShadows/screen_space_shadows.compute.slang"),
 			D(EngineShaderPrograms.ReflectionsScreenSpace, "Reflections/reflections_ssr.compute.slang"),
 			D(EngineShaderPrograms.ReflectionsRayTraced, "Reflections/reflections_rt.compute.slang"),
 			D(EngineShaderPrograms.ReflectionsUpsample, "Reflections/reflections_upsample.compute.slang"),
@@ -263,6 +265,8 @@ internal sealed class EngineShaderCatalog
 			            define == "WOLF_REFLECTION_PREPASS" && request.ProgramId == EngineShaderPrograms.TransparentForward ||
 			            define == DdgiUtilities.GetVisibilityIntegrateDefine(DdgiUtilities.HalfVisibilityTileInteriorSize) &&
 			            request.ProgramId == EngineShaderPrograms.DdgiIntegrate ||
+			            define == GpuDrawPass.GlintsDefine && SupportsGlints(request.ProgramId) ||
+			            define == ClearCoatKernel.WithoutClearCoatDefine && ClearCoatKernel.IsUsedBy(request.ProgramId) ||
 			            request.ProgramId == EngineShaderPrograms.ShadowMap &&
 			            (define == "WOLF_SHADOW_TERRAIN" || define == "WOLF_SHADOW_CASCADE_INDEX=0" ||
 			             define == "WOLF_SHADOW_CASCADE_INDEX=1" || define == "WOLF_SHADOW_CASCADE_INDEX=2") ||
@@ -314,6 +318,11 @@ internal sealed class EngineShaderCatalog
 				}
 				if (SupportsAlphaClip(descriptor.Id))
 					requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_ALPHA_CLIP"));
+				if (SupportsGlints(descriptor.Id))
+				{
+					requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, GpuDrawPass.GlintsDefine));
+					requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_ALPHA_CLIP", GpuDrawPass.GlintsDefine));
+				}
 				if (descriptor.Id == EngineShaderPrograms.TransparentForward)
 				{
 					requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_WATER"));
@@ -330,6 +339,8 @@ internal sealed class EngineShaderCatalog
                 {
                     requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_GBUFFER_SKINNED"));
                     requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_GBUFFER_SKINNED", "WOLF_ALPHA_CLIP"));
+                    requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_GBUFFER_SKINNED", GpuDrawPass.GlintsDefine));
+                    requests.Add(ShaderRequest.Graphics(descriptor.Id, "vertexShader", "fragmentShader", backendKind, "WOLF_GBUFFER_SKINNED", "WOLF_ALPHA_CLIP", GpuDrawPass.GlintsDefine));
                 }
 				if (descriptor.Id == EngineShaderPrograms.ImpostorShadow)
 				{
@@ -371,6 +382,15 @@ internal sealed class EngineShaderCatalog
 							"WOLF_GPU_DRAW_DIAGNOSTICS"));
 					}
 
+					if (ClearCoatKernel.IsUsedBy(descriptor.Id))
+					{
+						requests.Add(ShaderRequest.Compute(
+							descriptor.Id,
+							entryPoint,
+							backendKind,
+							ClearCoatKernel.WithoutClearCoatDefine));
+					}
+
 					if (descriptor.Id == EngineShaderPrograms.DdgiIntegrate)
 					{
 						requests.Add(ShaderRequest.Compute(
@@ -410,6 +430,10 @@ internal sealed class EngineShaderCatalog
 		id == EngineShaderPrograms.ShadowMap ||
 		id == EngineShaderPrograms.TerrainSharedGBuffer;
 
+	private static bool SupportsGlints(ShaderProgramId id) =>
+		id == EngineShaderPrograms.GBuffer ||
+		id == EngineShaderPrograms.TerrainSharedGBuffer;
+
 	private static string[] GetComputeEntryPoints(ShaderProgramId id)
 	{
 		if (id == EngineShaderPrograms.DeferredLighting) return ["DeferredLightingCS"];
@@ -442,6 +466,7 @@ internal sealed class EngineShaderCatalog
 		if (id == EngineShaderPrograms.WaterScreen) return ["CSCopyRefraction", "CSUnderwater"];
 		if (id == EngineShaderPrograms.AmbientOcclusionVbao) return ["AmbientOcclusionVisibilityBitmaskCS"];
 		if (id == EngineShaderPrograms.AmbientOcclusionRayTraced) return ["AmbientOcclusionRayTracedCS"];
+		if (id == EngineShaderPrograms.ScreenSpaceShadows) return ["ScreenSpaceShadowsCS"];
 		if (id == EngineShaderPrograms.ReflectionsScreenSpace) return ["ReflectionsScreenSpaceCS"];
 		if (id == EngineShaderPrograms.ReflectionsRayTraced) return ["ReflectionsRayTracedCS"];
 		if (id == EngineShaderPrograms.ReflectionsUpsample) return ["ReflectionsUpsampleCS"];

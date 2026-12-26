@@ -112,6 +112,33 @@ internal sealed class SceneDrawData
 
 	public IReadOnlyList<LightPacket> Lights { get; }
 
+	/// <summary>
+	/// The direction toward the sun, the first directional light, and one; zero without a sun. Lighting passes give
+	/// directional lights in this order, so it is their first one.
+	/// </summary>
+	public Vector4 GetSunDirection()
+	{
+		for (var i = 0; i < Lights.Count; i++)
+		{
+			if (Lights[i].Light.Type == LightType.Directional)
+			{
+				return new Vector4(-Vector3.Normalize(GetDirectionalLightForward(Lights[i])), 1.0f);
+			}
+		}
+
+		return Vector4.Zero;
+	}
+
+	/// <summary>The direction a directional light shines in, not normalised; straight down if its transform has none.</summary>
+	public static Vector3 GetDirectionalLightForward(in LightPacket light)
+	{
+		var forward = Vector3.TransformNormal(Vector3.UnitZ, light.Transform);
+
+		return forward == Vector3.Zero
+			? new Vector3(0.0f, -1.0f, 0.0f)
+			: forward;
+	}
+
 	public IReadOnlyList<DecalProjectorPacket> Decals { get; }
 	public IReadOnlyList<FogVolumePacket> FogVolumes { get; }
 

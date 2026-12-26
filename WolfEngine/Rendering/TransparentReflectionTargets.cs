@@ -41,7 +41,7 @@ internal sealed class TransparentReflectionTargets
 			height,
 			TextureFormat.D32Float,
 			TextureUsage.DepthStencil | TextureUsage.ShaderResource,
-			depthClear: 1.0f));
+			depthClear: SceneDepth.Far));
 		Normal = resources.CreateTransientTexture(new TextureDescriptor(
 			width,
 			height,

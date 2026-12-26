@@ -38,7 +38,10 @@ internal record struct ImportedMaterial(
 	int? EmissiveTextureIndex,
 	AlphaMode AlphaMode,
 	float AlphaCutoff,
-	bool DoubleSided
+	bool DoubleSided,
+	float ClearCoatFactor = 0.0f,
+	float ClearCoatRoughnessFactor = 0.0f,
+	int? ClearCoatTextureIndex = null
 );
 
 /// <summary>

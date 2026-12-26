@@ -1156,7 +1156,8 @@ internal sealed class GpuDrawDatabase
 		       MathF.Abs(left.Scale - right.Scale) <= 0.0001f &&
 		       left.AutoMaterial == right.AutoMaterial &&
 		       left.UseMinimumSlope == right.UseMinimumSlope &&
-		       MathF.Abs(left.MinimumSlopeDegrees - right.MinimumSlopeDegrees) <= 0.0001f;
+		       MathF.Abs(left.MinimumSlopeDegrees - right.MinimumSlopeDegrees) <= 0.0001f &&
+		       left.Glints == right.Glints;
 	}
 
 	internal sealed class DrawRecord

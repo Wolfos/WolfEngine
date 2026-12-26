@@ -67,6 +67,9 @@ Forest.tiles/x3_y-2.foliage      one tile's placed foliage (binary, see foliage.
 The header lists tiles by file name, one per line, so adding a tile is a one-line diff. Heights and foliage are
 separate files so a sculptor and a foliage painter can work on the same tile at once.
 
+The tile folder is found by the terrain's file name. Renaming, moving or deleting a terrain in the Assets window takes
+the folder along; outside the editor, rename or move both.
+
 A `.terraintile` file is `WETT`, version 2, the tile coordinate, the heightmap's size and R16 samples, the layer maps'
 size and their index and weight bytes, then the hole mask's size and texels (0 by 0 for a tile without holes; see
 [Holes](#holes)). Version 1 files have no hole section and still load, without holes. Lower layer mips are generated
@@ -140,6 +143,8 @@ the map at the vertex. A tile without a map yet falls back to normals from the h
 `TerrainRuntimeData` hands the renderer a `TerrainDrawTileSet` per frame: every tile's textures, the authoring preview
 substituted for the tile a stroke previews. The set is reused until a texture changes, so the GPU draw database sees a
 change by reference.
+
+A layer can have glints, for sand or snow that sparkles in the sun; see [glints.md](glints.md).
 
 ## Physics and queries
 
