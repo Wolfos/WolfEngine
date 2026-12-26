@@ -2,7 +2,7 @@
 
 [Previous · Run WolfEngine](RunWolfEngine.md)
 
-Give the game its own folder beside the engine. This matters because the generated C# project uses relative paths to find the engine libraries.
+Give the game its own folder beside the engine. The editor can open a game from any folder, but the generated solution looks for the engine there when you open it in an IDE.
 
 ## Choose the parent folder
 
@@ -37,7 +37,7 @@ Work/
 
 Open **Catch.sln** in your IDE. In the solution, look for **Catch.Gameplay** and open **GameplayBootstrap.cs**. Leave it unchanged for now. You'll return to its `CreateSystems` method in chapter 5.
 
-If your IDE can't resolve WolfEngine, check the folder names above. From `Catch/Gameplay`, the generated project looks for `../../WolfEngine/WolfEngine/WolfEngine.csproj`. An extra folder around a downloaded checkout breaks this path.
+If your IDE can't resolve WolfEngine, check the folder names above. From `Catch/Gameplay`, the generated project looks for the engine in `../../WolfEngine`. An extra folder around a downloaded checkout breaks this path. To keep the engine elsewhere, set the `WolfEngineRoot` environment variable to the folder containing `WolfEngine.sln`. The solution file still lists the engine's own projects by relative path, so those show as missing.
 
 ## Reopen or share the project
 

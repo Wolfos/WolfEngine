@@ -27,6 +27,12 @@ dotnet run --project WolfEngine.Editor/WolfEngine.Editor.csproj --no-build
 
 The first command restores packages and compiles the editor. Wait for it to succeed before running the second. The first launch can take a while as the engine prepares shaders and built-in content. Leave the terminal open while you work.
 
+The editor opens the project you had open last. To open a specific one, for example from a script or another application, run the built editor with `--project`. Add `--content-root` to load the engine's shaders and built-in content from another WolfEngine folder.
+
+```sh
+WolfEngine.Editor.exe --project "C:\Projects\My_Game" --content-root "C:\WolfEngine\0.2.0"
+```
+
 ![The File menu in WolfEngine with New Project and Open Project at the top.](images/getting-started/file.png)
 
 Open **File** at the top left. If you see **New Project…**, you're ready. The scene behind the menu can vary depending on what the editor opened last.

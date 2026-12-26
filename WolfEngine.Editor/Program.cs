@@ -31,9 +31,21 @@ internal static class Program
 			return;
 		}
 
-        using var application = EditorApplication.Create();
+		if (EditorLaunchOptions.TryParse(args, out var launchOptions, out var launchError) == false)
+		{
+			Console.Error.WriteLine(launchError);
+			Environment.ExitCode = HeadlessBuildCommand.UsageExitCode;
+			return;
+		}
 
-		if (EditorAutomationOptions.TryParse(args, out var automationOptions, out var parseError) == false)
+		using var application = EditorApplication.Create(launchOptions!.EngineContentRoot);
+		if (launchOptions.ProjectPath is not null)
+		{
+			application.Run(projectPath: launchOptions.ProjectPath);
+			return;
+		}
+
+		if (EditorAutomationOptions.TryParse(launchOptions.RemainingArguments, out var automationOptions, out var parseError) == false)
 		{
 			Console.Out.WriteLine($"Args not recognised {parseError}");
 			application.Run();

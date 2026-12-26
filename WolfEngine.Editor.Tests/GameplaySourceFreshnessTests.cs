@@ -131,6 +131,17 @@ public sealed class GameplaySourceFreshnessTests
 		Assert.That(GameplaySourceFreshness.IsStale(source, _assemblyPath, read), Is.False);
 	}
 
+	[Test]
+	public void AnAssemblyBuiltAgainstAnotherEngineIsStale()
+	{
+		var source = GameplaySourceFreshness.Scan(_gameplayProjectPath, _projectRoot, "/Engines/0.2.0");
+		var stamp = GameplaySourceFreshness.CreateStamp(source, _assemblyPath);
+		var other = GameplaySourceFreshness.Scan(_gameplayProjectPath, _projectRoot, "/Engines/0.3.0");
+
+		Assert.That(GameplaySourceFreshness.IsStale(source, _assemblyPath, stamp), Is.False);
+		Assert.That(GameplaySourceFreshness.IsStale(other, _assemblyPath, stamp), Is.True);
+	}
+
 	private GameplayBuildStamp CreateStamp()
 	{
 		var source = GameplaySourceFreshness.Scan(_gameplayProjectPath, _projectRoot);

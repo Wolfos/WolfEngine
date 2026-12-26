@@ -10,12 +10,12 @@ internal static class ProjectGameplayScaffolder
 	private const string CsProjectTypeGuid = "{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}";
 	private const string SolutionFolderTypeGuid = "{2150E333-8FDC-42A3-9474-1A3956D46DE8}";
 	private const string TargetFramework = "net10.0";
-	private const string EngineProjectReference = "../../WolfEngine/WolfEngine/WolfEngine.csproj";
-	private const string SourceGeneratorsProjectReference = "../../WolfEngine/WolfEngine.SourceGenerators/WolfEngine.SourceGenerators.csproj";
-	private const string EcsProjectReference = "../../WolfEngine/WolfEngine.ECS/WolfEngine.ECS.csproj";
-	private const string PhysicsProjectReference = "../../WolfEngine/WolfEngine.Physics/WolfEngine.Physics.csproj";
-	private const string AudioProjectReference = "../../WolfEngine/WolfEngine.Audio/WolfEngine.Audio.csproj";
-	private const string UiProjectReference = "../../WolfEngine/WolfEngine.UI/WolfEngine.UI.csproj";
+	private const string EngineProjectReference = "$(WolfEngineRoot)/WolfEngine/WolfEngine.csproj";
+	private const string SourceGeneratorsProjectReference = "$(WolfEngineRoot)/WolfEngine.SourceGenerators/WolfEngine.SourceGenerators.csproj";
+	private const string EcsProjectReference = "$(WolfEngineRoot)/WolfEngine.ECS/WolfEngine.ECS.csproj";
+	private const string PhysicsProjectReference = "$(WolfEngineRoot)/WolfEngine.Physics/WolfEngine.Physics.csproj";
+	private const string AudioProjectReference = "$(WolfEngineRoot)/WolfEngine.Audio/WolfEngine.Audio.csproj";
+	private const string UiProjectReference = "$(WolfEngineRoot)/WolfEngine.UI/WolfEngine.UI.csproj";
 	private const string EngineSolutionReference = @"..\WolfEngine\WolfEngine\WolfEngine.csproj";
 	private const string EcsSolutionReference = @"..\WolfEngine\WolfEngine.ECS\WolfEngine.ECS.csproj";
 	private const string PhysicsSolutionReference = @"..\WolfEngine\WolfEngine.Physics\WolfEngine.Physics.csproj";
@@ -72,6 +72,8 @@ internal static class ProjectGameplayScaffolder
 			     <ImplicitUsings>enable</ImplicitUsings>
 			     <Nullable>enable</Nullable>
 			     <RootNamespace>{rootNamespace}</RootNamespace>
+			     <!-- The editor sets this to its own engine. An IDE build uses the engine next to the project's folder. -->
+			     <WolfEngineRoot Condition="'$(WolfEngineRoot)' == ''">../../WolfEngine</WolfEngineRoot>
 			   </PropertyGroup>
 
 			   <ItemGroup>

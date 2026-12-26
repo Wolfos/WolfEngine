@@ -38,8 +38,9 @@ editor, so the output is the same.
 
 - The project's build settings, `WolfEngineBuild.json` in the project folder, list at least one scene. The editor's
   Project Settings write it.
-- The working directory is inside the engine checkout, or a folder that holds it, as a game folder does with the engine
-  as a submodule. The build finds the engine solution from there to publish the runtime and compile the shaders.
+- The editor is built from an engine checkout. The build publishes the runtime, compiles the shaders and builds the
+  gameplay against that checkout, whatever the working directory. A gameplay project gets its path as the MSBuild
+  property `WolfEngineRoot`.
 - The editor does not have the project open. Both write the project's `Library`.
 
 ## Textures

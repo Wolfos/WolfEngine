@@ -1,4 +1,5 @@
 using WolfEngine.Editor.Build;
+using WolfEngine.Rendering.Shaders;
 
 namespace WolfEngine.Editor.Projects;
 
@@ -11,10 +12,12 @@ public interface IGameBuildService
 internal sealed class GameBuildService : IGameBuildService
 {
 	private readonly IEditorProjectService _projectService;
+	private readonly string? _engineRootPath;
 
-	public GameBuildService(IEditorProjectService projectService)
+	public GameBuildService(IEditorProjectService projectService, EngineShaderOptions engineOptions)
 	{
 		_projectService = projectService;
+		_engineRootPath = EngineContentLocator.FindCheckout(engineOptions.EngineContentRoot);
 	}
 
 	public GameBuildResult Build(string outputPath, bool debug = false, string? target = null)
@@ -31,7 +34,8 @@ internal sealed class GameBuildService : IGameBuildService
 				ProjectRootPath = _projectService.ProjectRootPath,
 				GameplayProjectPath = _projectService.GameplayProjectPath,
 				AssetDatabase = _projectService.CloneCurrentAssetDatabase(),
-				AssetCatalog = _projectService.CurrentAssetCatalog
+				AssetCatalog = _projectService.CurrentAssetCatalog,
+				EngineRootPath = _engineRootPath
 			},
 			new GameBuildOptions(outputPath, debug, target));
 	}

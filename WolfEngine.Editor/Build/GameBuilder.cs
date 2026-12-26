@@ -48,7 +48,7 @@ public static class GameBuilder
 		var configuration = options.Debug ? "Debug" : config.Configuration;
 		Console.WriteLine($"Building {configuration} game ({(options.Debug ? "debug symbols enabled" : "symbols stripped")}).");
 
-		var engineSolutionRoot = FindEngineSolutionRoot();
+		var engineSolutionRoot = context.EngineRootPath ?? FindEngineSolutionRoot();
 		var services = new ServiceCollection();
 		global::WolfEngine.WolfEngine.ConfigureServices(services);
 		services.AddEditorToolingShaders(
@@ -75,7 +75,7 @@ public static class GameBuilder
 			"/m:1"
 		};
 		AddSymbolProperties(gameplayBuildArgs, options.Debug);
-		Run("dotnet", gameplayBuildArgs, projectRoot);
+		Run("dotnet", gameplayBuildArgs, projectRoot, engineSolutionRoot);
 		var gameplayDll = FindGameplayDll(gameplayProject, configuration);
 		ValidateGameplayAssembly(gameplayDll);
 		var gameplayPdb = Path.ChangeExtension(gameplayDll, ".pdb");
@@ -739,7 +739,7 @@ public static class GameBuilder
 			throw new InvalidOperationException("Gameplay assembly has no public static CreateModule entrypoint.");
 	}
 
-	private static void Run(string file, IReadOnlyList<string> args, string cwd)
+	private static void Run(string file, IReadOnlyList<string> args, string cwd, string? engineRootPath = null)
 	{
 		// Forward child output through Console rather than letting the child inherit this process's stdout.
 		// A host can then route it: the editor automation server reserves stdout for its protocol.
@@ -752,6 +752,8 @@ public static class GameBuilder
 		};
 		foreach (var arg in args)
 			info.ArgumentList.Add(arg);
+		if (engineRootPath is not null)
+			info.Environment[EngineContentLocator.EngineRootProperty] = engineRootPath;
 
 		using var process = Process.Start(info)
 			?? throw new InvalidOperationException($"Could not start {file}.");

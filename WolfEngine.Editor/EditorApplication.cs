@@ -57,7 +57,7 @@ internal sealed class EditorApplication : IDisposable
 		ActivatorUtilities.CreateInstance<EditorRemoteAutomationController>(_services, Path.GetFullPath(projectPath));
 
 	public void Run(EditorAutomationController? captureController = null, EditorRemoteAutomationController? automationController = null,
-		global::WolfEngine.Mathematics.Int2? windowSize = null)
+		global::WolfEngine.Mathematics.Int2? windowSize = null, string? projectPath = null)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
 		// The editor thread and the render thread, which also handles the window's messages, should never be busy
@@ -85,7 +85,9 @@ internal sealed class EditorApplication : IDisposable
 		}
 		if (automationController is not null) editor.SetRemoteAutomationController(automationController);
 
-		var lastProjectPath = captureController is null && automationController is null ? EditorPreferences.GetLastProjectPath() : null;
+		var lastProjectPath = captureController is null && automationController is null
+			? projectPath ?? EditorPreferences.GetLastProjectPath()
+			: null;
 		// Arm the loading state before the editor thread starts so its very first
 		// submitted frame is the loading screen. The worker waits until the renderer
 		// has created its graphics device because asset import may dispatch GPU work.

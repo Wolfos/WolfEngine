@@ -106,7 +106,11 @@ internal static class GameplaySourceFreshness
 		return InputExtensions.Contains(extension);
 	}
 
-	public static GameplaySourceSnapshot Scan(string gameplayProjectPath, string projectRootPath)
+	/// <param name="engineRootPath">
+	/// The engine checkout the gameplay builds against, or null when unknown. It counts as an input, so an assembly built
+	/// against another engine is stale.
+	/// </param>
+	public static GameplaySourceSnapshot Scan(string gameplayProjectPath, string projectRootPath, string? engineRootPath = null)
 	{
 		var gameplayProjectDirectory = Path.GetDirectoryName(Path.GetFullPath(gameplayProjectPath))
 		                               ?? throw new InvalidOperationException($"Gameplay project '{gameplayProjectPath}' has no parent directory.");
@@ -131,6 +135,13 @@ internal static class GameplaySourceFreshness
 			fingerprint.Append('|');
 			fingerprint.Append(input.WriteTimeUtc.Ticks);
 			fingerprint.Append('\n');
+		}
+
+		if (engineRootPath is not null)
+		{
+			var engineInput = $"engine:{engineRootPath}";
+			inputPaths.Add(engineInput);
+			fingerprint.Append(engineInput);
 		}
 
 		return new()

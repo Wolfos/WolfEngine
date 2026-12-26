@@ -484,9 +484,10 @@ public sealed class AssetsWindowTests
 			Assert.That(manifest.GameplayProjectRelativePath, Is.EqualTo("Gameplay/My Game.Gameplay.csproj"));
 			Assert.That(projectService.GameplayProjectRelativePath, Is.EqualTo("Gameplay/My Game.Gameplay.csproj"));
 			Assert.That(projectService.GameplayProjectPath, Is.EqualTo(gameplayProjectPath));
-			Assert.That(projectFileContents, Does.Contain("../../WolfEngine/WolfEngine/WolfEngine.csproj"));
-			Assert.That(projectFileContents, Does.Contain("../../WolfEngine/WolfEngine.ECS/WolfEngine.ECS.csproj"));
-			Assert.That(projectFileContents, Does.Contain("../../WolfEngine/WolfEngine.Physics/WolfEngine.Physics.csproj"));
+			Assert.That(projectFileContents, Does.Contain(">../../WolfEngine</WolfEngineRoot>"));
+			Assert.That(projectFileContents, Does.Contain("$(WolfEngineRoot)/WolfEngine/WolfEngine.csproj"));
+			Assert.That(projectFileContents, Does.Contain("$(WolfEngineRoot)/WolfEngine.ECS/WolfEngine.ECS.csproj"));
+			Assert.That(projectFileContents, Does.Contain("$(WolfEngineRoot)/WolfEngine.Physics/WolfEngine.Physics.csproj"));
 			Assert.That(solutionFileContents, Does.Contain(@"Gameplay\My Game.Gameplay.csproj"));
 			Assert.That(solutionFileContents, Does.Contain(@"..\WolfEngine\WolfEngine\WolfEngine.csproj"));
 			Assert.That(solutionFileContents, Does.Contain(@"..\WolfEngine\WolfEngine.ECS\WolfEngine.ECS.csproj"));
