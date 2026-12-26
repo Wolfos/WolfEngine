@@ -1,4 +1,1 @@
 #nullable enable
-WolfEngine.ECS.UnitAttribute
-WolfEngine.ECS.UnitAttribute.Suffix.get -> string!
-WolfEngine.ECS.UnitAttribute.UnitAttribute(string! suffix) -> void

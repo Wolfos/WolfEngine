@@ -280,9 +280,7 @@ WolfEngine.Physics.Vehicle.DifferentialLimitedSlipRatio -> float
 WolfEngine.Physics.Vehicle.DifferentialRatio -> float
 WolfEngine.Physics.Vehicle.EngineAngularDamping -> float
 WolfEngine.Physics.Vehicle.EngineInertia -> float
-WolfEngine.Physics.Vehicle.EngineMaxRpm -> float
 WolfEngine.Physics.Vehicle.EngineMaxTorque -> float
-WolfEngine.Physics.Vehicle.EngineMinRpm -> float
 WolfEngine.Physics.Vehicle.Forward -> System.Numerics.Vector3
 WolfEngine.Physics.Vehicle.FrontLeft -> WolfEngine.Physics.VehicleWheel
 WolfEngine.Physics.Vehicle.FrontRight -> WolfEngine.Physics.VehicleWheel
@@ -295,8 +293,6 @@ WolfEngine.Physics.Vehicle.TransmissionClutchReleaseTime -> float
 WolfEngine.Physics.Vehicle.TransmissionClutchStrength -> float
 WolfEngine.Physics.Vehicle.TransmissionForwardGearRatio -> float
 WolfEngine.Physics.Vehicle.TransmissionReverseGearRatio -> float
-WolfEngine.Physics.Vehicle.TransmissionShiftDownRpm -> float
-WolfEngine.Physics.Vehicle.TransmissionShiftUpRpm -> float
 WolfEngine.Physics.Vehicle.TransmissionSwitchLatency -> float
 WolfEngine.Physics.Vehicle.TransmissionSwitchTime -> float
 WolfEngine.Physics.Vehicle.Up -> System.Numerics.Vector3
@@ -343,3 +339,7 @@ WolfEngine.Physics.VehicleWheel.Width -> float
 ~override WolfEngine.Physics.PhysicsRaycastHit.ToString() -> string
 ~override WolfEngine.Physics.PhysicsShapeCastHit.Equals(object obj) -> bool
 ~override WolfEngine.Physics.PhysicsShapeCastHit.ToString() -> string
+WolfEngine.Physics.Vehicle.EngineMinSpeed -> float
+WolfEngine.Physics.Vehicle.EngineMaxSpeed -> float
+WolfEngine.Physics.Vehicle.TransmissionShiftUpEngineSpeed -> float
+WolfEngine.Physics.Vehicle.TransmissionShiftDownEngineSpeed -> float

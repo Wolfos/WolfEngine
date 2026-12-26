@@ -74,7 +74,6 @@ The glTF importer reads `KHR_materials_clearcoat`: `clearcoatFactor`, `clearcoat
 
   The last column is what a scene pays once it has a coated material anywhere, on screen or not. It was measured before the kernels were split. The compiled Metal code agrees: without coats, both kernels have as many branches and stack slots as before.
 - **Cost with coated materials:** with six Bistro materials coated, including the street, Deferred Lighting took 4.85 ms where the uncoated scene took 4.40 to 4.63 ms. Those were separate runs in which every pass took longer, so do not compare them with the table above.
-- **Not run on D3D12.** The changed shaders translate to HLSL with that backend's options, which checks the Slang code but not the DXIL or the picture.
 
 ## Limits
 

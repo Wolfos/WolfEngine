@@ -141,9 +141,7 @@ WolfEngine.Audio.AudioPlaybackOptions.Volume.get -> float
 WolfEngine.Audio.AudioPlaybackOptions.Volume.set -> void
 WolfEngine.Audio.AudioFalloffKey
 WolfEngine.Audio.AudioFalloffKey.AudioFalloffKey() -> void
-WolfEngine.Audio.AudioFalloffKey.AudioFalloffKey(float distance, float gain) -> void
 WolfEngine.Audio.AudioFalloffKey.Distance -> float
-WolfEngine.Audio.AudioFalloffKey.Gain -> float
 WolfEngine.Audio.AudioFalloff
 WolfEngine.Audio.AudioFalloff.Curve = 2 -> WolfEngine.Audio.AudioFalloff
 WolfEngine.Audio.AudioFalloff.Linear = 1 -> WolfEngine.Audio.AudioFalloff
@@ -155,8 +153,6 @@ WolfEngine.Audio.AudioSource.Bus -> WolfEngine.Audio.AudioBus
 WolfEngine.Audio.AudioSource.Clip -> WolfEngine.AssetPipeline.AssetRef<WolfEngine.Audio.AudioClip!>
 WolfEngine.Audio.AudioSource.FalloffCurve -> WolfEngine.Audio.AudioFalloffKey[]!
 WolfEngine.Audio.AudioSource.DopplerLevel -> float
-WolfEngine.Audio.AudioSource.FadeInSeconds -> float
-WolfEngine.Audio.AudioSource.FadeOutSeconds -> float
 WolfEngine.Audio.AudioSource.GetSpatialSettings() -> WolfEngine.Audio.AudioSpatialSettings
 WolfEngine.Audio.AudioSource.Handle.get -> WolfEngine.Audio.AudioPlaybackHandle
 WolfEngine.Audio.AudioSource.IgnoreGamePause -> bool
@@ -329,3 +325,12 @@ WolfEngine.Audio.MusicTransitionKind.FadeOutThenPlay = 2 -> WolfEngine.Audio.Mus
 ~override WolfEngine.Audio.MusicSelection.ToString() -> string
 ~override WolfEngine.Audio.MusicTransition.Equals(object obj) -> bool
 ~override WolfEngine.Audio.MusicTransition.ToString() -> string
+WolfEngine.Audio.AudioFalloffKey.AudioFalloffKey(float distance, float volume) -> void
+WolfEngine.Audio.AudioFalloffKey.Volume -> float
+WolfEngine.Audio.AudioVolume
+const WolfEngine.Audio.AudioVolume.Maximum = 12 -> float
+const WolfEngine.Audio.AudioVolume.Silence = -80 -> float
+static WolfEngine.Audio.AudioVolume.FromGain(float gain) -> float
+static WolfEngine.Audio.AudioVolume.ToGain(float volume) -> float
+WolfEngine.Audio.AudioSource.FadeIn -> float
+WolfEngine.Audio.AudioSource.FadeOut -> float

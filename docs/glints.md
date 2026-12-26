@@ -54,7 +54,6 @@ The counting costs time in every pixel of a shader that has it, so the G-buffer 
 | Bistro, no glints in the scene | Deferred Lighting | 2.49 ms | 2.53 ms |
 
 - **Still camera:** no pixel of the sand view changed by more than 20/255 between two frames; the mean change was 2.3/255, against 0.5 without glints.
-- **Not run on D3D12.**
 
 ## Limits
 

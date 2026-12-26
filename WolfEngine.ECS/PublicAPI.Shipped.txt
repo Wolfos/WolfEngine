@@ -336,3 +336,6 @@ WolfEngine.Serialization.SerializedType
 WolfEngine.Serialization.SerializedTypeRegistry
 ~override WolfEngine.ECS.StreamedEntity.Equals(object obj) -> bool
 ~override WolfEngine.ECS.StreamedEntity.ToString() -> string
+WolfEngine.ECS.UnitAttribute
+WolfEngine.ECS.UnitAttribute.Suffix.get -> string!
+WolfEngine.ECS.UnitAttribute.UnitAttribute(string! suffix) -> void
