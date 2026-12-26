@@ -300,36 +300,39 @@ float4 SampleTriplanarFloat4(uint textureHandle, SamplerState samplerState, floa
     return result;
 }
 
-float NonZeroSign(float value)
-{
-    return value < 0.0f ? -1.0f : 1.0f;
-}
-
+/// Blends each projection's normal map onto the ground's normal by adding their slopes (whiteout blending). The map
+/// alone would point the normal along the projection's axis whatever the slope, so hills would shade as flat ground and
+/// their specular would switch off above eye level, in a hard line at the horizon. A flat map returns geometryNormal.
 float3 DecodeTriplanarNormal(uint normalHandle, SamplerState samplerState, float3 worldPosition, float3 geometryNormal, float3 weights, TriplanarGradients gradients, float layerScale)
 {
     Texture2D<float4> texture = GetTexture(normalHandle);
-    float3 axisSign = float3(
-        NonZeroSign(geometryNormal.x),
-        NonZeroSign(geometryNormal.y),
-        NonZeroSign(geometryNormal.z));
     float3 result = 0.0f.xxx;
     [branch]
     if (weights.x > 0.0f)
     {
         float3 normalX = DecodeNormalMapSample(SampleTriplanarProjectionX(texture, samplerState, worldPosition, gradients, layerScale));
-        result += normalize(float3(normalX.z * axisSign.x, normalX.y, normalX.x)) * weights.x;
+        result += normalize(float3(
+            normalX.z * geometryNormal.x,
+            normalX.y + geometryNormal.y,
+            normalX.x + geometryNormal.z)) * weights.x;
     }
     [branch]
     if (weights.y > 0.0f)
     {
         float3 normalY = DecodeNormalMapSample(SampleTriplanarProjectionY(texture, samplerState, worldPosition, gradients, layerScale));
-        result += normalize(float3(normalY.x, normalY.z * axisSign.y, normalY.y)) * weights.y;
+        result += normalize(float3(
+            normalY.x + geometryNormal.x,
+            normalY.z * geometryNormal.y,
+            normalY.y + geometryNormal.z)) * weights.y;
     }
     [branch]
     if (weights.z > 0.0f)
     {
         float3 normalZ = DecodeNormalMapSample(SampleTriplanarProjectionZ(texture, samplerState, worldPosition, gradients, layerScale));
-        result += normalize(float3(normalZ.x, normalZ.y, normalZ.z * axisSign.z)) * weights.z;
+        result += normalize(float3(
+            normalZ.x + geometryNormal.x,
+            normalZ.y + geometryNormal.y,
+            normalZ.z * geometryNormal.z)) * weights.z;
     }
     return normalize(result);
 }
