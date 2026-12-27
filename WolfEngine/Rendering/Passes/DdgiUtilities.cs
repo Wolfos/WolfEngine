@@ -945,7 +945,10 @@ internal static class DdgiFinalGatherHistorySlot
 	/// <summary>The first a-trous level's output: filtered irradiance / PI in rgb, its variance in alpha.</summary>
 	public const int Color = 0;
 
-	/// <summary>Accumulated luminance mean and second moment in rg, history length in frames in b.</summary>
+	/// <summary>
+	/// Accumulated luminance mean and second moment in rg, history length in frames in b, and in a how many of those
+	/// frames were traced samples rather than the probes' light a pixel starts from.
+	/// </summary>
 	public const int Moments = 1;
 
 	/// <summary>

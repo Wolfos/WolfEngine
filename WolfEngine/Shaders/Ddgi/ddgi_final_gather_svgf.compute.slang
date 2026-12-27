@@ -1,5 +1,6 @@
 import "../Common/common.slang";
 import "../Common/common_bindless.slang";
+import "ddgi_sample.slang";
 
 // Spatiotemporal variance-guided filtering (Schied et al., HPG 2017) of the DDGI final gather, at trace
 // resolution. The signal is already demodulated: the trace stores irradiance / PI, and deferred lighting
@@ -8,15 +9,18 @@ import "../Common/common_bindless.slang";
 //   DdgiSvgfTemporalCS  Reprojects last frame's history through the motion vectors with a 2x2 bilinear
 //                       tap set, keeps only the taps on the same surface (falling back to 3x3 for thin
 //                       geometry), and blends this frame's sample in with an exponential moving average.
-//                       Luminance moments accumulate the same way.
-//   DdgiSvgfVarianceCS  Turns the moments into a luminance variance. Until a pixel has four frames of
-//                       history it estimates the variance spatially from a 7x7 bilateral neighbourhood.
+//                       Luminance moments accumulate the same way. A pixel without history starts from
+//                       the DDGI probes instead of from its first sample.
+//   DdgiSvgfVarianceCS  Turns the moments into a luminance variance, pooled over a sparse bilateral
+//                       neighbourhood rather than taken from the pixel's own moments alone.
 //   DdgiSvgfFilterCS    One level of the edge-avoiding a-trous wavelet transform, with depth, normal and
 //                       variance-normalised luminance edge stopping, also filtering the variance. Run once
 //                       per level with the step size doubling. The first level's output is the color
 //                       history the next frame's temporal pass reads.
 //
-// The edge-stopping parameters are the paper's; it reports they work across scenes and does not expose them.
+// The edge-stopping parameters are the paper's; it reports they work across scenes and does not expose them. The
+// probe start, the pooled variance and the symmetric luminance weight are not in the paper: they are for a gather of one
+// ray per pixel in rooms where a ray in a hundred, or in a thousand, brings most of the light.
 
 cbuffer BindlessHandles : register(b0)
 {
@@ -48,13 +52,32 @@ cbuffer SvgfSettings : register(b1)
     uint stepSize;
 };
 
+/// What the temporal pass needs to sample the DDGI probes at a pixel. Only DdgiSvgfTemporalCS reads it.
+cbuffer SvgfProbes : register(b2)
+{
+    row_major float4x4 invViewProjection;
+    /// World-space origin of the camera-relative positions in xyz.
+    float4 cameraOrigin;
+    uint probeSamplerHandle;
+    uint svgfProbesPad0;
+    uint svgfProbesPad1;
+    uint svgfProbesPad2;
+    DdgiProbeSampling ddgiProbes;
+};
+
 static const float SIGMA_DEPTH = 1.0f;
 static const float SIGMA_NORMAL = 128.0f;
 static const float SIGMA_LUMINANCE = 4.0f;
 
-/// History length below which the variance is estimated spatially rather than from the pixel's moments.
-static const float SPATIAL_VARIANCE_HISTORY = 4.0f;
-static const int SPATIAL_VARIANCE_RADIUS = 3;
+/// Frames of samples the probes' light counts for in a pixel that has no history. More hides the noise of the first
+/// samples better; fewer lets the traced light replace the probes' coarser light sooner.
+static const float PROBE_START_FRAMES = 4.0f;
+
+/// Frames a pixel must have sampled before its own moments say anything about its variance.
+static const float TEMPORAL_VARIANCE_MIN_SAMPLES = 4.0f;
+
+/// Distance in trace pixels between the 3x3 pixels the variance is pooled over.
+static const int VARIANCE_POOL_STEP = 4;
 
 /// History length is stored, not used beyond the moving-average floor, so it only needs to count past that.
 static const float MAX_HISTORY_LENGTH = 64.0f;
@@ -205,6 +228,33 @@ float NormalWeight(float3 centerNormal, float3 sampleNormal)
     return pow(saturate(dot(centerNormal, sampleNormal)), SIGMA_NORMAL);
 }
 
+/// Irradiance / PI at a pixel from the DDGI probes, or false where the probe volume does not fully cover it.
+bool TrySampleProbes(uint2 pixel, float deviceDepth, float3 normal, out float3 irradiance)
+{
+    irradiance = 0.0f.xxx;
+    if (ddgiProbes.enabled == 0u)
+    {
+        return false;
+    }
+
+    float2 uv = (float2(pixel) + 0.5f) / float2(framebufferSizeX, framebufferSizeY);
+    float4 clip = float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, deviceDepth, 1.0f);
+    float4 positionH = mul(clip, invViewProjection);
+    float3 worldPosition = positionH.xyz / positionH.w + cameraOrigin.xyz;
+
+    DdgiSampleParams params = DdgiMakeSampleParams(ddgiProbes, probeSamplerHandle);
+    float gridInfluence = DdgiGridInfluence(params, worldPosition);
+    if (gridInfluence < 1.0f)
+    {
+        return false;
+    }
+
+    DdgiProbeDebug debug;
+    DdgiShSample sample = SampleDdgiSh(params, worldPosition, normal, gridInfluence, 0u, debug);
+    irradiance = EvaluateDdgiDiffuse(sample, normal);
+    return sample.valid != 0u && IsFinite(float4(irradiance, 0.0f));
+}
+
 [numthreads(8, 8, 1)]
 void DdgiSvgfTemporalCS(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
@@ -268,6 +318,7 @@ void DdgiSvgfTemporalCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     float3 historyColor = 0.0f.xxx;
     float2 historyMoments = 0.0f.xx;
     float historyLength = 0.0f;
+    float historySampleCount = 0.0f;
     bool historyFound = false;
     float4 velocity = GetTexture(velocityHandle).Load(int3(pixel, 0));
     if (historyValid != 0u && velocity.w > 0.0f)
@@ -376,21 +427,36 @@ void DdgiSvgfTemporalCS(uint3 dispatchThreadId : SV_DispatchThreadID)
             historyColor = colorSum.rgb / weightSum;
             historyMoments = momentsSum.rg / weightSum;
             historyLength = momentsSum.b / weightSum;
+            historySampleCount = momentsSum.a / weightSum;
             historyFound = historyLength > 0.0f;
         }
     }
 
-    // A disocclusion starts over from this frame's sample. Otherwise blend with the paper's exponential moving
-    // average, using a plain running mean while the history is still shorter than the average's window so
-    // the first frames are not dominated by the first sample.
+    // A disocclusion starts over from the probes' light. They are too coarse to stand in for the gather for long, but they
+    // average thousands of rays, where the filter would smear this frame's one ray, if it is a bright one, into a disc.
+    if (historyFound == false)
+    {
+        float3 probeIrradiance;
+        if (TrySampleProbes(pixel, deviceDepth, normal, probeIrradiance))
+        {
+            historyColor = probeIrradiance;
+            historyLength = PROBE_START_FRAMES;
+            historyFound = true;
+        }
+    }
+
+    // Without probes it starts from this frame's sample. Otherwise blend with the paper's exponential moving average,
+    // using a plain running mean while the history is still shorter than the average's window so the first frames are not
+    // dominated by the first sample. The moments only ever average real samples.
     float newHistoryLength = historyFound ? min(historyLength + 1.0f, MAX_HISTORY_LENGTH) : 1.0f;
     float colorBlend = historyFound ? max(colorAlpha, 1.0f / newHistoryLength) : 1.0f;
-    float momentsBlend = historyFound ? max(momentsAlpha, 1.0f / newHistoryLength) : 1.0f;
+    float newSampleCount = min(historySampleCount + 1.0f, MAX_HISTORY_LENGTH);
+    float momentsBlend = max(momentsAlpha, 1.0f / newSampleCount);
     float3 integratedColor = lerp(historyColor, sampleColor, colorBlend);
     float2 moments = lerp(historyMoments, float2(sampleLuminance, sampleLuminance * sampleLuminance), momentsBlend);
 
     integratedOutput[tracePixel] = float4(integratedColor, newHistoryLength);
-    momentsOutput[tracePixel] = float4(moments, newHistoryLength, 0.0f);
+    momentsOutput[tracePixel] = float4(moments, newHistoryLength, newSampleCount);
 }
 
 [numthreads(8, 8, 1)]
@@ -416,49 +482,47 @@ void DdgiSvgfVarianceCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     Texture2D<float4> momentsTexture = GetTexture(momentsHandle);
     float4 center = integrated.Load(int3(tracePixel, 0));
     float4 centerMoments = momentsTexture.Load(int3(tracePixel, 0));
-    float historyLength = centerMoments.b;
 
-    float variance;
-    if (historyLength >= SPATIAL_VARIANCE_HISTORY)
+    // Where a ray in a thousand brings half the light, most pixels never saw one, and their own moments say they are
+    // free of noise. The luminance weight would then keep their neighbours' light out. Pool the moments over the surface
+    // around the pixel, which many more rays reached, and take the larger estimate.
+    float3 normal = UnpackGuideNormal(centerGuide.y);
+    float2 gradient = DepthGradient(guide, int2(tracePixel), depth);
+    float2 momentsSum = 0.0f.xx;
+    float weightSum = 0.0f;
+    [unroll]
+    for (int y = -1; y <= 1; y++)
     {
-        variance = centerMoments.g - centerMoments.r * centerMoments.r;
-    }
-    else
-    {
-        // Too few frames for the moments to mean anything: estimate the variance from the neighbourhood on the
-        // same surface, weighted by depth and normal only.
-        float3 normal = UnpackGuideNormal(centerGuide.y);
-        float2 gradient = DepthGradient(guide, int2(tracePixel), depth);
-        float2 momentsSum = 0.0f.xx;
-        float weightSum = 0.0f;
-        for (int y = -SPATIAL_VARIANCE_RADIUS; y <= SPATIAL_VARIANCE_RADIUS; y++)
+        [unroll]
+        for (int x = -1; x <= 1; x++)
         {
-            for (int x = -SPATIAL_VARIANCE_RADIUS; x <= SPATIAL_VARIANCE_RADIUS; x++)
+            int2 offset = int2(x, y) * VARIANCE_POOL_STEP;
+            int2 neighbour = int2(tracePixel) + offset;
+            if (InsideTrace(neighbour) == false)
             {
-                int2 offset = int2(x, y);
-                int2 neighbour = int2(tracePixel) + offset;
-                if (InsideTrace(neighbour) == false)
-                {
-                    continue;
-                }
-
-                float2 neighbourGuide = guide.Load(int3(neighbour, 0)).rg;
-                float neighbourDepth = neighbourGuide.x;
-                if (neighbourDepth <= 0.0f)
-                {
-                    continue;
-                }
-
-                float3 neighbourNormal = UnpackGuideNormal(neighbourGuide.y);
-                float weight =
-                    exp(-DepthWeightExponent(depth, gradient, neighbourDepth, float2(offset))) *
-                    NormalWeight(normal, neighbourNormal);
-                momentsSum += momentsTexture.Load(int3(neighbour, 0)).rg * weight;
-                weightSum += weight;
+                continue;
             }
+
+            float2 neighbourGuide = guide.Load(int3(neighbour, 0)).rg;
+            float neighbourDepth = neighbourGuide.x;
+            if (neighbourDepth <= 0.0f)
+            {
+                continue;
+            }
+
+            float weight =
+                exp(-DepthWeightExponent(depth, gradient, neighbourDepth, float2(offset))) *
+                NormalWeight(normal, UnpackGuideNormal(neighbourGuide.y));
+            momentsSum += momentsTexture.Load(int3(neighbour, 0)).rg * weight;
+            weightSum += weight;
         }
-        momentsSum /= max(weightSum, 1e-6f);
-        variance = momentsSum.y - momentsSum.x * momentsSum.x;
+    }
+    momentsSum /= max(weightSum, 1e-6f);
+    float variance = momentsSum.y - momentsSum.x * momentsSum.x;
+
+    if (centerMoments.a >= TEMPORAL_VARIANCE_MIN_SAMPLES)
+    {
+        variance = max(variance, centerMoments.g - centerMoments.r * centerMoments.r);
     }
 
     output[tracePixel] = float4(center.rgb, max(variance, 0.0f));

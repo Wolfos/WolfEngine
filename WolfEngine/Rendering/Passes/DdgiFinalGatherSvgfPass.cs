@@ -24,6 +24,7 @@ internal sealed class DdgiFinalGatherSvgfPass
 	private readonly Action<RenderGraphContext> _temporalExecute;
 	private readonly Action<RenderGraphContext> _varianceExecute;
 	private readonly Action<RenderGraphContext>[] _filterExecutes;
+	private DescriptorHandle _linearSampler = DescriptorHandle.Invalid;
 
 	public DdgiFinalGatherSvgfPass(ShaderSource shaderSource, BindlessResourceRegistry bindlessRegistry)
 	{
@@ -94,6 +95,7 @@ internal sealed class DdgiFinalGatherSvgfPass
 			.WriteTexture(resources.DdgiFinalGatherIntegrated, ResourceState.UnorderedAccess)
 			.WriteTexture(moments, ResourceState.UnorderedAccess)
 			.WriteTexture(guide, ResourceState.UnorderedAccess)
+			.ReadDdgiProbes(resources)
 			.SetExecute(_temporalExecute);
 
 		graph.AddPass("DDGI Final Gather SVGF Variance", PassKind.Compute)
@@ -198,6 +200,11 @@ internal sealed class DdgiFinalGatherSvgfPass
 
 		var pipeline = _kernels[(int)stage].GetPipeline(device);
 		_bindlessRegistry.EnsureInitialized(device);
+		if (_linearSampler.IsValid == false)
+		{
+			_linearSampler = _bindlessRegistry.GetSamplerHandle(
+				new SamplerDescriptor(FilterMode.Bilinear, AddressMode.Clamp, AddressMode.Clamp, AddressMode.Clamp));
+		}
 
 		var settings = resources.Config.DiffuseGlobalIllumination.FinalGather;
 		var trace = context.GetTexture(resources.DdgiFinalGatherTrace);
@@ -237,6 +244,10 @@ internal sealed class DdgiFinalGatherSvgfPass
 				: ReadHandle(context, historyWrite[DdgiFinalGatherHistorySlot.Guide]),
 			Source = isFilter ? ReadHandle(context, source) : DescriptorHandle.Invalid,
 			Output = isTemporal ? DescriptorHandle.Invalid : WriteHandle(context, output),
+			DdgiProbes = isTemporal
+				? DdgiProbeSamplingBinding.Resolve(context, resources, _bindlessRegistry)
+				: DdgiProbeSamplingBinding.None,
+			LinearSampler = _linearSampler,
 			FramebufferSize = resources.SceneFramebufferSize,
 			TraceSize = new(trace.Descriptor.Width, trace.Descriptor.Height),
 			HistoryValid = resources.DdgiFinalGatherHistoryValid,
@@ -288,6 +299,17 @@ internal sealed class DdgiFinalGatherSvgfPass
 		settingsWriter.SetFloat("momentsAlpha", config.TemporalAlpha);
 		settingsWriter.SetUInt("stepSize", (uint)Math.Max(config.StepSize, 1));
 		commandList.SetComputeConstants(settingsWriter.RegisterIndex, settingsWriter.AsBytes());
+
+		if (config.Stage == Stage.Temporal)
+		{
+			var probesWriter = kernel.Writer("SvgfProbes");
+			probesWriter.Clear();
+			probesWriter.SetMatrix4x4("invViewProjection", sceneData.InverseViewProjection);
+			probesWriter.SetVector4("cameraOrigin", new Vector4(sceneData.CameraOrigin, 0.0f));
+			probesWriter.SetUInt("probeSamplerHandle", config.LinearSampler.Value);
+			config.DdgiProbes.Write(probesWriter, "ddgiProbes");
+			commandList.SetComputeConstants(probesWriter.RegisterIndex, probesWriter.AsBytes());
+		}
 
 		var (dispatchX, dispatchY, dispatchZ) = kernel.ThreadGroupSize.GetDispatchGroupCount(
 			(uint)Math.Max(config.TraceSize.X, 1),

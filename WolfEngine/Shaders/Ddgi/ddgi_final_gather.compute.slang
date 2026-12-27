@@ -166,26 +166,42 @@ static const float FINAL_GATHER_CONE_SPREAD_ANGLE = 0.3133f;
 /// position: a few ulps of 32-bit float, whose precision is relative over the whole reversed depth range.
 static const float DEPTH_PRECISION_STEP = 8.0e-7f;
 
-uint FinalGatherHash(uint value)
+/// Position of a pixel along the Hilbert curve that fills its 64x64 tile. Pixels close together on the curve are close
+/// together on the screen.
+uint FinalGatherHilbertIndex(uint2 position)
 {
-    value ^= value >> 16u;
-    value *= 0x7FEB352Du;
-    value ^= value >> 15u;
-    value *= 0x846CA68Bu;
-    value ^= value >> 16u;
-    return value;
+    uint index = 0u;
+    for (uint level = 32u; level > 0u; level /= 2u)
+    {
+        uint regionX = (position.x & level) > 0u ? 1u : 0u;
+        uint regionY = (position.y & level) > 0u ? 1u : 0u;
+        index += level * level * ((3u * regionX) ^ regionY);
+        if (regionY == 0u)
+        {
+            if (regionX == 1u)
+            {
+                position = 63u.xx - position;
+            }
+            position = position.yx;
+        }
+    }
+    return index;
 }
 
-/// One 2D sample per pixel per frame. Each pixel walks the R2 low-discrepancy sequence from its own
-/// random offset, so successive frames at a pixel cover the hemisphere evenly instead of clumping,
-/// which is what temporal accumulation will need. Neighbouring pixels stay decorrelated.
+/// One 2D sample per pixel per frame, from the R2 low-discrepancy sequence. Walking the sequence along a Hilbert curve
+/// gives every block of neighbouring pixels a stretch of it that covers the hemisphere evenly, and each frame moves on
+/// by more than one block. The denoiser averages over such blocks and frames, so what it averages has no clumps or gaps;
+/// a random offset per pixel leaves both, and they come out of the filter as blotches.
 float2 FinalGatherSample(uint2 pixel, uint frame)
 {
-    uint seed = FinalGatherHash(pixel.x * 1973u + FinalGatherHash(pixel.y * 9277u));
-    float2 offset = float2(
-        float(seed & 0xFFFFu) / 65536.0f,
-        float(FinalGatherHash(seed) & 0xFFFFu) / 65536.0f);
-    return frac(offset + float(frame & 0xFFFFu) * float2(0.75487766625f, 0.56984029100f));
+    static const uint FRAME_PERIOD = 64u;
+    static const uint INDICES_PER_FRAME = 288u;
+    // The R2 multipliers as fractions of 2^32, so the products wrap exactly instead of losing precision.
+    static const uint2 R2_MULTIPLIERS = uint2(3242174889u, 2447445414u);
+
+    uint index = FinalGatherHilbertIndex(pixel & 63u) + INDICES_PER_FRAME * (frame % FRAME_PERIOD);
+    uint2 value = index * R2_MULTIPLIERS + 0x80000000u;
+    return float2(value >> 8u) / 16777216.0f;
 }
 
 float3 CosineHemisphereDirection(float3 normal, float2 u)
@@ -398,7 +414,7 @@ void DdgiFinalGatherCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     // Resolve all outcomes first so the shader emits one probe lookup for hits and misses.
     float3 indirect = SampleGatherIndirect(MakeDdgiSampleParams(), probePosition, probeNormal, direction, hit.hit);
     float3 radiance = albedo * indirect + emissive;
-    if (fireflyClamp > 0.0f)
+    if (fireflyClamp > 0.0f && hit.hit)
     {
         float luminance = dot(radiance, float3(0.2126f, 0.7152f, 0.0722f));
         if (luminance > fireflyClamp)
@@ -407,8 +423,8 @@ void DdgiFinalGatherCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         }
     }
 
-    // Sunlight off the hit is the main light of most interiors, comes from surfaces large enough for many rays to find,
-    // and is bounded by the sun's own intensity, so it is never a firefly.
+    // Sunlight off the hit, like sky light from a ray that hit nothing, is the main light of most interiors and is
+    // bounded by the brightness of the sun and the sky, so it is never a firefly.
     radiance += albedo * direct;
     radiance = FinalGatherIsFinite(float4(radiance, 0.0f)) ? max(radiance, 0.0f.xxx) : 0.0f.xxx;
 

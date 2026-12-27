@@ -18,8 +18,8 @@ No code has to change, but check the render configs of your scenes:
 - `DiffuseGlobalIllumination.MaxRayDistance` no longer limits the light a probe gathers, only how far a probe looks for
   surfaces when it moves away from geometry. A value raised to keep the sky out of large rooms can go back to the
   default.
-- `FinalGather.FireflyClamp` no longer clamps sunlight that bounces off a surface, only emissive and probe light. A value
-  raised for a bright sun can go back to the default.
+- `FinalGather.FireflyClamp` no longer clamps sunlight that bounces off a surface or light straight from the sky, only
+  emissive and probe light. A value raised for a bright sun can go back to the default.
 - `DiffuseGlobalIllumination.ProbeMinFrontfaceDistance` is raised to `ViewBias` plus 15% of `ProbeSpacing` if it is
   lower.
 

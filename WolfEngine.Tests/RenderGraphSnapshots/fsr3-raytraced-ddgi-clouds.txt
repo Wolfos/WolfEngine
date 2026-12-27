@@ -243,6 +243,9 @@ DDGI Final Gather SVGF Temporal [Compute] view=0
   write R61 (transient texture 32x16 Rgba16Float) UnorderedAccess
   write R62 (imported texture 1x1 Rgba16Float) UnorderedAccess
   write R63 (imported texture 1x1 Rgba16Float) UnorderedAccess
+  read  R56 (transient texture 24x6 Rgba16Float) ShaderResource
+  read  R50 (imported texture 1x1 Rgba16Float) ShaderResource
+  read  R52 (transient texture 6x6 Rgba16Float) ShaderResource
 DDGI Final Gather SVGF Variance [Compute] view=0
   read  R57 (transient texture 32x16 Rgba16Float) ShaderResource
   read  R61 (transient texture 32x16 Rgba16Float) ShaderResource

@@ -23,6 +23,12 @@ internal readonly struct DdgiFinalGatherSvgfPassConfig
 	public required DescriptorHandle Guide { get; init; }
 	public required DescriptorHandle Source { get; init; }
 	public required DescriptorHandle Output { get; init; }
+	/// <summary>
+	/// The probes that light pixels without history; <see cref="DdgiProbeSamplingBinding.None"/> for every stage but
+	/// <see cref="DdgiFinalGatherSvgfPass.Stage.Temporal"/>.
+	/// </summary>
+	public required DdgiProbeSamplingBinding DdgiProbes { get; init; }
+	public required DescriptorHandle LinearSampler { get; init; }
 	public required Int2 FramebufferSize { get; init; }
 	public required Int2 TraceSize { get; init; }
 	public required bool HistoryValid { get; init; }

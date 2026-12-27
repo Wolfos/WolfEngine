@@ -412,8 +412,8 @@ public struct DdgiFinalGatherSettings
 	/// <summary>
 	/// Luminance ceiling for the emissive and probe light a single gather sample brings back, in the gather's
 	/// irradiance / PI units. Rare rays that hit a small emissive surface otherwise flash as isolated bright pixels.
-	/// Sunlight that bounces off the hit is not clamped, so the value does not depend on the sun's intensity. Zero
-	/// disables the clamp.
+	/// Sky light and sunlight that bounces off the hit are not clamped, so the value does not depend on how bright
+	/// they are. Zero disables the clamp.
 	/// </summary>
 	public float FireflyClamp { get; set; } = 0.15f;
 
