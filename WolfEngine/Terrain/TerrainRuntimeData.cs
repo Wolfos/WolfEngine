@@ -464,7 +464,7 @@ internal sealed class TerrainRuntimeData
 	private void Resolve(TerrainComponent component)
 	{
 		_terrainAssetNodeId = component.TerrainAsset.NodeId;
-		_resolvedTerrainAsset = component.TerrainAsset.Asset;
+		_resolvedTerrainAsset = component.EvaluatedTerrain;
 		_resolvedLayerSet = component.ResolveLayerSet().Asset;
 		_resolvedLayout = _resolvedTerrainAsset?.GetLayout(component.GetResolvedTileSize()) ?? default;
 		_resolvedHeightScale = component.GetResolvedHeightScale();

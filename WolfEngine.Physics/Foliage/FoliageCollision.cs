@@ -74,7 +74,7 @@ internal static class FoliageCollision
 		foreach (var entry in world.View<WorldTransform, TerrainComponent>())
 		{
 			TerrainFoliageMigration.TryMigrate(entry.Second);
-			if (entry.Second.TerrainAsset.Asset is not { } terrainAsset ||
+			if (entry.Second.EvaluatedTerrain is not { } terrainAsset ||
 			    entry.Second.TryResolveTileLayout(out var layout) == false)
 			{
 				continue;

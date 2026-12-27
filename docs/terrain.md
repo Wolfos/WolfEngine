@@ -242,6 +242,22 @@ eyedropper, pen, Foliage and, rightmost, **Tiles**. They work on the selected te
 when none is selected. Every tool works on the whole terrain; tile edges are invisible to brushes. Each tool keeps its
 own brush settings.
 
+### Pen
+
+Click terrain to add control points. Drag to move, Shift-click the line to insert, or Shift-click a point to remove it. The gold centreline follows an open Catmull-Rom spline. White lines show the full-width strip and green dots mark planting positions. Distances use terrain-local metres. Select **Apply** to commit the enabled operations as one undo step.
+
+- **Paint** writes the selected layer with a soft edge. Width excludes the extra falloff on each side.
+- **Sculpt** grades the strip through the control point elevations, blending outward over the shoulder. Add points at crests and dips to follow a hill.
+- **Foliage** plants upright instances of one foliage type at a lateral offset from the centreline. Choose both sides, left or right looking along the path. Set offset to zero for a single centre row. The seed reproduces spacing, scale and yaw. Missing terrain is skipped.
+
+Save named settings in the project root's `TerrainPenPresets.json`. Layer indices are specific to the terrain layer set. **Live modifier** is on by default. Apply creates and selects a Terrain path child of the terrain. Select a spline in the hierarchy with the Pen active to edit it in place. Click a point to move it with the gizmo, Shift-click the curve to insert, or press Escape to deselect the point. **New path** returns to drawing. **Parent to terrain** moves an older spline under the terrain while preserving its world position. Edit its Spline points or transform, change Terrain Modifier settings in the inspector, or disable or delete the entity to reveal the underlying terrain. **Edit** reopens the live path with its settings and hides its effects while drawing. **Apply changes** updates the same entity in one undo step. **Cancel edit** leaves it unchanged. **Copy as draft** copies only the shape into a separate stroke.
+
+In Transform mode, click a generated tree to inspect it. **Select spline** selects the path that placed it. Live rows control their trees' transforms. Bake the path to move trees independently.
+
+The grade uses the spline's elevations. Ordinary terrain brushes still edit the base maps. Paths apply in ascending Order with persistent entity IDs breaking ties. Spline Foliage places its rows on the final graded surface. Disabling that component hides just the row. Hand-placed foliage remains in the base asset.
+
+Select the first enabled path in order and choose **Bake into terrain** to commit its effects and keep the plain spline. Undo restores the live path. Turn off **Live modifier** to stamp a new stroke directly. A game build evaluates saved paths into the cooked terrain and removes the modifier components. Give each modified terrain its own asset across the scenes in a build.
+
 ### Tiles
 
 The Tiles tool draws the grid over the scene: a white outline, following the ground, round each tile, and a green

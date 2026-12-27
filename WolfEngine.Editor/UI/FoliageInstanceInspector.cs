@@ -68,7 +68,13 @@ internal sealed class FoliageInstanceInspector
 	private void DrawTransform(FoliageInstanceSelection selection)
 	{
 		var canEdit = _authoring.CanEdit(selection);
-		if (canEdit == false)
+		if (selection.SplineOwner != Guid.Empty)
+		{
+			ImGui.TextWrapped("Placed by a live spline. Bake the path to edit individual trees.");
+			if (ImGui.Button("Select spline") && selection.Scene.TryGetEntity(selection.SplineOwner, out var path))
+				EditorGui.SelectEntity(path, selection.Scene.World, requestFocus: false);
+		}
+		else if (canEdit == false)
 		{
 			ImGui.TextDisabled("This terrain is in a read-only package.");
 		}

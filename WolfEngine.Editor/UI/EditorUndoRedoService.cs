@@ -490,6 +490,27 @@ internal sealed class EditorUndoRedoService : IEditorUndoRedoService
 	private readonly Stack<IEditorUndoRedoEntry> _redoStack = new();
 	private string? _pendingDescription;
 	private bool _isReplaying;
+	private List<IEditorUndoRedoEntry>? _group;
+
+	internal void RunGroup(string description, Action action)
+	{
+		if (_group != null || _isReplaying || _playSession.IsActive)
+			throw new InvalidOperationException("Finish the current edit before applying the pen.");
+		var entries = new List<IEditorUndoRedoEntry>();
+		_group = entries;
+		try { action(); }
+		catch
+		{
+			new CompositeUndoRedoEntry(description, entries).Undo(_context);
+			throw;
+		}
+		finally
+		{
+			_group = null;
+			_pendingDescription = null;
+		}
+		if (entries.Count > 0) CommitCapture(new CompositeUndoRedoEntry(description, entries));
+	}
 
 	public EditorUndoRedoService(
 		IEditorSceneWorkspace sceneWorkspace,
@@ -532,6 +553,11 @@ internal sealed class EditorUndoRedoService : IEditorUndoRedoService
 		}
 
 		_pendingDescription = null;
+		if (_group != null)
+		{
+			_group.Add(entry);
+			return true;
+		}
 		_undoStack.Push(entry);
 		_redoStack.Clear();
 		return true;

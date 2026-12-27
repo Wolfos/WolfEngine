@@ -318,13 +318,18 @@ internal class SceneWindow: EditorWindow
                     _sceneSelectionController.Update(scene, canSelectFoliage: _playSession.State == EditorPlayState.Edit);
                     break;
                 case SceneToolMode.Terrain:
-					if (_terrainTool == TerrainTool.Foliage && _playSession.State != EditorPlayState.Edit)
+					if ((_terrainTool is TerrainTool.Foliage or TerrainTool.Pen) && _playSession.State != EditorPlayState.Edit)
 					{
 						_terrainToolController.ClearPreview();
 					}
 					else
 					{
 						_terrainToolController.DrawAndHandle(scene, _terrainTool);
+						if (_terrainTool == TerrainTool.Pen && TerrainPen.TrySelectedSpline(world, out _))
+						{
+							_transformGizmoController.DrawAndHandle(scene, world, EditorGui.SelectedEntities,
+								TransformGizmoMode.Translate, _transformSpace, _pivotMode);
+						}
 					}
 
 					break;

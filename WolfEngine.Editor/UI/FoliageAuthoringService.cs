@@ -99,6 +99,27 @@ internal sealed class FoliageAuthoringService
 
 		var brush = new FoliageBrush(stroke.Foliage, stroke.Layout, stroke.Settings, stroke.Palette, stroke.Random);
 		var result = modifiers.Invert ? brush.Erase(localPosition) : brush.Paint(localPosition, stroke.Surface);
+		return ApplyBrush(stroke, brush, result);
+	}
+
+	internal int PlantRow(EditorScene scene, Entity entity, AssetRef<FoliageType> type, IReadOnlyList<PenPlant> plants)
+	{
+		if (!BeginStroke(scene, entity, new FoliageBrushSettings(), [new FoliagePaletteEntry(type)]))
+			throw new InvalidOperationException("This terrain cannot store foliage.");
+		try
+		{
+			var stroke = _stroke!;
+			var brush = new FoliageBrush(stroke.Foliage, stroke.Layout, stroke.Settings, stroke.Palette, stroke.Random);
+			var count = brush.PlantRow(plants, stroke.Surface);
+			if (count == 0) throw new InvalidOperationException("No valid planting positions on this terrain.");
+			ApplyBrush(stroke, brush, new FoliageStampResult(count, 0));
+			return count;
+		}
+		finally { EndStroke(); }
+	}
+
+	private static FoliageStampResult ApplyBrush(Stroke stroke, FoliageBrush brush, FoliageStampResult result)
+	{
 		if (brush.Cells.Count == 0) return result;
 
 		if (brush.AddedTypes.Count > 0)
@@ -364,7 +385,7 @@ internal sealed class FoliageAuthoringService
 	}
 
 	/// <summary>Whether the selected instance's terrain asset is in a mount that can be written.</summary>
-	internal bool CanEdit(FoliageInstanceSelection selection) => _assets.CanEdit(selection.TerrainAssetId);
+	internal bool CanEdit(FoliageInstanceSelection selection) => selection.SplineOwner == Guid.Empty && _assets.CanEdit(selection.TerrainAssetId);
 
 	/// <summary>
 	/// Begins moving, turning or scaling one placed instance, committing any stroke or instance edit still open.
@@ -377,7 +398,7 @@ internal sealed class FoliageAuthoringService
 
 		FinishOpenEdits();
 
-		if (TryGetEditableFoliage(selection.Scene, selection.Terrain, out var target) == false ||
+		if (selection.SplineOwner != Guid.Empty || TryGetEditableFoliage(selection.Scene, selection.Terrain, out var target) == false ||
 		    selection.TryRefresh(selection.Scene, out var current) == false)
 		{
 			return null;

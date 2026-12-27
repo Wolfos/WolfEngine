@@ -33,7 +33,7 @@ internal static class FoliageViewportPicker
 
 		foreach (var entry in world.View<WorldTransform, TerrainComponent>())
 		{
-			if (entry.Second.TerrainAsset.Asset is not { } terrain ||
+			if (entry.Second.EvaluatedTerrain is not { } terrain ||
 			    terrain.Foliage.Tiles.Count == 0)
 			{
 				continue;

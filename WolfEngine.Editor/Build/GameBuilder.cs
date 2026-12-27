@@ -9,6 +9,7 @@ using WolfEngine.Rendering.Shaders;
 using WolfEngine.Audio;
 using WolfEngine.Dialogue;
 using WolfEngine.Editor.Tooling;
+using WolfEngine.Editor.UI;
 using WolfEngine.Editor.Tooling.Splash;
 using WolfEngine.Rendering.Splash;
 using WolfEngine.Serialization;
@@ -50,6 +51,8 @@ public static class GameBuilder
 
 		var engineSolutionRoot = context.EngineRootPath ?? FindEngineSolutionRoot();
 		var services = new ServiceCollection();
+		services.AddSingleton<TerrainModifiers>();
+		services.AddSingleton<TerrainModifierCook>();
 		global::WolfEngine.WolfEngine.ConfigureServices(services);
 		services.AddEditorToolingShaders(
 			new EngineShaderOptions { EngineContentRoot = Path.Combine(engineSolutionRoot, "WolfEngine") });
@@ -121,8 +124,16 @@ public static class GameBuilder
 		var closure = ComputeClosure(roots, database, graph);
 		var contentRoot = Path.Combine(staging, "Content");
 		Directory.CreateDirectory(contentRoot);
+		var modifiers = provider.GetRequiredService<TerrainModifierCook>();
+		foreach (var scene in closure.Select(id => database[id]).Where(a => a.Asset.Type == AssetType.Scene))
+		{
+			static byte[] Read(MountedAsset a) => File.ReadAllBytes(a.Mount.GetAbsolutePath(a.Asset.RelativeAssetPath));
+			var sceneManifest = DeserializeDocument<SceneManifestDocument>(Read(scene));
+			var cells = sceneManifest.SpatialCells.Select(c => c.CellId).Prepend(sceneManifest.GlobalCellId).Where(id => id != Guid.Empty);
+			modifiers.AddScene(cells.SelectMany(id => DeserializeDocument<SceneCellDocument>(Read(database[id])).Entities));
+		}
 		var groups = closure
-			.Select(id => CreateSource(database[id], graph.GetValueOrDefault(id) ?? [], cooker, target.TextureTarget, database))
+			.Select(id => CreateSource(database[id], graph.GetValueOrDefault(id) ?? [], cooker, target.TextureTarget, database, modifiers))
 			.GroupBy(source => GetPackName(database[source.Id].Asset.Type))
 			.ToDictionary(group => group.Key, group => group.ToList());
 
@@ -222,7 +233,7 @@ public static class GameBuilder
 		IReadOnlyCollection<Guid> dependencies,
 		ContentCooker cooker,
 		string textureTarget,
-		IReadOnlyDictionary<Guid, MountedAsset> database)
+		IReadOnlyDictionary<Guid, MountedAsset> database, TerrainModifierCook modifiers)
 	{
 		var asset = mountedAsset.Asset;
 		if (asset.Type is AssetType.SceneCell or AssetType.Prefab or AssetType.DataAsset)
@@ -237,7 +248,7 @@ public static class GameBuilder
 
 		if (asset.Type == AssetType.Terrain)
 		{
-			return new WolfPackSource(asset.Id, asset.Type.ToString(), CookTerrain(mountedAsset), dependencies);
+			return new WolfPackSource(asset.Id, asset.Type.ToString(), CookTerrain(mountedAsset, modifiers), dependencies);
 		}
 
 		string path;
@@ -597,8 +608,8 @@ public static class GameBuilder
 		{
 			return asset.Type switch
 			{
-				AssetType.SceneCell => cooker.CookSceneCell(asset.Id, DeserializeDocument<SceneCellDocument>(json)),
-				AssetType.Prefab => cooker.CookPrefab(asset.Id, DeserializeDocument<PrefabDocument>(json)),
+				AssetType.SceneCell => cooker.CookSceneCell(asset.Id, TerrainModifierCook.Strip(DeserializeDocument<SceneCellDocument>(json))),
+				AssetType.Prefab => cooker.CookPrefab(asset.Id, TerrainModifierCook.Strip(DeserializeDocument<PrefabDocument>(json))),
 				AssetType.DataAsset => cooker.CookDataAsset(asset.Id, DeserializeDocument<DataAssetFile>(json)),
 				_ => throw new InvalidOperationException($"Asset type '{asset.Type}' is not cooked from JSON.")
 			};
@@ -661,7 +672,7 @@ public static class GameBuilder
 	/// Terrains ship as one file per terrain with every tile's mips generated here; the source keeps a header and a top
 	/// mip per tile. See docs/terrain.md.
 	/// </summary>
-	private static byte[] CookTerrain(MountedAsset mountedAsset)
+	private static byte[] CookTerrain(MountedAsset mountedAsset, TerrainModifierCook modifiers)
 	{
 		var asset = mountedAsset.Asset;
 		var absolute = mountedAsset.Mount.GetAbsolutePath(asset.RelativeAssetPath);
@@ -669,7 +680,7 @@ public static class GameBuilder
 
 		try
 		{
-			return TerrainCookedSerializer.Cook(TerrainAssetSerializer.Read(absolute, asset.Name));
+			return TerrainCookedSerializer.Cook(modifiers.Evaluate(asset.Id, TerrainAssetSerializer.Read(absolute, asset.Name)));
 		}
 		catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException)
 		{

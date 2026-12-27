@@ -26,6 +26,31 @@ internal static class TerrainToolTarget
 			}
 		}
 
+		// A selected path should keep editing its own terrain in multi-terrain scenes.
+		if (selectedEntities.Count == 1 && world.IsAlive(selectedEntities[0]) && world.HasComponent<Spline>(selectedEntities[0]))
+		{
+			var path = selectedEntities[0];
+			if (world.HasComponent<Parent>(path))
+			{
+				var parent = world.GetComponent<Parent>(path).Value;
+				if (world.IsAlive(parent) && world.HasComponent<TerrainComponent>(parent) && world.HasComponent<WorldTransform>(parent))
+				{
+					terrainEntity = parent;
+					return true;
+				}
+			}
+			if (world.HasComponent<TerrainModifier>(path))
+			{
+				var id = world.GetComponent<TerrainModifier>(path).Terrain.NodeId;
+				foreach (var entry in world.View<TerrainComponent, WorldTransform>())
+				{
+					if (entry.First.TerrainAsset.NodeId != id) continue;
+					terrainEntity = entry.Entity;
+					return true;
+				}
+			}
+		}
+
 		// The lowest index rather than the first in the view, whose order changes as components are removed.
 		terrainEntity = default;
 		var found = false;

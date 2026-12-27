@@ -35,6 +35,7 @@ internal sealed class SceneSelectionController
 	private readonly EditorCameraContext _cameraContext;
 	private readonly RigidbodySystem _rigidbodySystem;
 	private readonly FoliageTypeRuntimeCache _foliageTypes;
+	private readonly TerrainModifiers _terrainModifiers;
 	private bool _pressOwnedByViewport;
 	private Vector2 _pressPosition;
 
@@ -42,11 +43,13 @@ internal sealed class SceneSelectionController
 		EditorViewportStateBus viewportStateBus,
 		EditorCameraContext cameraContext,
 		RigidbodySystem rigidbodySystem,
-		FoliageTypeRuntimeCache foliageTypes)
+		FoliageTypeRuntimeCache foliageTypes,
+		TerrainModifiers terrainModifiers)
 	{
 		_viewportStateBus = viewportStateBus ?? throw new ArgumentNullException(nameof(viewportStateBus));
 		_cameraContext = cameraContext ?? throw new ArgumentNullException(nameof(cameraContext));
 		_rigidbodySystem = rigidbodySystem ?? throw new ArgumentNullException(nameof(rigidbodySystem));
+		_terrainModifiers = terrainModifiers ?? throw new ArgumentNullException(nameof(terrainModifiers));
 		_foliageTypes = foliageTypes ?? throw new ArgumentNullException(nameof(foliageTypes));
 	}
 
@@ -186,11 +189,16 @@ internal sealed class SceneSelectionController
 	/// Foliage instances are selected one at a time and never together with entities, so a modified click does not add
 	/// one to a selection of entities, and must not throw that selection away either.
 	/// </summary>
-	private static void ApplyFoliageSelection(EditorScene scene, in FoliagePickHit hit, ScenePickSelectionMode mode)
+	private void ApplyFoliageSelection(EditorScene scene, in FoliagePickHit hit, ScenePickSelectionMode mode)
 	{
 		if (mode != ScenePickSelectionMode.Replace && EditorGui.HasSelectedEntity) return;
 
-		if (FoliageInstanceSelection.TryCreate(scene, hit.Terrain, hit.Id, out var selection) == false) return;
+		var preview = scene.World.GetComponent<TerrainComponent>(hit.Terrain).ModifierPreview;
+		var owner = _terrainModifiers.Owner(preview, hit.Id);
+		if (!FoliageInstanceSelection.TryCreate(scene, hit.Terrain, hit.Id, out var selection, owner))
+		{
+			return;
+		}
 
 		if (mode == ScenePickSelectionMode.Toggle &&
 		    EditorGui.TryGetSelectedFoliage(scene, out var selected) &&

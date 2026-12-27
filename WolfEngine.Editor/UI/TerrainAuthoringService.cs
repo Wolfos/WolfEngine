@@ -53,7 +53,7 @@ internal interface ITerrainAuthoringService
 /// the virtual layer map straight into the tiles. Ending a stroke records one undo step holding only the tiles it touched.
 /// See docs/terrain.md.
 /// </summary>
-internal sealed class TerrainAuthoringService : ITerrainAuthoringService
+internal sealed partial class TerrainAuthoringService : ITerrainAuthoringService
 {
 	/// <summary>The height change of a full-strength raise stamp at the brush centre, as a fraction of the height scale.</summary>
 	private const float RaiseLowerStampHeight = 0.025f;
@@ -549,7 +549,7 @@ internal sealed class TerrainAuthoringService : ITerrainAuthoringService
 		return MathF.Pow(1.0f - distance, MathF.Max(falloff, 0.1f));
 	}
 
-	private static void ApplyLayerDelta(byte[] indices, byte[] weights, int pixelIndex, byte targetLayer, int delta)
+	internal static void ApplyLayerDelta(byte[] indices, byte[] weights, int pixelIndex, byte targetLayer, int delta)
 	{
 		var offset = pixelIndex * 4;
 		var slot = -1;

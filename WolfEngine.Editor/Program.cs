@@ -180,6 +180,8 @@ internal static class Program
 		services.AddSingleton<FoliageTypeRuntimeCache>();
 		services.AddSingleton<FoliageInstanceInspector>();
 		services.AddSingleton<TerrainTileToolController>();
+		services.AddSingleton<TerrainModifiers>();
+		services.AddSingleton<TerrainPen>();
 		services.AddSingleton<TerrainToolController>();
 		services.AddSingleton<BoxColliderGizmoDrawer>();
 		services.AddSingleton<SphereColliderGizmoDrawer>();

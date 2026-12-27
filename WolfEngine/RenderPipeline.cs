@@ -612,7 +612,7 @@ internal class RenderPipeline : IRenderPipeline
 						TerrainFoliageRuntime? foliageRuntime = null;
 						using (FrameProfiler.Instance.Measure("Resolve foliage"))
 						{
-							if (entry.Second.TerrainAsset.Asset is { } terrainAsset)
+							if (entry.Second.EvaluatedTerrain is { } terrainAsset)
 							{
 								foliageRuntime = _foliageRuntimeCache.Resolve(terrainAsset, _renderGraph);
 							}
@@ -745,7 +745,7 @@ internal class RenderPipeline : IRenderPipeline
 		Vector3 cameraOrigin)
 	{
 		TerrainFoliageOccupancy? occupancy = null;
-		if (terrain.TerrainAsset.Asset is { } terrainAsset &&
+		if (terrain.EvaluatedTerrain is { } terrainAsset &&
 		    terrain.TryResolveTileLayout(out var layout))
 		{
 			occupancy = _foliageOccupancyCache.Resolve(terrainAsset, layout);
@@ -1005,7 +1005,7 @@ internal class RenderPipeline : IRenderPipeline
 		in TerrainComponent terrain,
 		in FoliageOutlineHighlight outline)
 	{
-		if (terrain.TerrainAsset.Asset is not { } terrainAsset ||
+		if (terrain.EvaluatedTerrain is not { } terrainAsset ||
 		    terrainAsset.Foliage.TryGetInstance(outline.Instance, out var instance) == false ||
 		    _foliageRuntimeCache.Resolve(terrainAsset, _renderGraph) is not { } runtime ||
 		    (uint)instance.TypeIndex >= (uint)runtime.Types.Length ||

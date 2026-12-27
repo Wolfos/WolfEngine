@@ -61,6 +61,32 @@ internal sealed class SceneAuthoringServiceTests
 	}
 
 	[Test]
+	public void TerrainPen_EditRetainsEntityAndUndoesAsOne()
+	{
+		var world = _scene.World;
+		var terrain = world.CreateEntity("Terrain", Matrix4x4.CreateTranslation(Position));
+		world.AddComponent(terrain, new TerrainComponent { TerrainAsset = new() { NodeId = Guid.NewGuid() } });
+		var transforms = new TransformSystem();
+		transforms.PreRender(0, world);
+		var path = TerrainPen.CreatePath(new TerrainModifiers(), _scene, terrain, [Position, Position + Vector3.UnitX], new PenSettings());
+		world.GetComponent<TerrainModifier>(path).Order = 8;
+		transforms.PreRender(0, world);
+		var settings = new PenSettings { Width = 6, Foliage = true, Type = Guid.NewGuid() };
+		_history.RunGroup("Replace", () => TerrainPen.ReplacePath(_authoring, _scene, terrain, path,
+			[Position, Position + Vector3.UnitZ], settings));
+		Assert.That(world.GetComponent<Spline>(path).Points[1], Is.EqualTo(Vector3.UnitZ));
+		Assert.That(world.GetComponent<TerrainModifier>(path).Order, Is.EqualTo(8));
+		Assert.That(world.GetComponent<TerrainModifier>(path).Width, Is.EqualTo(6));
+		Assert.That(world.GetComponent<SplineFoliage>(path).Type.NodeId, Is.EqualTo(settings.Type));
+		Assert.That(_history.Undo(), Is.True);
+		Assert.That(world.HasComponent<SplineFoliage>(path), Is.False);
+		Assert.That(world.GetComponent<Spline>(path).Points[1], Is.EqualTo(Vector3.UnitX));
+		Assert.That(_history.Redo(), Is.True);
+		Assert.That(world.GetComponent<SplineFoliage>(path).Type.NodeId, Is.EqualTo(settings.Type));
+		Assert.That(world.GetComponent<Parent>(path).Value, Is.EqualTo(terrain));
+	}
+
+	[Test]
 	public void CreateEntity_PointLight_AddsPointLightAtPosition()
 	{
 		var entity = Create(EntityCreationPreset.PointLight);

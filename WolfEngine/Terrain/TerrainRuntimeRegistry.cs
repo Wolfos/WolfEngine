@@ -38,7 +38,7 @@ internal static class TerrainRuntimeRegistry
 		{
 			var component = entry.First;
 			GetOrCreateRuntime(world, entry.Entity).EnsureBuilt(component);
-			if (component.TerrainAsset.Asset is not { } terrainAsset)
+			if (component.EvaluatedTerrain is not { } terrainAsset)
 			{
 				continue;
 			}

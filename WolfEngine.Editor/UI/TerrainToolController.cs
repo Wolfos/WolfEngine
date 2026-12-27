@@ -55,8 +55,10 @@ internal sealed class TerrainToolController
 		FoliageAuthoringService foliageAuthoringService,
 		RigidbodySystem rigidbodySystem,
 		TerrainBrushPreviewDecalController terrainBrushPreviewDecalController,
-		TerrainTileToolController tileTool)
+		TerrainTileToolController tileTool,
+		TerrainPen pen)
 	{
+		Pen = pen;
 		_viewportStateBus = viewportStateBus ?? throw new ArgumentNullException(nameof(viewportStateBus));
 		_cameraContext = cameraContext ?? throw new ArgumentNullException(nameof(cameraContext));
 		_terrainAuthoringService = terrainAuthoringService ?? throw new ArgumentNullException(nameof(terrainAuthoringService));
@@ -68,6 +70,7 @@ internal sealed class TerrainToolController
 
 	/// <summary>The brush settings per tool. Foliage has its own kind, <see cref="FoliageSettings"/>.</summary>
 	public TerrainToolSettingsSet Settings { get; } = new();
+	internal TerrainPen Pen { get; }
 	internal FoliageBrushSettings FoliageSettings { get; } = new();
 	internal List<FoliagePaletteEntry> FoliagePalette { get; } = [];
 	internal string? FoliageError { get; private set; }
@@ -101,7 +104,17 @@ internal sealed class TerrainToolController
 			return;
 		}
 
-		if (terrainTool is TerrainTool.Eyedropper or TerrainTool.Pen)
+		if (terrainTool == TerrainTool.Pen)
+		{
+			ClearPreview();
+			HandleRelease();
+			var projection = _viewportStateBus.GetRenderState(RenderViewId.Primary).ViewProjection;
+			if (!TerrainPen.TrySelectedSpline(scene.World, out _))
+				Pen.Draw(scene, terrainEntity, viewportState, projection);
+			return;
+		}
+
+		if (terrainTool == TerrainTool.Eyedropper)
 		{
 			ClearPreview();
 			HandleRelease();

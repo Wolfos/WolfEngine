@@ -12,6 +12,11 @@ public struct TerrainComponent : IEntityComponent
 	public const float MinimumLodDistanceMeters = 1.0f;
 
 	public AssetRef<TerrainAsset> TerrainAsset;
+
+	[NotSerialized, JsonIgnore, HideFromEditor]
+	internal TerrainAsset? ModifierPreview;
+	internal readonly TerrainAsset? EvaluatedTerrain => ModifierPreview ?? TerrainAsset.Asset;
+
 	/// <summary>
 	/// The layers of a terrain whose asset sets none. A terrain asset's own <see cref="WolfEngine.TerrainAsset.LayerSet"/>
 	/// wins.
@@ -113,7 +118,7 @@ public struct TerrainComponent : IEntityComponent
 	/// </summary>
 	internal Vector2 GetResolvedTileSize()
 	{
-		if (TerrainAsset.Asset is { HasTileSize: true } asset)
+		if (EvaluatedTerrain is { HasTileSize: true } asset)
 		{
 			return asset.TileSizeMeters;
 		}
@@ -129,7 +134,7 @@ public struct TerrainComponent : IEntityComponent
 	/// </summary>
 	internal float GetResolvedHeightScale()
 	{
-		if (TerrainAsset.Asset is { HeightScaleMeters: > 0.01f } asset)
+		if (EvaluatedTerrain is { HeightScaleMeters: > 0.01f } asset)
 		{
 			return asset.HeightScaleMeters;
 		}
@@ -140,7 +145,7 @@ public struct TerrainComponent : IEntityComponent
 	/// <summary>The terrain's layers: the terrain asset's <see cref="WolfEngine.TerrainAsset.LayerSet"/> when it sets one, otherwise <see cref="LayerSetAsset"/>.</summary>
 	internal AssetRef<TerrainLayerSet> ResolveLayerSet()
 	{
-		if (TerrainAsset.Asset is { LayerSet.IsValid: true } asset)
+		if (EvaluatedTerrain is { LayerSet.IsValid: true } asset)
 		{
 			return asset.LayerSet;
 		}
@@ -151,7 +156,7 @@ public struct TerrainComponent : IEntityComponent
 	/// <summary>Where the terrain's tiles and samples sit in the entity's local space, or false without a terrain asset.</summary>
 	internal bool TryResolveTileLayout(out TerrainTileLayout layout)
 	{
-		if (TerrainAsset.Asset is not { } asset)
+		if (EvaluatedTerrain is not { } asset)
 		{
 			layout = default;
 			return false;

@@ -66,6 +66,26 @@ internal sealed class FoliageBrush
 	public Dictionary<TerrainFoliageCellKey, List<FoliageInstance>> Cells { get; } = new();
 	public List<AssetRef<FoliageType>> AddedTypes { get; } = [];
 
+	internal int PlantRow(IReadOnlyList<PenPlant> plants, TerrainRuntimeData surface)
+	{
+		var type = _palette.Single().Type;
+		int index = 0;
+		while (index < _foliage.Types.Count && _foliage.Types[index].NodeId != type.NodeId) index++;
+		if (index > FoliageInstancePacking.MaxTypeIndex) throw new InvalidOperationException("Foliage type limit reached.");
+		if (index == _foliage.Types.Count) AddedTypes.Add(type);
+		int count = 0;
+		foreach (var plant in plants)
+		{
+			var point = plant.Position;
+			if (!surface.TrySampleLocalSurface(point.X, point.Y, out var position, out _)) continue;
+			var key = _foliage.ResolveCell(_layout, point);
+			if (!Cells.TryGetValue(key, out var list)) Cells.Add(key, list = ReadCell(key));
+			list.Add(new FoliageInstance(position, Quaternion.CreateFromAxisAngle(Vector3.UnitY, plant.Yaw), plant.Scale, index));
+			count++;
+		}
+		return count;
+	}
+
 	public FoliageStampResult Paint(Vector2 center, TerrainRuntimeData surface)
 	{
 		var paintTypes = _palette.Where(entry => float.IsFinite(entry.Weight) && entry.Weight > 0.0f).ToArray();

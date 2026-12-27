@@ -60,7 +60,7 @@ internal sealed class FoliageCollisionWorldState
 		{
 			var entity = entry.Entity;
 			TerrainFoliageMigration.TryMigrate(entry.Second);
-			if (entry.Second.TerrainAsset.Asset is not { } terrainAsset ||
+			if (entry.Second.EvaluatedTerrain is not { } terrainAsset ||
 			    terrainAsset.Foliage.Types.Count == 0 ||
 			    entry.Second.TryResolveTileLayout(out var layout) == false)
 			{

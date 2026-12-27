@@ -44,6 +44,7 @@ internal class WolfEngineEditor
 	private readonly EditorRenderViews? _editorRenderViews;
 	private readonly EditorGui _editorGui;
 	private readonly IEditorSceneWorkspace _sceneWorkspace;
+	private readonly TerrainModifiers _terrainModifiers;
 	private readonly IEditorPlaySession _playSession;
 	private readonly PlayModeCursorLock _playModeCursorLock;
 	private readonly IGameplayAssemblyHost _gameplayAssemblyHost;
@@ -99,6 +100,7 @@ internal class WolfEngineEditor
 		EditorGui editorGui,
 		IEditorSceneWorkspace sceneWorkspace,
 		IEditorPlaySession playSession,
+		TerrainModifiers terrainModifiers,
 		IProjectTypeCatalog typeCatalog,
 		IGameplayAssemblyHost gameplayAssemblyHost,
 		IEditorSceneReloadService sceneReloadService,
@@ -126,6 +128,7 @@ internal class WolfEngineEditor
 		_cameraContext = cameraContext ?? throw new ArgumentNullException(nameof(cameraContext));
 		_editorGui = editorGui ?? throw new ArgumentNullException(nameof(editorGui));
 		_sceneWorkspace = sceneWorkspace ?? throw new ArgumentNullException(nameof(sceneWorkspace));
+		_terrainModifiers = terrainModifiers ?? throw new ArgumentNullException(nameof(terrainModifiers));
 		_playSession = playSession ?? throw new ArgumentNullException(nameof(playSession));
 		_playSession.RuntimeSceneUnloading += world =>
 		{
@@ -328,6 +331,7 @@ internal class WolfEngineEditor
 				{
 					var (worldMask, groupMask) = GetExecutionMask();
 					_worldManager.OnPreRender(deltaTime, worldMask, groupMask);
+					_terrainModifiers.Update(_playSession.ActiveScene);
 				}
 			}
 

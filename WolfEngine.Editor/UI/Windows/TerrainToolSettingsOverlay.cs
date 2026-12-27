@@ -47,6 +47,7 @@ internal sealed class TerrainToolSettingsOverlay
 
 		var overlaySize = terrainTool switch
 		{
+			TerrainTool.Pen => new Vector2(365, 555),
 			TerrainTool.Foliage => OverlaySizeFoliage,
 			TerrainTool.Brush => OverlaySizeBrush,
 			_ => OverlaySizeNormal
@@ -68,11 +69,15 @@ internal sealed class TerrainToolSettingsOverlay
 			    "TerrainToolSettingsOverlay",
 			    new Vector2(width, height),
 			    ImGuiChildFlags.Borders,
-			    terrainTool == TerrainTool.Foliage
+			    terrainTool is TerrainTool.Foliage or TerrainTool.Pen
 				    ? ImGuiWindowFlags.None
 				    : ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
 		{
-			if (terrainTool == TerrainTool.Foliage)
+			if (terrainTool == TerrainTool.Pen)
+			{
+				controller.Pen.Panel(scene, layerSet, DrawLayerSelector, _propertyDrawers, _projectService.ProjectRootPath);
+			}
+			else if (terrainTool == TerrainTool.Foliage)
 			{
 				DrawFoliageSettings(scene, controller);
 			}

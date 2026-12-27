@@ -23,14 +23,17 @@ internal sealed class FoliageInstanceSelection
 		Entity terrain,
 		Guid terrainAssetId,
 		FoliageInstanceId id,
-		TerrainFoliageCell cell)
+		TerrainFoliageCell cell, Guid owner = default)
 	{
+		SplineOwner = owner;
 		Scene = scene;
 		Terrain = terrain;
 		TerrainAssetId = terrainAssetId;
 		Id = id;
 		Cell = cell;
 	}
+
+	public Guid SplineOwner { get; }
 
 	public EditorScene Scene { get; }
 
@@ -53,7 +56,7 @@ internal sealed class FoliageInstanceSelection
 		{
 			var typeIndex = Instance.TypeIndex;
 
-			return TryGetFoliage(Scene, Terrain, out _, out var foliage) && typeIndex < foliage.Types.Count
+			return TryGetFoliage(Scene, Terrain, SplineOwner != Guid.Empty, out _, out var foliage) && typeIndex < foliage.Types.Count
 				? foliage.Types[typeIndex]
 				: default;
 		}
@@ -66,19 +69,20 @@ internal sealed class FoliageInstanceSelection
 		EditorScene scene,
 		Entity terrain,
 		FoliageInstanceId id,
-		[NotNullWhen(true)] out FoliageInstanceSelection? selection)
+		[NotNullWhen(true)] out FoliageInstanceSelection? selection,
+		Guid owner = default)
 	{
 		ArgumentNullException.ThrowIfNull(scene);
 
 		selection = null;
-		if (TryGetFoliage(scene, terrain, out var terrainAssetId, out var foliage) == false ||
+		if (TryGetFoliage(scene, terrain, owner != Guid.Empty, out var terrainAssetId, out var foliage) == false ||
 		    foliage.GetCell(id.Cell) is not { } cell ||
 		    (uint)id.Index >= (uint)cell.InstanceCount)
 		{
 			return false;
 		}
 
-		selection = new FoliageInstanceSelection(scene, terrain, terrainAssetId, id, cell);
+		selection = new FoliageInstanceSelection(scene, terrain, terrainAssetId, id, cell, owner);
 
 		return true;
 	}
@@ -91,7 +95,7 @@ internal sealed class FoliageInstanceSelection
 	{
 		current = null;
 		if (ReferenceEquals(scene, Scene) == false ||
-		    TryGetFoliage(scene, Terrain, out var terrainAssetId, out var foliage) == false ||
+		    TryGetFoliage(scene, Terrain, SplineOwner != Guid.Empty, out var terrainAssetId, out var foliage) == false ||
 		    terrainAssetId != TerrainAssetId ||
 		    foliage.GetCell(Id.Cell) is not { } cell)
 		{
@@ -104,7 +108,8 @@ internal sealed class FoliageInstanceSelection
 			return true;
 		}
 
-		if (TryFindIndex(cell, out var index) == false)
+		// Generated slots can be reassigned to another row on rebuild.
+		if (SplineOwner != Guid.Empty || TryFindIndex(cell, out var index) == false)
 		{
 			return false;
 		}
@@ -141,6 +146,7 @@ internal sealed class FoliageInstanceSelection
 	private static bool TryGetFoliage(
 		EditorScene scene,
 		Entity terrain,
+		bool generated,
 		out Guid terrainAssetId,
 		[NotNullWhen(true)] out TerrainFoliageData? foliage)
 	{
@@ -155,7 +161,7 @@ internal sealed class FoliageInstanceSelection
 		}
 
 		ref var component = ref world.GetComponent<TerrainComponent>(terrain);
-		if (component.TerrainAsset.Asset is not { } terrainAsset)
+		if ((generated ? component.ModifierPreview : component.TerrainAsset.Asset) is not { } terrainAsset)
 		{
 			return false;
 		}

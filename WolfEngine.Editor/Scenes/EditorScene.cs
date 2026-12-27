@@ -5,6 +5,8 @@ namespace WolfEngine.Editor;
 
 public class EditorScene
 {
+	// Renewed only while the pen is actively redrawing this path.
+	internal Entity TerrainPathDraft;
 	public Guid AssetId { get; set; }
 	public string Name { get; set; } = "Untitled Scene";
 	public string RelativeAssetPath { get; set; } = string.Empty;
