@@ -33,3 +33,18 @@ float3 ApplyNormalMapScale(float3 tangentNormal, float normalScale)
     tangentNormal.xy *= normalScale;
     return normalize(tangentNormal);
 }
+
+// Meshes without UVs can supply a constant tangent parallel to the face normal.
+// Build a perpendicular tangent before normalizing so the bitangent stays defined.
+float3 ResolveSurfaceTangent(float3 normal, float3 tangent)
+{
+    float3 projected = tangent - normal * dot(normal, tangent);
+    float lengthSquared = dot(projected, projected);
+    if (lengthSquared > 1e-8f)
+    {
+        return projected * rsqrt(lengthSquared);
+    }
+
+    float3 axis = abs(normal.y) < 0.9f ? float3(0, 1, 0) : float3(1, 0, 0);
+    return normalize(cross(axis, normal));
+}

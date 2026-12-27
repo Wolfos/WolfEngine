@@ -383,7 +383,7 @@ float3 ComputeStandardShadingNormal(VSOutput input, bool isFrontFace, GpuMateria
     // A double-sided lane rasterises back faces, whose interpolated normal still points away from the
     // viewer. Single-sided lanes cull them, so the flip only ever fires for geometry that asked for it.
     float3 N = normalize(input.normal) * (isFrontFace ? 1.0f : -1.0f);
-    float3 T = normalize(input.tangent.xyz);
+    float3 T = ResolveSurfaceTangent(N, input.tangent.xyz);
     float3 B = normalize(cross(N, T) * input.tangent.w);
     return normalize(mul(tangentNormal, float3x3(T, B, N)));
 }

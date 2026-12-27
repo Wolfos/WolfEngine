@@ -297,7 +297,7 @@ PSOutput EvaluateFragment(VSOutput input, bool isFrontFace)
     float4 emissiveSample = emissiveTex.SampleBias(sampler, materialUv, materialMipBias);
     float3 emissive = emissiveSample.rgb * materialData.emissiveFactorIntensity.rgb * materialData.emissiveFactorIntensity.a;
     float3 N = normal;
-    float3 T = normalize(input.tangent.xyz);
+    float3 T = ResolveSurfaceTangent(N, input.tangent.xyz);
     float3 B = normalize(cross(N, T) * input.tangent.w);
     float3x3 TBN = float3x3(T, B, N);
     normal = normalize(mul(tangentNormal, TBN));
