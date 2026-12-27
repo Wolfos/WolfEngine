@@ -84,7 +84,6 @@ cbuffer LightingParams : register(b2)
     uint ddgiProbeCount;
     uint ddgiAtlasColumns;
     uint ddgiAtlasRows;
-    float ddgiMaxRayDistance;
     float ddgiViewBias;
     float ddgiHorizontalBlendDistance;
     float ddgiVerticalBlendDistance;
@@ -133,7 +132,6 @@ DdgiSampleParams MakeDdgiSampleParams()
     params.atlasRows = ddgiAtlasRows;
     params.tileBorderSize = DDGI_TILE_BORDER_SIZE;
     params.visibilityTileInteriorSize = ddgiVisibilityTileInteriorSize;
-    params.maxRayDistance = ddgiMaxRayDistance;
     params.viewBias = ddgiViewBias;
     params.horizontalBlendDistance = ddgiHorizontalBlendDistance;
     params.verticalBlendDistance = ddgiVerticalBlendDistance;

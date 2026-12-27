@@ -396,9 +396,10 @@ public struct DdgiFinalGatherSettings
 	public DdgiFinalGatherResolution Resolution { get; set; } = DdgiFinalGatherResolution.Half;
 
 	/// <summary>
-	/// World-space length of the gather rays. A ray that reaches it without hitting anything takes the probe
-	/// radiance at its end point instead. Covering the range where probe interpolation leaks is enough to remove
-	/// bleeding, but longer rays reach more emissive surfaces directly, which the probes resolve poorly.
+	/// World-space length of the gather rays. A ray that reaches it without hitting anything takes the sky's light,
+	/// dimmed by how much of the sky the probes at its end point see. Covering the range where probe interpolation
+	/// leaks is enough to remove bleeding, but longer rays reach more emissive surfaces directly, which the probes
+	/// resolve poorly.
 	/// </summary>
 	public float MaxRayDistance { get; set; } = 12.0f;
 
@@ -409,10 +410,10 @@ public struct DdgiFinalGatherSettings
 	public float Bias { get; set; } = 0.001f;
 
 	/// <summary>
-	/// Luminance ceiling for a single gather sample, in the gather's irradiance / PI units. Rare rays that hit a
-	/// sunlit or emissive surface otherwise flash as isolated bright pixels. It is absolute, so it is tuned to a
-	/// directional light intensity around 3; scenes lit much brighter need it raised or real bounce light is
-	/// clamped. Zero disables the clamp.
+	/// Luminance ceiling for the emissive and probe light a single gather sample brings back, in the gather's
+	/// irradiance / PI units. Rare rays that hit a small emissive surface otherwise flash as isolated bright pixels.
+	/// Sunlight that bounces off the hit is not clamped, so the value does not depend on the sun's intensity. Zero
+	/// disables the clamp.
 	/// </summary>
 	public float FireflyClamp { get; set; } = 0.15f;
 
@@ -453,6 +454,11 @@ public struct DiffuseGlobalIlluminationConfig
 	public int RaysPerProbe { get; set; } = 64;
 	public DdgiVisibilityResolution VisibilityResolution { get; set; } = DdgiVisibilityResolution.Full;
 	public int ProbeUpdateFrames { get; set; } = 8;
+
+	/// <summary>
+	/// How far a probe looks for surfaces around it when it moves out of or away from geometry. It does not limit
+	/// the light a probe gathers: those rays run until they hit something or leave the scene.
+	/// </summary>
 	public float MaxRayDistance { get; set; } = 6.0f;
 	public float NormalBias { get; set; } = 0.05f;
 	public float ViewBias { get; set; } = 0.2f;
@@ -460,9 +466,21 @@ public struct DiffuseGlobalIlluminationConfig
 	public float VerticalBlendDistance { get; set; } = 6.0f;
 	public float IrradianceTemporalBlendSpeed { get; set; } = 0.08f;
 	public float Hysteresis { get; set; } = 0.95f;
+
+	/// <summary>
+	/// The share of light that carries over from one bounce to the next, from 0 to 1. At 1 the light is only
+	/// reduced by the colour of the surfaces it bounces off, which is physically correct. Lower values darken rooms
+	/// that daylight reaches only after several bounces.
+	/// </summary>
 	public float RecursiveBounceEnergy { get; set; } = DdgiUtilities.DefaultRecursiveBounceEnergy;
 	public DdgiFinalGatherSettings FinalGather { get; set; } = new();
 	public bool ProbeRelocationEnabled { get; set; } = true;
+
+	/// <summary>
+	/// The distance a probe keeps from the closest surface when relocation is on. It is raised to
+	/// <see cref="ViewBias"/> plus 15% of <see cref="ProbeSpacing"/> if it is lower, because a probe closer than that
+	/// leaves a spot on the wall beside it.
+	/// </summary>
 	public float ProbeMinFrontfaceDistance { get; set; } = 0.2f;
 	public float ProbeBackfaceThreshold { get; set; } = 0.25f;
 	public float ProbeMaxRelocationDistanceFactor { get; set; } = 0.45f;

@@ -15,13 +15,25 @@ internal static class DdgiUtilities
 	public const int IrradianceEstimatorStride = 16;
 	public const int RelocationRayCount = 16;
 	public const int RelocationIterationCount = 1;
-	public const float DefaultRecursiveBounceEnergy = 0.5f;
+	public const float DefaultRecursiveBounceEnergy = 1.0f;
 	private const float ShBasisL0 = 0.28209479177f;
 	private const float ShBasisL1 = 0.48860251190f;
 	private const float ShDirectionalLimit = 0.95f;
 	private const float VisibilityVarianceFloor = 0.000001f;
 	private const float MaxProbeRelocationDistanceFactor = 0.45f;
 	private const float RelocationMinimumTolerance = 0.001f;
+	// Mirrored by DDGI_STEADY_LIGHT_MINIMUM_UPDATES in ddgi_irradiance_integrate.compute.slang.
+	private const uint SteadyLightMinimumUpdates = 16;
+	// Mirrored by DDGI_RELOCATION_OPEN_SIDE_THRESHOLD in ddgi_relocate.compute.slang.
+	private const float RelocationOpenSideThreshold = 0.4f;
+	// Mirrored by DDGI_RELOCATION_MIN_STEP in ddgi_relocate.compute.slang.
+	private const float RelocationMinimumStep = 0.1f;
+	private const float ProbeSurfaceClearanceInSpacings = 0.15f;
+	// Mirrored by DDGI_WEIGHT_CRUSH_THRESHOLD in ddgi_visibility.slang.
+	private const float ProbeWeightCrushThreshold = 0.2f;
+	// Mirrored by DDGI_VISIBILITY_RAY_SET_COUNT in ddgi_common.slang.
+	internal const int VisibilityRaySetCount = 16;
+	private static readonly Vector3 LuminanceWeights = new(0.2126f, 0.7152f, 0.0722f);
 	// Mirrored by DDGI_ACTIVITY_SCATTER_ROW_WIDTH in ddgi_classify.compute.slang. Stays within D3D12's baseline limit.
 	internal const uint ActivityScatterRowWidth = 65535;
 	// Mirrored by DDGI_WARM_UP_UPDATE_LIMIT in ddgi_common.slang.
@@ -246,7 +258,7 @@ internal static class DdgiUtilities
 
 	/// <summary>
 	/// The history weight of a probe update, warmed up from the probe's update count. A freshly seeded probe holds
-	/// one low-ray-count observation, so its first updates are averaged evenly (the cumulative mean) until the
+	/// one low-ray-count observation, so its first updates are averaged, each weighted by its number, until the
 	/// configured <paramref name="historyWeight"/> takes over, instead of keeping that observation at full
 	/// hysteresis for hundreds of frames. Mirrors <c>DdgiWarmUpHistoryWeight</c> in ddgi_common.slang.
 	/// </summary>
@@ -254,7 +266,7 @@ internal static class DdgiUtilities
 	{
 		var count = (float)Math.Max(historyUpdateCount, 1u);
 
-		return Math.Min(historyWeight, count / (count + 1.0f));
+		return Math.Min(historyWeight, count / (count + 2.0f));
 	}
 
 	/// <summary>The update count after one more update. Mirrors <c>DdgiNextWarmUpUpdateCount</c>.</summary>
@@ -342,16 +354,35 @@ internal static class DdgiUtilities
 		var meanBlend = Math.Clamp(temporalBlendSpeed * 0.5f, 0.01f, 0.1f);
 		meanBlend = 1.0f - GetWarmUpHistoryWeight(1.0f - meanBlend, data.UpdateCount);
 		var deviation = Vector3.SquareRoot(Vector3.Max(Vector3.Zero, data.Variance));
+		if (data.UpdateCount >= SteadyLightMinimumUpdates)
+		{
+			meanBlend *= GetSteadyLightBlendScale(data, deviation);
+		}
+
 		var highThreshold = Vector3.Max(data.Mean, data.ShortMean) * 1.5f +
 			Vector3.Max(new Vector3(0.005f), deviation * 6.0f);
 		var filteredSample = Vector3.Min(sampleValue, highThreshold);
-		var residual = filteredSample - data.Mean;
-		data.Variance = Vector3.Lerp(data.Variance, residual * residual, shortBlend * 0.5f);
+		var residual = filteredSample - data.ShortMean;
+		data.Variance = Vector3.Lerp(data.Variance, residual * residual, shortBlend);
 		data.ShortMean = Vector3.Lerp(data.ShortMean, sampleValue, shortBlend);
 		data.Mean = Vector3.Lerp(data.Mean, filteredSample, meanBlend);
 		data.UpdateCount = GetNextWarmUpUpdateCount(data.UpdateCount);
 
 		return data;
+	}
+
+	/// <summary>
+	/// Scales down how fast the mean follows new samples while the light is steady, so a probe averages out its few
+	/// rays, and back up when the short mean shows a real change. Mirrors <c>SteadyLightBlendScale</c> in
+	/// ddgi_irradiance_integrate.compute.slang.
+	/// </summary>
+	private static float GetSteadyLightBlendScale(DdgiVarianceData data, Vector3 deviation)
+	{
+		const float steadyScale = 0.2f;
+		var drift = MathF.Abs(Vector3.Dot(data.ShortMean - data.Mean, LuminanceWeights));
+		var noise = MathF.Max(Vector3.Dot(deviation, LuminanceWeights), 1e-6f);
+
+		return float.Lerp(steadyScale, 1.0f, SmoothStep(0.3f, 0.7f, drift / noise));
 	}
 
 	public static DdgiL1Sh ProjectRadiance(Vector3 direction, Vector3 radiance, float solidAngle)
@@ -364,47 +395,35 @@ internal static class DdgiUtilities
 			radiance * (ShBasisL1 * direction.X * solidAngle));
 	}
 
-	public static Vector3 EvaluateDiffuse(in DdgiL1Sh sh, Vector3 normal)
-	{
-		normal = normal == Vector3.Zero ? Vector3.UnitZ : Vector3.Normalize(normal);
-		var dc = Vector3.Max(sh.L0 * ShBasisL0, Vector3.Zero);
-		var directionalScale = 2.0f / 3.0f * ShBasisL1;
-		var directionalX = sh.Lx * directionalScale;
-		var directionalY = sh.Ly * directionalScale;
-		var directionalZ = sh.Lz * directionalScale;
-		var directionalAmplitude = Vector3.SquareRoot(
-			directionalX * directionalX +
-			directionalY * directionalY +
-			directionalZ * directionalZ);
-		var channelScale = new Vector3(
-			GetShDirectionalChannelScale(dc.X, directionalAmplitude.X),
-			GetShDirectionalChannelScale(dc.Y, directionalAmplitude.Y),
-			GetShDirectionalChannelScale(dc.Z, directionalAmplitude.Z));
-		var lobeScale = MathF.Min(1.0f, MathF.Min(channelScale.X, MathF.Min(channelScale.Y, channelScale.Z)));
-		var irradiance = dc + lobeScale *
-			(directionalY * normal.Y + directionalZ * normal.Z + directionalX * normal.X);
-		return Vector3.Max(irradiance, Vector3.Zero);
-	}
-
-	public static Vector3 EvaluateRadiance(in DdgiL1Sh sh, Vector3 direction)
+	/// <summary>
+	/// Cosine-filtered irradiance / PI towards a normal, from the L1 coefficients of a probe sample. Mirrors
+	/// <c>EvaluateDdgiSh</c> in ddgi_sample.slang.
+	/// </summary>
+	public static Vector3 EvaluateSh(in DdgiL1Sh sh, Vector3 direction)
 	{
 		direction = direction == Vector3.Zero ? Vector3.UnitZ : Vector3.Normalize(direction);
-		var dc = Vector3.Max(sh.L0 * ShBasisL0, Vector3.Zero);
-		var directionalX = sh.Lx * ShBasisL1;
-		var directionalY = sh.Ly * ShBasisL1;
-		var directionalZ = sh.Lz * ShBasisL1;
-		var directionalAmplitude = Vector3.SquareRoot(
-			directionalX * directionalX +
-			directionalY * directionalY +
-			directionalZ * directionalZ);
-		var channelScale = new Vector3(
-			GetShDirectionalChannelScale(dc.X, directionalAmplitude.X),
-			GetShDirectionalChannelScale(dc.Y, directionalAmplitude.Y),
-			GetShDirectionalChannelScale(dc.Z, directionalAmplitude.Z));
-		var lobeScale = MathF.Min(1.0f, MathF.Min(channelScale.X, MathF.Min(channelScale.Y, channelScale.Z)));
-		var radiance = dc + lobeScale *
-			(directionalY * direction.Y + directionalZ * direction.Z + directionalX * direction.X);
-		return Vector3.Max(radiance, Vector3.Zero);
+		var average = Vector3.Max(sh.L0 * ShBasisL0, Vector3.Zero);
+		var moment = new DdgiL1Sh(default, sh.Ly * ShBasisL1, sh.Lz * ShBasisL1, sh.Lx * ShBasisL1);
+
+		return new Vector3(
+			EvaluateShChannel(average.X, new Vector3(moment.Lx.X, moment.Ly.X, moment.Lz.X), direction),
+			EvaluateShChannel(average.Y, new Vector3(moment.Lx.Y, moment.Ly.Y, moment.Lz.Y), direction),
+			EvaluateShChannel(average.Z, new Vector3(moment.Lx.Z, moment.Ly.Z, moment.Lz.Z), direction));
+	}
+
+	private static float EvaluateShChannel(float average, Vector3 moment, Vector3 direction)
+	{
+		var momentLength = moment.Length();
+		var directionality = Math.Clamp(
+			momentLength / MathF.Max(2.0f * average, 1e-7f),
+			0.0f,
+			ShDirectionalLimit);
+		var cosine = Vector3.Dot(moment, direction) / MathF.Max(momentLength, 1e-7f);
+		var lobeExponent = 1.0f + 2.0f * directionality;
+		var uniformShare = (1.0f - directionality) / (1.0f + directionality);
+		var lobe = MathF.Pow(Math.Clamp(0.5f * cosine + 0.5f, 0.0f, 1.0f), lobeExponent);
+
+		return average * (uniformShare + (1.0f - uniformShare) * (lobeExponent + 1.0f) * lobe);
 	}
 
 	public static float GetRoughSpecularBlend(float gridInfluence, float roughness, bool hasValidProbeSample)
@@ -419,28 +438,33 @@ internal static class DdgiUtilities
 		return Math.Clamp(gridInfluence, 0.0f, 1.0f) * roughnessBlend;
 	}
 
-	private static float GetShDirectionalChannelScale(float dc, float directionalAmplitude)
+	/// <summary>
+	/// Sharpness of the cosine lobe that gathers rays into a visibility texel after a number of updates. Mirrors
+	/// <c>DdgiVisibilityFilterExponent</c> in ddgi_integrate.compute.slang.
+	/// </summary>
+	public static float GetVisibilityFilterExponent(int rayCount, uint historyUpdateCount, int tileInteriorSize)
 	{
-		return directionalAmplitude > 1e-5f
-			? dc * ShDirectionalLimit / directionalAmplitude
-			: 1.0f;
+		var raySetCount = Math.Min(historyUpdateCount + 1u, (uint)VisibilityRaySetCount);
+		var accumulatedRayCount = (float)rayCount * raySetCount;
+		var texelExponent = tileInteriorSize * tileInteriorSize / 6.0f + 6.0f;
+
+		return Math.Clamp(accumulatedRayCount / 6.0f - 1.0f, 8.0f, texelExponent);
 	}
 
-	public static float GetVisibilityDirectionalWeight(float directionDot)
+	/// <summary>
+	/// How much a probe says about a surface point, from the cosine between the surface normal and the direction to the
+	/// probe and from the probe's visibility of the point. Mirrors <c>DdgiProbeWeight</c> in ddgi_visibility.slang.
+	/// </summary>
+	public static float GetProbeWeight(float normalDotDirectionToProbe, float visibility)
 	{
-		return GetVisibilityDirectionalWeight(directionDot, MaxRaySamplesPerProbe);
-	}
+		var wrappedCosine = Math.Clamp(normalDotDirectionToProbe * 0.5f + 0.5f, 0.0f, 1.0f);
+		var weight = MathF.Max(wrappedCosine * wrappedCosine * visibility, 1e-6f);
+		if (weight < ProbeWeightCrushThreshold)
+		{
+			weight *= weight * weight / (ProbeWeightCrushThreshold * ProbeWeightCrushThreshold);
+		}
 
-	public static float GetVisibilityDirectionalWeight(float directionDot, int rayCount)
-	{
-		var exponent = Math.Clamp(rayCount / 6.0f - 1.0f, 8.0f, 32.0f);
-		return MathF.Pow(Math.Clamp(directionDot, 0.0f, 1.0f), exponent);
-	}
-
-	public static float GetProbeNormalWeight(float normalDotDirectionToProbe)
-	{
-		var wrappedNormal = Math.Clamp(normalDotDirectionToProbe * 0.5f + 0.5f, 0.0f, 1.0f);
-		return wrappedNormal * wrappedNormal;
+		return weight;
 	}
 
 	public static Vector2 BlendVisibilityMoments(Vector2 allMoments, Vector2 hitMoments, float hitCoverage)
@@ -520,8 +544,7 @@ internal static class DdgiUtilities
 		var closestBackfaceDirection = Vector3.Zero;
 		var closestFrontfaceDistance = maxRayDistance;
 		var closestFrontfaceDirection = Vector3.Zero;
-		var farthestFrontfaceDistance = 0.0f;
-		var farthestFrontfaceDirection = Vector3.Zero;
+		var openDirectionSum = Vector3.Zero;
 		for (var index = 0; index < hits.Length; index++)
 		{
 			var hit = hits[index];
@@ -545,48 +568,71 @@ internal static class DdgiUtilities
 					closestFrontfaceDistance = distance;
 					closestFrontfaceDirection = direction;
 				}
-				if (distance > farthestFrontfaceDistance)
-				{
-					farthestFrontfaceDistance = distance;
-					farthestFrontfaceDirection = direction;
-				}
+				openDirectionSum += direction;
 			}
 		}
 
-		var target = previousOffset;
+		var correction = Vector3.Zero;
 		var decision = DdgiProbeRelocationDecision.None;
-		var hasCandidate = false;
 		var inside = backfaceCount / (float)Math.Max(hits.Length, 1) >
 			Math.Clamp(backfaceThreshold, 0.0f, 1.0f);
 		if (inside)
 		{
-			target += closestBackfaceDirection *
-				(closestBackfaceDistance + keepDistance * 0.5f);
+			// Through the closest wall, or off a wall's surface when that is the shorter way out.
+			correction = closestBackfaceDirection * (closestBackfaceDistance + keepDistance * 0.5f);
+			var openDirectionLength = openDirectionSum.Length();
+			var openRayCount = hits.Length - backfaceCount;
+			if (openDirectionLength > openRayCount * RelocationOpenSideThreshold &&
+			    keepDistance < correction.Length())
+			{
+				correction = openDirectionSum / openDirectionLength * keepDistance;
+			}
+
 			decision = DdgiProbeRelocationDecision.BackfaceEscape;
-			hasCandidate = true;
 		}
 		else if (closestFrontfaceDistance + relocationTolerance < keepDistance)
 		{
-			if (Vector3.Dot(closestFrontfaceDirection, farthestFrontfaceDirection) <= 0.0f)
+			var awayDirection = -closestFrontfaceDirection;
+			var clearDistance = GetRelocationClearDistance(hits, awayDirection, maxRayDistance);
+			// Past the middle of a gap the other surface is the closer one, and the probe would move back.
+			var distanceToMiddle = (clearDistance - closestFrontfaceDistance) * 0.5f;
+			var step = Math.Min(keepDistance - closestFrontfaceDistance, distanceToMiddle);
+			if (step > keepDistance * RelocationMinimumStep)
 			{
-				target += farthestFrontfaceDirection * Math.Min(farthestFrontfaceDistance, 1.0f);
+				correction = awayDirection * step;
 				decision = DdgiProbeRelocationDecision.FrontfaceSeparation;
-				hasCandidate = true;
 			}
 		}
 		// Clearance at the relocated position is not evidence that the original
 		// lattice position is safe. Retain a clear offset to avoid a limit cycle.
 
+		var target = previousOffset + correction;
 		var acceptanceRadius = Math.Max(maxRelocationDistance, 0.0f);
-		if (!hasCandidate || target.LengthSquared() >= acceptanceRadius * acceptanceRadius)
-		{
-			target = previousOffset;
-		}
+		var accepted = decision != DdgiProbeRelocationDecision.None &&
+			target.LengthSquared() < acceptanceRadius * acceptanceRadius;
+
 		return new DdgiRelocationResult(
-			target,
-			DdgiProbeState.Stable,
+			accepted ? target : previousOffset,
+			inside && accepted == false ? DdgiProbeState.InsideGeometry : DdgiProbeState.Stable,
 			decision,
 			backfaceCount);
+	}
+
+	private static float GetRelocationClearDistance(
+		ReadOnlySpan<DdgiRelocationHit> hits,
+		Vector3 direction,
+		float maxRayDistance)
+	{
+		var clearDistance = maxRayDistance;
+		foreach (var hit in hits)
+		{
+			if (hit.Valid && Vector3.Dot(NormalizeRelocationDirection(hit.Direction), direction) >= 0.707f)
+			{
+				clearDistance = Math.Min(clearDistance, Math.Max(hit.Distance, 0.0f));
+			}
+		}
+
+		return clearDistance;
 	}
 
 	public static Vector3 GetRelocationRayDirection(int rayIndex)
@@ -687,6 +733,18 @@ internal static class DdgiUtilities
 		var spacing = Math.Max(config.ProbeSpacing, 0.001f);
 		var factor = Math.Clamp(config.ProbeMaxRelocationDistanceFactor, 0.0f, MaxProbeRelocationDistanceFactor);
 		return spacing * factor;
+	}
+
+	/// <summary>
+	/// The distance relocation keeps between a probe and the closest surface. At least the view bias and a margin: a
+	/// probe closer than the bias sits behind the points that sample it, and the wall in front of it shows a spot.
+	/// </summary>
+	public static float GetProbeMinFrontfaceDistance(DiffuseGlobalIlluminationConfig config)
+	{
+		var spacing = Math.Max(config.ProbeSpacing, 0.001f);
+		var minimumClearance = Math.Max(config.ViewBias, 0.0f) + spacing * ProbeSurfaceClearanceInSpacings;
+
+		return Math.Max(config.ProbeMinFrontfaceDistance, minimumClearance);
 	}
 
 	public static float GetRecursiveBounceEnergy(DiffuseGlobalIlluminationConfig config)
@@ -866,7 +924,10 @@ internal readonly record struct DdgiRelocationHit(
 internal enum DdgiProbeState : uint
 {
 	Disabled,
-	Stable
+	Stable,
+
+	/// <summary>Enclosed by geometry with no way out within its relocation range; it lights nothing.</summary>
+	InsideGeometry
 }
 
 internal readonly record struct DdgiRelocationResult(

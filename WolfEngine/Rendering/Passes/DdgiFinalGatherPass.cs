@@ -145,7 +145,6 @@ internal sealed class DdgiFinalGatherPass
 			DdgiStorageOffset = resources.DdgiStorageOffset,
 			DdgiGridShape = DdgiUtilities.GetGridShape(ddgiConfig),
 			DdgiVisibilityTileInteriorSize = DdgiUtilities.GetVisibilityTileInteriorSize(ddgiConfig),
-			DdgiMaxRayDistance = DdgiUtilities.GetMaxRayDistance(ddgiConfig),
 			DdgiViewBias = Math.Max(ddgiConfig.ViewBias, 0.0f),
 			DdgiHorizontalBlendDistance = Math.Max(ddgiConfig.HorizontalBlendDistance, 0.001f),
 			DdgiVerticalBlendDistance = Math.Max(ddgiConfig.VerticalBlendDistance, 0.001f),
@@ -239,7 +238,6 @@ internal sealed class DdgiFinalGatherPass
 		settingsWriter.SetUInt("ddgiAtlasColumns", (uint)config.DdgiGridShape.AtlasColumns);
 		settingsWriter.SetUInt("ddgiAtlasRows", (uint)config.DdgiGridShape.AtlasRows);
 		settingsWriter.SetUInt("ddgiVisibilityTileInteriorSize", (uint)config.DdgiVisibilityTileInteriorSize);
-		settingsWriter.SetFloat("ddgiMaxRayDistance", config.DdgiMaxRayDistance);
 		settingsWriter.SetFloat("ddgiViewBias", config.DdgiViewBias);
 		settingsWriter.SetFloat("ddgiHorizontalBlendDistance", config.DdgiHorizontalBlendDistance);
 		settingsWriter.SetFloat("ddgiVerticalBlendDistance", config.DdgiVerticalBlendDistance);

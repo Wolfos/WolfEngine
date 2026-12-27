@@ -3,6 +3,7 @@ import "../Common/draw_data.slang";
 import "../Common/packed_vertex.slang";
 import "../Common/raytracing_common.slang";
 import "ddgi_common.slang";
+import "ddgi_visibility.slang";
 import "../Common/rt_hit_surface.slang";
 
 // Relocation and probe classification trace opaque static geometry only. Sparse alpha-tested foliage
@@ -19,6 +20,10 @@ StructuredBuffer<uint> g_PackedIndices : register(t9);
 StructuredBuffer<GpuTerrainMaterialData> g_TerrainMaterialTable : register(t10);
 StructuredBuffer<GpuTerrainLayerData> g_TerrainLayerTable : register(t11);
 StructuredBuffer<uint> g_InstanceIndexToTerrainRtResolution : register(t12);
+
+/// Length of the rays that gather light. Long enough to leave any scene, because a ray that ends without a hit takes the
+/// sky's light: cut short, rays down a long room or through a doorway would bring sky into the building.
+static const float DDGI_LIGHT_RAY_DISTANCE = 10000.0f;
 
 struct DdgiTraceResult
 {
@@ -102,7 +107,7 @@ float DdgiTraceDirectionalLightVisibility(float3 worldPosition, float3 worldNorm
     ray.Origin = worldPosition + worldNormal * max(normalBias, 0.001f);
     ray.Direction = lightDirection;
     ray.TMin = 0.01f;
-    ray.TMax = 10000.0f;
+    ray.TMax = DDGI_LIGHT_RAY_DISTANCE;
 
     return WolfTraceAnyAlphaTested(sceneTlas, ray, 0xFF, RtCreateAlphaTest(DdgiSceneTables())).hit ? 0.0f : 1.0f;
 }
@@ -116,21 +121,7 @@ float3 DdgiShadeHitSurface(RtHitSurface surface)
     float3 recursiveRadiance =
         DdgiSampleHistory(surface.worldPosition, surface.worldNormal) *
         saturate(recursiveBounceEnergy);
-    // Repeated probe projection, interpolation, and L1 reconstruction damp the
-    // feedback signal at every bounce. Compensate that numerical loss without
-    // allowing a surface's recursive throughput to reach one and run away.
-    static const float DDGI_RECURSIVE_FEEDBACK_COMPENSATION = 4.0f;
-    static const float DDGI_MAX_RECURSIVE_SURFACE_THROUGHPUT = 0.9f;
-    float maximumSurfaceThroughput =
-        max(surface.albedo.r, max(surface.albedo.g, surface.albedo.b)) *
-        saturate(recursiveBounceEnergy);
-    float recursiveCompensation = min(
-        DDGI_RECURSIVE_FEEDBACK_COMPENSATION,
-        DDGI_MAX_RECURSIVE_SURFACE_THROUGHPUT /
-            max(maximumSurfaceThroughput, 1e-4f));
-    return surface.albedo *
-        (directRadiance + recursiveRadiance * recursiveCompensation) +
-        surface.emissive;
+    return surface.albedo * (directRadiance + recursiveRadiance) + surface.emissive;
 }
 
 DdgiTraceResult DdgiTraceRay(
@@ -144,7 +135,7 @@ DdgiTraceResult DdgiTraceRay(
     ray.Origin = originPosition;
     ray.Direction = rayDirection;
     ray.TMin = max(normalBias, 0.001f);
-    ray.TMax = maxRayDistance;
+    ray.TMax = DDGI_LIGHT_RAY_DISTANCE;
 
     WolfRayHit hit = WolfTraceClosestAlphaTested(sceneTlas, ray, 0xFF, RtCreateAlphaTest(DdgiSceneTables()));
 
@@ -179,14 +170,14 @@ DdgiTraceResult DdgiTraceRay(
     }
     else
     {
-        result.hitDistance = maxRayDistance;
+        result.hitDistance = DDGI_LIGHT_RAY_DISTANCE;
         result.radiance = DdgiSampleSky(rayDirection);
     }
 
     return result;
 }
 
-DdgiTraceResult DdgiTraceGeometryRay(float3 originPosition, float3 rayDirection)
+DdgiTraceResult DdgiTraceGeometryRay(float3 originPosition, float3 rayDirection, float maxDistance)
 {
     RayDesc ray;
     // Relocation distances are measured from the probe center. Applying the
@@ -194,12 +185,12 @@ DdgiTraceResult DdgiTraceGeometryRay(float3 originPosition, float3 rayDirection)
     ray.Origin = originPosition;
     ray.Direction = rayDirection;
     ray.TMin = 0.001f;
-    ray.TMax = maxRayDistance;
+    ray.TMax = maxDistance;
 
     WolfRayHit hit = WolfTraceClosest(sceneTlas, ray, DDGI_STATIC_GEOMETRY_MASK);
 
     DdgiTraceResult result = (DdgiTraceResult)0;
-    result.hitDistance = maxRayDistance;
+    result.hitDistance = maxDistance;
     if (!hit.hit)
     {
         return result;
@@ -251,7 +242,7 @@ void DdgiRelocationTraceCS(
         probeIndex,
         probeRelocationStateReadHandle,
         sourceAvailable);
-    DdgiTraceResult result = DdgiTraceGeometryRay(probePosition, direction);
+    DdgiTraceResult result = DdgiTraceGeometryRay(probePosition, direction, maxRayDistance);
     uint2 pixel = DdgiRaySamplePixel(probeIndex, rayIndex, visibilityTileInteriorSize);
     RWTexture2D<float4> target = GetRWTexture(traceVisibilityHandle);
     target[pixel] = float4(
@@ -294,11 +285,11 @@ void DdgiProbeTraceCS(
         float3 direction = DdgiVisibilityRayDirection(rayIndex, visibilityRayCount, probeIndex);
         // Visibility rays only need geometry. Keep stochastic, shaded irradiance
         // rays separate even when the two sets contain the same number of rays.
-        DdgiTraceResult result = DdgiTraceGeometryRay(probePosition, direction);
+        DdgiTraceResult result = DdgiTraceGeometryRay(probePosition, direction, DdgiVisibilityRange(probeSpacing));
         float visibilityDistance = result.backfaceHit
             ? result.hitDistance * 0.9f
             : result.hitDistance;
-        float normalizedDistance = saturate(visibilityDistance / max(maxRayDistance, 0.001f));
+        float normalizedDistance = saturate(visibilityDistance / DdgiVisibilityRange(probeSpacing));
         uint2 visibilityPixel = DdgiRaySamplePixel(
             probeIndex,
             rayIndex,

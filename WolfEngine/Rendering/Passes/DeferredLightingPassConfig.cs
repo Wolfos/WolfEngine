@@ -94,7 +94,6 @@ internal struct DeferredLightingPassConfig
 	public required int DdgiProbeCount { get; init; }
 	public required int DdgiAtlasColumns { get; init; }
 	public required int DdgiAtlasRows { get; init; }
-	public required float DdgiMaxRayDistance { get; init; }
 	public required float DdgiViewBias { get; init; }
 	public required float DdgiHorizontalBlendDistance { get; init; }
 	public required float DdgiVerticalBlendDistance { get; init; }

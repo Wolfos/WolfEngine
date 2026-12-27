@@ -4,6 +4,13 @@ import "ddgi_common.slang";
 RWStructuredBuffer<float4> g_FirstProbeRelocationDiagnostic : register(u2);
 
 static const float DDGI_RELOCATION_MIN_TOLERANCE = 0.001f;
+/// How far a probe's open rays must agree on a direction for it to be on a wall's surface rather than inside one. The
+/// mean of a full hemisphere of directions has length 0.5. Mirrored by DdgiUtilities.RelocationOpenSideThreshold.
+static const float DDGI_RELOCATION_OPEN_SIDE_THRESHOLD = 0.4f;
+/// The smallest step away from a surface worth taking, as a share of the clearance. Every move restarts the probe's
+/// visibility, and the few rays never agree exactly on where the middle of a gap is. Mirrored by
+/// DdgiUtilities.RelocationMinimumStep.
+static const float DDGI_RELOCATION_MIN_STEP = 0.1f;
 
 float DdgiRelocationTolerance(float keepDistance)
 {
@@ -66,6 +73,27 @@ void DdgiWriteRelocationDiagnostic(
         float(sourceStatus),
         float(relocationIteration),
         0.0f);
+}
+
+/// How far the probe can see within 45 degrees of a direction: the shortest relocation ray there.
+float DdgiClearDistance(Texture2D<float4> traceVisibilityTex, uint probeIndex, float3 direction)
+{
+    float clearDistance = maxRayDistance;
+    for (uint rayIndex = 0u; rayIndex < DDGI_RELOCATION_RAY_COUNT; rayIndex++)
+    {
+        if (dot(DdgiRelocationRayDirection(rayIndex), direction) < 0.707f)
+        {
+            continue;
+        }
+
+        uint2 samplePixel = DdgiRaySamplePixel(probeIndex, rayIndex, visibilityTileInteriorSize);
+        float4 sampleValue = traceVisibilityTex.Load(int3(samplePixel, 0));
+        if (sampleValue.z >= 0.5f)
+        {
+            clearDistance = min(clearDistance, max(sampleValue.x, 0.0f));
+        }
+    }
+    return clearDistance;
 }
 
 [numthreads(8, 8, 1)]
@@ -139,8 +167,7 @@ void DdgiRelocationSolveCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     float3 closestBackfaceDirection = 0.0f.xxx;
     float closestFrontfaceDistance = maxRayDistance;
     float3 closestFrontfaceDirection = 0.0f.xxx;
-    float farthestFrontfaceDistance = 0.0f;
-    float3 farthestFrontfaceDirection = 0.0f.xxx;
+    float3 openDirectionSum = 0.0f.xxx;
 
     [unroll]
     for (uint rayIndex = 0u; rayIndex < DDGI_RELOCATION_RAY_COUNT; rayIndex++)
@@ -167,36 +194,44 @@ void DdgiRelocationSolveCS(uint3 dispatchThreadId : SV_DispatchThreadID)
                 closestFrontfaceDistance = distance;
                 closestFrontfaceDirection = direction;
             }
-            if (distance > farthestFrontfaceDistance)
-            {
-                farthestFrontfaceDistance = distance;
-                farthestFrontfaceDirection = direction;
-            }
+            openDirectionSum += direction;
         }
     }
 
     float keepDistance = max(probeMinFrontfaceDistance, 0.0f);
     float relocationTolerance = DdgiRelocationTolerance(keepDistance);
-    bool insideGeometry =
-        float(backfaceHitCount) / float(DDGI_RELOCATION_RAY_COUNT) >
-        saturate(probeBackfaceThreshold);
-    float3 targetOffset = previousOffset;
+    float backfaceFraction = float(backfaceHitCount) / float(DDGI_RELOCATION_RAY_COUNT);
+    bool insideGeometry = backfaceFraction > saturate(probeBackfaceThreshold);
+    float3 correction = 0.0f.xxx;
     uint decision = 0u;
     bool hasCandidate = false;
 
     if (insideGeometry)
     {
-        targetOffset += closestBackfaceDirection *
-            (closestBackfaceDistance + keepDistance * 0.5f);
+        // Leave through the closest wall. A probe lying on a wall's surface sees out over half its rays and the far
+        // side of the wall over the other half; stepping off the surface is then the shorter way out.
+        correction = closestBackfaceDirection * (closestBackfaceDistance + keepDistance * 0.5f);
+        float openDirectionLength = length(openDirectionSum);
+        float openRayCount = float(DDGI_RELOCATION_RAY_COUNT - backfaceHitCount);
+        if (openDirectionLength > openRayCount * DDGI_RELOCATION_OPEN_SIDE_THRESHOLD &&
+            keepDistance < length(correction))
+        {
+            correction = openDirectionSum / openDirectionLength * keepDistance;
+        }
         decision = 1u;
         hasCandidate = true;
     }
     else if (closestFrontfaceDistance + relocationTolerance < keepDistance)
     {
-        if (dot(closestFrontfaceDirection, farthestFrontfaceDirection) <= 0.0f)
+        // Back away from the closest surface, but no further than the middle of the gap to whatever is behind the probe.
+        // Past the middle the other surface is the closer one, and the probe would move back on its next update.
+        float3 awayDirection = -closestFrontfaceDirection;
+        float clearDistance = DdgiClearDistance(traceVisibilityTex, probeIndex, awayDirection);
+        float distanceToMiddle = (clearDistance - closestFrontfaceDistance) * 0.5f;
+        float step = min(keepDistance - closestFrontfaceDistance, distanceToMiddle);
+        if (step > keepDistance * DDGI_RELOCATION_MIN_STEP)
         {
-            targetOffset += farthestFrontfaceDirection *
-                min(farthestFrontfaceDistance, 1.0f);
+            correction = awayDirection * step;
             decision = 2u;
             hasCandidate = true;
         }
@@ -208,12 +243,18 @@ void DdgiRelocationSolveCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     float acceptanceRadius = min(
         max(probeMaxRelocationDistance, 0.0f),
         max(probeSpacing, 0.001f) * 0.45f);
-    if (!hasCandidate ||
-        dot(targetOffset, targetOffset) >= acceptanceRadius * acceptanceRadius)
+    float3 targetOffset = previousOffset + correction;
+    bool accepted = hasCandidate &&
+        dot(targetOffset, targetOffset) < acceptanceRadius * acceptanceRadius;
+    if (accepted == false)
     {
         targetOffset = previousOffset;
     }
-    uint resultStatus = DDGI_PROBE_STATE_STABLE;
+
+    // A probe that found a way out is judged by its next trace, from where it now stands.
+    uint resultStatus = insideGeometry && accepted == false
+        ? DDGI_PROBE_STATE_INSIDE_GEOMETRY
+        : DDGI_PROBE_STATE_STABLE;
     stateWriteTex[statePixel] = float4(targetOffset, float(resultStatus));
     float3 decisionColor =
         decision == 1u ? float3(1.0f, 0.0f, 0.0f) :

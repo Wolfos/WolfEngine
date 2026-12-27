@@ -513,7 +513,6 @@ void DdgiSvgfFilterCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         }
     }
     prefilteredVariance /= max(prefilterWeightSum, 1e-6f);
-    float luminanceScale = SIGMA_LUMINANCE * sqrt(max(prefilteredVariance, 0.0f)) + LUMINANCE_EPSILON;
 
     // 5x5 B3-spline kernel (1/16, 1/4, 3/8, 1/4, 1/16) with stepSize - 1 holes between taps (paper eq. 1).
     static const float kernel[3] = { 3.0f / 8.0f, 1.0f / 4.0f, 1.0f / 16.0f };
@@ -553,6 +552,12 @@ void DdgiSvgfFilterCS(uint3 dispatchThreadId : SV_DispatchThreadID)
             }
 
             float3 neighbourNormal = UnpackGuideNormal(neighbourGuide.y);
+
+            // Normalised by the noisier of the two pixels, where the paper uses the centre's variance alone. With that,
+            // a dark pixel that has not yet seen a bright sample rejects a neighbour that has, while the neighbour
+            // still accepts the dark pixel, and the filter loses the light of every rare bright sample.
+            float luminanceVariance = max(max(prefilteredVariance, neighbourValue.a), 0.0f);
+            float luminanceScale = SIGMA_LUMINANCE * sqrt(luminanceVariance) + LUMINANCE_EPSILON;
             float luminanceExponent = abs(centerLuminance - Luminance(neighbourValue.rgb)) / luminanceScale;
             float edgeWeight =
                 exp(-DepthWeightExponent(depth, gradient, neighbourDepth, float2(offset)) - luminanceExponent) *

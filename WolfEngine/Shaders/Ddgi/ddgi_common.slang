@@ -9,9 +9,6 @@ import "ddgi_sample.slang";
 #define WOLF_MAX_MATERIAL_COUNT 1048576
 
 static const float WOLF_PI = 3.14159265359f;
-static const float DDGI_HISTORY_SH_BASIS_L0 = 0.28209479177f;
-static const float DDGI_HISTORY_SH_BASIS_L1 = 0.48860251190f;
-static const float DDGI_HISTORY_SH_DIRECTIONAL_LIMIT = 0.95f;
 
 cbuffer BindlessHandles : register(b0)
 {
@@ -105,6 +102,9 @@ cbuffer DdgiSettings : register(b1)
 
 static const uint DDGI_PROBE_STATE_DISABLED = 0u;
 static const uint DDGI_PROBE_STATE_STABLE = 1u;
+// Enclosed by geometry with no way out within its relocation range. It keeps looking for one, because geometry can
+// move away, but traces no light and lights nothing.
+static const uint DDGI_PROBE_STATE_INSIDE_GEOMETRY = 2u;
 static const uint DDGI_RELOCATION_RAY_COUNT = 16u;
 static const uint DDGI_RELOCATION_ITERATION_COUNT = 4u;
 // Updates a probe counts before its history weight reaches the configured
@@ -116,13 +116,15 @@ static const uint DDGI_WARM_UP_UPDATE_LIMIT = 256u;
 // TLAS (a Play-mode world's foliage joins a few frames after the bootstrap
 // build). Blending that seed at full hysteresis keeps it for hundreds of
 // frames, because each probe only updates every probeUpdateFrames frames.
-// Average the first updates evenly instead, the cumulative mean, until the
-// configured hysteresis takes over.
+// Average the first updates instead, until the configured hysteresis takes over.
+// Each update weighs in proportion to its number, so a wrong seed's share falls
+// with the square of the update count: a room whose walls loaded after the seed
+// would otherwise hold a glow of sky far brighter than its own light for long.
 float DdgiWarmUpHistoryWeight(float historyWeight, uint historyUpdateCount)
 {
     float count = float(max(historyUpdateCount, 1u));
 
-    return min(historyWeight, count / (count + 1.0f));
+    return min(historyWeight, count / (count + 2.0f));
 }
 
 uint DdgiNextWarmUpUpdateCount(uint historyUpdateCount)
@@ -452,13 +454,11 @@ float3 DdgiSampleHistory(float3 worldPosition, float3 normal)
                 float3 toSurface = biasedPosition - probePosition;
                 float distanceToProbe = length(toSurface);
                 float3 direction = distanceToProbe > 1e-4f ? toSurface / distanceToProbe : normal;
-                float wrappedNormal = saturate(dot(normal, -direction) * 0.5f + 0.5f);
-                float normalWeight = wrappedNormal * wrappedNormal;
                 float2 visibilityUv = DdgiProbeAtlasUv(probeIndex, direction, visibilityTileInteriorSize);
                 float2 moments = visibilityTex.SampleLevel(linearSampler, visibilityUv, 0.0f).rg;
-                float normalizedDistance = saturate(distanceToProbe / max(maxRayDistance, 0.001f));
-                float visibility = DdgiEvaluateVisibility(moments.x, moments.y, normalizedDistance);
-                float probeWeight = trilinearWeight * normalWeight * visibility;
+                float normalizedDistance = saturate(distanceToProbe / DdgiVisibilityRange(probeSpacing));
+                float probeWeight = trilinearWeight *
+                    DdgiProbeWeight(worldPosition, normal, probePosition, moments, normalizedDistance);
                 uint2 coefficientPixel = DdgiProbeStatePixel(probeIndex);
                 coefficientL0 += irradianceL0Tex.Load(int3(coefficientPixel, 0)).rgb * probeWeight;
                 coefficientLy += irradianceLyTex.Load(int3(coefficientPixel, 0)).rgb * probeWeight;
@@ -469,39 +469,21 @@ float3 DdgiSampleHistory(float3 worldPosition, float3 normal)
         }
     }
 
-    if (weightSum <= 1e-5f)
+    if (weightSum <= DDGI_MIN_WEIGHT_SUM)
     {
         return 0.0f.xxx;
     }
 
+    // Integration already cosine-filters incident radiance and divides by PI, so the reconstruction is the outgoing
+    // radiance of a white surface.
     float inverseWeight = rcp(weightSum);
-    coefficientL0 *= inverseWeight;
-    coefficientLy *= inverseWeight;
-    coefficientLz *= inverseWeight;
-    coefficientLx *= inverseWeight;
-
-    float3 dc = max(coefficientL0 * DDGI_HISTORY_SH_BASIS_L0, 0.0f.xxx);
-    // Irradiance integration already cosine-filters incident radiance and divides
-    // by PI. Reconstruct that stored E/PI function directly; applying the L1
-    // clamped-cosine factor here would convolve recursive transport a second time.
-    float directionalScale = DDGI_HISTORY_SH_BASIS_L1;
-    float3 directionalX = coefficientLx * directionalScale;
-    float3 directionalY = coefficientLy * directionalScale;
-    float3 directionalZ = coefficientLz * directionalScale;
-    float3 directionalAmplitude = sqrt(
-        directionalX * directionalX +
-        directionalY * directionalY +
-        directionalZ * directionalZ);
-    float3 channelScale = select(
-        directionalAmplitude > 1e-5f.xxx,
-        dc * DDGI_HISTORY_SH_DIRECTIONAL_LIMIT / max(directionalAmplitude, 1e-5f.xxx),
-        1.0f.xxx);
-    float lobeScale = min(1.0f, min(channelScale.x, min(channelScale.y, channelScale.z)));
-    float3 directional = lobeScale * (
-        directionalY * normal.y +
-        directionalZ * normal.z +
-        directionalX * normal.x);
-    return max(dc + directional, 0.0f.xxx);
+    DdgiShSample sample;
+    sample.coefficientL0 = coefficientL0 * inverseWeight;
+    sample.coefficientLy = coefficientLy * inverseWeight;
+    sample.coefficientLz = coefficientLz * inverseWeight;
+    sample.coefficientLx = coefficientLx * inverseWeight;
+    sample.valid = 1u;
+    return EvaluateDdgiDiffuse(sample, normal);
 }
 
 uint DdgiHash(uint3 v, uint sequence)
@@ -555,12 +537,17 @@ float3 DdgiRayDirection(uint rayIndex, uint rayCount, uint probeIndex)
     return DdgiRayDirection(rayIndex, rayCount, probeIndex, frameIndex);
 }
 
+// Ray sets a probe's visibility cycles through, one per update. A single set of 64 rays is about 25 degrees apart, too
+// coarse to tell a wall from the doorway beside it.
+static const uint DDGI_VISIBILITY_RAY_SET_COUNT = 16u;
+
 float3 DdgiVisibilityRayDirection(uint rayIndex, uint rayCount, uint probeIndex)
 {
-    // Geometry visibility needs a repeatable quadrature, not a fresh Monte Carlo
-    // realization that changes interpolation weights even in a static scene.
-    // Physical storage identity keeps the rotation unchanged when the grid scrolls.
-    return DdgiRayDirection(rayIndex, rayCount, probeIndex, 0u);
+    // Geometry visibility needs a repeatable quadrature, not a fresh Monte Carlo realization that keeps changing the
+    // interpolation weights in a static scene. The sets repeat, so the moments settle on the average over all of them.
+    // Physical storage identity keeps the rotations unchanged when the grid scrolls.
+    uint updateIndex = frameIndex / max(probeUpdateFrames, 1u);
+    return DdgiRayDirection(rayIndex, rayCount, probeIndex, updateIndex % DDGI_VISIBILITY_RAY_SET_COUNT);
 }
 
 float3 DdgiRelocationRayDirection(uint rayIndex)

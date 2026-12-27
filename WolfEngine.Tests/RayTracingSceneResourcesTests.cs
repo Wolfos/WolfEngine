@@ -1041,12 +1041,34 @@ internal sealed class RayTracingSceneResourcesTests
 	{
 		var state = new DdgiVarianceData(new Vector3(10), new Vector3(10), Vector3.Zero);
 		state = DdgiUtilities.UpdateVarianceEstimator(Vector3.Zero, state, 0.2f);
-		Assert.That(state.Mean.X, Is.EqualTo(9.0f).Within(1e-6f));
-		for (var update = 0; update < 40; update++)
+		Assert.That(state.Mean.X, Is.InRange(9.0f, 9.9f));
+		for (var update = 0; update < 52; update++)
 		{
 			state = DdgiUtilities.UpdateVarianceEstimator(Vector3.Zero, state, 0.2f);
 		}
 		Assert.That(state.Mean.X, Is.LessThan(0.2f));
+	}
+
+	[Test]
+	public void DdgiEstimatorAveragesLongerWhileTheLightIsSteady()
+	{
+		// One in eight updates finds a sunlit patch, as when few of a probe's rays reach a small bright surface.
+		var state = new DdgiVarianceData(Vector3.One, Vector3.One, new Vector3(7.0f));
+		var lowest = float.MaxValue;
+		var highest = 0.0f;
+		for (var update = 0; update < 800; update++)
+		{
+			state = DdgiUtilities.UpdateVarianceEstimator(new Vector3(update % 8 == 0 ? 8.0f : 0.0f), state, 0.2f);
+			if (update >= 400)
+			{
+				lowest = MathF.Min(lowest, state.Mean.X);
+				highest = MathF.Max(highest, state.Mean.X);
+			}
+		}
+
+		// At the full blend of a tenth, one bright update alone moves the mean by 0.7.
+		Assert.That(highest - lowest, Is.LessThan(0.4f));
+		Assert.That((highest + lowest) * 0.5f, Is.EqualTo(1.0f).Within(0.25f));
 	}
 
 	[Test]
@@ -1064,18 +1086,18 @@ internal sealed class RayTracingSceneResourcesTests
 			state = DdgiUtilities.UpdateVarianceEstimator(Vector3.Zero, state, 0.2f);
 		}
 
-		// The cumulative mean of one seed and three dark observations, where a settled estimator would still hold
-		// 0.9^3 of the seed.
-		Assert.That(state.Mean.X, Is.EqualTo(2.5f).Within(1e-5f));
+		// Weights 1 to 4 for the seed and three dark observations leave it a tenth, where a settled estimator would
+		// still hold 0.9^3 of the seed.
+		Assert.That(state.Mean.X, Is.EqualTo(1.0f).Within(1e-5f));
 		Assert.That(state.UpdateCount, Is.EqualTo(4u));
 	}
 
 	[Test]
 	public void DdgiWarmUpHistoryWeightReachesTheConfiguredHysteresis()
 	{
-		Assert.That(DdgiUtilities.GetWarmUpHistoryWeight(0.97f, 0), Is.EqualTo(0.5f));
-		Assert.That(DdgiUtilities.GetWarmUpHistoryWeight(0.97f, 1), Is.EqualTo(0.5f));
-		Assert.That(DdgiUtilities.GetWarmUpHistoryWeight(0.97f, 3), Is.EqualTo(0.75f));
+		Assert.That(DdgiUtilities.GetWarmUpHistoryWeight(0.97f, 0), Is.EqualTo(1.0f / 3.0f));
+		Assert.That(DdgiUtilities.GetWarmUpHistoryWeight(0.97f, 1), Is.EqualTo(1.0f / 3.0f));
+		Assert.That(DdgiUtilities.GetWarmUpHistoryWeight(0.97f, 3), Is.EqualTo(0.6f));
 		Assert.That(DdgiUtilities.GetWarmUpHistoryWeight(0.97f, DdgiUtilities.WarmUpUpdateLimit), Is.EqualTo(0.97f));
 		Assert.That(
 			DdgiUtilities.GetNextWarmUpUpdateCount(DdgiUtilities.WarmUpUpdateLimit),
@@ -1132,7 +1154,7 @@ internal sealed class RayTracingSceneResourcesTests
 
 		foreach (var normal in new[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, Vector3.Normalize(Vector3.One) })
 		{
-			var evaluated = DdgiUtilities.EvaluateDiffuse(sh, normal);
+			var evaluated = DdgiUtilities.EvaluateSh(sh, normal);
 			Assert.That(evaluated.X, Is.EqualTo(radiance.X).Within(0.002f));
 			Assert.That(evaluated.Y, Is.EqualTo(radiance.Y).Within(0.002f));
 			Assert.That(evaluated.Z, Is.EqualTo(radiance.Z).Within(0.002f));
@@ -1157,10 +1179,10 @@ internal sealed class RayTracingSceneResourcesTests
 		Assert.That(zSh.Lx, Is.EqualTo(Vector3.Zero));
 		Assert.That(zSh.Ly, Is.EqualTo(Vector3.Zero));
 
-		var facing = DdgiUtilities.EvaluateDiffuse(xSh, Vector3.UnitX).X;
-		var perpendicular = DdgiUtilities.EvaluateDiffuse(xSh, Vector3.UnitY).X;
-		var halfway = DdgiUtilities.EvaluateDiffuse(xSh, Vector3.Normalize(Vector3.UnitX + Vector3.UnitY)).X;
-		var opposite = DdgiUtilities.EvaluateDiffuse(xSh, -Vector3.UnitX);
+		var facing = DdgiUtilities.EvaluateSh(xSh, Vector3.UnitX).X;
+		var perpendicular = DdgiUtilities.EvaluateSh(xSh, Vector3.UnitY).X;
+		var halfway = DdgiUtilities.EvaluateSh(xSh, Vector3.Normalize(Vector3.UnitX + Vector3.UnitY)).X;
+		var opposite = DdgiUtilities.EvaluateSh(xSh, -Vector3.UnitX);
 		Assert.That(halfway, Is.GreaterThan(perpendicular));
 		Assert.That(halfway, Is.LessThan(facing));
 		Assert.That(opposite.X, Is.GreaterThan(0.0f));
@@ -1171,21 +1193,28 @@ internal sealed class RayTracingSceneResourcesTests
 	}
 
 	[Test]
-	public void DdgiL1ShReconstructsConstantRawRadianceForEveryDirection()
+	public void DdgiShReconstructsLightFromOneSideWithoutLosingEnergy()
 	{
+		// Cosine-filtered light from a single direction, irradiance / PI = max(cos, 0), projected as the probes do.
 		const int sampleCount = 4096;
-		var radiance = new Vector3(1.5f, 0.75f, 0.25f);
 		var sh = default(DdgiL1Sh);
 		var solidAngle = 4.0f * MathF.PI / sampleCount;
 		for (var sampleIndex = 0; sampleIndex < sampleCount; sampleIndex++)
 		{
-			sh += DdgiUtilities.ProjectRadiance(SphericalFibonacci(sampleIndex, sampleCount), radiance, solidAngle);
+			var direction = SphericalFibonacci(sampleIndex, sampleCount);
+			sh += DdgiUtilities.ProjectRadiance(direction, new Vector3(MathF.Max(direction.X, 0.0f)), solidAngle);
 		}
 
-		foreach (var direction in new[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, Vector3.Normalize(Vector3.One) })
+		var average = 0.0f;
+		for (var sampleIndex = 0; sampleIndex < sampleCount; sampleIndex++)
 		{
-			AssertVector3(DdgiUtilities.EvaluateRadiance(sh, direction), radiance, 0.002f);
+			average += DdgiUtilities.EvaluateSh(sh, SphericalFibonacci(sampleIndex, sampleCount)).X / sampleCount;
 		}
+
+		// Evaluating the bands linearly gives 0.75 towards the light, and clamps to zero behind.
+		Assert.That(DdgiUtilities.EvaluateSh(sh, Vector3.UnitX).X, Is.EqualTo(1.0f).Within(0.06f));
+		Assert.That(DdgiUtilities.EvaluateSh(sh, -Vector3.UnitX).X, Is.InRange(0.0f, 0.02f));
+		Assert.That(average, Is.EqualTo(0.25f).Within(0.005f));
 	}
 
 	[Test]
@@ -1193,9 +1222,9 @@ internal sealed class RayTracingSceneResourcesTests
 	{
 		var sh = DdgiUtilities.ProjectRadiance(Vector3.UnitX, Vector3.One, 1.0f);
 
-		var facing = DdgiUtilities.EvaluateRadiance(sh, Vector3.UnitX).X;
-		var perpendicular = DdgiUtilities.EvaluateRadiance(sh, Vector3.UnitY).X;
-		var opposite = DdgiUtilities.EvaluateRadiance(sh, -Vector3.UnitX).X;
+		var facing = DdgiUtilities.EvaluateSh(sh, Vector3.UnitX).X;
+		var perpendicular = DdgiUtilities.EvaluateSh(sh, Vector3.UnitY).X;
+		var opposite = DdgiUtilities.EvaluateSh(sh, -Vector3.UnitX).X;
 
 		Assert.That(facing, Is.GreaterThan(perpendicular));
 		Assert.That(perpendicular, Is.GreaterThan(opposite));
@@ -1210,7 +1239,7 @@ internal sealed class RayTracingSceneResourcesTests
 			Vector3.Zero,
 			new Vector3(100.0f));
 
-		var opposite = DdgiUtilities.EvaluateRadiance(sh, -Vector3.UnitX);
+		var opposite = DdgiUtilities.EvaluateSh(sh, -Vector3.UnitX);
 
 		Assert.That(opposite.X, Is.GreaterThan(0.0f));
 		Assert.That(opposite.Y, Is.GreaterThan(0.0f));
@@ -1228,12 +1257,20 @@ internal sealed class RayTracingSceneResourcesTests
 	}
 
 	[Test]
-	public void DdgiVisibilityMomentsRemainDirectional()
+	public void DdgiVisibilityLobeNarrowsAsRaySetsAddUp()
 	{
-		Assert.That(DdgiUtilities.GetVisibilityDirectionalWeight(1.0f), Is.EqualTo(1.0f));
-		Assert.That(DdgiUtilities.GetVisibilityDirectionalWeight(0.9f), Is.LessThan(0.04f));
-		Assert.That(DdgiUtilities.GetVisibilityDirectionalWeight(0.5f), Is.LessThan(1e-8f));
-		Assert.That(DdgiUtilities.GetVisibilityDirectionalWeight(0.9f, 64), Is.GreaterThan(0.3f));
+		var first = DdgiUtilities.GetVisibilityFilterExponent(64, historyUpdateCount: 0, tileInteriorSize: 16);
+		var second = DdgiUtilities.GetVisibilityFilterExponent(64, historyUpdateCount: 1, tileInteriorSize: 16);
+		var settled = DdgiUtilities.GetVisibilityFilterExponent(64, DdgiUtilities.WarmUpUpdateLimit, tileInteriorSize: 16);
+		var settledHalf = DdgiUtilities.GetVisibilityFilterExponent(64, DdgiUtilities.WarmUpUpdateLimit, tileInteriorSize: 8);
+
+		Assert.That(second, Is.GreaterThan(first));
+		Assert.That(settled, Is.GreaterThan(second));
+		Assert.That(settledHalf, Is.LessThan(settled));
+		Assert.That(first, Is.GreaterThanOrEqualTo(8.0f));
+
+		// Settled, a ray 30 degrees off a texel's direction no longer counts towards it.
+		Assert.That(MathF.Pow(MathF.Cos(MathF.PI / 6.0f), settled), Is.LessThan(0.002f));
 	}
 
 	[Test]
@@ -1263,11 +1300,23 @@ internal sealed class RayTracingSceneResourcesTests
 	}
 
 	[Test]
-	public void DdgiProbeNormalWeightStronglyRejectsBackSideProbes()
+	public void DdgiProbeWeightKeepsProbesThatSeeTheSurface()
 	{
-		Assert.That(DdgiUtilities.GetProbeNormalWeight(1.0f), Is.EqualTo(1.0f));
-		Assert.That(DdgiUtilities.GetProbeNormalWeight(0.0f), Is.EqualTo(0.25f));
-		Assert.That(DdgiUtilities.GetProbeNormalWeight(-1.0f), Is.EqualTo(0.0f));
+		Assert.That(DdgiUtilities.GetProbeWeight(1.0f, visibility: 1.0f), Is.EqualTo(1.0f));
+		Assert.That(DdgiUtilities.GetProbeWeight(0.0f, visibility: 1.0f), Is.EqualTo(0.25f));
+	}
+
+	[Test]
+	public void DdgiProbeWeightCrushesNearlyRejectedProbes()
+	{
+		// Sky-lit probes outside a wall are thousands of times brighter than a dark room inside it.
+		const float outsideBrightness = 10000.0f;
+		var behindSurface = DdgiUtilities.GetProbeWeight(-0.9f, visibility: 1.0f);
+		var throughWall = DdgiUtilities.GetProbeWeight(0.0f, visibility: 0.01f);
+
+		Assert.That(behindSurface * outsideBrightness, Is.LessThan(0.01f));
+		Assert.That(throughWall * outsideBrightness, Is.LessThan(0.01f));
+		Assert.That(throughWall, Is.GreaterThan(0.0f), "a corner every probe nearly rejects must still find the best one");
 	}
 
 	[Test]
@@ -1513,25 +1562,103 @@ internal sealed class RayTracingSceneResourcesTests
 	}
 
 	[Test]
-	public void DdgiRelocationMovesTowardFarthestFrontface()
+	public void DdgiRelocationBacksAwayFromACloseSurfaceWithinItsRange()
 	{
+		// A probe 6 cm from a wall in an open room, on a grid of 1 m, which lets it move 45 cm.
 		var hits = new[]
 		{
-			new DdgiRelocationHit(Vector3.UnitX, 0.05f),
-			new DdgiRelocationHit(-Vector3.UnitX, 0.4f),
-			new DdgiRelocationHit(Vector3.Normalize(new Vector3(-0.2f, 1.0f, 0.0f)), 5.0f)
+			new DdgiRelocationHit(Vector3.UnitX, 0.06f),
+			new DdgiRelocationHit(-Vector3.UnitX, 4.0f),
+			new DdgiRelocationHit(Vector3.UnitY, 5.0f)
 		};
 		var result = DdgiUtilities.SolveProbeRelocation(
 			hits,
-			keepDistance: 0.2f,
-			maxRelocationDistance: 2.0f,
+			keepDistance: 0.25f,
+			maxRelocationDistance: 0.45f,
 			maxRayDistance: 10.0f);
 
-		AssertVector3(
-			result.Offset,
-			Vector3.Normalize(new Vector3(-0.2f, 1.0f, 0.0f)));
+		AssertVector3(result.Offset, new Vector3(-0.19f, 0.0f, 0.0f));
 		Assert.That(result.State, Is.EqualTo(DdgiProbeState.Stable));
 		Assert.That(result.Decision, Is.EqualTo(DdgiProbeRelocationDecision.FrontfaceSeparation));
+	}
+
+	[TestCase(0.05f)]
+	[TestCase(0.1f)]
+	[TestCase(0.15f)]
+	[TestCase(0.22f)]
+	public void DdgiRelocationSettlesInAGapTooNarrowForItsClearance(float startX)
+	{
+		// Two walls 30 cm apart, where keeping 25 cm from both is impossible.
+		const float gapWidth = 0.3f;
+		var offset = Vector3.Zero;
+		var settledOffset = Vector3.Zero;
+		for (var update = 0; update < 64; update++)
+		{
+			var x = startX + offset.X;
+			var hits = CreateRelocationMisses();
+			for (var ray = 0; ray < hits.Length; ray++)
+			{
+				var direction = DdgiUtilities.GetRelocationRayDirection(ray);
+				var distance = direction.X > 0.0f ? (gapWidth - x) / direction.X : -x / direction.X;
+				hits[ray] = new DdgiRelocationHit(direction, distance, Valid: distance < 10.0f);
+			}
+
+			offset = DdgiUtilities.SolveProbeRelocation(hits, 0.25f, 0.45f, 10.0f, offset).Offset;
+			if (update == 16)
+			{
+				settledOffset = offset;
+			}
+
+			if (update > 16)
+			{
+				AssertVector3(offset, settledOffset);
+			}
+		}
+
+		Assert.That(startX + offset.X, Is.InRange(0.1f, 0.2f));
+	}
+
+	[Test]
+	public void DdgiRelocationStepsOffAWallSurfaceInsteadOfThroughIt()
+	{
+		// A probe exactly on the outer face of a 40 cm wall: open to one side, the wall's far face on the other.
+		var hits = CreateRelocationMisses();
+		for (var ray = 0; ray < hits.Length; ray++)
+		{
+			var direction = DdgiUtilities.GetRelocationRayDirection(ray);
+			hits[ray] = direction.X > 0.0f
+				? new DdgiRelocationHit(direction, 0.4f / direction.X, Backface: true)
+				: new DdgiRelocationHit(direction, 10.0f, Valid: false);
+		}
+
+		var result = DdgiUtilities.SolveProbeRelocation(
+			hits,
+			keepDistance: 0.25f,
+			maxRelocationDistance: 0.45f,
+			maxRayDistance: 10.0f);
+
+		Assert.That(result.Offset.X, Is.LessThan(-0.2f));
+		Assert.That(result.State, Is.EqualTo(DdgiProbeState.Stable));
+	}
+
+	[Test]
+	public void DdgiProbeKeepsItsViewBiasClearOfSurfaces()
+	{
+		var raised = DdgiUtilities.GetProbeMinFrontfaceDistance(new DiffuseGlobalIlluminationConfig
+		{
+			ProbeSpacing = 1.0f,
+			ViewBias = 0.1f,
+			ProbeMinFrontfaceDistance = 0.1f
+		});
+		var configured = DdgiUtilities.GetProbeMinFrontfaceDistance(new DiffuseGlobalIlluminationConfig
+		{
+			ProbeSpacing = 1.0f,
+			ViewBias = 0.1f,
+			ProbeMinFrontfaceDistance = 0.4f
+		});
+
+		Assert.That(raised, Is.EqualTo(0.25f).Within(1e-6f));
+		Assert.That(configured, Is.EqualTo(0.4f));
 	}
 
 	[Test]
@@ -1572,7 +1699,7 @@ internal sealed class RayTracingSceneResourcesTests
 			maxRayDistance: 10.0f,
 			previousOffset: previousOffset);
 
-		AssertVector3(result.Offset, previousOffset - Vector3.UnitX);
+		AssertVector3(result.Offset, previousOffset - Vector3.UnitX * 0.49f);
 		Assert.That(result.State, Is.EqualTo(DdgiProbeState.Stable));
 		Assert.That(result.Decision, Is.EqualTo(DdgiProbeRelocationDecision.FrontfaceSeparation));
 	}
@@ -1664,7 +1791,7 @@ internal sealed class RayTracingSceneResourcesTests
 			maxRelocationDistance: 1.0f,
 			maxRayDistance: 0.2f);
 
-		AssertVector3(result.Offset, -Vector3.UnitX * 0.2f);
+		AssertVector3(result.Offset, -Vector3.UnitX * 0.075f);
 		Assert.That(result.State, Is.EqualTo(DdgiProbeState.Stable));
 		Assert.That(result.Decision, Is.EqualTo(DdgiProbeRelocationDecision.FrontfaceSeparation));
 	}
@@ -1679,7 +1806,7 @@ internal sealed class RayTracingSceneResourcesTests
 	}
 
 	[Test]
-	public void DdgiRelocationRejectsCandidateOutsideDistanceLimitWithoutBlocking()
+	public void DdgiRelocationTurnsOffAProbeThatCannotLeaveGeometry()
 	{
 		var hits = CreateRelocationMisses();
 		for (var index = 0; index < 5; index++)
@@ -1695,7 +1822,7 @@ internal sealed class RayTracingSceneResourcesTests
 			previousOffset: new Vector3(0.5f, 0.0f, 0.0f));
 
 		AssertVector3(result.Offset, new Vector3(0.5f, 0.0f, 0.0f));
-		Assert.That(result.State, Is.EqualTo(DdgiProbeState.Stable));
+		Assert.That(result.State, Is.EqualTo(DdgiProbeState.InsideGeometry));
 	}
 
 	[Test]
@@ -1735,6 +1862,7 @@ internal sealed class RayTracingSceneResourcesTests
 			Is.True);
 		Assert.That(DdgiUtilities.CanProbeContribute(DdgiProbeState.Stable, enabled: true), Is.True);
 		Assert.That(DdgiUtilities.CanProbeContribute(DdgiProbeState.Disabled, enabled: true), Is.False);
+		Assert.That(DdgiUtilities.CanProbeContribute(DdgiProbeState.InsideGeometry, enabled: true), Is.False);
 	}
 
 	[Test]

@@ -28,7 +28,6 @@ struct DdgiSampleParams
     uint atlasRows;
     uint tileBorderSize;
     uint visibilityTileInteriorSize;
-    float maxRayDistance;
     float viewBias;
     float horizontalBlendDistance;
     float verticalBlendDistance;
@@ -62,7 +61,6 @@ struct DdgiProbeSampling
     uint atlasColumns;
     uint atlasRows;
     uint visibilityTileInteriorSize;
-    float maxRayDistance;
     float viewBias;
     float horizontalBlendDistance;
     float verticalBlendDistance;
@@ -83,7 +81,6 @@ DdgiSampleParams DdgiMakeSampleParams(DdgiProbeSampling probes, uint samplerHand
     params.atlasRows = probes.atlasRows;
     params.tileBorderSize = DDGI_TILE_BORDER_SIZE;
     params.visibilityTileInteriorSize = probes.visibilityTileInteriorSize;
-    params.maxRayDistance = probes.maxRayDistance;
     params.viewBias = probes.viewBias;
     params.horizontalBlendDistance = probes.horizontalBlendDistance;
     params.verticalBlendDistance = probes.verticalBlendDistance;
@@ -321,7 +318,7 @@ float DdgiGridInfluence(DdgiSampleParams params, float3 worldPos)
 }
 
 /// Trilinearly blends the eight surrounding probes, rejecting probes that are
-/// disabled, unconverged, or occluded from the shading point.
+/// disabled, inside geometry, or occluded from the shading point.
 DdgiShSample SampleDdgiSh(
     DdgiSampleParams params,
     float3 worldPos,
@@ -405,13 +402,6 @@ DdgiShSample SampleDdgiSh(
                 float3 toSurface = biasedPos - probePosition;
                 float distanceToProbe = length(toSurface);
                 float3 direction = distanceToProbe > 1e-4f ? toSurface / distanceToProbe : normal;
-                // A wrapped-cosine weight keeps nearby tangent probes available
-                // while strongly rejecting probes on the back side of a surface.
-                // The old linear 10% floor let probes outside thin walls retain
-                // enough weight to inject sky radiance into enclosed surfaces.
-                float wrappedNormal = saturate(dot(normal, -direction) * 0.5f + 0.5f);
-                float nWeight = wrappedNormal * wrappedNormal;
-                float weight = probeUsable ? trilinearWeight * nWeight : 0.0f;
                 float2 visibilityUv = DdgiProbeAtlasUvFromTile(
                     probePixel,
                     direction,
@@ -420,12 +410,11 @@ DdgiShSample SampleDdgiSh(
                     params.atlasColumns,
                     params.atlasRows);
                 float2 moments = visibilityTex.SampleLevel(linearSampler, visibilityUv, 0.0f).rg;
-                float normalizedDistance = saturate(distanceToProbe / max(params.maxRayDistance, 0.001f));
-                float meanDistance = moments.x;
-                float meanDistanceSquared = moments.y;
-                float visibility = DdgiEvaluateVisibility(meanDistance, meanDistanceSquared, normalizedDistance);
-                float probeWeight = probeUsable ? weight * visibility : 0.0f;
-                baseWeightSum += weight;
+                float normalizedDistance = saturate(distanceToProbe / DdgiVisibilityRange(params.probeSpacing));
+                float probeWeight = probeUsable
+                    ? trilinearWeight * DdgiProbeWeight(worldPos, normal, probePosition, moments, normalizedDistance)
+                    : 0.0f;
+                baseWeightSum += probeUsable ? trilinearWeight : 0.0f;
                 if (probeDebugEnabled != 0u && probeUsable && probeWeight > dominantProbeWeight)
                 {
                     dominantProbeWeight = probeWeight;
@@ -447,7 +436,7 @@ DdgiShSample SampleDdgiSh(
         }
     }
 
-    if (weightSum <= 1e-5f)
+    if (weightSum <= DDGI_MIN_WEIGHT_SUM)
     {
         if (probeDebugEnabled != 0u)
         {
@@ -490,37 +479,38 @@ DdgiShSample SampleDdgiSh(
     return result;
 }
 
-float DdgiShLobeScale(float3 dc, float3 directionalX, float3 directionalY, float3 directionalZ)
+/// Reconstructs cosine-filtered irradiance / PI for a direction from the L1 coefficients of a blended probe sample.
+///
+/// Evaluating the two bands linearly cannot represent light that comes from one side: it loses a quarter of it on the
+/// surface facing the light and goes negative behind, and every recursive bounce loses it again. This fits a lobe
+/// a + b * cos^p(theta / 2) to the same average and first moment instead, which matches uniform light and light from a
+/// single direction, is never negative, and preserves the average (Hazel, "Reconstructing Diffuse Lighting from Spherical
+/// Harmonic Data", 2015).
+float3 EvaluateDdgiSh(DdgiShSample sample, float3 direction)
 {
-    float3 directionalAmplitude = sqrt(
-        directionalX * directionalX +
-        directionalY * directionalY +
-        directionalZ * directionalZ);
-    float3 channelScale = select(
-        directionalAmplitude > 1e-5f.xxx,
-        dc * DDGI_SH_DIRECTIONAL_LIMIT / max(directionalAmplitude, 1e-5f.xxx),
-        1.0f.xxx);
-    return min(1.0f, min(channelScale.x, min(channelScale.y, channelScale.z)));
+    float3 average = max(sample.coefficientL0 * DDGI_SH_BASIS_L0, 0.0f.xxx);
+    float3 momentX = sample.coefficientLx * DDGI_SH_BASIS_L1;
+    float3 momentY = sample.coefficientLy * DDGI_SH_BASIS_L1;
+    float3 momentZ = sample.coefficientLz * DDGI_SH_BASIS_L1;
+    float3 momentLength = sqrt(momentX * momentX + momentY * momentY + momentZ * momentZ);
+
+    // Per channel: how one-sided the light is, from 0 for uniform to 1 for a single direction. The linear band of
+    // cosine-filtered light from a single direction peaks at twice its average.
+    float3 directionality = clamp(
+        momentLength / max(2.0f * average, 1e-7f.xxx),
+        0.0f.xxx,
+        DDGI_SH_DIRECTIONAL_LIMIT.xxx);
+    float3 cosine = (momentX * direction.x + momentY * direction.y + momentZ * direction.z) /
+        max(momentLength, 1e-7f.xxx);
+    float3 lobeExponent = 1.0f.xxx + 2.0f * directionality;
+    float3 uniformShare = (1.0f.xxx - directionality) / (1.0f.xxx + directionality);
+    float3 lobe = pow(saturate(0.5f * cosine + 0.5f), lobeExponent);
+    return average * (uniformShare + (1.0f.xxx - uniformShare) * (lobeExponent + 1.0f.xxx) * lobe);
 }
 
 float3 EvaluateDdgiDiffuse(DdgiShSample sample, float3 normal)
 {
-    // Integration stores an L1 representation of cosine-filtered irradiance / PI.
-    // Reconstruct it directly rather than applying a second cosine convolution.
-    // Limit the directional lobe before evaluation so truncated L1 ringing cannot
-    // drive individual color channels negative and create black or tinted bands.
-    float3 dc = max(sample.coefficientL0 * DDGI_SH_BASIS_L0, 0.0f.xxx);
-    float directionalScale = DDGI_SH_BASIS_L1;
-    float3 directionalX = sample.coefficientLx * directionalScale;
-    float3 directionalY = sample.coefficientLy * directionalScale;
-    float3 directionalZ = sample.coefficientLz * directionalScale;
-    float lobeScale = DdgiShLobeScale(dc, directionalX, directionalY, directionalZ);
-    float3 signedDirectional = lobeScale * (
-        directionalY * normal.y +
-        directionalZ * normal.z +
-        directionalX * normal.x);
-    float3 irradiance = dc + signedDirectional;
-    return max(irradiance, 0.0f.xxx);
+    return EvaluateDdgiSh(sample, normal);
 }
 
 /// How much of the sky's specular reflection a point inside the probe volume receives, per channel.
@@ -538,17 +528,9 @@ float3 DdgiSkySpecularOcclusion(float3 probeRadiance, float3 skyIrradianceOverPi
     return saturate(probeRadiance / max(skyIrradianceOverPi, 1e-4f.xxx));
 }
 
+/// The probes' cosine-filtered radiance along a direction, for rough reflections and gather rays that hit nothing.
 float3 EvaluateDdgiRadiance(DdgiShSample sample, float3 direction)
 {
     direction = length(direction) > 1e-5f ? normalize(direction) : float3(0.0f, 0.0f, 1.0f);
-    float3 dc = max(sample.coefficientL0 * DDGI_SH_BASIS_L0, 0.0f.xxx);
-    float3 directionalX = sample.coefficientLx * DDGI_SH_BASIS_L1;
-    float3 directionalY = sample.coefficientLy * DDGI_SH_BASIS_L1;
-    float3 directionalZ = sample.coefficientLz * DDGI_SH_BASIS_L1;
-    float lobeScale = DdgiShLobeScale(dc, directionalX, directionalY, directionalZ);
-    float3 signedDirectional = lobeScale * (
-        directionalY * direction.y +
-        directionalZ * direction.z +
-        directionalX * direction.x);
-    return max(dc + signedDirectional, 0.0f.xxx);
+    return EvaluateDdgiSh(sample, direction);
 }

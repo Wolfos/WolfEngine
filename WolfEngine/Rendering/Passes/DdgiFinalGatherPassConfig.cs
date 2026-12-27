@@ -35,7 +35,6 @@ internal readonly struct DdgiFinalGatherPassConfig
 	public required Int3 DdgiStorageOffset { get; init; }
 	public required DdgiGridShape DdgiGridShape { get; init; }
 	public required int DdgiVisibilityTileInteriorSize { get; init; }
-	public required float DdgiMaxRayDistance { get; init; }
 	public required float DdgiViewBias { get; init; }
 	public required float DdgiHorizontalBlendDistance { get; init; }
 	public required float DdgiVerticalBlendDistance { get; init; }

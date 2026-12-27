@@ -416,7 +416,7 @@ internal sealed class DdgiPass
 					config.DebugProbeRelocationReadbackIndex,
 					0,
 					Math.Max(gridShape.ProbeCount - 1, 0)),
-				ProbeMinFrontfaceDistance = Math.Max(config.ProbeMinFrontfaceDistance, 0.0f),
+				ProbeMinFrontfaceDistance = DdgiUtilities.GetProbeMinFrontfaceDistance(config),
 			ProbeBackfaceThreshold = Math.Clamp(config.ProbeBackfaceThreshold, 0.0f, 1.0f),
 			ProbeMaxRelocationDistance = DdgiUtilities.GetProbeMaxRelocationDistance(config),
 			DirectLightDirection = directLight.Direction,

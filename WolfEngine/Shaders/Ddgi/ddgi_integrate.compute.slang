@@ -42,6 +42,15 @@ uint2 DdgiVisibilityBorderLocalPixel(uint borderIndex)
         tileBorderSize + verticalIndex - visibilityTileInteriorSize);
 }
 
+/// Sharpness of the cosine lobe that gathers rays into a texel. The lobe narrows as the probe's ray sets add up, until
+/// it is about as wide as a texel; narrower than the rays seen so far, it would leave texels without any.
+float DdgiVisibilityFilterExponent(uint rayCount, uint historyUpdateCount)
+{
+    float accumulatedRayCount = float(rayCount) * float(min(historyUpdateCount + 1u, DDGI_VISIBILITY_RAY_SET_COUNT));
+    float texelExponent = float(DDGI_VISIBILITY_TEXEL_COUNT) / 6.0f + 6.0f;
+    return clamp(accumulatedRayCount / 6.0f - 1.0f, 8.0f, texelExponent);
+}
+
 [numthreads(WOLF_DDGI_VISIBILITY_TILE_SIZE, WOLF_DDGI_VISIBILITY_TILE_SIZE, 1)]
 void DdgiVisibilityIntegrateCS(
     uint3 groupId : SV_GroupID,
@@ -87,7 +96,10 @@ void DdgiVisibilityIntegrateCS(
 
         float3 texelDirection = DdgiOctDecode(
             DdgiInteriorUv(interiorPixel, visibilityTileInteriorSize));
-        float filterExponent = clamp(float(rayCount) / 6.0f - 1.0f, 8.0f, 32.0f);
+        uint historyUpdateCount = g_UsableHistory != 0u
+            ? uint(round(clamp(historyValue.a, 1.0f, float(DDGI_WARM_UP_UPDATE_LIMIT))))
+            : 0u;
+        float filterExponent = DdgiVisibilityFilterExponent(rayCount, historyUpdateCount);
         float2 moments = 0.0f.xx;
         float2 hitMoments = 0.0f.xx;
         float weightSum = 0.0f;
@@ -127,11 +139,16 @@ void DdgiVisibilityIntegrateCS(
         // Alpha holds how many updates this probe's moments average.
         float historyWeight = 0.0f;
         uint updateCount = 1u;
-        if (g_UsableHistory != 0u)
+        if (historyUpdateCount > 0u)
         {
-            uint historyUpdateCount = uint(round(clamp(historyValue.a, 1.0f, float(DDGI_WARM_UP_UPDATE_LIMIT))));
             historyWeight = DdgiWarmUpHistoryWeight(hysteresis, historyUpdateCount);
             updateCount = DdgiNextWarmUpUpdateCount(historyUpdateCount);
+
+            // One update puts about one ray in a narrow lobe, and in some texels none. Blend each texel by the share
+            // of rays it received, so the history is an average over rays rather than over updates.
+            float expectedWeightSum = float(rayCount) / (2.0f * (filterExponent + 1.0f));
+            float updateWeight = (1.0f - historyWeight) * min(weightSum / expectedWeightSum, 2.0f);
+            historyWeight = 1.0f - min(updateWeight, 1.0f);
         }
 
         finalValue = lerp(traceValue, historyValue, historyWeight);

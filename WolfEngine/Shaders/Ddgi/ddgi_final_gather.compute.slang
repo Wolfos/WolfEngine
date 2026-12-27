@@ -69,7 +69,6 @@ cbuffer FinalGatherSettings : register(b2)
     uint ddgiAtlasColumns;
     uint ddgiAtlasRows;
     uint ddgiVisibilityTileInteriorSize;
-    float ddgiMaxRayDistance;
     float ddgiViewBias;
     float ddgiHorizontalBlendDistance;
     float ddgiVerticalBlendDistance;
@@ -115,7 +114,6 @@ DdgiSampleParams MakeDdgiSampleParams()
     params.atlasRows = ddgiAtlasRows;
     params.tileBorderSize = DDGI_TILE_BORDER_SIZE;
     params.visibilityTileInteriorSize = ddgiVisibilityTileInteriorSize;
-    params.maxRayDistance = ddgiMaxRayDistance;
     params.viewBias = ddgiViewBias;
     params.horizontalBlendDistance = ddgiHorizontalBlendDistance;
     params.verticalBlendDistance = ddgiVerticalBlendDistance;
@@ -217,6 +215,18 @@ float3 SampleSkyIrradiance(float3 normal)
         .SampleLevel(GetSampler(samplerHandle), DirToEnvUV(normal), 0.0f).rgb * IBL_EXPOSURE / PI;
 }
 
+/// Light arriving along a gather ray that reached the end of its range without hitting anything.
+///
+/// The probes there know how much of the sky is blocked further along the ray, but only at low frequency: their radiance
+/// is what the sky's irradiance map would hold in the open. Their ratio scales the sharp sky radiance down, which keeps
+/// the bright horizon seen through a doorway, and whatever the probes see beyond the sky's own light is added on top.
+float3 SampleGatherMiss(float3 probeRadiance, float3 rayDirection)
+{
+    float3 openSkyIrradiance = SampleSkyIrradiance(rayDirection);
+    float3 skyVisibility = DdgiSkySpecularOcclusion(probeRadiance, openSkyIrradiance);
+    return SampleSkyRadiance(rayDirection) * skyVisibility + max(probeRadiance - openSkyIrradiance, 0.0f.xxx);
+}
+
 /// At a hit, evaluate diffuse irradiance. A miss samples incoming radiance along the ray
 /// at the end of its range, with the probe bias facing back toward the ray origin.
 float3 SampleGatherIndirect(
@@ -228,7 +238,9 @@ float3 SampleGatherIndirect(
     {
         DdgiProbeDebug debug;
         DdgiShSample sample = SampleDdgiSh(params, worldPosition, normal, gridInfluence, 0u, debug);
-        probeLighting = hit ? EvaluateDdgiDiffuse(sample, normal) : EvaluateDdgiRadiance(sample, rayDirection);
+        probeLighting = hit
+            ? EvaluateDdgiDiffuse(sample, normal)
+            : SampleGatherMiss(EvaluateDdgiRadiance(sample, rayDirection), rayDirection);
         if (gridInfluence >= 1.0f)
         {
             return probeLighting;
@@ -385,8 +397,7 @@ void DdgiFinalGatherCS(uint3 dispatchThreadId : SV_DispatchThreadID)
 
     // Resolve all outcomes first so the shader emits one probe lookup for hits and misses.
     float3 indirect = SampleGatherIndirect(MakeDdgiSampleParams(), probePosition, probeNormal, direction, hit.hit);
-    float3 radiance = albedo * (direct + indirect) + emissive;
-    radiance = FinalGatherIsFinite(float4(radiance, 0.0f)) ? max(radiance, 0.0f.xxx) : 0.0f.xxx;
+    float3 radiance = albedo * indirect + emissive;
     if (fireflyClamp > 0.0f)
     {
         float luminance = dot(radiance, float3(0.2126f, 0.7152f, 0.0722f));
@@ -395,6 +406,11 @@ void DdgiFinalGatherCS(uint3 dispatchThreadId : SV_DispatchThreadID)
             radiance *= fireflyClamp / luminance;
         }
     }
+
+    // Sunlight off the hit is the main light of most interiors, comes from surfaces large enough for many rays to find,
+    // and is bounded by the sun's own intensity, so it is never a firefly.
+    radiance += albedo * direct;
+    radiance = FinalGatherIsFinite(float4(radiance, 0.0f)) ? max(radiance, 0.0f.xxx) : 0.0f.xxx;
 
     outputTexture[outputPixel] = float4(radiance, hitDistance);
 }

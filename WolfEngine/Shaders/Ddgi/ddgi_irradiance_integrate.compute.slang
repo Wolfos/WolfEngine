@@ -21,16 +21,22 @@ groupshared uint g_FilteredRadiance[DDGI_DIRECTION_COUNT];
 groupshared float3 g_TraceRadiance[DDGI_DIRECTION_COUNT];
 groupshared float3 g_TraceDirections[DDGI_DIRECTION_COUNT];
 
-uint PackRgbe(float3 rgb)
+/// rounding is what is added before the mantissa is cut, in units of its last bit.
+uint PackRgbe(float3 rgb, float rounding)
 {
     const float maxValue = asfloat(0x477F8000);
     const float minValue = asfloat(0x37800000);
     rgb = clamp(rgb, 0.0f.xxx, maxValue.xxx);
     float maxChannel = max(max(minValue, rgb.r), max(rgb.g, rgb.b));
-    float bias = asfloat((asuint(maxChannel) + 0x07804000u) & 0x7F800000u);
-    uint3 packedRgb = asuint(rgb + bias.xxx);
-    uint exponent = (asuint(bias) << 4u) + 0x10000000u;
-    return exponent | (packedRgb.b << 18u) | (packedRgb.g << 9u) | (packedRgb.r & 0x1FFu);
+    int exponent = clamp(int(floor(log2(maxChannel))) + 1, -15, 16);
+    float mantissaScale = ldexp(1.0f, 9 - exponent);
+    uint3 mantissa = min(uint3(rgb * mantissaScale + rounding.xxx), 511u.xxx);
+    return (uint(exponent + 15) << 27u) | (mantissa.b << 18u) | (mantissa.g << 9u) | mantissa.r;
+}
+
+uint PackRgbe(float3 rgb)
+{
+    return PackRgbe(rgb, 0.5f);
 }
 
 float3 UnpackRgbe(uint packed)
@@ -52,15 +58,35 @@ DdgiVarianceData LoadVarianceData(uint index)
     return data;
 }
 
-void StoreVarianceData(uint index, DdgiVarianceData data)
+/// rounding is a random number in [0, 1). A slow average moves by less than the 9-bit mantissa can hold, and plain
+/// rounding would drop every small step down while keeping the rare large steps up, so the mean would drift brighter.
+void StoreVarianceData(uint index, DdgiVarianceData data, float rounding)
 {
     g_IrradianceEstimator[index] = uint4(
-        PackRgbe(data.mean),
-        PackRgbe(data.shortMean),
+        PackRgbe(data.mean, rounding),
+        PackRgbe(data.shortMean, rounding),
         // Squared low-light values underflow RGB9E5 long before radiance does.
         // Store deviation to retain the noise estimate throughout its range.
         PackRgbe(sqrt(max(0.0f.xxx, data.variance))),
         data.updateCount);
+}
+
+/// Updates before a probe's deviation estimate is good enough to call its light steady. Until then the warm-up average
+/// already weighs every update evenly.
+static const uint DDGI_STEADY_LIGHT_MINIMUM_UPDATES = 16u;
+
+/// Scales down how fast the mean follows new samples while the light is steady.
+///
+/// A small sunlit patch is hit by a handful of a probe's rays, a different handful each update, and an average short
+/// enough to follow a moving light passes that on as slowly drifting blotches. The short mean tells the two apart: from
+/// noise it stays within a fraction of the samples' deviation of the mean, and a real change carries it further away.
+float SteadyLightBlendScale(DdgiVarianceData data, float3 deviation)
+{
+    static const float STEADY_SCALE = 0.2f;
+    static const float3 luminanceWeights = float3(0.2126f, 0.7152f, 0.0722f);
+    float drift = abs(dot(data.shortMean - data.mean, luminanceWeights));
+    float noise = max(dot(deviation, luminanceWeights), 1e-6f);
+    return lerp(STEADY_SCALE, 1.0f, smoothstep(0.3f, 0.7f, drift / noise));
 }
 
 void MultiscaleMeanEstimator(float3 sampleValue, inout DdgiVarianceData data)
@@ -69,14 +95,21 @@ void MultiscaleMeanEstimator(float3 sampleValue, inout DdgiVarianceData data)
     float meanBlend = clamp(irradianceTemporalBlendSpeed * 0.5f, 0.01f, 0.1f);
     meanBlend = 1.0f - DdgiWarmUpHistoryWeight(1.0f - meanBlend, data.updateCount);
     float3 deviation = sqrt(max(0.0f.xxx, data.variance));
+    if (data.updateCount >= DDGI_STEADY_LIGHT_MINIMUM_UPDATES)
+    {
+        meanBlend *= SteadyLightBlendScale(data, deviation);
+    }
+
     // Track the raw observation in a short window so a sustained light change
     // can lift the envelope. Only the clipped sample enters the cached result;
     // one bright recursive ray cannot immediately become a probe firefly.
     float3 highThreshold = max(data.mean, data.shortMean) * 1.5f +
         max(0.005f.xxx, deviation * 6.0f);
     float3 filteredSample = min(sampleValue, highThreshold);
-    float3 residual = filteredSample - data.mean;
-    data.variance = lerp(data.variance, residual * residual, shortBlend * 0.5f);
+    // Around the short mean, not the mean: after a light change the mean lags behind, and that lag must not pass for
+    // noise in SteadyLightBlendScale.
+    float3 residual = filteredSample - data.shortMean;
+    data.variance = lerp(data.variance, residual * residual, shortBlend);
     data.shortMean = lerp(data.shortMean, sampleValue, shortBlend);
     data.mean = lerp(data.mean, filteredSample, meanBlend);
     data.updateCount = DdgiNextWarmUpUpdateCount(data.updateCount);
@@ -166,7 +199,7 @@ void DdgiIrradianceIntegrateCS(
         varianceData = LoadVarianceData(estimatorIndex);
     }
     MultiscaleMeanEstimator(currentRadiance, varianceData);
-    StoreVarianceData(estimatorIndex, varianceData);
+    StoreVarianceData(estimatorIndex, varianceData, DdgiHashFloat(estimatorIndex, 0x5bd1e995u, frameIndex));
     g_FilteredRadiance[groupIndex] = PackRgbe(varianceData.mean);
 
     GroupMemoryBarrierWithGroupSync();

@@ -16,7 +16,6 @@ internal readonly record struct DdgiProbeSamplingBinding(
 	Int3 StorageOffset,
 	DdgiGridShape GridShape,
 	int VisibilityTileInteriorSize,
-	float MaxRayDistance,
 	float ViewBias,
 	float HorizontalBlendDistance,
 	float VerticalBlendDistance,
@@ -31,7 +30,6 @@ internal readonly record struct DdgiProbeSamplingBinding(
 		default,
 		default,
 		1,
-		0.0f,
 		0.0f,
 		1.0f,
 		1.0f,
@@ -72,7 +70,6 @@ internal readonly record struct DdgiProbeSamplingBinding(
 			resources.DdgiStorageOffset,
 			DdgiUtilities.GetGridShape(config),
 			DdgiUtilities.GetVisibilityTileInteriorSize(config),
-			DdgiUtilities.GetMaxRayDistance(config),
 			Math.Max(config.ViewBias, 0.0f),
 			Math.Max(config.HorizontalBlendDistance, 0.001f),
 			Math.Max(config.VerticalBlendDistance, 0.001f),
@@ -106,7 +103,6 @@ internal readonly record struct DdgiProbeSamplingBinding(
 		writer.SetUInt(CachedNames.Member(constantName, "atlasColumns"), (uint)GridShape.AtlasColumns);
 		writer.SetUInt(CachedNames.Member(constantName, "atlasRows"), (uint)GridShape.AtlasRows);
 		writer.SetUInt(CachedNames.Member(constantName, "visibilityTileInteriorSize"), (uint)VisibilityTileInteriorSize);
-		writer.SetFloat(CachedNames.Member(constantName, "maxRayDistance"), MaxRayDistance);
 		writer.SetFloat(CachedNames.Member(constantName, "viewBias"), ViewBias);
 		writer.SetFloat(CachedNames.Member(constantName, "horizontalBlendDistance"), HorizontalBlendDistance);
 		writer.SetFloat(CachedNames.Member(constantName, "verticalBlendDistance"), VerticalBlendDistance);
