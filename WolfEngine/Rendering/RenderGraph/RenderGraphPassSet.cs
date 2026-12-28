@@ -55,6 +55,12 @@ internal sealed class RenderGraphPassSet
 			RayTracingScene,
 			ShadowMapPass);
 		DdgiFinalGatherSvgfPass = new(shaderSource, bindlessResourceRegistry);
+		PathTracedReferencePass = new(
+			shaderSource,
+			bindlessResourceRegistry,
+			renderer,
+			gpuDrawResources,
+			RayTracingScene);
 		TemporalAntiAliasingPass = new(shaderSource, bindlessResourceRegistry);
 		TemporalHistoryStorePass = new(shaderSource, bindlessResourceRegistry);
 		Fsr3Pass = new(shaderSource, bindlessResourceRegistry);
@@ -107,6 +113,7 @@ internal sealed class RenderGraphPassSet
 	public ReflectionsFilterPass ReflectionsFilterPass { get; }
 	public DdgiFinalGatherPass DdgiFinalGatherPass { get; }
 	public DdgiFinalGatherSvgfPass DdgiFinalGatherSvgfPass { get; }
+	public PathTracedReferencePass PathTracedReferencePass { get; }
 	public TemporalAntiAliasingPass TemporalAntiAliasingPass { get; }
 	public TemporalHistoryStorePass TemporalHistoryStorePass { get; }
 	public Fsr3Pass Fsr3Pass { get; }

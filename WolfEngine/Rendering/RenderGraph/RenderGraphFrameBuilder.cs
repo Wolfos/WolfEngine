@@ -115,6 +115,12 @@ internal readonly struct RenderViewResources
 	/// </summary>
 	public RenderGraphResourceHandle DdgiFinalGatherDenoised { get; init; }
 	public RenderGraphResourceHandle DdgiFinalGatherIrradiance { get; init; }
+
+	/// <summary>
+	/// Whether the path traced reference writes <see cref="DdgiFinalGatherIrradiance"/> this frame, in place of the
+	/// final gather.
+	/// </summary>
+	public bool UsesPathTracedReference { get; init; }
 	public RenderGraphResourceHandle ShadowMapDepth0 { get; init; }
 	public RenderGraphResourceHandle ShadowMapDepth1 { get; init; }
 	public RenderGraphResourceHandle ShadowMapDepth2 { get; init; }
@@ -251,6 +257,7 @@ internal sealed class RenderGraphFrameBuilder
 	private readonly ReflectionsFilterPass _reflectionsFilterPass;
 	private readonly DdgiFinalGatherPass _ddgiFinalGatherPass;
 	private readonly DdgiFinalGatherSvgfPass _ddgiFinalGatherSvgfPass;
+	private readonly PathTracedReferencePass _pathTracedReferencePass;
 	private readonly TemporalAntiAliasingPass _temporalAntiAliasingPass;
 	private readonly TemporalHistoryStorePass _temporalHistoryStorePass;
 	private readonly TransparentForwardPass _transparentForwardPass;
@@ -361,6 +368,7 @@ internal sealed class RenderGraphFrameBuilder
 		_reflectionsFilterPass = passSet.ReflectionsFilterPass;
 		_ddgiFinalGatherPass = passSet.DdgiFinalGatherPass;
 		_ddgiFinalGatherSvgfPass = passSet.DdgiFinalGatherSvgfPass;
+		_pathTracedReferencePass = passSet.PathTracedReferencePass;
 		_temporalAntiAliasingPass = passSet.TemporalAntiAliasingPass;
 		_temporalHistoryStorePass = passSet.TemporalHistoryStorePass;
 		_transparentForwardPass = passSet.TransparentForwardPass;
@@ -536,6 +544,10 @@ internal sealed class RenderGraphFrameBuilder
 		{
 			_view.ReleaseFinalGatherHistoryResources();
 		}
+		if (IsPathTracedReferenceDebugView(_view.RequestedSceneDebugViewId) == false || sceneEnabled == false)
+		{
+			_view.PathTracedReferenceHistory.Release();
+		}
 		if (HasReflections(config) == false || UsesReflectionDenoising(config.Reflections) == false || sceneEnabled == false)
 		{
 			_view.ReleaseReflectionHistoryResources();
@@ -610,6 +622,7 @@ internal sealed class RenderGraphFrameBuilder
 		var ddgiFinalGatherFilterIterations = 0;
 		var ddgiFinalGatherDenoisedHandle = default(RenderGraphResourceHandle);
 		var ddgiFinalGatherIrradianceHandle = default(RenderGraphResourceHandle);
+		var usesPathTracedReference = false;
 		var resolvedSceneColorHandle = default(RenderGraphResourceHandle);
 		var historyColorReadHandle = default(RenderGraphResourceHandle);
 		var historyColorWriteHandle = default(RenderGraphResourceHandle);
@@ -1043,7 +1056,14 @@ internal sealed class RenderGraphFrameBuilder
 					TextureUsage.ShaderResource | TextureUsage.UnorderedAccess,
 					new ColorRGBA(0.0f, 0.0f, 0.0f, 1.0f)));
 				ddgiProbeRelocationDecisionDebugHandle = CreateDdgiDebugTexture(sceneFramebufferSize);
-				if (DdgiUtilities.IsFinalGatherEnabled(config))
+				if (IsPathTracedReferenceDebugView(_view.RequestedSceneDebugViewId))
+				{
+					usesPathTracedReference = true;
+					_view.PathTracedReferenceHistory.Ensure(device, sceneFramebufferSize);
+					_view.PathTracedReferenceHistory.Import(_resources);
+					ddgiFinalGatherIrradianceHandle = CreateFinalGatherTexture(sceneFramebufferSize);
+				}
+				else if (DdgiUtilities.IsFinalGatherEnabled(config))
 				{
 					var finalGatherTraceSize = DdgiUtilities.GetFinalGatherTraceSize(
 						sceneFramebufferSize,
@@ -1200,6 +1220,7 @@ internal sealed class RenderGraphFrameBuilder
 			DdgiFinalGatherFilterIterations = ddgiFinalGatherFilterIterations,
 			DdgiFinalGatherDenoised = ddgiFinalGatherDenoisedHandle,
 			DdgiFinalGatherIrradiance = ddgiFinalGatherIrradianceHandle,
+			UsesPathTracedReference = usesPathTracedReference,
 			ShadowMapDepth0 = shadowMapHandle0,
 			ShadowMapDepth1 = shadowMapHandle1,
 			ShadowMapDepth2 = shadowMapHandle2,
@@ -1285,6 +1306,12 @@ internal sealed class RenderGraphFrameBuilder
 			}
 			if (ddgiFinalContributionHandle.IsValid)
 			{
+				// The ordinary image, which selecting this view lights with the reference.
+				RegisterSceneDebugView(
+					SceneDebugViewIds.PathTracedReference,
+					"Path Traced Reference",
+					_view.FrameResources.EncodedSceneColor,
+					SceneDebugViewKind.Color);
 				RegisterSceneDebugView(SceneDebugViewIds.DdgiFinalContribution, "DDGI Final Contribution", ddgiFinalContributionHandle, SceneDebugViewKind.Color);
 			}
 			if (ddgiFinalGatherTraceHandle.IsValid)
@@ -1604,7 +1631,15 @@ internal sealed class RenderGraphFrameBuilder
 		{
 			_ddgiPass.AddNodes(graph, _view);
 
-			if (_view.FrameResources.DdgiFinalGatherTrace.IsValid)
+			if (_view.FrameResources.UsesPathTracedReference)
+			{
+				_pathTracedReferencePass.AddNodes(
+					graph,
+					_view.FrameResources,
+					_sharedResources,
+					_view.PathTracedReferenceHistory);
+			}
+			else if (_view.FrameResources.DdgiFinalGatherTrace.IsValid)
 			{
 				_ddgiFinalGatherPass.AddNodes(graph, _view.FrameResources, _sharedResources);
 
@@ -2235,6 +2270,14 @@ internal sealed class RenderGraphFrameBuilder
 		return string.Equals(
 			NormalizeSceneDebugViewId(requestedDebugViewId),
 			SceneDebugViewIds.DdgiFinalContribution,
+			StringComparison.Ordinal);
+	}
+
+	private static bool IsPathTracedReferenceDebugView(string? requestedDebugViewId)
+	{
+		return string.Equals(
+			NormalizeSceneDebugViewId(requestedDebugViewId),
+			SceneDebugViewIds.PathTracedReference,
 			StringComparison.Ordinal);
 	}
 

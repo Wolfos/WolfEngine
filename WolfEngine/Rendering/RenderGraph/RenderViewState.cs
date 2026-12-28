@@ -82,6 +82,7 @@ internal sealed class RenderViewState
 		ReleaseColorPyramidResources();
 		ReleaseDdgiHistoryResources();
 		ReleaseFinalGatherHistoryResources();
+		PathTracedReferenceHistory.Release();
 		ReleaseReflectionHistoryResources();
 		HasPreviousFrameShape = false;
 		HasPreviousRenderProjection = false;
@@ -280,6 +281,15 @@ internal sealed class RenderViewState
 		DescribeFinalGatherHistory);
 
 	/// <summary>
+	/// The path traced reference's running average at render resolution, one slot per
+	/// <see cref="PathTracedReferencePass.HistorySlot"/>. Allocated only while its debug view is selected.
+	/// </summary>
+	public readonly ViewHistory<Int2> PathTracedReferenceHistory = new(
+		"Path traced reference",
+		PathTracedReferencePass.HistorySlot.Count,
+		PathTracedReferencePass.DescribeHistory);
+
+	/// <summary>
 	/// Ping-pong history of stochastic ray traced reflections' temporal accumulation at full resolution, one slot per
 	/// <see cref="ReflectionHistorySlot"/>.
 	/// </summary>
@@ -311,6 +321,7 @@ internal sealed class RenderViewState
 		CloudHistory.Complete(resources);
 		DdgiHistory.Complete(resources);
 		FinalGatherHistory.Complete(resources);
+		PathTracedReferenceHistory.Complete(resources);
 		ReflectionHistory.Complete(resources);
 		ExposureHistory.Complete(resources);
 	}
@@ -326,6 +337,7 @@ internal sealed class RenderViewState
 		FogHistory.Invalidate();
 		CloudHistory.Invalidate();
 		FinalGatherHistory.Invalidate();
+		PathTracedReferenceHistory.Invalidate();
 		ReflectionHistory.Invalidate();
 	}
 
@@ -347,6 +359,7 @@ internal sealed class RenderViewState
 		ReleaseColorPyramidResources();
 		ReleaseDdgiHistoryResources();
 		ReleaseFinalGatherHistoryResources();
+		PathTracedReferenceHistory.Release();
 		ReleaseReflectionHistoryResources();
 		ExposureHistory.Release();
 		Sky.Release();

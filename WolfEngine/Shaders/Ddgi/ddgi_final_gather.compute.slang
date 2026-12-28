@@ -10,6 +10,7 @@ import "../Common/raytracing_common.slang";
 import "../Common/rt_hit_surface.slang";
 import "../Common/rt_shadow_cascades.slang";
 import "ddgi_sample.slang";
+import "ddgi_gather_common.slang";
 
 // DDGI final gather: traces each pixel's first diffuse bounce and samples the probes where it lands,
 // instead of interpolating probes at the visible surface. The probe grid is far coarser than the
@@ -139,23 +140,6 @@ uint2 FinalGatherRepresentativePixel(uint2 tracePixel, uint2 traceSize, uint2 fu
     return min(uint2(fullPixelPosition), fullSize - 1u);
 }
 
-/// Decodes a g-buffer normal. A pixel whose normal was never written decodes to a zero vector, which
-/// plain normalize would turn into NaN; those get an arbitrary but valid up vector instead.
-float3 FinalGatherDecodeNormal(float3 encoded)
-{
-    float3 normal = encoded * 2.0f - 1.0f;
-    float lengthSquared = dot(normal, normal);
-    return lengthSquared > 1e-8f ? normal * rsqrt(lengthSquared) : float3(0.0f, 1.0f, 0.0f);
-}
-
-/// False for NaN or infinity in any channel. Tests the exponent bits rather than calling isfinite,
-/// which fast-math shader compilation is free to fold to true.
-bool FinalGatherIsFinite(float4 value)
-{
-    uint4 exponent = asuint(value) & 0x7F800000u;
-    return all(exponent != 0x7F800000u.xxxx);
-}
-
 /// Angle by which a gather ray's texture-filtering cone widens per unit of distance. A gather sample stands for
 /// one of the many directions the denoiser averages at a pixel, at most 64 frames of them; this is the solid
 /// angle one of 64 directions covers on the hemisphere, sqrt(2 pi / 64). Texture detail finer than that cone is
@@ -202,21 +186,6 @@ float2 FinalGatherSample(uint2 pixel, uint frame)
     uint index = FinalGatherHilbertIndex(pixel & 63u) + INDICES_PER_FRAME * (frame % FRAME_PERIOD);
     uint2 value = index * R2_MULTIPLIERS + 0x80000000u;
     return float2(value >> 8u) / 16777216.0f;
-}
-
-float3 CosineHemisphereDirection(float3 normal, float2 u)
-{
-    // Orthonormal basis without a branch on the normal's orientation (Duff et al. 2017).
-    float signZ = normal.z >= 0.0f ? 1.0f : -1.0f;
-    float a = -1.0f / (signZ + normal.z);
-    float b = normal.x * normal.y * a;
-    float3 tangent = float3(1.0f + signZ * normal.x * normal.x * a, signZ * b, -signZ * normal.x);
-    float3 bitangent = float3(b, signZ + normal.y * normal.y * a, -normal.y);
-
-    float radius = sqrt(u.x);
-    float angle = 6.28318530718f * u.y;
-    float3 local = float3(radius * cos(angle), radius * sin(angle), sqrt(max(1.0f - u.x, 0.0f)));
-    return normalize(tangent * local.x + bitangent * local.y + normal * local.z);
 }
 
 float3 SampleSkyRadiance(float3 direction)
@@ -332,7 +301,7 @@ void DdgiFinalGatherCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     float2 screenUv = (float2(pixel) + 0.5f) / float2(size);
     float3 cameraRelativePosition = ReconstructCameraRelativePosition(screenUv, depth);
     float3 worldPosition = cameraRelativePosition + camera.cameraOrigin;
-    float3 normal = FinalGatherDecodeNormal(GetTexture(normalHandle).Load(int3(pixel, 0)).xyz);
+    float3 normal = GatherDecodeNormal(GetTexture(normalHandle).Load(int3(pixel, 0)).xyz);
     float3 direction = CosineHemisphereDirection(normal, FinalGatherSample(outputPixel, frameIndex));
 
     // A fixed bias only holds up close to the camera. Far away, the position rebuilt from the depth buffer
@@ -426,7 +395,7 @@ void DdgiFinalGatherCS(uint3 dispatchThreadId : SV_DispatchThreadID)
     // Sunlight off the hit, like sky light from a ray that hit nothing, is the main light of most interiors and is
     // bounded by the brightness of the sun and the sky, so it is never a firefly.
     radiance += albedo * direct;
-    radiance = FinalGatherIsFinite(float4(radiance, 0.0f)) ? max(radiance, 0.0f.xxx) : 0.0f.xxx;
+    radiance = GatherIsFinite(float4(radiance, 0.0f)) ? max(radiance, 0.0f.xxx) : 0.0f.xxx;
 
     outputTexture[outputPixel] = float4(radiance, hitDistance);
 }

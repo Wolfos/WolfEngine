@@ -74,6 +74,7 @@ internal static class EngineShaderPrograms
 	public static readonly ShaderProgramId DdgiProbePack = Id("ddgi-probe-pack");
 	public static readonly ShaderProgramId DdgiFinalGather = Id("ddgi-final-gather");
 	public static readonly ShaderProgramId DdgiFinalGatherSvgf = Id("ddgi-final-gather-svgf");
+	public static readonly ShaderProgramId PathTracedReference = Id("path-traced-reference");
 	public static readonly ShaderProgramId AmbientOcclusionBlur = Id("ao-blur");
 	public static readonly ShaderProgramId AmbientOcclusionUpsample = Id("ao-upsample");
 	public static readonly ShaderProgramId TaaResolve = Id("taa-resolve");
@@ -176,6 +177,7 @@ internal sealed class EngineShaderCatalog
 			D(EngineShaderPrograms.DdgiProbePack, "Ddgi/ddgi_probe_pack.compute.slang"),
 			D(EngineShaderPrograms.DdgiFinalGather, "Ddgi/ddgi_final_gather.compute.slang"),
 			D(EngineShaderPrograms.DdgiFinalGatherSvgf, "Ddgi/ddgi_final_gather_svgf.compute.slang"),
+			D(EngineShaderPrograms.PathTracedReference, "Ddgi/path_traced_reference.compute.slang"),
 			D(EngineShaderPrograms.AmbientOcclusionBlur, "AmbientOcclusion/ao_blur.compute.slang"),
 			D(EngineShaderPrograms.AmbientOcclusionUpsample, "AmbientOcclusion/ao_upsample.compute.slang"),
 			D(EngineShaderPrograms.TaaResolve, "Taa/taa_resolve.compute.slang"),
@@ -481,6 +483,7 @@ internal sealed class EngineShaderCatalog
 		if (id == EngineShaderPrograms.DdgiProbePack) return ["DdgiProbeSamplePackCS"];
 		if (id == EngineShaderPrograms.DdgiFinalGather) return ["DdgiFinalGatherCS"];
 		if (id == EngineShaderPrograms.DdgiFinalGatherSvgf) return ["DdgiSvgfTemporalCS", "DdgiSvgfVarianceCS", "DdgiSvgfFilterCS"];
+		if (id == EngineShaderPrograms.PathTracedReference) return ["PathTracedReferenceCS"];
 		if (id == EngineShaderPrograms.AmbientOcclusionBlur) return ["AmbientOcclusionBlurCS"];
 		if (id == EngineShaderPrograms.AmbientOcclusionUpsample) return ["AmbientOcclusionUpsampleCS"];
 		if (id == EngineShaderPrograms.TaaResolve) return ["TaaResolveCS"];

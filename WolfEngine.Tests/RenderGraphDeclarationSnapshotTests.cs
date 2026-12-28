@@ -6,6 +6,7 @@ using WolfEngine.Mathematics;
 using WolfEngine.Rendering;
 using WolfEngine.Rendering.Abstraction;
 using WolfEngine.Rendering.Passes;
+using WolfEngine.Rendering.UI;
 
 namespace WolfEngine.Tests;
 
@@ -48,6 +49,49 @@ public sealed class RenderGraphDeclarationSnapshotTests
 		Assert.That(File.Exists(path), Is.True, $"No snapshot at {path}; run with WOLF_UPDATE_GRAPH_SNAPSHOTS=1.");
 		// Git may check the snapshot out with CRLF line endings on Windows.
 		Assert.That(actual, Is.EqualTo(File.ReadAllText(path).ReplaceLineEndings("\n")));
+	}
+
+	[TestCase(SceneDebugViewIds.FinalColor, false)]
+	[TestCase(SceneDebugViewIds.PathTracedReference, true)]
+	public void PathTracedReferenceReplacesTheFinalGatherOnlyWhileSelected(string debugViewId, bool expected)
+	{
+		var registry = new RenderGraphResourceRegistry();
+		var (graph, builder) = CreateFixture(registry);
+		builder.SetSceneViewportSelection(debugViewId);
+
+		RecordFrame(graph, builder, CreateFsr3Config(), hasActiveDecals: false, twoViews: false);
+
+		var passNames = graph.Passes.Select(pass => pass.Name).ToArray();
+		Assert.That(passNames.Contains("Path Traced Reference"), Is.EqualTo(expected));
+		Assert.That(passNames.Contains("DDGI Final Gather"), Is.EqualTo(expected == false));
+	}
+
+	[Test]
+	public void PathTracedReferenceRestartsWhenWhatItAveragesChanges()
+	{
+		var key = new PathTracedReferencePass.AccumulationKey(
+			Matrix4x4.Identity,
+			Vector3.Zero,
+			-Vector3.UnitY,
+			Vector3.One);
+		var movedCamera = key with { CameraOrigin = Vector3.UnitX };
+		var movedSun = key with { LightDirection = Vector3.UnitX };
+
+		Assert.That(CanAccumulate(key, key), Is.True);
+		Assert.That(CanAccumulate(key, movedCamera), Is.False);
+		Assert.That(CanAccumulate(key, movedSun), Is.False);
+		Assert.That(CanAccumulate(null, key), Is.False);
+		Assert.That(CanAccumulate(key, key, historyValid: false), Is.False);
+		Assert.That(CanAccumulate(key, key, reason: RayTracingSceneRebuildReason.Transform), Is.False);
+
+		static bool CanAccumulate(
+			PathTracedReferencePass.AccumulationKey? previous,
+			PathTracedReferencePass.AccumulationKey current,
+			bool historyValid = true,
+			RayTracingSceneRebuildReason reason = RayTracingSceneRebuildReason.None)
+		{
+			return PathTracedReferencePass.CanAccumulate(historyValid, previous, current, reason);
+		}
 	}
 
 	private static void RecordFrame(
