@@ -558,7 +558,7 @@ internal sealed partial class EditorAutomationTools
 	public Task<FoliageStateResult> GetFoliageState(CancellationToken cancellationToken) =>
 		_controller.GetFoliageStateAsync(cancellationToken);
 
-	[McpServerTool(Name = "profile_gpu_frames"), Description("Enable the existing GPU profiler and aggregate timing statistics over multiple completed GPU frames. Results include median, p95, and maximum per render pass and nested scope.")]
+	[McpServerTool(Name = "profile_gpu_frames"), Description("Enable the existing GPU profiler and aggregate timing statistics over multiple completed GPU frames. Reports elapsed GPU time, summed pass durations, gaps between timestamps, and per-pass and scope timings (median, p95, maximum).")]
 	public Task<GpuFrameProfileResult> ProfileGpuFrames(
 		[Description("Positive number of completed GPU-profile frames to aggregate.")] int frameCount,
 		CancellationToken cancellationToken) =>

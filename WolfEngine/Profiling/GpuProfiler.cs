@@ -156,7 +156,7 @@ internal sealed class GpuProfiler
 		lock (_publishSync)
 		{
 			if (!RecordingEnabled || generation != _collectionGeneration) return;
-			_spikes.Add(frame, frame.DurationMs, _clock.GetTimestamp());
+			_spikes.Add(frame, frame.ElapsedMs ?? frame.DurationMs, _clock.GetTimestamp());
 			_completedFrames[frame.FrameIndex] = frame;
 			while (_completedFrames.Count > MaxRetainedCompletedFrames)
 			{
@@ -267,9 +267,37 @@ internal sealed class GpuProfileFrame
 		{
 			total += passes[i].DurationMs;
 		}
+
 		DurationMs = total;
+		(ElapsedMs, UnaccountedMs) = MeasureTimeline(Passes);
 	}
 
+	// All timestamp pairs in a frame come from the same graphics queue. Gaps include
+	// uninstrumented work and stalls, but exclude time outside the sampled interval.
+	private static (double? Elapsed, double? Unaccounted) MeasureTimeline(IReadOnlyList<GpuProfilePass> passes)
+	{
+		var scopes = passes.SelectMany(pass => pass.Scopes).ToArray();
+		if (scopes.Length == 0 || scopes.Any(scope => scope.StartMs is null)) return (null, null);
+
+		// Different encoders and shader stages can overlap. Only count uncovered time
+		// between their intervals, even when completion order differs from timestamp order.
+		Array.Sort(scopes, static (left, right) => Nullable.Compare(left.StartMs, right.StartMs));
+		var first = scopes[0].StartMs!.Value;
+		var coveredUntil = first;
+		var gaps = 0.0;
+
+		foreach (var scope in scopes)
+		{
+			var start = scope.StartMs!.Value;
+			gaps += Math.Max(0, start - coveredUntil);
+			coveredUntil = Math.Max(coveredUntil, start + scope.DurationMs);
+		}
+
+		return (coveredUntil - first, gaps);
+	}
+
+	public double? ElapsedMs { get; }
+	public double? UnaccountedMs { get; }
 	public ulong FrameIndex { get; }
 	public double DurationMs { get; }
 	public IReadOnlyList<GpuProfilePass> Passes { get; }
@@ -314,7 +342,21 @@ internal sealed class GpuProfilePass
 	}
 }
 
-internal readonly record struct GpuProfileScope(string Name, double DurationMs);
+internal readonly record struct GpuProfileScope(string Name, double DurationMs, double? StartMs = null)
+{
+	internal static GpuProfileScope FromTimestamps(string name, ulong start, ulong end, ulong ticksPerSecond)
+	{
+		// An invalid counter must not stretch the frame back to boot or forward to the error sentinel.
+		if (ticksPerSecond == 0 || start == ulong.MaxValue || end == ulong.MaxValue || end < start)
+		{
+			return new GpuProfileScope(name, 0);
+		}
+
+		var millisecondsPerTick = 1000.0 / ticksPerSecond;
+
+		return new GpuProfileScope(name, (end - start) * millisecondsPerTick, start * millisecondsPerTick);
+	}
+}
 
 internal sealed class GpuProfileFrameCapture
 {

@@ -163,11 +163,6 @@ internal sealed class MetalGpuProfilerBackend : IGpuProfilerCaptureBackend
 		_pool.Push(block);
 	}
 
-	internal static double TicksToMilliseconds(ulong start, ulong end)
-	{
-		// Metal timestamp counter values are nanoseconds.
-		return end >= start ? (end - start) / 1_000_000.0 : 0.0;
-	}
 
 	internal readonly record struct SampleReservation(TimestampBlock Block, ulong StartIndex);
 

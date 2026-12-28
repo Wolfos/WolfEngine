@@ -89,10 +89,7 @@ internal sealed unsafe class D3D12GpuProfilerBackend : IGpuProfilerCaptureBacken
 		blocks.Clear();
 	}
 
-	internal double TicksToMilliseconds(ulong start, ulong end)
-	{
-		return end >= start ? (end - start) * 1000.0 / _timestampFrequency : 0.0;
-	}
+	internal ulong TimestampFrequency => _timestampFrequency;
 
 	internal void ReportFailure(Exception exception)
 	{

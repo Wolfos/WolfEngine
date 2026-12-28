@@ -71,6 +71,7 @@ internal sealed class MetalDescriptorTable : IGfxDescriptorTable
 		_device = device;
 		_retireArgumentBuffer = retireArgumentBuffer ??
 		                        throw new ArgumentNullException(nameof(retireArgumentBuffer));
+		TextureResidency = new MetalTextureResidency(MetalTextureResidency.CreateSet(device));
 	}
 
 	public DescriptorHandle AllocateShaderResourceView(IGfxResource resource)
@@ -95,6 +96,7 @@ internal sealed class MetalDescriptorTable : IGfxDescriptorTable
 			index = _srvCount++;
 		}
 		_srvTextures[index] = metalTexture;
+		TextureResidency.AddView(index, metalTexture.Texture, metalTexture.Descriptor.Usage);
 		UpdateCountBuffer();
 		MarkDirty();
 		EncodeSrv(index);
@@ -380,7 +382,7 @@ internal sealed class MetalDescriptorTable : IGfxDescriptorTable
 
 	internal ulong SamplerArgumentBufferBytes => _samplerArgumentBuffer.NativePtr == IntPtr.Zero ? 0UL : _samplerArgumentBuffer.Length;
 
-	public MTLTexture GetSrvTexture(int index) => _srvTextures[index]?.Texture ?? default;
+	internal MetalTextureResidency TextureResidency { get; }
 
 	public MTLTexture GetUavTexture(int index) => _uavTextures[index]?.Texture ?? default;
 
@@ -411,6 +413,8 @@ internal sealed class MetalDescriptorTable : IGfxDescriptorTable
 				{
 					return;
 				}
+
+				TextureResidency.RemoveView(index, _srvTextures[index].Texture);
 				_srvTextures[index] = _srvTextures[0];
 				MarkDirty();
 				EncodeSrv(index);

@@ -374,6 +374,7 @@ internal unsafe class WolfRendererMetal : IRenderer
     private void Shutdown()
     {
         StopDrawableAcquireThread();
+		_gfxDevice?.ReleaseTextureResidency();
 
         if (_isGpuCaptureActive)
         {

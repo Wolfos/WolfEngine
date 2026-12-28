@@ -214,38 +214,13 @@ internal sealed class EditorAutomationController
 
 	private void WriteProfile(IReadOnlyList<GpuProfileFrame> frames)
 	{
-		var passes = frames.SelectMany(frame => frame.Passes)
-			.GroupBy(pass => pass.Name, StringComparer.Ordinal)
-			.OrderBy(group => group.Key, StringComparer.Ordinal)
-			.Select(group => new GpuPassProfileResult(
-				group.Key,
-				Summarize(group.Select(pass => pass.DurationMs)),
-				group.SelectMany(pass => pass.Scopes)
-					.GroupBy(scope => scope.Name, StringComparer.Ordinal)
-					.OrderBy(scope => scope.Key, StringComparer.Ordinal)
-					.Select(scope => new GpuScopeProfileResult(scope.Key, Summarize(scope.Select(value => value.DurationMs))))
-					.ToArray()))
-			.ToArray();
-		var result = new GpuFrameProfileResult(
-			_options.ProfileFrames,
-			frames.Select(frame => frame.FrameIndex).ToArray(),
-			passes,
-			0,
-			0);
+		var result = GpuProfileSummary.Create(frames, 0, 0);
 		var path = GetProfilePath();
 		Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 		File.WriteAllText(path, JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }));
 		Console.WriteLine($"gpu profile success frames={frames.Count} path={path}");
 	}
 
-	private static GpuTimingStatistics Summarize(IEnumerable<double> samples)
-	{
-		var sorted = samples.OrderBy(value => value).ToArray();
-		if (sorted.Length == 0) return new GpuTimingStatistics(0, 0.0, 0.0, 0.0);
-		var middle = sorted.Length / 2;
-		var median = (sorted.Length & 1) == 0 ? (sorted[middle - 1] + sorted[middle]) * 0.5 : sorted[middle];
-		return new GpuTimingStatistics(sorted.Length, median, sorted[(int)Math.Ceiling(sorted.Length * 0.95) - 1], sorted[^1]);
-	}
 	private static string Normalize(string path) => path.Replace('\\', '/');
 	private static bool HasRuntimeCamera(World? world)
 	{

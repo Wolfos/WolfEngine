@@ -139,9 +139,24 @@ internal class ProfilerWindow: EditorWindow
 			return;
 		}
 
-		ImGui.Text($"Frame: {frame.FrameIndex}");
-		ImGui.SameLine();
-		ImGui.Text($"Total shader time: {frame.DurationMs:0.00} ms");
+		ImGui.Text($"Frame {frame.FrameIndex}");
+		if (frame.ElapsedMs is double elapsed && frame.UnaccountedMs is double gaps)
+		{
+			ImGui.SameLine();
+			ImGui.Text($"GPU elapsed  {elapsed:0.00} ms");
+			ImGui.TextWrapped($"Measured passes  {frame.DurationMs:0.00} ms    Unaccounted  {gaps:0.00} ms");
+			if (ImGui.IsItemHovered())
+			{
+				ImGui.SetTooltip(
+					"Unaccounted time includes stalls and unmeasured work between GPU timestamps.\n" +
+					"Overlapping passes can increase the measured sum beyond elapsed time.");
+			}
+		}
+		else
+		{
+			ImGui.Text($"Measured passes  {frame.DurationMs:0.00} ms");
+		}
+
 		if (!enabled || !_gpuProfiler.RecordingEnabled)
 		{
 			ImGui.TextUnformatted("Showing the last captured frame.");
@@ -159,7 +174,7 @@ internal class ProfilerWindow: EditorWindow
 			ImGui.TableHeadersRow();
 			for (var i = 0; i < frame.Passes.Count; i++)
 			{
-				DrawGpuPass(frame.Passes[i], frame.DurationMs, i);
+				DrawGpuPass(frame.Passes[i], frame.ElapsedMs ?? frame.DurationMs, i);
 			}
 			ImGui.EndTable();
 		}

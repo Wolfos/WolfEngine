@@ -7,6 +7,13 @@ namespace WolfEngine.Rendering;
 /// </summary>
 internal static class GraphicsConfig
 {
+	/// <summary>Set WOLF_METAL_RESIDENCY_SETS=0 to force per-encoder texture declarations.</summary>
+	public static bool EnableMetalResidencySets { get; } =
+		string.Equals(
+			Environment.GetEnvironmentVariable("WOLF_METAL_RESIDENCY_SETS"),
+			"0",
+			StringComparison.Ordinal) == false;
+
 	/// <summary>
 	/// Enable the D3D12 debug layer when creating the device (Windows only). The layer costs frame time,
 	/// so it is opt-in via WOLF_D3D_DEBUG_LAYER=1; scripts/windows/run-editor-diagnostics.cmd sets it.

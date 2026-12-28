@@ -50,6 +50,7 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 	private readonly HashSet<nint> _indirectReferencedPointers = new();
 	private bool _disposed;
 	private bool _committed;
+	private bool _usesBindlessTextures;
 	private MetalGpuProfilerBackend? _gpuProfiler;
 	private readonly List<GpuPassCaptureRange> _gpuPassCaptures = new();
 	private readonly List<MetalGpuProfilerBackend.TimestampBlock> _gpuTimestampBlocks = new();
@@ -222,9 +223,11 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 					{
 						var scope = _gpuTimestampScopes[scopeIndex];
 						var values = scope.Block.ReadPair(scope.StartIndex, scope.EndIndex);
-						scopes.Add(new GpuProfileScope(
+						scopes.Add(GpuProfileScope.FromTimestamps(
 							scope.Name,
-							MetalGpuProfilerBackend.TicksToMilliseconds(values.Start, values.End)));
+							values.Start,
+							values.End,
+							1_000_000_000)); // Metal timestamp counters are in nanoseconds.
 					}
 					range.Capture.Complete(scopes);
 				}
@@ -1224,6 +1227,11 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 			_presentDrawable = default;
 		}
 
+		if (_usesBindlessTextures)
+		{
+			_descriptorTable.TextureResidency.Use(_commandBuffer);
+		}
+
 		_commandBuffer.Commit();
 		_committed = true;
 	}
@@ -1542,14 +1550,10 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 
 	private void UseBindlessResourcesForRender()
 	{
-		var srvCount = _descriptorTable.SrvCount;
-		for (var i = 0; i < srvCount; i++)
+		_usesBindlessTextures = true;
+		foreach (var texture in _descriptorTable.TextureResidency.EncoderReads)
 		{
-			var texture = _descriptorTable.GetSrvTexture(i);
-			if (texture.NativePtr != IntPtr.Zero)
-			{
-				_renderEncoder.UseResource(texture, MTLResourceUsage.Read);
-			}
+			_renderEncoder.UseResource(texture, MTLResourceUsage.Read);
 		}
 
 		var uavCount = _descriptorTable.UavCount;
@@ -1565,14 +1569,10 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 
 	private void UseBindlessResourcesForCompute()
 	{
-		var srvCount = _descriptorTable.SrvCount;
-		for (var i = 0; i < srvCount; i++)
+		_usesBindlessTextures = true;
+		foreach (var texture in _descriptorTable.TextureResidency.EncoderReads)
 		{
-			var texture = _descriptorTable.GetSrvTexture(i);
-			if (texture.NativePtr != IntPtr.Zero)
-			{
-				_computeEncoder.UseResource(texture, MTLResourceUsage.Read);
-			}
+			_computeEncoder.UseResource(texture, MTLResourceUsage.Read);
 		}
 
 		var uavCount = _descriptorTable.UavCount;

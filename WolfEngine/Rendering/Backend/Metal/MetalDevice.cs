@@ -156,6 +156,12 @@ internal sealed class MetalDevice : IGfxDevice, ITexturePoolDevice, IGpuSubmissi
 		return new MetalCommandList(_commandQueue, _descriptorTable, _indirectCompactionKernel);
 	}
 
+	internal void ReleaseTextureResidency()
+	{
+		WaitForIdle();
+		_descriptorTable.TextureResidency.Dispose();
+	}
+
 	public void WaitForIdle()
 	{
 		while (TryDequeueSubmission(onlyWhenOverLimit: false, out var submission))

@@ -1649,13 +1649,10 @@ internal sealed partial class EditorRemoteAutomationController
 				var frames = await _gpuProfiler
 					.CollectCompletedFramesAsync(marker, frameCount, cancellationToken)
 					.ConfigureAwait(false);
-				return new GpuFrameProfileResult(
-					frameCount,
-					frames.Select(frame => frame.FrameIndex).ToArray(),
-					SummarizeGpuFrames(frames),
+				return GpuProfileSummary.Create(
+					frames,
 					_editorFrameCoordinator.CompletedSequence,
-					_renderFrameCoordinator.CompletedSequence)
-				{ MeasuredGpuWork = SummarizeTimings(frames.Select(frame => frame.DurationMs)) };
+					_renderFrameCoordinator.CompletedSequence);
 			}
 			finally
 			{
@@ -1933,26 +1930,6 @@ internal sealed partial class EditorRemoteAutomationController
 			_renderFrameCoordinator.CompletedSequence);
 	}
 
-	private static IReadOnlyList<GpuPassProfileResult> SummarizeGpuFrames(IReadOnlyList<GpuProfileFrame> frames)
-	{
-		return frames
-			.SelectMany(frame => frame.Passes)
-			.GroupBy(pass => pass.Name, StringComparer.Ordinal)
-			.OrderBy(group => group.Key, StringComparer.Ordinal)
-			.Select(passGroup => new GpuPassProfileResult(
-				passGroup.Key,
-				SummarizeTimings(passGroup.Select(pass => pass.DurationMs)),
-				passGroup
-					.SelectMany(pass => pass.Scopes)
-					.GroupBy(scope => scope.Name, StringComparer.Ordinal)
-					.OrderBy(group => group.Key, StringComparer.Ordinal)
-					.Select(scopeGroup => new GpuScopeProfileResult(
-						scopeGroup.Key,
-						SummarizeTimings(scopeGroup.Select(scope => scope.DurationMs))))
-					.ToArray()))
-			.ToArray();
-	}
-
 	private static CpuProfileNodeResult CopyCpuNode(FrameProfiler.ProfileNode node) => new(
 		node.Name,
 		node.DurationMs,
@@ -1965,22 +1942,6 @@ internal sealed partial class EditorRemoteAutomationController
 		{
 			throw new InvalidOperationException($"{parameterName} must be finite.");
 		}
-	}
-
-	private static GpuTimingStatistics SummarizeTimings(IEnumerable<double> samples)
-	{
-		var sorted = samples.OrderBy(sample => sample).ToArray();
-		if (sorted.Length == 0)
-		{
-			return new GpuTimingStatistics(0, 0.0, 0.0, 0.0);
-		}
-
-		var middle = sorted.Length / 2;
-		var median = (sorted.Length & 1) == 0
-			? (sorted[middle - 1] + sorted[middle]) * 0.5
-			: sorted[middle];
-		var p95 = sorted[(int)Math.Ceiling(sorted.Length * 0.95) - 1];
-		return new GpuTimingStatistics(sorted.Length, median, p95, sorted[^1]);
 	}
 
 	private static async Task CompleteAsync<T>(Task<T> operation, TaskCompletionSource<T> completion)

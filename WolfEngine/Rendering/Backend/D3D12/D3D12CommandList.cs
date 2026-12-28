@@ -396,9 +396,11 @@ internal unsafe class D3D12CommandList : IGfxCommandList, IDisposable
 					{
 						var scope = _gpuTimestampScopes[scopeIndex];
 						var values = blockResults[scope.Block];
-						scopes.Add(new GpuProfileScope(
+						scopes.Add(GpuProfileScope.FromTimestamps(
 							scope.Name,
-							_gpuProfiler.TicksToMilliseconds(values[scope.StartIndex], values[scope.EndIndex])));
+							values[scope.StartIndex],
+							values[scope.EndIndex],
+							_gpuProfiler.TimestampFrequency));
 					}
 					range.Capture.Complete(scopes);
 				}

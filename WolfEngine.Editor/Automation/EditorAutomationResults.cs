@@ -283,6 +283,8 @@ internal sealed record GpuFrameProfileResult(
 {
 	/// <summary>Sum of measured GPU scopes per completed frame, excluding uninstrumented work.</summary>
 	public GpuTimingStatistics? MeasuredGpuWork { get; init; }
+	public GpuTimingStatistics? ElapsedGpuTime { get; init; }
+	public GpuTimingStatistics? UnaccountedGpuTime { get; init; }
 }
 
 internal sealed record CpuProfileNodeResult(

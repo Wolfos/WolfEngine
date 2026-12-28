@@ -1,3 +1,4 @@
+using WolfEngine.Editor.Automation;
 using WolfEngine.Editor.UI;
 using WolfEngine.Profiling;
 using WolfEngine.Rendering.Abstraction;
@@ -139,6 +140,66 @@ public sealed class ProfilerWindowTests
 		Assert.That(result.DurationMs, Is.EqualTo(3.5));
 		Assert.That(result.Passes.Select(pass => pass.Name), Is.EqualTo(new[] { "First", "Second" }));
 		Assert.That(result.Passes[0].DurationMs, Is.EqualTo(1.5));
+	}
+
+	[Test]
+	public void GpuProfiler_CountsOnlyGapsBetweenCoveredIntervals()
+	{
+		var profiler = new GpuProfiler { Enabled = true };
+		var frame = profiler.BeginFrame(1)!;
+		var first = frame.AddPass("First");
+		var second = frame.AddPass("Second");
+		frame.Seal();
+
+		second.Complete([
+			GpuProfileScope.FromTimestamps("Last", 200, 220, 10_000)
+		]);
+		first.Complete([
+			GpuProfileScope.FromTimestamps("Overlapping", 120, 160, 10_000),
+			GpuProfileScope.FromTimestamps("Nested", 110, 115, 10_000),
+			GpuProfileScope.FromTimestamps("Earliest", 100, 140, 10_000)
+		]);
+
+		var result = profiler.LatestFrame!;
+		Assert.That(result.DurationMs, Is.EqualTo(10.5));
+		Assert.That(result.ElapsedMs, Is.EqualTo(12));
+		Assert.That(result.UnaccountedMs, Is.EqualTo(4));
+	}
+
+	[Test]
+	public void GpuProfiler_UsesElapsedTimeForSpikesAndAggregatesGapsPerFrame()
+	{
+		var profiler = new GpuProfiler { Enabled = true };
+		var slow = profiler.BeginFrame(1)!;
+		slow.AddPass("Slow").Complete([
+			GpuProfileScope.FromTimestamps("First", 1_000_000, 2_000_000, 1_000_000_000),
+			GpuProfileScope.FromTimestamps("Last", 9_000_000, 10_000_000, 1_000_000_000)
+		]);
+		slow.Seal();
+
+		var fast = profiler.BeginFrame(2)!;
+		fast.AddPass("Fast").Complete([new GpuProfileScope("Single", 5, 12)]);
+		fast.Seal();
+
+		Assert.That(profiler.SpikeFrame!.FrameIndex, Is.EqualTo(1));
+		var summary = GpuProfileSummary.Create(profiler.GetCompletedFramesAfter(), 0, 0);
+
+		Assert.That(summary.MeasuredGpuWork!.MedianMilliseconds, Is.EqualTo(3.5));
+		Assert.That(summary.ElapsedGpuTime!.MedianMilliseconds, Is.EqualTo(7));
+		Assert.That(summary.UnaccountedGpuTime!.MedianMilliseconds, Is.EqualTo(3.5));
+		Assert.That(summary.UnaccountedGpuTime.MaximumMilliseconds, Is.EqualTo(7));
+	}
+
+	[Test]
+	public void GpuProfiler_InvalidCounterDoesNotCreateAnArtificialGap()
+	{
+		var valid = new GpuProfileScope("Valid", 1, 100);
+		var invalid = GpuProfileScope.FromTimestamps("Invalid", 3, ulong.MaxValue, 1000);
+		var frame = new GpuProfileFrame(1, [new GpuProfilePass("Pass", [valid, invalid])]);
+
+		Assert.That(frame.DurationMs, Is.EqualTo(1));
+		Assert.That(frame.ElapsedMs, Is.Null);
+		Assert.That(frame.UnaccountedMs, Is.Null);
 	}
 
 	[Test]
