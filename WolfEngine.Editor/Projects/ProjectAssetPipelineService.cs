@@ -2799,7 +2799,7 @@ internal sealed class ProjectAssetPipelineService : IProjectAssetPipelineService
 				ImportComputeShaderSource),
 			new AssetImporterDescriptor(
 				AssetImporterIds.ThreeDScene,
-				17,
+				18,
 				path =>
 				{
 					var extension = Path.GetExtension(path);

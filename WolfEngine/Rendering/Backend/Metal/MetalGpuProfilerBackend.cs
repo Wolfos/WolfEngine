@@ -163,7 +163,6 @@ internal sealed class MetalGpuProfilerBackend : IGpuProfilerCaptureBackend
 		_pool.Push(block);
 	}
 
-
 	internal readonly record struct SampleReservation(TimestampBlock Block, ulong StartIndex);
 
 	internal sealed unsafe class TimestampBlock
@@ -185,21 +184,26 @@ internal sealed class MetalGpuProfilerBackend : IGpuProfilerCaptureBackend
 			IsSealed = false;
 		}
 
-		public (ulong Start, ulong End) ReadPair(ulong startIndex, ulong endIndex)
+		public void ResolveStages(ulong startIndex, string? computeName, List<GpuProfileScope> scopes)
 		{
-			if (endIndex < startIndex)
+			// A render encoder reserves both pairs together. Resolve them together so the
+			// fragment timestamps can be checked against their own vertex stage.
+			var length = computeName is null ? 4UL : 2UL;
+			var range = new NSRange
 			{
-				throw new ArgumentOutOfRangeException(nameof(endIndex));
-			}
-			var length = endIndex - startIndex + 1;
-			// Not disposed: resolveCounterRange returns autoreleased data the caller does not own.
-			var data = SampleBuffer.ResolveCounterRange(new NSRange { location = startIndex, length = length });
+				location = startIndex,
+				length = length
+			};
+
+			// resolveCounterRange returns autoreleased data the caller does not own.
+			var data = SampleBuffer.ResolveCounterRange(range);
 			if (data.MutableBytes == IntPtr.Zero || data.Length < length * sizeof(ulong))
 			{
 				throw new InvalidOperationException("Metal returned an incomplete timestamp counter result.");
 			}
-			var values = new ReadOnlySpan<ulong>((void*)data.MutableBytes, checked((int)length));
-			return (values[0], values[checked((int)(endIndex - startIndex))]);
+
+			var values = new ReadOnlySpan<ulong>((void*)data.MutableBytes, (int)length);
+			MetalStageTimestamps.Append(scopes, computeName, values);
 		}
 	}
 }

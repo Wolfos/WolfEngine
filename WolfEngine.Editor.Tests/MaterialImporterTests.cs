@@ -220,6 +220,38 @@ public sealed class MaterialImporterTests
 		Assert.That(ormTexture.PixelData, Is.EqualTo(new byte[] { 255, 255, 255, 0, 255, 255, 255, 255 }));
 	}
 
+	[TestCase(true, 47)]
+	[TestCase(false, 255)]
+	public void GltfOrm_UsesRedOnlyWhenOcclusionIsDeclared(bool hasOcclusion, int expectedRed)
+	{
+		using var directory = new TempDirectory();
+		CreateTexture(directory.Path, "packed.png", new RgbaPixel(47, 125, 201, 255));
+
+		var document = JsonNode.Parse(CreateClearCoatGltf())!;
+		document["images"]![0]!["uri"] = "packed.png";
+		var material = document["materials"]![1]!;
+		var pbr = material["pbrMetallicRoughness"]!;
+		pbr["metallicRoughnessTexture"] = new JsonObject { ["index"] = 0 };
+
+		if (hasOcclusion)
+		{
+			material["occlusionTexture"] = new JsonObject { ["index"] = 0 };
+		}
+
+		var path = Path.Combine(directory.Path, "packed.gltf");
+		File.WriteAllText(path, document.ToJsonString());
+
+		IThreeDFileImporter importer = new ThreeDFileImporter(new StbImageLoader());
+		var scene = importer.Import(path, 1.0f);
+		var imported = scene.Materials.Single(item => item.MetallicRoughnessTextureIndex.HasValue);
+		var roughness = scene.Textures[imported.MetallicRoughnessTextureIndex!.Value];
+		ImportedTexture? occlusion = imported.OcclusionTextureIndex is int index ? scene.Textures[index] : null;
+
+		var packed = CreateOrmTexture(roughness, occlusion, null);
+
+		Assert.That(packed.PixelData[..4], Is.EqualTo(new byte[] { (byte)expectedRed, 125, 201, 255 }));
+	}
+
 	[Test]
 	public void ThreeDFileImporter_GltfClearCoat_ReachesTheImportedMaterial()
 	{

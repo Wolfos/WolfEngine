@@ -54,7 +54,7 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 	private MetalGpuProfilerBackend? _gpuProfiler;
 	private readonly List<GpuPassCaptureRange> _gpuPassCaptures = new();
 	private readonly List<MetalGpuProfilerBackend.TimestampBlock> _gpuTimestampBlocks = new();
-	private readonly List<GpuTimestampScope> _gpuTimestampScopes = new();
+	private readonly List<GpuEncoderSamples> _gpuEncoderSamples = new();
 	private bool _gpuProfilingFailed;
 	private ulong _gpuFrameIndex;
     private readonly List<string> _eventNames = new();
@@ -189,7 +189,7 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 		}
 		_gpuProfiler = profiler;
 		_gpuFrameIndex = passCapture.FrameIndex;
-		_gpuPassCaptures.Add(new(passCapture, _gpuTimestampScopes.Count, -1));
+		_gpuPassCaptures.Add(new(passCapture, _gpuEncoderSamples.Count, -1));
 	}
 
 	internal void CompleteGpuProfiling()
@@ -211,24 +211,20 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 				for (var captureIndex = 0; captureIndex < _gpuPassCaptures.Count; captureIndex++)
 				{
 					var range = _gpuPassCaptures[captureIndex];
-					var scopeCount = range.ScopeEndExclusive - range.ScopeStart;
-					if (scopeCount == 0)
+					var encoderCount = range.EncoderEndExclusive - range.EncoderStart;
+					if (encoderCount == 0)
 					{
 						range.Capture.Complete(Array.Empty<GpuProfileScope>());
 						continue;
 					}
 
-					var scopes = new List<GpuProfileScope>(scopeCount);
-					for (var scopeIndex = range.ScopeStart; scopeIndex < range.ScopeEndExclusive; scopeIndex++)
+					var scopes = new List<GpuProfileScope>(encoderCount * 2);
+					for (var encoderIndex = range.EncoderStart; encoderIndex < range.EncoderEndExclusive; encoderIndex++)
 					{
-						var scope = _gpuTimestampScopes[scopeIndex];
-						var values = scope.Block.ReadPair(scope.StartIndex, scope.EndIndex);
-						scopes.Add(GpuProfileScope.FromTimestamps(
-							scope.Name,
-							values.Start,
-							values.End,
-							1_000_000_000)); // Metal timestamp counters are in nanoseconds.
+						var encoder = _gpuEncoderSamples[encoderIndex];
+						encoder.Block.ResolveStages(encoder.StartIndex, encoder.ComputeName, scopes);
 					}
+
 					range.Capture.Complete(scopes);
 				}
 			}
@@ -241,7 +237,7 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 		finally
 		{
 			_gpuProfiler.ReleaseBlocks(_gpuTimestampBlocks);
-			_gpuTimestampScopes.Clear();
+			_gpuEncoderSamples.Clear();
 			_gpuPassCaptures.Clear();
 			_gpuProfiler = null;
 		}
@@ -249,13 +245,13 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 
 	private void CloseGpuPassCapture()
 	{
-		if (_gpuPassCaptures.Count == 0 || _gpuPassCaptures[^1].ScopeEndExclusive >= 0)
+		if (_gpuPassCaptures.Count == 0 || _gpuPassCaptures[^1].EncoderEndExclusive >= 0)
 		{
 			return;
 		}
 
 		var range = _gpuPassCaptures[^1];
-		_gpuPassCaptures[^1] = range with { ScopeEndExclusive = _gpuTimestampScopes.Count };
+		_gpuPassCaptures[^1] = range with { EncoderEndExclusive = _gpuEncoderSamples.Count };
 	}
 
 	private void CompleteAllGpuPassCapturesEmpty()
@@ -287,8 +283,8 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 			attachment.EndOfVertexSampleIndex = vertexEnd;
 			attachment.StartOfFragmentSampleIndex = fragmentStart;
 			attachment.EndOfFragmentSampleIndex = fragmentEnd;
-			_gpuTimestampScopes.Add(new GpuTimestampScope("Vertex stage", block, vertexStart, vertexEnd));
-			_gpuTimestampScopes.Add(new GpuTimestampScope("Fragment stage", block, fragmentStart, fragmentEnd));
+
+			_gpuEncoderSamples.Add(new GpuEncoderSamples(block, vertexStart, ComputeName: null));
 		}
 		catch (Exception exception)
 		{
@@ -314,7 +310,9 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 			attachment.SampleBuffer = block.SampleBuffer;
 			attachment.StartOfEncoderSampleIndex = start;
 			attachment.EndOfEncoderSampleIndex = end;
-			_gpuTimestampScopes.Add(new GpuTimestampScope(_eventNames.Count > 1 ? _eventNames[^1] : "Compute stage", block, start, end));
+
+			var name = _eventNames.Count > 1 ? _eventNames[^1] : "Compute stage";
+			_gpuEncoderSamples.Add(new GpuEncoderSamples(block, start, name));
 		}
 		catch (Exception exception)
 		{
@@ -334,16 +332,15 @@ internal sealed unsafe class MetalCommandList : IGfxCommandList, IDisposable
 		return reservation;
 	}
 
-	private readonly record struct GpuTimestampScope(
-		string Name,
+	private readonly record struct GpuEncoderSamples(
 		MetalGpuProfilerBackend.TimestampBlock Block,
 		ulong StartIndex,
-		ulong EndIndex);
+		string? ComputeName);
 
 	private readonly record struct GpuPassCaptureRange(
 		GpuProfilePassCapture Capture,
-		int ScopeStart,
-		int ScopeEndExclusive);
+		int EncoderStart,
+		int EncoderEndExclusive);
 
 	public void SetPrimitiveTopology(PrimitiveTopology topology)
 	{

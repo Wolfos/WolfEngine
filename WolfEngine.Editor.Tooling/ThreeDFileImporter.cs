@@ -92,6 +92,14 @@ internal sealed class ThreeDFileImporter : IThreeDFileImporter
         // whatever the exporter emitted ("ROOT", "Scene") — and that name ends up on the wrapper
         // entity a multi-root model is instantiated under. The file name is what the user recognises.
         var sceneName = Path.GetFileNameWithoutExtension(fullPath);
+		var extension = Path.GetExtension(fullPath);
+		var isGltf = extension.Equals(".gltf", StringComparison.OrdinalIgnoreCase)
+			|| extension.Equals(".glb", StringComparison.OrdinalIgnoreCase);
+
+		// Assimp exposes glTF occlusionTexture as Lightmap. Other formats can have actual lightmaps.
+		TextureType[] occlusionTypes = isGltf
+			? [TextureType.AmbientOcclusion, TextureType.Lightmap, TextureType.Ambient]
+			: [TextureType.AmbientOcclusion, TextureType.Ambient];
 
         try
         {
@@ -179,8 +187,7 @@ internal sealed class ThreeDFileImporter : IThreeDFileImporter
                     textureLookup,
                     textures,
                     TextureSemantic.Occlusion,
-                    TextureType.AmbientOcclusion,
-                    TextureType.Ambient);
+					occlusionTypes);
 
                 var emissiveTextureIndex = TryLoadMaterialTexture(
                     assimp,
