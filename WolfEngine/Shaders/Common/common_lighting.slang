@@ -244,6 +244,83 @@ float2 ComputeShadowReceiverDepthGradient(float3 normal, float3 lightDirection, 
     return gradient * min(1.0f, ShadowMaxReceiverSlope / slope);
 }
 
+// Fixed disk offsets in light space keep the pattern independent of camera jitter and frame number.
+static const float2 ShadowDisk[12] =
+{
+    float2( 0.204124f,  0.000000f),
+    float2(-0.260699f,  0.238822f),
+    float2( 0.039904f, -0.454688f),
+    float2( 0.328595f,  0.428593f),
+    float2(-0.603011f, -0.106664f),
+    float2( 0.571225f, -0.363367f),
+    float2(-0.191063f,  0.710747f),
+    float2(-0.364380f, -0.701589f),
+    float2( 0.790557f,  0.288709f),
+    float2(-0.822442f,  0.339494f),
+    float2( 0.396470f, -0.847238f),
+    float2( 0.292985f,  0.934073f)
+};
+
+// Accumulate separation and blocker coverage with bilinear weights. This keeps the estimated
+// penumbra continuous as a sample crosses a texel boundary on a sloped receiver.
+float2 ShadowBlockerSample(Texture2D<float4> shadowMap, SamplerState shadowSampler,
+    float2 uv, float2 size, ShadowReceiverPlane receiver)
+{
+    float2 pos = uv * size - 0.5f;
+    float2 base = floor(pos);
+    float2 f = pos - base;
+    float2 corner = (base + 1.0f) / size;
+    float4 depths = shadowMap.GatherRed(shadowSampler, corner);
+
+    // Gather order is lower left, lower right, upper right, upper left.
+    float4 x = base.x + float4(0, 1, 1, 0);
+    float4 y = base.y + float4(1, 1, 0, 0);
+    float4 separation = receiver.depth - depths
+        + receiver.depthGradient.x * ((x + 0.5f) / size.x - receiver.uv.x)
+        + receiver.depthGradient.y * ((y + 0.5f) / size.y - receiver.uv.y);
+    float4 weights = float4(1 - f.x, f.x, f.x, 1 - f.x) * float4(f.y, f.y, 1 - f.y, 1 - f.y);
+    weights *= float4((x >= 0) & (x < size.x) & (y >= 0) & (y < size.y) & (separation > 0) & (depths < 1));
+    return float2(dot(separation, weights), dot(weights, 1.0f.xxxx));
+}
+
+float SampleDirectionalPCSS(Texture2D<float4> shadowMap, SamplerState shadowSampler,
+    int2 mapSize, ShadowReceiverPlane receiver, float depthToRadius, float maxRadius)
+{
+    float2 size = float2(mapSize);
+    float searchRadius = clamp(receiver.depth * depthToRadius, 0.0f, maxRadius);
+    if (searchRadius <= 0.5f)
+    {
+        return SampleShadowBilinearPCF(shadowMap, shadowSampler, receiver.uv, mapSize, receiver);
+    }
+
+    float2 blockers = ShadowBlockerSample(shadowMap, shadowSampler, receiver.uv, size, receiver);
+    [unroll]
+    for (int i = 0; i < 6; ++i)
+    {
+        float2 uv = receiver.uv + ShadowDisk[i * 2] * searchRadius / size;
+        blockers += ShadowBlockerSample(shadowMap, shadowSampler, uv, size, receiver);
+    }
+
+    if (blockers.y <= 0.0f) return 1.0f;
+
+    float radius = min(maxRadius, depthToRadius * blockers.x / blockers.y);
+    // A subtexel penumbra is already covered by one bilinear comparison.
+    if (radius < 0.25f)
+    {
+        return SampleShadowBilinearPCF(shadowMap, shadowSampler, receiver.uv, mapSize, receiver);
+    }
+
+    float visibility = 0.0f;
+    [unroll]
+    for (int i = 0; i < 12; ++i)
+    {
+        float2 uv = receiver.uv + ShadowDisk[i] * radius / size;
+        visibility += SampleShadowBilinearPCF(shadowMap, shadowSampler, uv, mapSize, receiver);
+    }
+
+    return visibility / 12.0f;
+}
+
 float ComputeDirectionalShadow(
     float3 worldPos,
     float3 receiverNormal,
@@ -253,7 +330,8 @@ float ComputeDirectionalShadow(
     uint shadowSamplerHandle,
     float2 shadowTexelSize,
     float depthBias,
-    float normalOffset)
+    float normalOffset,
+    float2 pcss)
 {
     // Normal offset: look the receiver up slightly off its surface, by more the more grazing the
     // light. This replaces most of a depth bias without moving the shadow away from its caster,
@@ -285,6 +363,16 @@ float ComputeDirectionalShadow(
     shadowMap.GetDimensions(shadowWidth, shadowHeight);
     int2 shadowMapSizeInt = int2(max(int(shadowWidth), 1), max(int(shadowHeight), 1));
 
+    ShadowReceiverPlane receiver;
+    receiver.depth = shadowPos.z - depthBias;
+    receiver.uv = uv;
+    receiver.depthGradient = ComputeShadowReceiverDepthGradient(receiverNormal, lightDirection, shadowViewProjection);
+
+    if (pcss.y > 0.0f)
+    {
+        return SampleDirectionalPCSS(shadowMap, shadowSampler, shadowMapSizeInt, receiver, pcss.x, pcss.y);
+    }
+
     float2 shadowMapSize = 1.0f / max(shadowTexelSize, 1e-6f.xx);
     float2 texelPos = uv * shadowMapSize + 0.5f;
     float2 baseTexel = floor(texelPos);
@@ -304,10 +392,6 @@ float ComputeDirectionalShadow(
     float v1 = (3.0f + s.y) / vw1;
     float v2 = s.y / vw2 + 2.0f;
 
-    ShadowReceiverPlane receiver;
-    receiver.depth = shadowPos.z - depthBias;
-    receiver.uv = uv;
-    receiver.depthGradient = ComputeShadowReceiverDepthGradient(receiverNormal, lightDirection, shadowViewProjection);
     float visibility = 0.0f;
 
     float2 sampleUV00 = (baseTexel + float2(u0, v0) - 0.5f) * shadowTexelSize;
@@ -358,22 +442,26 @@ float SampleDirectionalShadowCascade(
     uint shadowSamplerHandle,
     float2 shadowTexelSize,
     float3 shadowDepthBiases,
-    float3 shadowNormalOffsets)
+    float3 shadowNormalOffsets,
+    float4 pcssParameters)
 {
     if (cascadeIndex == 0u)
     {
         return ComputeDirectionalShadow(worldPos, receiverNormal, lightDirection, shadowViewProjection0, shadowMapHandle0,
-            shadowSamplerHandle, shadowTexelSize, shadowDepthBiases.x, shadowNormalOffsets.x);
+            shadowSamplerHandle, shadowTexelSize, shadowDepthBiases.x, shadowNormalOffsets.x,
+            float2(pcssParameters.x, pcssParameters.w));
     }
 
     if (cascadeIndex == 1u)
     {
         return ComputeDirectionalShadow(worldPos, receiverNormal, lightDirection, shadowViewProjection1, shadowMapHandle1,
-            shadowSamplerHandle, shadowTexelSize, shadowDepthBiases.y, shadowNormalOffsets.y);
+            shadowSamplerHandle, shadowTexelSize, shadowDepthBiases.y, shadowNormalOffsets.y,
+            float2(pcssParameters.y, pcssParameters.w));
     }
 
     return ComputeDirectionalShadow(worldPos, receiverNormal, lightDirection, shadowViewProjection2, shadowMapHandle2,
-        shadowSamplerHandle, shadowTexelSize, shadowDepthBiases.z, shadowNormalOffsets.z);
+        shadowSamplerHandle, shadowTexelSize, shadowDepthBiases.z, shadowNormalOffsets.z,
+        float2(pcssParameters.z, pcssParameters.w));
 }
 
 float ComputeCascadedDirectionalShadow(
@@ -392,7 +480,8 @@ float ComputeCascadedDirectionalShadow(
     float shadowCascadeBlendDistance,
     float2 shadowTexelSize,
     float3 shadowDepthBiases,
-    float3 shadowNormalOffsets)
+    float3 shadowNormalOffsets,
+    float4 pcssParameters)
 {
     uint cascadeIndex = 2u;
     if (receiverDistance <= shadowSplits.x)
@@ -420,7 +509,8 @@ float ComputeCascadedDirectionalShadow(
         shadowSamplerHandle,
         shadowTexelSize,
         shadowDepthBiases,
-        shadowNormalOffsets);
+        shadowNormalOffsets,
+        pcssParameters);
 
     if (shadowCascadeBlendDistance <= 0.0f)
     {
@@ -446,9 +536,16 @@ float ComputeCascadedDirectionalShadow(
                 shadowSamplerHandle,
                 shadowTexelSize,
                 shadowDepthBiases,
-                shadowNormalOffsets);
+                shadowNormalOffsets,
+                pcssParameters);
             float blendRange = max(shadowCascadeBlendDistance * 2.0f, 1e-6f);
             float t = saturate((receiverDistance - (boundary - shadowCascadeBlendDistance)) / blendRange);
+            // The finer cascade ends at the split. Finish the PCSS transition there so that
+            // a change in the texel radius cap cannot cause a step in softness at the split.
+            if (pcssParameters.w > 0.0f)
+            {
+                t = saturate(2.0f * t);
+            }
             return lerp(primary, nextShadow, t);
         }
     }
@@ -544,6 +641,7 @@ float EvaluateDirectionalShadow(
     float2 shadowTexelSize,
     float3 shadowDepthBiases,
     float3 shadowNormalOffsets,
+    float4 pcssParameters,
     float shadowStrength,
     uint shadowsEnabled,
     float shadowMaxDistance)
@@ -576,7 +674,8 @@ float EvaluateDirectionalShadow(
         shadowCascadeBlendDistance,
         shadowTexelSize,
         shadowDepthBiases,
-        shadowNormalOffsets);
+        shadowNormalOffsets,
+        pcssParameters);
 
     return lerp(1.0f, pcf, saturate(shadowStrength));
 }
@@ -712,6 +811,7 @@ float3 EvaluateDirectionalLights(
     float2 shadowTexelSize,
     float3 shadowDepthBiases,
     float3 shadowNormalOffsets,
+    float4 pcssParameters,
     float shadowStrength,
     uint shadowsEnabled,
     float shadowMaxDistance)
@@ -749,6 +849,7 @@ float3 EvaluateDirectionalLights(
                 shadowTexelSize,
                 shadowDepthBiases,
                 shadowNormalOffsets,
+                pcssParameters,
                 shadowStrength,
                 shadowsEnabled,
                 shadowMaxDistance);
@@ -792,6 +893,7 @@ float3 EvaluateDirectionalLightsWithTransmission(
     float2 shadowTexelSize,
     float3 shadowDepthBiases,
     float3 shadowNormalOffsets,
+    float4 pcssParameters,
     float shadowStrength,
     uint shadowsEnabled,
     float shadowMaxDistance)
@@ -835,6 +937,7 @@ float3 EvaluateDirectionalLightsWithTransmission(
                 shadowTexelSize,
                 shadowDepthBiases,
                 shadowNormalOffsets,
+                pcssParameters,
                 shadowStrength,
                 shadowsEnabled,
                 shadowMaxDistance);

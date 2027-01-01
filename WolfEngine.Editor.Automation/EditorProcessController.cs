@@ -574,10 +574,30 @@ internal sealed partial class EditorProcessController : IAsyncDisposable
 	public Task SetSceneDebugViewAsync(string? debugViewId, CancellationToken cancellationToken) =>
 		GetRunningEditor().SetSceneDebugViewAsync(debugViewId, cancellationToken);
 
-	public Task<string> SetRenderEffectsAsync(bool ambientOcclusion, bool reflections, bool diffuseGlobalIllumination,
-		bool volumetricFog, float? fogShadowDimming, CancellationToken cancellationToken) =>
+	public Task<string> SetRenderEffectsAsync(
+		bool ambientOcclusion,
+		bool reflections,
+		bool diffuseGlobalIllumination,
+		bool volumetricFog,
+		float? fogShadowDimming,
+		float? fixedExposure,
+		bool? screenSpaceShadows,
+		CancellationToken cancellationToken) =>
 		GetRunningEditor().SetRenderEffectsAsync(
-			ambientOcclusion, reflections, diffuseGlobalIllumination, volumetricFog, fogShadowDimming, cancellationToken);
+			ambientOcclusion,
+			reflections,
+			diffuseGlobalIllumination,
+			volumetricFog,
+			fogShadowDimming,
+			fixedExposure,
+			screenSpaceShadows,
+			cancellationToken);
+
+	public Task<string> SetShadowFilterAsync(
+		bool pcss,
+		float? angularDiameter,
+		CancellationToken cancellationToken) =>
+		GetRunningEditor().SetShadowFilterAsync(pcss, angularDiameter, cancellationToken);
 
 	public Task<string> SetShadowCasterCullingAsync(bool enabled, CancellationToken cancellationToken) =>
 		GetRunningEditor().SetShadowCasterCullingAsync(enabled, cancellationToken);

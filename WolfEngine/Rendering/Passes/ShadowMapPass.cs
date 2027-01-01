@@ -65,18 +65,20 @@ internal sealed class ShadowMapPass
 		ArgumentNullException.ThrowIfNull(sceneData);
 
 		var resolvedConfig = ResolvedShadowMapConfig.From(config);
-		if (!config.Enabled)
+		if (config.Enabled == false)
 		{
 			_currentFrameData = CreateDisabledFrameData(resolvedConfig);
 			return;
 		}
+
 		if (TryBuildShadowCascades(
 				sceneData,
 				resolvedConfig,
 				out var matrices,
 				out var splits,
 				out var shadowedLightIndex,
-				out var shadowStrength))
+				out var shadowStrength,
+				out var angularDiameter))
 		{
 			_currentFrameData = new ShadowFrameData(
 				enabled: true,
@@ -93,7 +95,8 @@ internal sealed class ShadowMapPass
 				depthBiases: ComputeCascadeDepthBiases(splits, resolvedConfig),
 				normalOffsets: ComputeCascadeNormalOffsets(splits, resolvedConfig),
 				strength: shadowStrength,
-				mapResolution: resolvedConfig.CascadeResolution);
+				mapResolution: resolvedConfig.CascadeResolution,
+				pcssParameters: ComputePcssParameters(config.Filter, angularDiameter, splits, resolvedConfig));
 			return;
 		}
 
@@ -107,16 +110,26 @@ internal sealed class ShadowMapPass
 	{
 		ValidateCascadeIndex(cascadeIndex);
 		var matrix = _currentFrameData.GetCascadeViewProjection(cascadeIndex);
-		if (!tightCulling || !TryGetShadowedDirectionalLight(sceneData, out var lightDirection, out _, out _))
+		if (tightCulling == false ||
+			TryGetShadowedDirectionalLight(sceneData, out var lightDirection, out _, out _, out _) == false)
 		{
 			FrustumCulling.ExtractPlanes(matrix, destination);
 			return 6;
 		}
+
 		var receiverDepth = _currentFrameData.GetCascadeSplit(cascadeIndex);
-		// Four texels cover the 5x5 PCF footprint and numerical roundoff.
-		var filterPadding = 4 * (receiverDepth * 2 / _currentFrameData.MapResolution);
-		return FrustumCulling.BuildShadowCasterPlanes(sceneData, matrix, lightDirection,
-			receiverDepth, filterPadding, destination);
+
+		// Keep the PCF margin. PCSS also needs the disk radius plus bilinear and normal offset coverage.
+		var paddingTexels = 4.0f + _currentFrameData.PcssParameters.W;
+		var filterPadding = paddingTexels * (receiverDepth * 2 / _currentFrameData.MapResolution);
+
+		return FrustumCulling.BuildShadowCasterPlanes(
+			sceneData,
+			matrix,
+			lightDirection,
+			receiverDepth,
+			filterPadding,
+			destination);
 	}
 
 	/// <summary>
@@ -470,13 +483,19 @@ internal sealed class ShadowMapPass
 		out Matrix4x4[] cascadeMatrices,
 		out float[] cascadeSplits,
 		out int shadowedLightIndex,
-		out float shadowStrength)
+		out float shadowStrength,
+		out float angularDiameter)
 	{
 		cascadeMatrices = new Matrix4x4[MaxCascadeCount];
 		cascadeSplits = new float[MaxCascadeCount];
 		shadowedLightIndex = -1;
 
-		if (TryGetShadowedDirectionalLight(sceneData, out var lightDirection, out shadowedLightIndex, out shadowStrength) == false)
+		if (TryGetShadowedDirectionalLight(
+			sceneData,
+			out var lightDirection,
+			out shadowedLightIndex,
+			out shadowStrength,
+			out angularDiameter) == false)
 		{
 			return false;
 		}
@@ -499,11 +518,13 @@ internal sealed class ShadowMapPass
 		SceneDrawData sceneData,
 		out Vector3 lightDirection,
 		out int shadowedLightIndex,
-		out float shadowStrength)
+		out float shadowStrength,
+		out float angularDiameter)
 	{
 		lightDirection = Vector3.Zero;
 		shadowedLightIndex = -1;
 		shadowStrength = DefaultStrength;
+		angularDiameter = 0.0f;
 		var directionalLightCount = 0;
 		if (sceneData.Lights.Count == 0)
 		{
@@ -526,6 +547,7 @@ internal sealed class ShadowMapPass
 
 			lightDirection = Vector3.Normalize(forward);
 			shadowedLightIndex = directionalLightCount;
+			angularDiameter = packet.Light.AngularDiameter;
 			shadowStrength = Math.Clamp(packet.Light.ShadowStrength, 0.0f, 1.0f);
 			return true;
 		}
@@ -591,7 +613,7 @@ internal sealed class ShadowMapPass
 		var maxY = centerLs.Y + halfExtent;
 
 		var nearPlane = MathF.Max(0.1f, centerLs.Z - (receiverRadius + CasterPaddingNear));
-		var depthSpan = MathF.Max((receiverRadius * 2.0f) + CasterPaddingNear + CasterPaddingFar, 1.0f);
+		var depthSpan = ComputeCascadeDepthSpan(receiverRadius);
 		var farPlane = nearPlane + depthSpan;
 		var lightProjection = Matrix4x4.CreateOrthographicOffCenterLeftHanded(
 			minX,
@@ -601,6 +623,31 @@ internal sealed class ShadowMapPass
 			nearPlane,
 			farPlane);
 		return lightView * lightProjection;
+	}
+
+	private static Vector4 ComputePcssParameters(
+		ShadowMapFilter filter,
+		float angularDiameter,
+		ReadOnlySpan<float> splits,
+		in ResolvedShadowMapConfig config)
+	{
+		if (filter != ShadowMapFilter.Pcss) return Vector4.Zero;
+
+		const float maxRadiusTexels = 8.0f;
+		var halfAngle = Light.ClampAngularDiameter(angularDiameter) * (MathF.PI / 360.0f);
+		var slope = MathF.Tan(halfAngle);
+
+		return new Vector4(
+			ComputePcssScale(splits[0], slope, config),
+			ComputePcssScale(splits[1], slope, config),
+			ComputePcssScale(splits[2], slope, config),
+			maxRadiusTexels);
+	}
+
+	private static float ComputePcssScale(float split, float slope, in ResolvedShadowMapConfig config)
+	{
+		// Orthographic depth is linear. Undo its normalization before projecting the light cone.
+		return slope * ComputeCascadeDepthSpan(split) / ComputeWorldUnitsPerTexel(split, config);
 	}
 
 	private static Vector3 ComputeCascadeDepthBiases(ReadOnlySpan<float> cascadeSplits, in ResolvedShadowMapConfig config)

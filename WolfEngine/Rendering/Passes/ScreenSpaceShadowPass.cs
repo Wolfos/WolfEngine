@@ -74,7 +74,8 @@ internal sealed class ScreenSpaceShadowPass
 			sceneData,
 			out var lightDirection,
 			out _,
-			out var lightShadowStrength);
+			out var lightShadowStrength,
+			out _);
 
 		if (Matrix4x4.Invert(sceneData.InverseProjection, out var projection) == false)
 		{

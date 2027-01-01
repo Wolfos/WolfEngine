@@ -23,6 +23,15 @@ public struct Light: IEntityComponent
 	public float ShadowStrength = 1.0f;
 
 	/// <summary>
+	/// Apparent diameter of a directional light in degrees for PCSS shadows. Defaults to 0.545°.
+	/// Rendering clamps the angle to 0–20°. Zero uses a single bilinear shadow comparison.
+	/// </summary>
+	public float AngularDiameter = 0.545f;
+
+	internal static float ClampAngularDiameter(float degrees) =>
+		float.IsFinite(degrees) ? Math.Clamp(degrees, 0.0f, 20.0f) : 0.545f;
+
+	/// <summary>
 	/// Gives a light added in the editor the defaults above. The editor adds components as zeroed structs, which
 	/// would leave a new light without shadows.
 	/// </summary>

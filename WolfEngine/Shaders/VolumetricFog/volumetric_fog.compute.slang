@@ -97,7 +97,7 @@ float ShadowVisibility(float3 relativePosition, float3 lightDirection)
     return ComputeCascadedDirectionalShadow(relativePosition, lightDirection, lightDirection, receiverDistance,
         shadowViewProjection0, shadowViewProjection1, shadowViewProjection2,
         shadowMapHandle0, shadowMapHandle1, shadowMapHandle2, shadowSamplerHandle,
-        shadowSplitsBlend.xyz, shadowSplitsBlend.w, shadowTexelSizeEnabled.xy, shadowDepthBiases.xyz, 0.0f.xxx);
+        shadowSplitsBlend.xyz, shadowSplitsBlend.w, shadowTexelSizeEnabled.xy, shadowDepthBiases.xyz, 0.0f.xxx, 0.0f.xxxx);
 }
 
 void AddMedium(float mediumExtinction, float3 mediumAlbedo, float mediumAnisotropy,

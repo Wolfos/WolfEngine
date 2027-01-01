@@ -114,6 +114,7 @@ cbuffer LightingParams : register(b3)
     float4 shadowTexelSizeBiasStrength;
     float4 shadowDepthBiases;
     float4 shadowNormalOffsets;
+    float4 pcssParameters;
     float shadowMaxDistance;
     float _lightingPadding1;
     float _lightingPadding2;
@@ -423,6 +424,7 @@ float3 EvaluateWaterDirectionalLight(SurfaceLightingInput surface, float3 viewDi
         shadowTexelSizeBiasStrength.xy,
         shadowDepthBiases.xyz,
         shadowNormalOffsets.xyz,
+        pcssParameters,
         shadowTexelSizeBiasStrength.w,
         shadowsEnabled,
         shadowMaxDistance);
@@ -758,6 +760,7 @@ TransparentOutput fragmentShader(VSOutput input, bool isFrontFace : SV_IsFrontFa
         shadowTexelSizeBiasStrength.xy,
         shadowDepthBiases.xyz,
         shadowNormalOffsets.xyz,
+        pcssParameters,
         shadowTexelSizeBiasStrength.w,
         shadowsEnabled,
         shadowMaxDistance);

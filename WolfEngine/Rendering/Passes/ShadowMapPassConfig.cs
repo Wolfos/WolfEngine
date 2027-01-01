@@ -49,7 +49,8 @@ internal readonly struct ShadowFrameData
 		Vector3 depthBiases,
 		Vector3 normalOffsets,
 		float strength,
-		int mapResolution)
+		int mapResolution,
+		Vector4 pcssParameters = default)
 	{
 		Enabled = enabled;
 		CascadeCount = cascadeCount;
@@ -66,6 +67,7 @@ internal readonly struct ShadowFrameData
 		NormalOffsets = normalOffsets;
 		Strength = strength;
 		MapResolution = mapResolution;
+		PcssParameters = pcssParameters;
 	}
 
 	public bool Enabled { get; }
@@ -88,6 +90,8 @@ internal readonly struct ShadowFrameData
 	public Vector3 NormalOffsets { get; }
 	public float Strength { get; }
 	public int MapResolution { get; }
+	// XYZ convert depth separation to a radius in texels per cascade. W caps both search and filter.
+	public Vector4 PcssParameters { get; }
 
 	internal void WriteRayHitCascadeSettings(ShaderPropertyWriter writer, in Matrix4x4 cameraViewProjection)
 	{

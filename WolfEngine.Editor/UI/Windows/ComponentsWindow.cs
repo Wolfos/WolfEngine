@@ -545,6 +545,19 @@ internal class ComponentsWindow : EditorWindow, IComponentEditor
 						targetLight.ShadowStrength = nextStrength;
 					});
 				}
+
+				if (DrawWithMixedValue(
+					IsMixed(scene, typeof(Light), [nameof(Light.AngularDiameter)]),
+					() => EditorUIUtility.InputFloat("Angular diameter (°)", ref lightValue.AngularDiameter)))
+				{
+					var diameter = Light.ClampAngularDiameter(lightValue.AngularDiameter);
+
+					ApplyLightEdit(scene, target =>
+					{
+						ref var targetLight = ref world.GetComponent<Light>(target);
+						targetLight.AngularDiameter = diameter;
+					});
+				}
             }
 
             ImGui.PopID();

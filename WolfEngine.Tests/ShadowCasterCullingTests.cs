@@ -96,6 +96,28 @@ public sealed class ShadowCasterCullingTests
 		Assert.That(pass.GetCurrentFrameData().CascadeViewProjection0, Is.EqualTo(matrix));
 	}
 
+	[Test]
+	public void PcssExpandsReceiverPlanesWithoutChangingTheCascadeProjection()
+	{
+		var scene = CreateScene();
+		var pass = DrawRecordFakes.CreateShadowMapPass();
+		Span<Vector4> pcf = stackalloc Vector4[FrustumCulling.MaxPlaneCount];
+		Span<Vector4> pcss = stackalloc Vector4[FrustumCulling.MaxPlaneCount];
+
+		pass.PrepareFrame(scene, new ShadowMapConfig());
+		var count = pass.BuildCasterCullingPlanes(scene, 0, true, pcf);
+
+		pass.PrepareFrame(scene, new ShadowMapConfig { Filter = ShadowMapFilter.Pcss });
+		Assert.That(pass.BuildCasterCullingPlanes(scene, 0, true, pcss), Is.EqualTo(count));
+		Assert.That(pcss[..6].ToArray(), Is.EqualTo(pcf[..6].ToArray()));
+		Assert.That(count, Is.GreaterThan(6));
+
+		for (var i = 6; i < count; i++)
+		{
+			Assert.That(pcss[i].W, Is.GreaterThan(pcf[i].W));
+		}
+	}
+
 	private static Vector4[] Build(SceneDrawData scene, Vector3 lightDirection)
 	{
 		var shadowView = Matrix4x4.CreateLookAtLeftHanded(-Vector3.Normalize(lightDirection) * 80,

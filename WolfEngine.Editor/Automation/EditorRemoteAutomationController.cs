@@ -385,16 +385,30 @@ internal sealed partial class EditorRemoteAutomationController
 			return $"FSR3: alpha-test reactive {alphaTestReactiveScale}, composition mask {transparencyAndCompositionMaskScale}, RCAS {sharpening} at {sharpness}. Changed in memory only.";
 		}, cancellationToken);
 
-	public Task<string> SetRenderEffectsAsync(bool ambientOcclusion, bool reflections, bool diffuseGlobalIllumination,
-		bool volumetricFog, float? fogShadowDimming, CancellationToken cancellationToken) =>
+	public Task<string> SetRenderEffectsAsync(
+		bool ambientOcclusion,
+		bool reflections,
+		bool diffuseGlobalIllumination,
+		bool volumetricFog,
+		float? fogShadowDimming,
+		float? fixedExposure,
+		bool? screenSpaceShadows,
+		CancellationToken cancellationToken) =>
 		Enqueue(() =>
 		{
 			var scene = _playSession.RuntimeScene ?? _sceneWorkspace.CurrentScene;
 			RenderConfig? config = null;
+
 			foreach (var entry in scene.World.View<WorldSettings>())
+			{
 				config = entry.First.RenderConfigAsset.Asset;
+			}
+
 			if (config is null)
+			{
 				throw new InvalidOperationException("The active scene has no resolved render config asset.");
+			}
+
 			var ao = config.AmbientOcclusion;
 			ao.Enabled = ambientOcclusion;
 			config.AmbientOcclusion = ao;
@@ -412,7 +426,52 @@ internal sealed partial class EditorRemoteAutomationController
 			}
 
 			config.VolumetricFog = fog;
+
+			if (fixedExposure is { } stops)
+			{
+				var exposure = config.Exposure;
+				exposure.Automatic = false;
+				exposure.Compensation = stops;
+				config.Exposure = exposure;
+			}
+
+			if (screenSpaceShadows is { } enabled)
+			{
+				var shadows = config.ScreenSpaceShadows;
+				shadows.Enabled = enabled;
+				config.ScreenSpaceShadows = shadows;
+			}
+
 			return "Render effects updated in memory only.";
+		}, cancellationToken);
+
+	public Task<string> SetShadowFilterAsync(
+		bool pcss,
+		float? angularDiameter,
+		CancellationToken cancellationToken) =>
+		Enqueue(() =>
+		{
+			var scene = _playSession.RuntimeScene ?? _sceneWorkspace.CurrentScene;
+			var config = GetActiveRenderConfig();
+
+			foreach (var entry in scene.World.View<Light>())
+			{
+				ref var light = ref entry.First;
+				if (light.Type != LightType.Directional) continue;
+
+				if (angularDiameter is { } degrees)
+				{
+					light.AngularDiameter = Light.ClampAngularDiameter(degrees);
+				}
+
+				var settings = config.ShadowMaps;
+				settings.Filter = pcss ? ShadowMapFilter.Pcss : ShadowMapFilter.Pcf;
+				config.ShadowMaps = settings;
+
+				return $"Shadow filter {settings.Filter}, angular diameter {light.AngularDiameter} degrees.";
+			}
+
+			throw new InvalidOperationException("The active scene has no directional light.");
 		}, cancellationToken);
 
 	public Task<string> SetShadowCasterCullingAsync(bool enabled, CancellationToken cancellationToken) =>

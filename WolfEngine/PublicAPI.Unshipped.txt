@@ -319,3 +319,9 @@ WolfEngine.FoliageBiomeEntry.PatchSeed.get -> int
 WolfEngine.FoliageBiomeEntry.PatchSeed.set -> void
 WolfEngine.FoliageType.DetailDensityLevels.get -> int
 WolfEngine.FoliageType.DetailDensityLevels.set -> void
+WolfEngine.Rendering.Light.AngularDiameter -> float
+WolfEngine.Rendering.Passes.ShadowMapFilter
+WolfEngine.Rendering.Passes.ShadowMapFilter.Pcf = 0 -> WolfEngine.Rendering.Passes.ShadowMapFilter
+WolfEngine.Rendering.Passes.ShadowMapFilter.Pcss = 1 -> WolfEngine.Rendering.Passes.ShadowMapFilter
+WolfEngine.Rendering.Passes.ShadowMapConfig.Filter.get -> WolfEngine.Rendering.Passes.ShadowMapFilter
+WolfEngine.Rendering.Passes.ShadowMapConfig.Filter.set -> WolfEngine.Rendering.Passes.ShadowMapFilter

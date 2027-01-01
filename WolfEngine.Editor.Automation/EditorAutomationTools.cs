@@ -681,11 +681,31 @@ internal sealed partial class EditorAutomationTools
 	}
 
 	[McpServerTool(Name = "set_render_effects"), Description("Set AO, reflections, diffuse GI and volumetric fog enabled states in memory without saving the render config. Disable temporal effects to isolate geometry and direct shadows for deterministic image comparisons.")]
-	public Task<string> SetRenderEffects(bool ambientOcclusion, bool reflections, bool diffuseGlobalIllumination,
+	public Task<string> SetRenderEffects(
+		bool ambientOcclusion,
+		bool reflections,
+		bool diffuseGlobalIllumination,
 		bool volumetricFog, CancellationToken cancellationToken,
-		[Description("Optional volumetric fog shadow dimming, from 0 to 1.")] float? fogShadowDimming = null) =>
+		[Description("Optional volumetric fog shadow dimming, from 0 to 1.")] float? fogShadowDimming = null,
+		[Description("Optional fixed exposure in stops for image comparisons. Disables automatic exposure.")] float? fixedExposure = null,
+		[Description("Optionally enable or disable screen-space shadows.")] bool? screenSpaceShadows = null) =>
 		_controller.SetRenderEffectsAsync(
-			ambientOcclusion, reflections, diffuseGlobalIllumination, volumetricFog, fogShadowDimming, cancellationToken);
+			ambientOcclusion,
+			reflections,
+			diffuseGlobalIllumination,
+			volumetricFog,
+			fogShadowDimming,
+			fixedExposure,
+			screenSpaceShadows,
+			cancellationToken);
+
+	[McpServerTool(Name = "set_shadow_filter")]
+	[Description("Switch surface shadow maps between PCSS and PCF in memory. Optionally set the first directional light's angular diameter in degrees.")]
+	public Task<string> SetShadowFilter(
+		bool pcss,
+		CancellationToken cancellationToken,
+		float? angularDiameter = null) =>
+		_controller.SetShadowFilterAsync(pcss, angularDiameter, cancellationToken);
 
 	[McpServerTool(Name = "set_shadow_caster_culling"), Description("Enable or disable tighter shadow-caster culling in memory without saving the render config. Use for identical-scene capture and GPU timing comparisons.")]
 	public Task<string> SetShadowCasterCulling(bool enabled, CancellationToken cancellationToken) =>

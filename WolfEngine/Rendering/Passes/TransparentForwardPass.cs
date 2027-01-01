@@ -222,6 +222,7 @@ internal sealed class TransparentForwardPass
 			ShadowedDirectionalLightIndex = shadowData.ShadowedDirectionalLightIndex,
 			ShadowDepthBiases = shadowData.DepthBiases,
 			ShadowNormalOffsets = shadowData.NormalOffsets,
+			PcssParameters = shadowData.PcssParameters,
 			ShadowStrength = shadowData.Strength,
 			ShadowsEnabled = shadowData.Enabled,
 			ShadowMaxDistance = shadowData.MaxDistance,
@@ -347,6 +348,7 @@ internal sealed class TransparentForwardPass
 				0.0f,
 				config.ShadowStrength));
 		lightingWriter.SetVector4("shadowDepthBiases", new Vector4(config.ShadowDepthBiases, 0.0f));
+		lightingWriter.SetVector4("pcssParameters", config.PcssParameters);
 		lightingWriter.SetVector4("shadowNormalOffsets", new Vector4(config.ShadowNormalOffsets, 0.0f));
 		lightingWriter.SetUInt(
 			"shadowLightIndex",

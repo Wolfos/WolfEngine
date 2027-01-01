@@ -272,6 +272,16 @@ public enum RayTracedReflectionSampling
 	Stochastic = 1
 }
 
+/// <summary>Surface filtering for directional shadow maps.</summary>
+public enum ShadowMapFilter
+{
+	/// <summary>Fixed 5×5 percentage-closer filtering.</summary>
+	Pcf = 0,
+
+	/// <summary>Contact-hardening shadows based on the directional light's angular diameter.</summary>
+	Pcss = 1
+}
+
 public struct ShadowMapConfig
 {
 	public ShadowMapConfig()
@@ -279,6 +289,8 @@ public struct ShadowMapConfig
 	}
 
 	public bool Enabled { get; set; } = true;
+	/// <summary>Use PCF by default or select PCSS to vary softness with <see cref="Light.AngularDiameter"/>.</summary>
+	public ShadowMapFilter Filter { get; set; } = ShadowMapFilter.Pcf;
 	public int CascadeCount { get; set; } = ShadowMapPass.MaxCascadeCount;
 	public bool TightCasterCulling { get; set; } = true;
 	/// <summary>Use lossless shadow indices generated during asset import; UV and skinning seams are retained when required.</summary>
