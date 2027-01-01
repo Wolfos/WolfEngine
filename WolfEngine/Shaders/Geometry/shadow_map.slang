@@ -1,6 +1,7 @@
 #define WOLF_NO_RW_TEXTURES 1
 import "../Common/common_bindless.slang";
 import "../Common/draw_data.slang";
+import "../Common/foliage_shading.slang";
 import "../Common/wind.slang";
 import "../Terrain/terrain_height_sampling.slang";
 
@@ -199,6 +200,12 @@ void fragmentShader(VSOutput input)
     Texture2D<float4> albedoTex = GetTexture(materialData.albedoHandle);
     float2 materialUv = input.uv * materialData.uvOffsetScale.zw + materialData.uvOffsetScale.xy;
     float alpha = albedoTex.Sample(sampler, materialUv).a * materialData.baseColor.a;
+    if (IsMaterialFoliage(materialData))
+    {
+        float coverage = albedoTex.SampleBias(sampler, materialUv, 2.0f).a * materialData.baseColor.a;
+        alpha = FoliageShadowCoverage(alpha, coverage, materialData.shadingParams.x);
+    }
+
     if (alpha < materialData.metallicRoughness.z)
     {
         discard;

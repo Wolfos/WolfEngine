@@ -433,6 +433,23 @@ void DeferredLightingCS(uint3 dispatchThreadId : SV_DispatchThreadID)
         float3 ddgiContribution = ddgiDiffuseIrradiance * diffuseEnergy * albedo * occlusion;
         diffuseIndirectContribution = lerp(skyDiffuseContribution, ddgiContribution, ddgiGridInfluence);
     }
+
+    // The final gather resolves only the visible hemisphere. Reuse the interpolated probe
+    // coefficients for the reverse direction in both modes, without another gather or ray.
+    if (isFoliage && foliageTranslucency > 0.0f)
+    {
+        float3 backIrradiance = EvaluateDdgiDiffuse(ddgiSample, -normal);
+        if (probeInfluence < 1.0f)
+        {
+            float3 backSky = GetTexture(irradianceHandle)
+                .SampleLevel(GetSampler(samplerHandle), DirToEnvUV(-normal), 0.0f).rgb * IBL_EXPOSURE / PI;
+            backIrradiance = lerp(backSky, backIrradiance, probeInfluence);
+        }
+
+        // Screen-space AO describes the visible side only.
+        diffuseIndirectContribution += backIrradiance * diffuseEnergy * albedo * materialOcclusion * foliageTranslucency;
+    }
+
     diffuseIndirectContribution *= diffuseIndirectMultiplier;
     specularContribution *= specularIndirectMultiplier;
     coatRadiance *= specularIndirectMultiplier;

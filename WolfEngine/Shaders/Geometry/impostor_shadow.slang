@@ -5,6 +5,7 @@
 #define WOLF_NO_RW_TEXTURES 1
 import "../Common/common_bindless.slang";
 import "../Common/draw_data.slang";
+import "../Common/foliage_shading.slang";
 import "../Common/impostor_common.slang";
 
 #define WOLF_MAX_INSTANCE_COUNT 1048576
@@ -189,6 +190,14 @@ PSOutput fragmentShader(VSOutput input)
         ray,
         layout);
     float alpha = albedoTexture.Sample(sampler, atlasUv).a * materialData.baseColor.a;
+    float coverage = albedoTexture.SampleBias(sampler, atlasUv, 2.0f).a * materialData.baseColor.a;
+    float shadingCode = GetTexture(materialData.ormHandle).SampleLevel(sampler, atlasUv, 0.0f).a;
+    float translucency;
+    if (DecodeImpostorFoliage(shadingCode, translucency))
+    {
+        alpha = FoliageShadowCoverage(alpha, coverage, translucency);
+    }
+
     if (alpha < materialData.metallicRoughness.z)
     {
         discard;

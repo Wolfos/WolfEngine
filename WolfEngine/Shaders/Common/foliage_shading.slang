@@ -8,6 +8,14 @@ bool IsMaterialFoliage(GpuMaterialData material)
     return (material.materialFlags & GPU_MATERIAL_FLAG_FOLIAGE) != 0u;
 }
 
+// Contract cutout silhouettes in the shadow pass only. A wider alpha footprint
+// measures coverage across nearby leaves instead of punching holes in solid texels.
+// Preserve the authored cutoff for the visible surface and fully opaque casters.
+float FoliageShadowCoverage(float alpha, float filteredAlpha, float translucency)
+{
+    return lerp(alpha, min(alpha, filteredAlpha), saturate(translucency));
+}
+
 uint GetFoliageNormalMode(GpuMaterialData material)
 {
     return (material.materialFlags >> GPU_MATERIAL_FOLIAGE_NORMAL_MODE_SHIFT) & GPU_MATERIAL_FOLIAGE_NORMAL_MODE_MASK;

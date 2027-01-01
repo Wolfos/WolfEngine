@@ -302,13 +302,17 @@ Leaves and grass use a Foliage material type rather than a shading-model switch 
 
 A foliage material has:
 
-- **Translucency** (0 to 1): how much of the sunlight reaching the back of a leaf comes through it, tinted by albedo.
+- **Translucency** (0 to 1): scales direct and indirect light through the back of a leaf, tinted by albedo, and controls shadow transmission.
 - **Normal mode**: Mesh (as authored), Spherical (bent away from the instance's bounds centre so a crown shades as one volume), or Up (the instance's up axis, for grass: the terrain's up where the foliage is aligned to the ground, world up where it stands upright). **Normal blend** sets how far the normal moves from the mesh normal toward the mode's.
 - **Tint variation** with a **healthy** and a **dry** tint: each instance multiplies its albedo by a colour between the two, picked by a hash of its world position.
 
 The G-buffer has no spare channel for a shading model or a translucency value except one: the normal target is `Rgba16Float` and its alpha was always written as 1 and never read. Foliage writes 2 plus its translucency there, and a clear coat uses the range above it; `gbuffer_shading_model.slang` holds the whole encoding, and `clear-coat.md` describes it. Decals already keep the stored alpha of foliage, so they leave it intact. No target was added or widened.
 
 Light through a leaf is added in the deferred lighting pass for every directional light: the back face's diffuse term plus a forward-scattering lobe toward a viewer looking into the light, times albedo, translucency and the light. The direct and transmitted light share one sun shadow lookup, taken from the side of the leaf the light reaches: the front when it lights the leaf directly, the back, with the flipped normal, when it comes through. So the leaf does not shadow its own transmission, and leaves between it and the sun still do. Point lights do not transmit.
+
+For indirect diffuse light, deferred lighting evaluates the same interpolated DDGI coefficients along the opposite normal and blends with sky irradiance outside probe coverage. Even with final gather enabled, the back uses probes to avoid a second gather. Material occlusion applies to both sides. Screen-space occlusion applies only to the visible side.
+
+Alpha-tested foliage approximates shadow transmission by reducing cutout coverage. Both mesh and impostor shadows blend alpha toward the smaller of its original value and a sample biased two mip levels coarser. Translucency controls the blend. This opens gaps along thin leaf edges without dithering or changing the visible silhouette. Solid interiors still block direct light. An impostor uses the baked ORM alpha to identify foliage.
 
 Ray-traced hits apply the same normal mode and tint through `foliage_shading.slang`, which `rt_hit_surface.slang` and `gbuffer.slang` share, and they flip back-face normals as any double-sided material does. Hits do not add transmission.
 
