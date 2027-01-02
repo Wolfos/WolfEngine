@@ -1320,6 +1320,29 @@ internal sealed class RayTracingSceneResourcesTests
 	}
 
 	[Test]
+	public void DdgiProbeSampleTrustKeepsSurfacesFacingTheRoom()
+	{
+		// On an open wall half of the probes stand in front of the surface and see it, and half stand behind it.
+		var inFront = DdgiUtilities.GetProbeWeight(0.7f, visibility: 1.0f);
+		var behind = DdgiUtilities.GetProbeWeight(-0.7f, visibility: 0.0f);
+		var confidence = (inFront + behind) * 0.5f;
+
+		Assert.That(DdgiUtilities.GetProbeSampleTrust(confidence), Is.EqualTo(1.0f));
+	}
+
+	[Test]
+	public void DdgiProbeSampleTrustRejectsSurfacesFacingACloseWall()
+	{
+		// The back of a shelf: the room's probes stand behind the surface, the probes it faces are behind the wall.
+		var roomSide = DdgiUtilities.GetProbeWeight(-0.7f, visibility: 0.0f);
+		var throughWall = DdgiUtilities.GetProbeWeight(0.7f, visibility: 0.1f);
+		var confidence = (roomSide + throughWall) * 0.5f;
+
+		Assert.That(confidence, Is.GreaterThan(0.0f), "normalizing such a blend lights the gap at full strength");
+		Assert.That(DdgiUtilities.GetProbeSampleTrust(confidence), Is.EqualTo(0.0f));
+	}
+
+	[Test]
 	public void DdgiVisibilityMomentBlendRemovesBetweenPopulationVariance()
 	{
 		var allMoments = new Vector2(0.6f, 0.52f);

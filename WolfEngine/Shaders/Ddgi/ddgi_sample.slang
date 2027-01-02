@@ -99,6 +99,10 @@ struct DdgiShSample
     float3 coefficientLz;
     float3 coefficientLx;
     uint valid;
+
+    /// Share of the trilinear weight of the usable probes that is left after the facing and visibility tests, from 0
+    /// to 1. The coefficients are normalized, so they do not show how little the probes know about the point.
+    float confidence;
 };
 
 /// Debug channels produced alongside a sample. Filled only when the caller asks
@@ -476,7 +480,23 @@ DdgiShSample SampleDdgiSh(
     result.coefficientLz = coefficientLz * inverseWeight;
     result.coefficientLx = coefficientLx * inverseWeight;
     result.valid = 1u;
+    result.confidence = saturate(weightSum / max(baseWeightSum, 1e-5f));
     return result;
+}
+
+/// Confidence at and below which a probe sample says nothing about the point, and from which it counts in full.
+/// Mirrored by DdgiUtilities.ProbeSampleUntrustedConfidence and ProbeSampleTrustedConfidence.
+static const float DDGI_UNTRUSTED_CONFIDENCE = 0.05f;
+static const float DDGI_TRUSTED_CONFIDENCE = 0.2f;
+
+/// How far to trust a probe sample, from 0 to 1.
+///
+/// In a gap narrower than the probe grid, such as between a shelf and the wall behind it, every probe is rejected.
+/// Normalizing what is left of the weights then lights the gap with the least rejected probe at full strength, and that
+/// one may stand outside the building. Scaling the light by this leaves such a gap dark instead.
+float DdgiSampleTrust(DdgiShSample sample)
+{
+    return smoothstep(DDGI_UNTRUSTED_CONFIDENCE, DDGI_TRUSTED_CONFIDENCE, sample.confidence);
 }
 
 /// Reconstructs cosine-filtered irradiance / PI for a direction from the L1 coefficients of a blended probe sample.

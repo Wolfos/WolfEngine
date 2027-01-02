@@ -31,6 +31,9 @@ internal static class DdgiUtilities
 	private const float ProbeSurfaceClearanceInSpacings = 0.15f;
 	// Mirrored by DDGI_WEIGHT_CRUSH_THRESHOLD in ddgi_visibility.slang.
 	private const float ProbeWeightCrushThreshold = 0.2f;
+	// Mirrored by DDGI_UNTRUSTED_CONFIDENCE and DDGI_TRUSTED_CONFIDENCE in ddgi_sample.slang.
+	private const float ProbeSampleUntrustedConfidence = 0.05f;
+	private const float ProbeSampleTrustedConfidence = 0.2f;
 	// Mirrored by DDGI_VISIBILITY_RAY_SET_COUNT in ddgi_common.slang.
 	internal const int VisibilityRaySetCount = 16;
 	private static readonly Vector3 LuminanceWeights = new(0.2126f, 0.7152f, 0.0722f);
@@ -465,6 +468,15 @@ internal static class DdgiUtilities
 		}
 
 		return weight;
+	}
+
+	/// <summary>
+	/// How far the final gather trusts a blend of probes, from the share of their trilinear weight that is left after
+	/// the facing and visibility tests. Mirrors <c>DdgiSampleTrust</c> in ddgi_sample.slang.
+	/// </summary>
+	public static float GetProbeSampleTrust(float confidence)
+	{
+		return SmoothStep(ProbeSampleUntrustedConfidence, ProbeSampleTrustedConfidence, confidence);
 	}
 
 	public static Vector2 BlendVisibilityMoments(Vector2 allMoments, Vector2 hitMoments, float hitCoverage)

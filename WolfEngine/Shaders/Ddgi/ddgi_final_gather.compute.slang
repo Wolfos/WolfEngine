@@ -212,8 +212,9 @@ float3 SampleGatherMiss(float3 probeRadiance, float3 rayDirection)
     return SampleSkyRadiance(rayDirection) * skyVisibility + max(probeRadiance - openSkyIrradiance, 0.0f.xxx);
 }
 
-/// At a hit, evaluate diffuse irradiance. A miss samples incoming radiance along the ray
-/// at the end of its range, with the probe bias facing back toward the ray origin.
+/// At a hit, evaluate diffuse irradiance, faded out where the probes cannot see the hit: a ray from a wall often lands
+/// on the back of an object standing close to it. A miss samples incoming radiance along the ray at the end of its
+/// range, with the probe bias facing back toward the ray origin.
 float3 SampleGatherIndirect(
     DdgiSampleParams params, float3 worldPosition, float3 normal, float3 rayDirection, bool hit)
 {
@@ -224,7 +225,7 @@ float3 SampleGatherIndirect(
         DdgiProbeDebug debug;
         DdgiShSample sample = SampleDdgiSh(params, worldPosition, normal, gridInfluence, 0u, debug);
         probeLighting = hit
-            ? EvaluateDdgiDiffuse(sample, normal)
+            ? EvaluateDdgiDiffuse(sample, normal) * DdgiSampleTrust(sample)
             : SampleGatherMiss(EvaluateDdgiRadiance(sample, rayDirection), rayDirection);
         if (gridInfluence >= 1.0f)
         {

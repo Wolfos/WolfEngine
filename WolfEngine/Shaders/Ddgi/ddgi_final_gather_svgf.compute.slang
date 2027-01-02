@@ -228,7 +228,8 @@ float NormalWeight(float3 centerNormal, float3 sampleNormal)
     return pow(saturate(dot(centerNormal, sampleNormal)), SIGMA_NORMAL);
 }
 
-/// Irradiance / PI at a pixel from the DDGI probes, or false where the probe volume does not fully cover it.
+/// Irradiance / PI at a pixel from the DDGI probes, or false where the probe volume does not fully cover it. Fades to
+/// black where the probes cannot see the pixel, as the gather does at the surfaces its rays hit.
 bool TrySampleProbes(uint2 pixel, float deviceDepth, float3 normal, out float3 irradiance)
 {
     irradiance = 0.0f.xxx;
@@ -251,7 +252,7 @@ bool TrySampleProbes(uint2 pixel, float deviceDepth, float3 normal, out float3 i
 
     DdgiProbeDebug debug;
     DdgiShSample sample = SampleDdgiSh(params, worldPosition, normal, gridInfluence, 0u, debug);
-    irradiance = EvaluateDdgiDiffuse(sample, normal);
+    irradiance = EvaluateDdgiDiffuse(sample, normal) * DdgiSampleTrust(sample);
     return sample.valid != 0u && IsFinite(float4(irradiance, 0.0f));
 }
 
@@ -434,6 +435,8 @@ void DdgiSvgfTemporalCS(uint3 dispatchThreadId : SV_DispatchThreadID)
 
     // A disocclusion starts over from the probes' light. They are too coarse to stand in for the gather for long, but they
     // average thousands of rays, where the filter would smear this frame's one ray, if it is a bright one, into a disc.
+    // Where the probes cannot see the pixel, a dark start hides that ray as well, and light from behind a wall does not
+    // flash up.
     if (historyFound == false)
     {
         float3 probeIrradiance;
